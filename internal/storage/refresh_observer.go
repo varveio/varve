@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -39,20 +40,13 @@ const (
 // BucketRefreshBinding contains the durable, non-secret values needed to bind
 // a Bucket observer.
 type BucketRefreshBinding struct {
-	Provider     BucketProvider
-	Name         string
-	Region       *string
-	EndpointURL  *string
-	UsePathStyle *bool
+	Provider  BucketProvider
+	Namespace string
+	Name      string
 
-	// AWSProfile is the AWS shared-configuration profile that reads an S3
-	// Bucket: its own, else its cloud account's; nil for the ambient
-	// credential chain. A GCS binding has none.
-	AWSProfile *string
-
-	// StorageAccount is the storage account an Azure container is named
-	// within; empty for S3 and GCS.
-	StorageAccount string
+	// Options are the Bucket's, with its cloud account's profile when it has
+	// none of its own (BucketRecord.ReadOptions).
+	Options map[string]string
 
 	// Anonymous reads the Bucket without any credential, whatever the
 	// server's environment or profile holds: one read's access mode, or
@@ -61,18 +55,14 @@ type BucketRefreshBinding struct {
 	Anonymous bool
 }
 
-// Record is the Bucket the binding reads, with the profile that reads it as
-// its own.
+// Record is the Bucket the binding reads.
 func (binding BucketRefreshBinding) Record() BucketRecord {
 	return BucketRecord{
-		Provider:     binding.Provider,
-		Namespace:    binding.StorageAccount,
-		Name:         binding.Name,
-		Region:       binding.Region,
-		EndpointURL:  binding.EndpointURL,
-		UsePathStyle: binding.UsePathStyle,
-		AWSProfile:   binding.AWSProfile,
-		Anonymous:    binding.Anonymous,
+		Provider:  binding.Provider,
+		Namespace: binding.Namespace,
+		Name:      binding.Name,
+		Options:   binding.Options,
+		Anonymous: binding.Anonymous,
 	}
 }
 
@@ -110,54 +100,26 @@ func (record BucketRecord) CheckListable(id extid.StorageID, live bool) error {
 }
 
 // RefreshBinding is the binding a refresh of the Bucket reads it by, once
-// CheckListable has passed. Only an S3 Bucket is read with its region,
-// endpoint, path style and AWS profile (ReadProfile); a GCS Bucket's region
-// is its location, which prices it. One recorded anonymous is read without
-// credentials.
+// CheckListable has passed.
 func (record BucketRecord) RefreshBinding() (RefreshBinding, error) {
-	bucket := BucketRefreshBinding{Provider: record.Provider, Name: record.Name, Anonymous: record.Anonymous}
-	if protocol, _ := ProtocolOf(record.Provider); protocol.NamespaceInAddress {
-		bucket.StorageAccount = record.Namespace
-	}
-	if record.Provider == BucketProviderS3 {
-		bucket.Region, bucket.EndpointURL, bucket.UsePathStyle = record.Region, record.EndpointURL, record.UsePathStyle
-		bucket.AWSProfile = record.ReadProfile()
-	}
-	return NewBucketRefreshBinding(bucket)
+	return NewBucketRefreshBinding(BucketRefreshBinding{
+		Provider:  record.Provider,
+		Namespace: record.Namespace,
+		Name:      record.Name,
+		Options:   record.ReadOptions(),
+		Anonymous: record.Anonymous,
+	})
 }
 
-// NewBucketRefreshBinding validates and constructs a Bucket binding: a
-// provider this binary knows, a name, the namespace of a protocol whose
-// namespace is part of the address (BucketProtocol.NamespaceInAddress), an
-// Azure storage account for Azure, and no other's, and for S3 alone a region, a path style, and optionally
-// an endpoint and the effective profile (BucketRecord.ReadProfile).
+// NewBucketRefreshBinding validates and constructs a Bucket binding: one that
+// could be recorded as it is.
 func NewBucketRefreshBinding(bucket BucketRefreshBinding) (RefreshBinding, error) {
-	protocol, known := ProtocolOf(bucket.Provider)
-	s3Settings := bucket.Region != nil || bucket.EndpointURL != nil || bucket.UsePathStyle != nil || bucket.AWSProfile != nil
-	switch {
-	case !known:
-		return RefreshBinding{}, errors.New("refresh binding: unsupported bucket provider")
-	case bucket.Name == "":
-		return RefreshBinding{}, errors.New("refresh binding: bucket name is required")
-	case protocol.NamespaceInAddress != (bucket.StorageAccount != ""), bucket.Provider == BucketProviderAzure && !ValidAzureStorageAccount(bucket.StorageAccount):
-		return RefreshBinding{}, errors.New("refresh binding: invalid storage account")
-	case bucket.Provider != BucketProviderS3 && s3Settings:
-		return RefreshBinding{}, errors.New("refresh binding: only an S3 binding has S3 settings")
-	case bucket.Provider == BucketProviderS3 && (bucket.Region == nil || *bucket.Region == "" || bucket.UsePathStyle == nil || emptyString(bucket.EndpointURL) || emptyString(bucket.AWSProfile)):
-		return RefreshBinding{}, errors.New("refresh binding: S3 binding needs a region and a path style, and no empty setting")
+	if !ValidStoredBucket(bucket.Record()) {
+		return RefreshBinding{}, errors.New("refresh binding: invalid bucket")
 	}
-
-	bucket.Region = cloneString(bucket.Region)
-	bucket.EndpointURL = cloneString(bucket.EndpointURL)
-	bucket.UsePathStyle = cloneBool(bucket.UsePathStyle)
-	bucket.AWSProfile = cloneString(bucket.AWSProfile)
+	bucket.Options = maps.Clone(bucket.Options)
 
 	return RefreshBinding{kind: RefreshBindingBucket, bucket: bucket}, nil
-}
-
-// emptyString reports whether an optional value is given and empty.
-func emptyString(value *string) bool {
-	return value != nil && *value == ""
 }
 
 // Validate rejects the zero value and any structurally invalid binding.
@@ -226,10 +188,7 @@ func (binding RefreshBinding) Bucket() (BucketRefreshBinding, bool) {
 	}
 
 	result := binding.bucket
-	result.Region = cloneString(binding.bucket.Region)
-	result.EndpointURL = cloneString(binding.bucket.EndpointURL)
-	result.UsePathStyle = cloneBool(binding.bucket.UsePathStyle)
-	result.AWSProfile = cloneString(binding.bucket.AWSProfile)
+	result.Options = maps.Clone(binding.bucket.Options)
 	return result, true
 }
 

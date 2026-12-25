@@ -4,8 +4,8 @@
 package storage
 
 import (
-	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 
@@ -20,53 +20,43 @@ const GCSEmulatorVariable = "STORAGE_EMULATOR_HOST"
 // for: a live read, a listing, a host check or a location lookup. An emulator,
 // the value of GCSEmulatorVariable, takes the place of Google's service for a
 // GCS Bucket that is not restricted to it (PublicEndpoint). With anonymous, or
-// for a Bucket recorded so, the options hold no profile. It is an error for a
-// provider without a source rule.
+// for a Bucket recorded so, the options name no credential, and a protocol
+// that has no reads without one is refused.
 func (record BucketRecord) Source(anonymous bool, emulator string) (address string, options source.Options, err error) {
-	rules, found := bucketRules[record.Provider]
-	if !found {
+	protocol, known := ProtocolOf(record.Provider)
+	if !known {
 		return "", source.Options{}, fmt.Errorf("no source for the Bucket provider %q", record.Provider)
 	}
-	options, err = rules.source(record, emulator)
+
+	anonymous = anonymous || record.Anonymous
+	stored := record.ReadOptions()
+	if anonymous {
+		if !protocol.Anonymous {
+			return "", source.Options{}, errNoAnonymousReads(protocol)
+		}
+		stored = protocol.PublicOptions(stored)
+	}
+	options, err = protocol.decode(stored)
 	if err != nil {
 		return "", source.Options{}, err
 	}
+	options.Anonymous = anonymous
 
-	if anonymous || record.Anonymous {
-		options.Anonymous, options.S3.Profile = true, ""
+	// The emulator is reached without credentials, as Google's client
+	// library does.
+	if record.Provider == BucketProviderGCS && emulator != "" && !record.PublicEndpoint() {
+		options.Endpoint, options.Anonymous = gcsEmulatorEndpoint(emulator), true
 	}
 	return BucketURI(record), options, nil
 }
 
-func (record BucketRecord) s3Source(string) (source.Options, error) {
-	if record.Region == nil || record.UsePathStyle == nil {
-		return source.Options{}, errors.New("S3 Bucket without region or path style")
+// ReadOptions is the Bucket's options with its cloud account's AWS profile
+// when it has none of its own.
+func (record BucketRecord) ReadOptions() map[string]string {
+	if record.CloudAccountAWSProfile == nil || record.Provider != BucketProviderS3 || record.Options[OptionProfile] != "" {
+		return maps.Clone(record.Options)
 	}
-
-	options := source.Options{S3: source.S3Options{Region: *record.Region, PathStyle: *record.UsePathStyle}}
-	if record.EndpointURL != nil {
-		options.Endpoint = *record.EndpointURL
-	}
-	if profile := record.ReadProfile(); profile != nil {
-		options.S3.Profile = *profile
-	}
-	return options, nil
-}
-
-// gcsSource reaches an emulator without credentials, as Google's client
-// library does.
-func (record BucketRecord) gcsSource(emulator string) (source.Options, error) {
-	if emulator == "" || record.PublicEndpoint() {
-		return source.Options{}, nil
-	}
-	return source.Options{Endpoint: gcsEmulatorEndpoint(emulator), Anonymous: true}, nil
-}
-
-// azureSource has Swath refuse a walk, before any listing request, of a
-// storage account whose namespace is hierarchical or cannot be established
-// flat, which Varve does not list.
-func (record BucketRecord) azureSource(string) (source.Options, error) {
-	return source.Options{Azure: source.AzureOptions{RefuseHNS: true}}, nil
+	return record.WithOption(OptionProfile, *record.CloudAccountAWSProfile).Options
 }
 
 // gcsEmulatorEndpoint is the JSON API's base URL at host, a host or URL as

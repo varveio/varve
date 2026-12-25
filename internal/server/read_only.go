@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // readOnlyAnswers classifies every operation of the contract, by its
@@ -26,6 +28,7 @@ import (
 var readOnlyAnswers = map[string]bool{
 	"getRecord":       true,
 	"listStorage":     true,
+	"listProtocols":   true,
 	"getStorage":      true,
 	"listPaths":       true,
 	"getPath":         true,
@@ -421,15 +424,11 @@ func readOnlyAnswer(response any) (any, error) {
 		return answer, nil
 	case apiv1.ListStorage200JSONResponse:
 		for i := range answer.Items {
-			if err := readOnlyStorage(&answer.Items[i]); err != nil {
-				return nil, err
-			}
+			readOnlyStorage(&answer.Items[i])
 		}
 		return answer, nil
 	case apiv1.GetStorage200JSONResponse:
-		if err := readOnlyStorage((*apiv1.Storage)(&answer)); err != nil {
-			return nil, err
-		}
+		readOnlyStorage((*apiv1.Storage)(&answer))
 		return answer, nil
 	case apiv1.ListInventories200JSONResponse:
 		for i := range answer.Items {
@@ -445,20 +444,18 @@ func readOnlyAnswer(response any) (any, error) {
 }
 
 // readOnlyStorage shows storage as readOnlyAnswer does.
-func readOnlyStorage(storage *apiv1.Storage) error {
-	if storage.InventoryUse != nil {
-		storage.InventoryUse.Location = nil
+func readOnlyStorage(shown *apiv1.Storage) {
+	if shown.InventoryUse != nil {
+		shown.InventoryUse.Location = nil
 	}
-	if storage.Protocol == nil || *storage.Protocol != apiv1.StorageProtocolS3 {
-		return nil
+	if shown.Protocol == nil {
+		return
 	}
-
-	s3, err := storage.Settings.AsS3Settings()
-	if err != nil {
-		return err
-	}
-	s3.Profile = nil
-	return storage.Settings.FromS3Settings(s3)
+	protocol, _ := storage.ProtocolNamed(*shown.Protocol)
+	maps.DeleteFunc(shown.Options, func(name string, _ any) bool {
+		option, known := protocol.Option(name)
+		return !known || option.NamesCredential()
+	})
 }
 
 // readsLive reports whether request is one of the reads of a storage that

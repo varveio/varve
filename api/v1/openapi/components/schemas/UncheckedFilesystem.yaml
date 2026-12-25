@@ -6,7 +6,7 @@ properties:
     $ref: 'StorageID.yaml'
   path:
     type: string
-    description: Its recorded place, which is `settings.path`.
+    description: Its recorded place, which is `filesystem.path`.
   kind:
     $ref: 'MountKind.yaml'
 example:

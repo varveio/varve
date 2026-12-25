@@ -33,11 +33,11 @@ type otherDisk struct {
 // diskMachine is the machine a PATH added as a Filesystem is on: --machine,
 // else VARVE_MACHINE, else "", the server's. VARVE_MACHINE is ignored for a
 // Bucket.
-func (a *app) diskMachine(command *cobra.Command, kind apiv1.StorageKind, flag string) (string, error) {
+func (a *app) diskMachine(command *cobra.Command, filesystem bool, flag string) (string, error) {
 	if command.Flags().Changed("machine") {
 		return parseOperand(a.host, operandMachine, flag)
 	}
-	if kind != apiv1.StorageKindFilesystem {
+	if !filesystem {
 		return "", nil
 	}
 	return a.machineVariable()
@@ -76,30 +76,29 @@ func (s *session) diskToAdd(ctx context.Context, body *apiv1.CreateStorageReques
 // this machine, which takes over writing the marker. The disk is nil for the
 // record's own machine, whose request goes as typed.
 func (s *session) machineFilesystem(ctx context.Context, body *apiv1.CreateStorageRequest, machine apiv1.Machine) (*otherDisk, error) {
-	settings, err := body.Settings.AsNewFilesystem()
-	if err != nil {
-		return nil, err
-	}
+	settings := *body.Filesystem
 	record, err := s.getRecord(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if record.OwnMachine != nil && record.OwnMachine.ID == machine.ID {
-		settings.MachineID = &machine.ID
-		return nil, body.Settings.FromNewFilesystem(settings)
+		body.Filesystem.MachineID = &machine.ID
+		return nil, nil
 	}
 	disk, err := s.checkOtherDisk(ctx, settings.Path, machine, nil)
 	if err != nil {
 		return nil, err
 	}
-	return disk, disk.request(body, settings, machine.ID, settings.Path)
+	disk.request(body, machine.ID, settings.Path)
+	return disk, nil
 }
 
 // request makes body the request that adds the disk as a Filesystem of the
 // machine id at path. It drops refresh and write_marker, which addStorage
 // refuses for another machine than the server's. The marker is written here
 // after the add.
-func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, settings apiv1.NewFilesystem, id apiv1.MachineID, path string) error {
+func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, id apiv1.MachineID, path string) {
+	settings := body.Filesystem
 	settings.MachineID = &id
 	settings.Path = path
 	settings.BootVolumeGroup = disk.group
@@ -107,7 +106,6 @@ func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, settings apiv1.
 	disk.write = settings.WriteMarker != nil && *settings.WriteMarker
 	settings.WriteMarker = nil
 	body.Refresh = nil
-	return body.Settings.FromNewFilesystem(settings)
 }
 
 // hereDiskFailure is the refusal of storage add of path when its folder or
@@ -178,7 +176,7 @@ func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1
 	}
 	var settings *apiv1.FilesystemSettings
 	if err == nil {
-		settings = readStorageSettings(*named).filesystem
+		settings = named.Filesystem
 	}
 	if settings == nil {
 		return nil, otherDiskConflict("unknown_id", top, nil,
@@ -212,7 +210,7 @@ func bootVolumeGroupToSend(group *storage.BootVolumeGroup) *apiv1.BootVolumeGrou
 // notAFolderHere refuses a PATH that is no folder of this machine reached
 // through no symbolic link.
 func notAFolderHere(path string) error {
-	return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "settings.path"},
+	return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "filesystem.path"},
 		fmt.Sprintf("%s is not an existing folder on this machine, or is reached through a symbolic link", path))
 }
 
@@ -225,7 +223,7 @@ func otherDiskConflict(reason string, top storage.TopMarker, named *apiv1.Storag
 	}
 	var conflicting *storage.ConflictFilesystem
 	if named != nil {
-		settings := readStorageSettings(*named).filesystem
+		settings := named.Filesystem
 		conflicting = &storage.ConflictFilesystem{StorageID: string(named.ID), Slug: named.Slug, MachineID: string(settings.MachineID), RecordedPath: settings.Path}
 	}
 	details := storage.MarkerConflictDetails(reason, markerFile(top), top.Directory, markerID, conflicting)
@@ -287,10 +285,7 @@ type hereFolder struct {
 // disk and the folder to register after the add. --mount-only refuses a folder
 // below the top.
 func (s *session) namedMachineFilesystem(ctx context.Context, body *apiv1.CreateStorageRequest, named *namedMachine) (*otherDisk, hereFolder, error) {
-	settings, err := body.Settings.AsNewFilesystem()
-	if err != nil {
-		return nil, hereFolder{}, err
-	}
+	settings := body.Filesystem
 	folder := settings.Path
 	mountOnly := settings.MountOnly != nil && *settings.MountOnly
 
@@ -337,7 +332,8 @@ func (s *session) namedMachineFilesystem(ctx context.Context, body *apiv1.Create
 		machine = created.machine
 	}
 	registered := hereFolder{path: below, noRefresh: body.Refresh != nil && !*body.Refresh, disk: disk}
-	return disk, registered, disk.request(body, settings, machine.ID, top)
+	disk.request(body, machine.ID, top)
+	return disk, registered, nil
 }
 
 // becameServersMachine is the refusal of storage add when another client made

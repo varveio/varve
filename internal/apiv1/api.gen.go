@@ -1182,6 +1182,27 @@ func (e PriceBasis) Valid() bool {
 	}
 }
 
+// Defines values for ProtocolOptionType.
+const (
+	ProtocolOptionTypeBool   ProtocolOptionType = "bool"
+	ProtocolOptionTypeEnum   ProtocolOptionType = "enum"
+	ProtocolOptionTypeString ProtocolOptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolOptionType enum.
+func (e ProtocolOptionType) Valid() bool {
+	switch e {
+	case ProtocolOptionTypeBool:
+		return true
+	case ProtocolOptionTypeEnum:
+		return true
+	case ProtocolOptionTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RecordLocation2Unplaced.
 const (
 	RecordLocation2UnplacedAmbiguous                 RecordLocation2Unplaced = "ambiguous"
@@ -1398,27 +1419,6 @@ const (
 func (e StoragePricingCurrency) Valid() bool {
 	switch e {
 	case StoragePricingCurrencyUSD:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for StorageProtocol.
-const (
-	StorageProtocolAzureBlob StorageProtocol = "azure_blob"
-	StorageProtocolGcs       StorageProtocol = "gcs"
-	StorageProtocolS3        StorageProtocol = "s3"
-)
-
-// Valid indicates whether the value is a known member of the StorageProtocol enum.
-func (e StorageProtocol) Valid() bool {
-	switch e {
-	case StorageProtocolAzureBlob:
-		return true
-	case StorageProtocolGcs:
-		return true
-	case StorageProtocolS3:
 		return true
 	default:
 		return false
@@ -1930,7 +1930,7 @@ type AWSAccountSettings struct {
 	Profile *AWSProfile `json:"profile"`
 }
 
-// AWSProfile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+// AWSProfile The name of a profile in the AWS shared configuration on the machine that reads a Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
 //
 // Example: lab-readonly
 type AWSProfile = string
@@ -2064,37 +2064,6 @@ type AutomaticRegistrations struct {
 // Example: StorageV2
 type AzureAccountKind string
 
-// AzureBlobPatch The part of a storage's patch that only an Azure container takes: how its storage account is priced. The patch is refused unless, after it, the three are all set or all null. It changes this container alone, unless the call gives `all_containers` (`updateStorage`).
-//
-// Example: {"account_kind":"StorageV2","redundancy":"ZRS","region":"westeurope"}
-type AzureBlobPatch struct {
-	// AccountKind An `AzureAccountKind`.
-	AccountKind wire.Field[string] `json:"account_kind,omitzero"`
-
-	// Redundancy An `AzureRedundancy`.
-	Redundancy wire.Field[string] `json:"redundancy,omitzero"`
-	Region     wire.Field[string] `json:"region,omitzero"`
-}
-
-// AzureBlobSettings One container of an Azure storage account.
-//
-// The full rules are in spec/api/schemas/AzureBlobSettings.md, beside this file.
-//
-// Example: {"account_kind":"StorageV2","container":"images","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}
-type AzureBlobSettings struct {
-	AccountKind *AzureAccountKind `json:"account_kind"`
-
-	// Container The container's name. Fixed when the Bucket is added.
-	Container  string           `json:"container"`
-	Redundancy *AzureRedundancy `json:"redundancy"`
-
-	// Region The Azure location the storage account is priced at, in lowercase, such as `eastus`; null when not stated.
-	Region *string `json:"region"`
-
-	// StorageAccount The storage account the container is in. Fixed when the Bucket is added.
-	StorageAccount string `json:"storage_account"`
-}
-
 // AzureRedundancy An Azure storage account's redundancy, in Azure's own spelling.
 //
 // Example: LRS
@@ -2107,6 +2076,16 @@ type BootVolumeGroup struct {
 	// Firmlinks Each folder of `/` that is a folder of the Data volume, in the order of `machine_path`.
 	Firmlinks []Firmlink `json:"firmlinks"`
 }
+
+// BucketOptions A Bucket's options by name, as its protocol declares them (`Protocol.options`): a boolean for an option of type `bool`, a string for any other. An option left out has its protocol's default. An option the protocol does not have is refused with `INVALID_REQUEST`, its `details.field` naming it, as `options.region`.
+//
+// Example: {"region":"eu-west-1"}
+type BucketOptions = OptionValues
+
+// BucketOptionsPatch The options of a Bucket to change, by name. A value sets one, null removes one so that its default applies, and the others are left alone. Null is refused for an option its protocol requires, and so is any change that would make the Bucket another one: its `endpoint_url`, or a region in another AWS partition.
+//
+// Example: {"profile":"lab-readonly","requester_pays":null}
+type BucketOptionsPatch = OptionValues
 
 // BucketReader Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
 //
@@ -2375,16 +2354,14 @@ type CreatePathRequest struct {
 	Tags    wire.Field[map[string]*string] `json:"tags,omitzero"`
 }
 
-// CreateStorageRequest A Filesystem or a Bucket to add. `kind` and a non-null `settings`
-// object are required. For `kind: filesystem`, omit `protocol`
-// entirely and give `NewFilesystem` settings. For `kind: bucket`,
-// give a known `protocol` and the matching create settings from
-// `NewStorageSettings`. Unknown selectors, null selectors, settings
-// that do not match the selected schema, and any unknown member
-// are refused with `INVALID_REQUEST`. Common members keep their
-// own kind-specific rules.
+// CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
+// and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
+// (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
+// `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
+// and `refresh` only with `filesystem`. Any other member is refused with
+// `INVALID_REQUEST`.
 //
-// Example: {"kind":"filesystem","settings":{"path":"/mnt/work/atlas"},"slug":"work"}
+// Example: {"options":{"region":"eu-west-1"},"slug":"archive","uri":"s3://example-archive"}
 type CreateStorageRequest struct {
 	// Anonymous Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false.
 	Anonymous *bool `json:"anonymous,omitempty"`
@@ -2395,13 +2372,13 @@ type CreateStorageRequest struct {
 	// Description Free text about the storage.
 	Description *string `json:"description,omitempty"`
 
+	// Filesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+	//
+	// Example: {"path":"/mnt/work/atlas"}
+	Filesystem *NewFilesystem `json:"filesystem,omitempty"`
+
 	// InventoryRetention Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
 	InventoryRetention *InventoryRetention `json:"inventory_retention,omitempty"`
-
-	// Kind The two kinds of storage. A `filesystem` is one mounted filesystem of a machine; a `bucket` is an S3 or GCS bucket or an Azure Blob container.
-	//
-	// Example: filesystem
-	Kind StorageKind `json:"kind"`
 
 	// LiveListing Whether Varve may read it directly. New storage has it on by default.
 	LiveListing *bool `json:"live_listing,omitempty"`
@@ -2411,28 +2388,35 @@ type CreateStorageRequest struct {
 	// The full rules are in spec/api/schemas/CreateStorageRequest.md#lookup_location, beside this file.
 	LookupLocation *bool `json:"lookup_location,omitempty"`
 
-	// Protocol The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
+	// Options A Bucket's options by name, as its protocol declares them (`Protocol.options`): a boolean for an option of type `bool`, a string for any other. An option left out has its protocol's default. An option the protocol does not have is refused with `INVALID_REQUEST`, its `details.field` naming it, as `options.region`.
 	//
-	// Example: s3
-	Protocol *StorageProtocol `json:"protocol,omitempty"`
+	// Example: {"region":"eu-west-1"}
+	Options *BucketOptions `json:"options,omitempty"`
+
+	// PricingSettings What only the price of a Bucket's objects depends on, as the person who added it stated it, or for a GCS location as Google Cloud answered `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings` names the members a protocol's Buckets take; any other is refused with `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type` together, and `data_locations` only for a `dual-region`. An Azure container has `region`, `account_kind` and `redundancy` together. An S3 Bucket is priced by its `region` option and has none.
+	//
+	// Example: {"location":"us","location_type":"multi-region"}
+	PricingSettings *PricingSettings `json:"pricing_settings,omitempty"`
 
 	// Reader Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`.
 	Reader *BucketReader `json:"reader,omitempty"`
 
 	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
-	Refresh  *bool              `json:"refresh,omitempty"`
-	Settings NewStorageSettings `json:"settings"`
+	Refresh *bool `json:"refresh,omitempty"`
 
 	// Slug The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket and sends null is refused with `INVALID_REQUEST`.
 	Slug *Slug `json:"slug,omitempty"`
 
 	// Tags Tags to set on the storage, which every path in it inherits.
 	Tags *Tags `json:"tags,omitempty"`
+
+	// URI The Bucket's address, such as `s3://example-archive` or `az://mediastore/images`: a scheme of `Protocol.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused.
+	URI *string `json:"uri,omitempty"`
 }
 
 // CreateStorageResult What adding a storage did, with the stored state.
 //
-// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"protocol":"s3","reader":"server","settings":{"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"},"slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
+// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"filesystem":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"options":{"region":"eu-west-1"},"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"pricing_settings":null,"protocol":"s3","reader":"server","slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
 type CreateStorageResult struct {
 	// Created True when this call added the storage; false when it was already recorded.
 	Created bool `json:"created"`
@@ -2451,7 +2435,7 @@ type CreateStorageResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -2744,12 +2728,12 @@ type ErrorBody struct {
 	// | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
 	// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 	// | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
-	// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+	// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `filesystem.path` for a move) |
 	// | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
 	// | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 	// | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 	// | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-	// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+	// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `options.region`, `options.endpoint_url` and `options.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `options.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 	// | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 	// | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
@@ -2837,12 +2821,12 @@ type ErrorBody struct {
 // | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
 // | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 // | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
-// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `filesystem.path` for a move) |
 // | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
 // | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 // | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 // | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `options.region`, `options.endpoint_url` and `options.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `options.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 // | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
 // | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
@@ -3045,34 +3029,6 @@ type Firmlink struct {
 //
 // Example: multi-region
 type GCSLocationType string
-
-// GCSPatch The part of a storage's patch that only a GCS Bucket takes: its stated location. The patch is refused unless, after it, `location_type` is set exactly when `location` is, and `data_locations` only for a `dual-region`.
-//
-// Example: {"data_locations":null,"location":"nam4","location_type":"dual-region"}
-type GCSPatch struct {
-	DataLocations wire.Field[[]string] `json:"data_locations,omitzero"`
-	Location      wire.Field[string]   `json:"location,omitzero"`
-
-	// LocationType A `GCSLocationType`.
-	LocationType wire.Field[string] `json:"location_type,omitzero"`
-}
-
-// GCSSettings A Google Cloud Storage bucket. Its location is what the person who added it stated, and it is null when not stated: nothing is looked up, unless the request that added it asked for that (`CreateStorageRequest.lookup_location`), and then it is what Google Cloud answered when it was added. `location`, `location_type` and `data_locations` are stated and changed together.
-//
-// Example: {"bucket":"example-results","data_locations":null,"location":"us","location_type":"multi-region"}
-type GCSSettings struct {
-	// Bucket The bucket's name. Fixed when the Bucket is added.
-	Bucket string `json:"bucket"`
-
-	// DataLocations The two regions of a dual-region whose regions the owner chose, in lowercase; null otherwise.
-	DataLocations *[]string `json:"data_locations"`
-
-	// Location The bucket's location in lowercase, such as `us-central1`, `us` or `nam4`; null when not stated.
-	Location *string `json:"location"`
-
-	// LocationType Null exactly when `location` is null.
-	LocationType *GCSLocationType `json:"location_type"`
-}
 
 // Inventory One listing of what a storage holds, kept as files. It covers
 // the whole storage or, for an imported one with `scope_prefix` set,
@@ -3824,7 +3780,7 @@ type Mount struct {
 	// ParentPath The mount point of the nearest mount whose tree holds this one; null at the top.
 	ParentPath *string `json:"parent_path"`
 
-	// Path The absolute mount point, which `addStorage` takes as `settings.path`.
+	// Path The absolute mount point, which `addStorage` takes as `filesystem.path`.
 	Path string `json:"path"`
 
 	// Recommendation `add`: worth adding as a Filesystem. `skip`: listed, not recommended. `hide`: returned only with `all`, such as a system or memory mount.
@@ -3865,28 +3821,10 @@ type MountReport struct {
 //
 // Example: {"profile":"lab-readonly"}
 type NewAWSAccount struct {
-	// Profile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+	// Profile The name of a profile in the AWS shared configuration on the machine that reads a Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
 	//
 	// Example: lab-readonly
 	Profile *AWSProfile `json:"profile,omitempty"`
-}
-
-// NewAzureBlobContainer An Azure container to add. The members mean what they mean in `AzureBlobSettings`; `region`, `account_kind` and `redundancy` are given together or not at all.
-//
-// Example: {"container":"images","storage_account":"mediastore"}
-type NewAzureBlobContainer struct {
-	// AccountKind An Azure storage account's kind, in Azure's own spelling: general-purpose v2, or the legacy Blob Storage account.
-	//
-	// Example: StorageV2
-	AccountKind *AzureAccountKind `json:"account_kind,omitempty"`
-	Container   string            `json:"container"`
-
-	// Redundancy An Azure storage account's redundancy, in Azure's own spelling.
-	//
-	// Example: LRS
-	Redundancy     *AzureRedundancy `json:"redundancy,omitempty"`
-	Region         *string          `json:"region,omitempty"`
-	StorageAccount string           `json:"storage_account"`
 }
 
 // NewFilesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
@@ -3907,51 +3845,6 @@ type NewFilesystem struct {
 
 	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
 	WriteMarker *bool `json:"write_marker,omitempty"`
-}
-
-// NewGCSBucket A GCS bucket to add. The members mean what they mean in `GCSSettings`; `location_type` is given exactly when `location` is.
-//
-// Example: {"bucket":"example-results","location":"us","location_type":"multi-region"}
-type NewGCSBucket struct {
-	Bucket        string    `json:"bucket"`
-	DataLocations *[]string `json:"data_locations,omitempty"`
-	Location      *string   `json:"location,omitempty"`
-
-	// LocationType The kind of a GCS location, in Google's own spelling.
-	//
-	// Example: multi-region
-	LocationType *GCSLocationType `json:"location_type,omitempty"`
-}
-
-// NewS3Bucket An S3 bucket to add. The members mean what they mean in `S3Settings`.
-//
-// Example: {"bucket":"example-archive","region":"eu-west-1"}
-type NewS3Bucket struct {
-	Bucket string `json:"bucket"`
-
-	// EndpointURL Only for an S3-compatible service.
-	//
-	// The full rules are in spec/api/schemas/NewS3Bucket.md#endpoint_url, beside this file.
-	EndpointURL *string `json:"endpoint_url,omitempty"`
-
-	// PathStyle Left out, it is `false`, but for one case: a new Bucket whose
-	// `endpoint_url` has the scheme `http` and a host that is not
-	// loopback is addressed in the URL path, and its `path_style`
-	// is stored and answered as `true`.
-	//
-	// The full rules are in spec/api/schemas/NewS3Bucket.md#path_style, beside this file.
-	PathStyle *bool `json:"path_style,omitempty"`
-
-	// Profile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
-	//
-	// Example: lab-readonly
-	Profile *AWSProfile `json:"profile,omitempty"`
-	Region  string      `json:"region"`
-}
-
-// NewStorageSettings defines model for NewStorageSettings.
-type NewStorageSettings struct {
-	union json.RawMessage
 }
 
 // NullValue Null and nothing else. OpenAPI 3.0 has no null type, and `nullable` beside a reference does not make the referenced schema accept null. So a member that is a reference and may be null is written as `oneOf` the reference and this schema, with `nullable: true` beside it; its `x-go-type` line, for the Go generator alone, names the referenced type, of which the generator then makes a pointer.
@@ -3995,9 +3888,6 @@ type Observation struct {
 //
 // Example: directory
 type ObservedKind string
-
-// OpaqueStorageSettings defines model for OpaqueStorageSettings.
-type OpaqueStorageSettings map[string]any
 
 // Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
@@ -5476,6 +5366,144 @@ type PathWriteResult struct {
 // Example: provider
 type PriceBasis string
 
+// PricingSettings What only the price of a Bucket's objects depends on, as the person who added it stated it, or for a GCS location as Google Cloud answered `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings` names the members a protocol's Buckets take; any other is refused with `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type` together, and `data_locations` only for a `dual-region`. An Azure container has `region`, `account_kind` and `redundancy` together. An S3 Bucket is priced by its `region` option and has none.
+//
+// Example: {"location":"us","location_type":"multi-region"}
+type PricingSettings struct {
+	// AccountKind An Azure storage account's kind, in Azure's own spelling: general-purpose v2, or the legacy Blob Storage account.
+	//
+	// Example: StorageV2
+	AccountKind *AzureAccountKind `json:"account_kind,omitempty"`
+
+	// DataLocations The two regions of a dual-region whose regions the owner chose, in lowercase.
+	DataLocations *[]string `json:"data_locations,omitempty"`
+
+	// Location The GCS bucket's location, in lowercase, such as `us-central1`, `us` or `nam4`.
+	Location *string `json:"location,omitempty"`
+
+	// LocationType The kind of a GCS location, in Google's own spelling.
+	//
+	// Example: multi-region
+	LocationType *GCSLocationType `json:"location_type,omitempty"`
+
+	// Redundancy An Azure storage account's redundancy, in Azure's own spelling.
+	//
+	// Example: LRS
+	Redundancy *AzureRedundancy `json:"redundancy,omitempty"`
+
+	// Region The Azure location the storage account is priced at, in lowercase, such as `eastus`.
+	Region *string `json:"region,omitempty"`
+}
+
+// PricingSettingsPatch The pricing settings of a Bucket to change. A value sets a member and null removes one. The Bucket must have, after the patch, the members `PricingSettings` says belong together. With `all_containers` (`updateStorage`) the result is given to every container of the storage account.
+//
+// Example: {"account_kind":"StorageV2","redundancy":"ZRS","region":"westeurope"}
+type PricingSettingsPatch struct {
+	// AccountKind An `AzureAccountKind`.
+	AccountKind   wire.Field[string]   `json:"account_kind,omitzero"`
+	DataLocations wire.Field[[]string] `json:"data_locations,omitzero"`
+	Location      wire.Field[string]   `json:"location,omitzero"`
+
+	// LocationType A `GCSLocationType`.
+	LocationType wire.Field[string] `json:"location_type,omitzero"`
+
+	// Redundancy An `AzureRedundancy`.
+	Redundancy wire.Field[string] `json:"redundancy,omitzero"`
+	Region     wire.Field[string] `json:"region,omitzero"`
+}
+
+// Protocol One protocol this server reads Buckets by, with everything a client
+// needs to add one: the parts of its address, its options, and what
+// pricing settings it takes. A server of another version can have others.
+//
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"pricing_settings":[],"scheme":"vercel"}
+type Protocol struct {
+	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
+	Address []ProtocolAddressPart `json:"address"`
+
+	// Anonymous Whether a public Bucket can be read without credentials (`Storage.anonymous`).
+	Anonymous bool `json:"anonymous"`
+
+	// CloudAccountProvider The provider whose cloud accounts its Buckets can belong to; null for none.
+	CloudAccountProvider *CloudProvider `json:"cloud_account_provider"`
+
+	// Credentials Where the machine that reads looks for credentials, in words for people.
+	Credentials string `json:"credentials"`
+
+	// Label Its name for people.
+	Label string `json:"label"`
+
+	// Name What `Storage.protocol` says for a Bucket read by it.
+	Name string `json:"name"`
+
+	// Options The options its Buckets take, by name.
+	Options []ProtocolOption `json:"options"`
+
+	// PricingSettings The members of `PricingSettings` its Buckets take.
+	PricingSettings []string `json:"pricing_settings"`
+
+	// Scheme The scheme of its addresses, without `://`.
+	Scheme string `json:"scheme"`
+}
+
+// ProtocolAddressPart One part of a Bucket's address.
+//
+// Example: {"label":"Bucket","name":"bucket"}
+type ProtocolAddressPart struct {
+	// Label Its name for people.
+	Label string `json:"label"`
+	Name  string `json:"name"`
+
+	// Pattern A regular expression its value matches; absent when there is none to give.
+	Pattern *string `json:"pattern,omitempty"`
+}
+
+// ProtocolList Every protocol this server reads Buckets by.
+//
+// Example: {"items":[]}
+type ProtocolList struct {
+	Items []Protocol `json:"items"`
+}
+
+// ProtocolOption One option of a protocol's Buckets (`Storage.options`).
+//
+// Example: {"class":"plain","costs":true,"flag":"s3-requester-pays","help":"Accept the request charges of a requester-pays bucket","identity":false,"label":"Requester pays","name":"requester_pays","required":false,"type":"bool"}
+type ProtocolOption struct {
+	// Class What its value is: `plain`; `endpoint`, the URL the Bucket is read at; or `credential_ref`, the name of a credential on the machine that reads, never the credential. A client treats a class it does not know as it treats `credential_ref`.
+	Class string `json:"class"`
+
+	// Costs Whether setting it can charge the reader's own account.
+	Costs bool `json:"costs"`
+
+	// Flag The flag of `varve storage add` that gives it, without the dashes.
+	Flag string `json:"flag"`
+
+	// Help What it does, in one sentence.
+	Help string `json:"help"`
+
+	// Identity Whether it says which Bucket this is, so that it never changes.
+	Identity bool `json:"identity"`
+
+	// Label Its name for people.
+	Label string `json:"label"`
+	Name  string `json:"name"`
+
+	// Pattern A regular expression a `string` matches; absent when there is none to give.
+	Pattern *string `json:"pattern,omitempty"`
+
+	// Required Whether a Bucket cannot be added without it.
+	Required bool `json:"required"`
+
+	// Type An `enum` is a string among `values`.
+	Type ProtocolOptionType `json:"type"`
+
+	// Values The values of an `enum`; absent for another type.
+	Values *[]string `json:"values,omitempty"`
+}
+
+// ProtocolOptionType An `enum` is a string among `values`.
+type ProtocolOptionType string
+
 // PublicBucketEntries An unsigned live result identified by its requested URI.
 type PublicBucketEntries = URIEntries
 
@@ -5798,37 +5826,6 @@ type ReserveDropOffRequest struct {
 	PlanToken *string `json:"plan_token,omitempty"`
 }
 
-// S3Patch The part of a storage's patch that only an S3 Bucket takes. The bucket's name and its endpoint say which bucket it is and never change; `path_style` is fixed when the Bucket is added. None of the three is a member here.
-//
-// Example: {"profile":"lab-readonly"}
-type S3Patch struct {
-	// Profile An `AWSProfile`. Null removes it. Changing it is right only when the new profile reaches the same bucket, which Varve cannot check.
-	Profile wire.Field[string] `json:"profile,omitzero"`
-
-	// Region Corrects the region. For a Bucket with no `endpoint_url`, a region in another AWS partition is refused with `INVALID_REQUEST`: that would be another bucket. A Bucket at an endpoint takes any region.
-	Region wire.Field[string] `json:"region,omitempty,omitzero"`
-}
-
-// S3Settings An S3 bucket, or a bucket of a service that speaks the S3 protocol. Varve holds no credential for it.
-//
-// Example: {"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"}
-type S3Settings struct {
-	// Bucket The bucket's name at the provider. Fixed when the Bucket is added.
-	Bucket string `json:"bucket"`
-
-	// EndpointURL The endpoint of an S3-compatible service, in the form `addStorage` stores it in; null for AWS itself. It is part of which bucket this is, and never changes.
-	EndpointURL *string `json:"endpoint_url"`
-
-	// PathStyle Whether the bucket is addressed in the URL path, as some S3-compatible services need. A setting, not part of which bucket this is; it is fixed when the Bucket is added, and no patch changes it. It is the value in effect, whether the request gave it or left it out: `true` for a Bucket added without it at an `http` endpoint whose host is not loopback (`NewS3Bucket.path_style`).
-	PathStyle bool `json:"path_style"`
-
-	// Profile The AWS profile that reads this Bucket, in place of its cloud account's; null for none.
-	Profile *AWSProfile `json:"profile"`
-
-	// Region The region requests are signed for, such as `eu-west-1`. For a bucket with no `endpoint_url` it also gives the AWS partition the name is unique in (`addStorage`), so it can be corrected only within that partition. For a bucket at an endpoint it is a setting like any other.
-	Region string `json:"region"`
-}
-
 // Server The server that answers: what it can do (`features`), whether it is read-only (`read_only`) and, as `varve version` prints it, which build it is.
 type Server struct {
 	// APIVersion The version of this contract the server answers, `info.version`.
@@ -5920,7 +5917,7 @@ type Space struct {
 //
 // The full rules are in spec/api/schemas/Storage.md, beside this file.
 //
-// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 type Storage struct {
 	// Anonymous True for a public Bucket, which Varve reads without
 	// credentials; false for a Bucket added without it, and
@@ -5940,6 +5937,9 @@ type Storage struct {
 
 	// Description Free text about the storage; null when there is none.
 	Description *string `json:"description"`
+
+	// Filesystem Where a Filesystem is; null for a Bucket.
+	Filesystem *FilesystemSettings `json:"filesystem"`
 
 	// ID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 	//
@@ -5997,11 +5997,17 @@ type Storage struct {
 	// The full rules are in spec/api/schemas/Storage.md#live_listing, beside this file.
 	LiveListing bool `json:"live_listing"`
 
-	// Pricing The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from the Bucket's settings. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line.
+	// Options The options a Bucket was given, and those Varve filled in when it was added; `{}` when there are none, and null for a Filesystem. A read-only server leaves out each of class `credential_ref`.
+	Options BucketOptions `json:"options"`
+
+	// Pricing The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from `options` or `pricing_settings`. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line.
 	Pricing *StoragePricing `json:"pricing"`
 
-	// Protocol A Bucket's protocol; null for a Filesystem. It is an open string: any string is taken, and `StorageProtocol` lists the values this server knows. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with that protocol exactly as it is stored.
-	Protocol *StorageProtocol `json:"protocol"`
+	// PricingSettings What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem.
+	PricingSettings *PricingSettings `json:"pricing_settings"`
+
+	// Protocol The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored.
+	Protocol *string `json:"protocol"`
 
 	// Reader Who reads a Bucket: who makes its live reads, its listings and
 	// the first measurement of a path registered in it. Null for a
@@ -6009,8 +6015,7 @@ type Storage struct {
 	// (`FilesystemSettings.machine_id`).
 	//
 	// The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
-	Reader   *BucketReader   `json:"reader"`
-	Settings StorageSettings `json:"settings"`
+	Reader *BucketReader `json:"reader"`
 
 	// Slug The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`).
 	Slug *Slug `json:"slug"`
@@ -6021,7 +6026,7 @@ type Storage struct {
 	// UpdatedAt When its slug, settings, description or tags last changed. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. It is made from the settings below and identifies nothing: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
+	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
 	URI string `json:"uri"`
 }
 
@@ -6054,14 +6059,14 @@ type StoragePage struct {
 // StoragePatch A JSON Merge Patch (RFC 7386) of a storage. An absent member is
 // unchanged, null removes, a value sets; in `tags` the same holds
 // for each key. `slug`, `live_listing`, `inventory_retention`,
-// `anonymous` and `settings` cannot be removed, so null is refused
-// for them.
+// `anonymous`, `reader`, `filesystem` and `options` cannot be
+// removed, so null is refused for them.
 //
 // The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
 //
 // Example: {"slug":"scratch","tags":{"owner":null,"site":"lab-3"}}
 type StoragePatch struct {
-	// Anonymous Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with S3 `settings.profile: null`, is taken for a Bucket that has them.
+	// Anonymous Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with `options.profile: null`, is taken for a Bucket that has them.
 	Anonymous wire.Field[bool] `json:"anonymous,omitempty,omitzero"`
 
 	// CloudAccountID A Bucket's cloud account, by its ID, checked as `Storage.cloud_account_id` says. Null unlinks it, and changes nothing on a Bucket that has none. The member is refused for a Filesystem, null included.
@@ -6069,6 +6074,11 @@ type StoragePatch struct {
 
 	// Description Null removes the description. An empty string is refused.
 	Description wire.Field[string] `json:"description,omitzero"`
+
+	// Filesystem The part of a storage's patch that only a Filesystem takes.
+	//
+	// Example: {"path":"/mnt/work2"}
+	Filesystem *FilesystemPatch `json:"filesystem,omitempty"`
 
 	// InventoryID Puts an inventory of the storage in use, by its ID; null
 	// takes the one in use out of use. A storage has at most one
@@ -6079,21 +6089,18 @@ type StoragePatch struct {
 
 	// InventoryRetention Sets `Storage.inventory_retention`, and deletes nothing when it is set.
 	InventoryRetention wire.Field[InventoryRetention] `json:"inventory_retention,omitempty,omitzero"`
+	LiveListing        wire.Field[bool]               `json:"live_listing,omitempty,omitzero"`
 
-	// Kind The two kinds of storage. A `filesystem` is one mounted filesystem of a machine; a `bucket` is an S3 or GCS bucket or an Azure Blob container.
+	// Options The options of a Bucket to change, by name. A value sets one, null removes one so that its default applies, and the others are left alone. Null is refused for an option its protocol requires, and so is any change that would make the Bucket another one: its `endpoint_url`, or a region in another AWS partition.
 	//
-	// Example: filesystem
-	Kind        *StorageKind     `json:"kind,omitempty"`
-	LiveListing wire.Field[bool] `json:"live_listing,omitempty,omitzero"`
+	// Example: {"profile":"lab-readonly","requester_pays":null}
+	Options *BucketOptionsPatch `json:"options,omitempty"`
 
-	// Protocol The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
-	//
-	// Example: s3
-	Protocol *StorageProtocol `json:"protocol,omitempty"`
+	// PricingSettings The pricing settings to change; null removes them all.
+	PricingSettings wire.Field[PricingSettingsPatch] `json:"pricing_settings,omitzero"`
 
 	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
-	Reader   wire.Field[BucketReader] `json:"reader,omitempty,omitzero"`
-	Settings *StorageSettingsPatch    `json:"settings,omitempty"`
+	Reader wire.Field[BucketReader] `json:"reader,omitempty,omitzero"`
 
 	// Slug A new slug, in the form of `Slug`.
 	Slug wire.Field[string] `json:"slug,omitempty,omitzero"`
@@ -6146,14 +6153,9 @@ type StoragePricing struct {
 // StoragePricingCurrency The currency of every amount; always `USD` in this release, as the name `monthly_usd` says.
 type StoragePricingCurrency string
 
-// StorageProtocol The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
-//
-// Example: s3
-type StorageProtocol string
-
 // StorageRemoval What removing a storage took out of the record, and what it left where it was.
 //
-// Example: {"in_place_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
+// Example: {"in_place_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
 type StorageRemoval struct {
 	// InPlaceInventoryLocations Where the files are of the inventories among them that were kept in place (`Inventory.files_kept`). Varve has not touched them; empty when there are none.
 	InPlaceInventoryLocations []string `json:"in_place_inventory_locations"`
@@ -6169,16 +6171,6 @@ type StorageRemoval struct {
 
 	// Storage The storage as it was just before it was removed, read in the transaction that removed it and before anything went: so its `inventory_id` and its `inventory_use` are those of the inventory it had in use then, although that inventory's row went with it. `DELETE /api/v1/storage/work?force=true` for a Filesystem that had an inventory in use answers both under `storage`.
 	Storage Storage `json:"storage"`
-}
-
-// StorageSettings defines model for StorageSettings.
-type StorageSettings struct {
-	union json.RawMessage
-}
-
-// StorageSettingsPatch defines model for StorageSettingsPatch.
-type StorageSettingsPatch struct {
-	union json.RawMessage
 }
 
 // SubtreeFacts Everything at or under one address, summed by the rule of a `Measure` (*A sum of what is known*).
@@ -6303,7 +6295,7 @@ type UncheckedFilesystem struct {
 	// Example: local
 	Kind MountKind `json:"kind"`
 
-	// Path Its recorded place, which is `settings.path`.
+	// Path Its recorded place, which is `filesystem.path`.
 	Path string `json:"path"`
 
 	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -6340,7 +6332,7 @@ type UnreachableFilesystem struct {
 	// MarkerID The ID the marker found there names, when `reason` is `marker_mismatch`; otherwise null.
 	MarkerID *string `json:"marker_id"`
 
-	// Path Its recorded place, which is `settings.path`.
+	// Path Its recorded place, which is `filesystem.path`.
 	Path string `json:"path"`
 
 	// Reason Why a Filesystem's disk is not at its recorded place. `not_a_mount`: nothing is mounted there. `marker_missing`: the top of the mount holds no marker. `marker_mismatch`: it holds the marker of another Filesystem. `marker_unreadable`: the marker is there and cannot be read.
@@ -6866,7 +6858,7 @@ type WriteMarkerRequest struct {
 
 // WriteMarkerResult A Filesystem and what was done with its marker.
 //
-// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
+// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
 type WriteMarkerResult struct {
 	// Marker What a call did with a Filesystem's marker file.
 	//
@@ -6878,7 +6870,7 @@ type WriteMarkerResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -7033,8 +7025,8 @@ type PathQueryStrictlyUnderParam = bool
 // Example: size
 type PathSortParam = PathListSort
 
-// PublicBucketRegionParam defines model for PublicBucketRegionParam.
-type PublicBucketRegionParam = string
+// PublicBucketOptionParam defines model for PublicBucketOptionParam.
+type PublicBucketOptionParam = []string
 
 // PublicBucketURIParam defines model for PublicBucketURIParam.
 type PublicBucketURIParam = string
@@ -7264,11 +7256,11 @@ type QueryPathsGetParamsGroupFigures string
 
 // ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
 type ListPublicBucketEntriesParams struct {
-	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
@@ -7286,11 +7278,11 @@ type ListPublicBucketEntriesParams struct {
 
 // GetPublicBucketPathPatternsParams defines parameters for GetPublicBucketPathPatterns.
 type GetPublicBucketPathPatternsParams struct {
-	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
@@ -7298,11 +7290,11 @@ type GetPublicBucketPathPatternsParams struct {
 
 // GetPublicBucketUsageParams defines parameters for GetPublicBucketUsage.
 type GetPublicBucketUsageParams struct {
-	// URI Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
+	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
@@ -7659,120 +7651,6 @@ type RegisterPathJSONRequestBody = CreatePathRequest
 // ApplyPathBatchJSONRequestBody defines body for ApplyPathBatch for application/json ContentType.
 type ApplyPathBatchJSONRequestBody = PathBatchRequest
 
-// AsNewFilesystem returns the union data inside the NewStorageSettings as a NewFilesystem
-func (t NewStorageSettings) AsNewFilesystem() (NewFilesystem, error) {
-	var body NewFilesystem
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromNewFilesystem overwrites any union data inside the NewStorageSettings as the provided NewFilesystem
-func (t *NewStorageSettings) FromNewFilesystem(v NewFilesystem) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeNewFilesystem performs a merge with any union data inside the NewStorageSettings, using the provided NewFilesystem
-func (t *NewStorageSettings) MergeNewFilesystem(v NewFilesystem) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsNewS3Bucket returns the union data inside the NewStorageSettings as a NewS3Bucket
-func (t NewStorageSettings) AsNewS3Bucket() (NewS3Bucket, error) {
-	var body NewS3Bucket
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromNewS3Bucket overwrites any union data inside the NewStorageSettings as the provided NewS3Bucket
-func (t *NewStorageSettings) FromNewS3Bucket(v NewS3Bucket) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeNewS3Bucket performs a merge with any union data inside the NewStorageSettings, using the provided NewS3Bucket
-func (t *NewStorageSettings) MergeNewS3Bucket(v NewS3Bucket) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsNewGCSBucket returns the union data inside the NewStorageSettings as a NewGCSBucket
-func (t NewStorageSettings) AsNewGCSBucket() (NewGCSBucket, error) {
-	var body NewGCSBucket
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromNewGCSBucket overwrites any union data inside the NewStorageSettings as the provided NewGCSBucket
-func (t *NewStorageSettings) FromNewGCSBucket(v NewGCSBucket) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeNewGCSBucket performs a merge with any union data inside the NewStorageSettings, using the provided NewGCSBucket
-func (t *NewStorageSettings) MergeNewGCSBucket(v NewGCSBucket) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsNewAzureBlobContainer returns the union data inside the NewStorageSettings as a NewAzureBlobContainer
-func (t NewStorageSettings) AsNewAzureBlobContainer() (NewAzureBlobContainer, error) {
-	var body NewAzureBlobContainer
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromNewAzureBlobContainer overwrites any union data inside the NewStorageSettings as the provided NewAzureBlobContainer
-func (t *NewStorageSettings) FromNewAzureBlobContainer(v NewAzureBlobContainer) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeNewAzureBlobContainer performs a merge with any union data inside the NewStorageSettings, using the provided NewAzureBlobContainer
-func (t *NewStorageSettings) MergeNewAzureBlobContainer(v NewAzureBlobContainer) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t NewStorageSettings) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *NewStorageSettings) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsStoragePath returns the union data inside the RecordLocation as a StoragePath
 func (t RecordLocation) AsStoragePath() (StoragePath, error) {
 	var body StoragePath
@@ -7945,260 +7823,6 @@ func (t RecordScope) MarshalJSON() ([]byte, error) {
 }
 
 func (t *RecordScope) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsFilesystemSettings returns the union data inside the StorageSettings as a FilesystemSettings
-func (t StorageSettings) AsFilesystemSettings() (FilesystemSettings, error) {
-	var body FilesystemSettings
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromFilesystemSettings overwrites any union data inside the StorageSettings as the provided FilesystemSettings
-func (t *StorageSettings) FromFilesystemSettings(v FilesystemSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeFilesystemSettings performs a merge with any union data inside the StorageSettings, using the provided FilesystemSettings
-func (t *StorageSettings) MergeFilesystemSettings(v FilesystemSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsS3Settings returns the union data inside the StorageSettings as a S3Settings
-func (t StorageSettings) AsS3Settings() (S3Settings, error) {
-	var body S3Settings
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromS3Settings overwrites any union data inside the StorageSettings as the provided S3Settings
-func (t *StorageSettings) FromS3Settings(v S3Settings) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeS3Settings performs a merge with any union data inside the StorageSettings, using the provided S3Settings
-func (t *StorageSettings) MergeS3Settings(v S3Settings) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsGCSSettings returns the union data inside the StorageSettings as a GCSSettings
-func (t StorageSettings) AsGCSSettings() (GCSSettings, error) {
-	var body GCSSettings
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGCSSettings overwrites any union data inside the StorageSettings as the provided GCSSettings
-func (t *StorageSettings) FromGCSSettings(v GCSSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGCSSettings performs a merge with any union data inside the StorageSettings, using the provided GCSSettings
-func (t *StorageSettings) MergeGCSSettings(v GCSSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsAzureBlobSettings returns the union data inside the StorageSettings as a AzureBlobSettings
-func (t StorageSettings) AsAzureBlobSettings() (AzureBlobSettings, error) {
-	var body AzureBlobSettings
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromAzureBlobSettings overwrites any union data inside the StorageSettings as the provided AzureBlobSettings
-func (t *StorageSettings) FromAzureBlobSettings(v AzureBlobSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeAzureBlobSettings performs a merge with any union data inside the StorageSettings, using the provided AzureBlobSettings
-func (t *StorageSettings) MergeAzureBlobSettings(v AzureBlobSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsOpaqueStorageSettings returns the union data inside the StorageSettings as a OpaqueStorageSettings
-func (t StorageSettings) AsOpaqueStorageSettings() (OpaqueStorageSettings, error) {
-	var body OpaqueStorageSettings
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromOpaqueStorageSettings overwrites any union data inside the StorageSettings as the provided OpaqueStorageSettings
-func (t *StorageSettings) FromOpaqueStorageSettings(v OpaqueStorageSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeOpaqueStorageSettings performs a merge with any union data inside the StorageSettings, using the provided OpaqueStorageSettings
-func (t *StorageSettings) MergeOpaqueStorageSettings(v OpaqueStorageSettings) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t StorageSettings) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *StorageSettings) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsFilesystemPatch returns the union data inside the StorageSettingsPatch as a FilesystemPatch
-func (t StorageSettingsPatch) AsFilesystemPatch() (FilesystemPatch, error) {
-	var body FilesystemPatch
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromFilesystemPatch overwrites any union data inside the StorageSettingsPatch as the provided FilesystemPatch
-func (t *StorageSettingsPatch) FromFilesystemPatch(v FilesystemPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeFilesystemPatch performs a merge with any union data inside the StorageSettingsPatch, using the provided FilesystemPatch
-func (t *StorageSettingsPatch) MergeFilesystemPatch(v FilesystemPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsS3Patch returns the union data inside the StorageSettingsPatch as a S3Patch
-func (t StorageSettingsPatch) AsS3Patch() (S3Patch, error) {
-	var body S3Patch
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromS3Patch overwrites any union data inside the StorageSettingsPatch as the provided S3Patch
-func (t *StorageSettingsPatch) FromS3Patch(v S3Patch) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeS3Patch performs a merge with any union data inside the StorageSettingsPatch, using the provided S3Patch
-func (t *StorageSettingsPatch) MergeS3Patch(v S3Patch) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsGCSPatch returns the union data inside the StorageSettingsPatch as a GCSPatch
-func (t StorageSettingsPatch) AsGCSPatch() (GCSPatch, error) {
-	var body GCSPatch
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGCSPatch overwrites any union data inside the StorageSettingsPatch as the provided GCSPatch
-func (t *StorageSettingsPatch) FromGCSPatch(v GCSPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGCSPatch performs a merge with any union data inside the StorageSettingsPatch, using the provided GCSPatch
-func (t *StorageSettingsPatch) MergeGCSPatch(v GCSPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsAzureBlobPatch returns the union data inside the StorageSettingsPatch as a AzureBlobPatch
-func (t StorageSettingsPatch) AsAzureBlobPatch() (AzureBlobPatch, error) {
-	var body AzureBlobPatch
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromAzureBlobPatch overwrites any union data inside the StorageSettingsPatch as the provided AzureBlobPatch
-func (t *StorageSettingsPatch) FromAzureBlobPatch(v AzureBlobPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeAzureBlobPatch performs a merge with any union data inside the StorageSettingsPatch, using the provided AzureBlobPatch
-func (t *StorageSettingsPatch) MergeAzureBlobPatch(v AzureBlobPatch) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t StorageSettingsPatch) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *StorageSettingsPatch) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -8534,6 +8158,13 @@ type ClientInterface interface {
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListProtocols List the protocols Buckets can be read by
+	//
+	// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+	//
+	// Corresponds with GET /protocols (the `ListProtocols` operationId).
+	ListProtocols(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	//
 	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
@@ -8591,16 +8222,16 @@ type ClientInterface interface {
 
 	// AddStorageWithBody Add a Filesystem or Bucket to the record
 	//
-	// Choose `settings` for the storage kind and, for a Bucket, its
-	// protocol. For a Filesystem, Varve checks the mount and marker. It can
+	// Give `filesystem` for a disk or `uri` for a Bucket. For a
+	// Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
 	// observation unless you set `refresh` to false. For a Filesystem of
-	// another machine (`settings.machine_id`), Varve reads nothing and
+	// another machine (`filesystem.machine_id`), Varve reads nothing and
 	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
-	// supplied settings against the record.
+	// supplied members against the record.
 	//
 	// The full rules are in spec/api/addStorage.md, beside this file.
 	//
@@ -8611,16 +8242,16 @@ type ClientInterface interface {
 
 	// AddStorage Add a Filesystem or Bucket to the record
 	//
-	// Choose `settings` for the storage kind and, for a Bucket, its
-	// protocol. For a Filesystem, Varve checks the mount and marker. It can
+	// Give `filesystem` for a disk or `uri` for a Bucket. For a
+	// Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
 	// observation unless you set `refresh` to false. For a Filesystem of
-	// another machine (`settings.machine_id`), Varve reads nothing and
+	// another machine (`filesystem.machine_id`), Varve reads nothing and
 	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
-	// supplied settings against the record.
+	// supplied members against the record.
 	//
 	// The full rules are in spec/api/addStorage.md, beside this file.
 	//
@@ -9736,6 +9367,23 @@ func (c *Client) QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody,
 	return c.Client.Do(req)
 }
 
+// ListProtocols List the protocols Buckets can be read by
+//
+// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+//
+// Corresponds with GET /protocols (the `ListProtocols` operationId).
+func (c *Client) ListProtocols(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListProtocolsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListPublicBucketEntries Read live entries by public Bucket URI
 //
 // Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
@@ -9863,16 +9511,16 @@ func (c *Client) ListStorage(ctx context.Context, params *ListStorageParams, req
 
 // AddStorageWithBody Add a Filesystem or Bucket to the record
 //
-// Choose `settings` for the storage kind and, for a Bucket, its
-// protocol. For a Filesystem, Varve checks the mount and marker. It can
+// Give `filesystem` for a disk or `uri` for a Bucket. For a
+// Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
 // observation unless you set `refresh` to false. For a Filesystem of
-// another machine (`settings.machine_id`), Varve reads nothing and
+// another machine (`filesystem.machine_id`), Varve reads nothing and
 // records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
-// supplied settings against the record.
+// supplied members against the record.
 //
 // The full rules are in spec/api/addStorage.md, beside this file.
 //
@@ -9893,16 +9541,16 @@ func (c *Client) AddStorageWithBody(ctx context.Context, contentType string, bod
 
 // AddStorage Add a Filesystem or Bucket to the record
 //
-// Choose `settings` for the storage kind and, for a Bucket, its
-// protocol. For a Filesystem, Varve checks the mount and marker. It can
+// Give `filesystem` for a disk or `uri` for a Bucket. For a
+// Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
 // observation unless you set `refresh` to false. For a Filesystem of
-// another machine (`settings.machine_id`), Varve reads nothing and
+// another machine (`filesystem.machine_id`), Varve reads nothing and
 // records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
-// supplied settings against the record.
+// supplied members against the record.
 //
 // The full rules are in spec/api/addStorage.md, beside this file.
 //
@@ -12110,6 +11758,33 @@ func NewQueryPathsRequestWithBody(server string, contentType string, body io.Rea
 	return req, nil
 }
 
+// NewListProtocolsRequest constructs an http.Request for the ListProtocols method
+func NewListProtocolsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/protocols"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListPublicBucketEntriesRequest constructs an http.Request for the ListPublicBucketEntries method
 func NewListPublicBucketEntriesRequest(server string, params *ListPublicBucketEntriesParams) (*http.Request, error) {
 	var err error
@@ -12146,9 +11821,9 @@ func NewListPublicBucketEntriesRequest(server string, params *ListPublicBucketEn
 			}
 		}
 
-		if params.S3Region != nil {
+		if params.Option != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "option", *params.Option, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12268,9 +11943,9 @@ func NewGetPublicBucketPathPatternsRequest(server string, params *GetPublicBucke
 			}
 		}
 
-		if params.S3Region != nil {
+		if params.Option != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "option", *params.Option, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -12342,9 +12017,9 @@ func NewGetPublicBucketUsageRequest(server string, params *GetPublicBucketUsageP
 			}
 		}
 
-		if params.S3Region != nil {
+		if params.Option != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "s3_region", *params.S3Region, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "option", *params.Option, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -14882,6 +14557,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /paths/query (the `QueryPaths` operationId).
 	QueryPathsWithResponse(ctx context.Context, body QueryPathsJSONRequestBody, reqEditors ...RequestEditorFn) (*QueryPathsResponse, error)
 
+	// ListProtocolsWithResponse List the protocols Buckets can be read by
+	//
+	// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /protocols (the `ListProtocols` operationId).
+	ListProtocolsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProtocolsResponse, error)
+
 	// ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
 	//
 	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
@@ -14949,16 +14633,16 @@ type ClientWithResponsesInterface interface {
 
 	// AddStorageWithBodyWithResponse Add a Filesystem or Bucket to the record
 	//
-	// Choose `settings` for the storage kind and, for a Bucket, its
-	// protocol. For a Filesystem, Varve checks the mount and marker. It can
+	// Give `filesystem` for a disk or `uri` for a Bucket. For a
+	// Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
 	// observation unless you set `refresh` to false. For a Filesystem of
-	// another machine (`settings.machine_id`), Varve reads nothing and
+	// another machine (`filesystem.machine_id`), Varve reads nothing and
 	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
-	// supplied settings against the record.
+	// supplied members against the record.
 	//
 	// The full rules are in spec/api/addStorage.md, beside this file.
 	//
@@ -14969,16 +14653,16 @@ type ClientWithResponsesInterface interface {
 
 	// AddStorageWithResponse Add a Filesystem or Bucket to the record
 	//
-	// Choose `settings` for the storage kind and, for a Bucket, its
-	// protocol. For a Filesystem, Varve checks the mount and marker. It can
+	// Give `filesystem` for a disk or `uri` for a Bucket. For a
+	// Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
 	// observation unless you set `refresh` to false. For a Filesystem of
-	// another machine (`settings.machine_id`), Varve reads nothing and
+	// another machine (`filesystem.machine_id`), Varve reads nothing and
 	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
-	// supplied settings against the record.
+	// supplied members against the record.
 	//
 	// The full rules are in spec/api/addStorage.md, beside this file.
 	//
@@ -16577,6 +16261,54 @@ func (r QueryPathsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r QueryPathsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListProtocolsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProtocolList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListProtocolsResponse) GetJSON200() *ProtocolList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListProtocolsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListProtocolsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListProtocolsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListProtocolsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListProtocolsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18543,6 +18275,21 @@ func (c *ClientWithResponses) QueryPathsWithResponse(ctx context.Context, body Q
 	return ParseQueryPathsResponse(rsp)
 }
 
+// ListProtocolsWithResponse List the protocols Buckets can be read by
+//
+// Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /protocols (the `ListProtocols` operationId).
+func (c *ClientWithResponses) ListProtocolsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListProtocolsResponse, error) {
+	rsp, err := c.ListProtocols(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListProtocolsResponse(rsp)
+}
+
 // ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
 //
 // Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
@@ -18652,16 +18399,16 @@ func (c *ClientWithResponses) ListStorageWithResponse(ctx context.Context, param
 
 // AddStorageWithBodyWithResponse Add a Filesystem or Bucket to the record
 //
-// Choose `settings` for the storage kind and, for a Bucket, its
-// protocol. For a Filesystem, Varve checks the mount and marker. It can
+// Give `filesystem` for a disk or `uri` for a Bucket. For a
+// Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
 // observation unless you set `refresh` to false. For a Filesystem of
-// another machine (`settings.machine_id`), Varve reads nothing and
+// another machine (`filesystem.machine_id`), Varve reads nothing and
 // records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
-// supplied settings against the record.
+// supplied members against the record.
 //
 // The full rules are in spec/api/addStorage.md, beside this file.
 //
@@ -18678,16 +18425,16 @@ func (c *ClientWithResponses) AddStorageWithBodyWithResponse(ctx context.Context
 
 // AddStorageWithResponse Add a Filesystem or Bucket to the record
 //
-// Choose `settings` for the storage kind and, for a Bucket, its
-// protocol. For a Filesystem, Varve checks the mount and marker. It can
+// Give `filesystem` for a disk or `uri` for a Bucket. For a
+// Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
 // observation unless you set `refresh` to false. For a Filesystem of
-// another machine (`settings.machine_id`), Varve reads nothing and
+// another machine (`filesystem.machine_id`), Varve reads nothing and
 // records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
-// supplied settings against the record.
+// supplied members against the record.
 //
 // The full rules are in spec/api/addStorage.md, beside this file.
 //
@@ -20213,6 +19960,39 @@ func ParseQueryPathsResponse(rsp *http.Response) (*QueryPathsResponse, error) {
 	return response, nil
 }
 
+// ParseListProtocolsResponse parses an HTTP response from a ListProtocolsWithResponse call
+func ParseListProtocolsResponse(rsp *http.Response) (*ListProtocolsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListProtocolsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProtocolList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListPublicBucketEntriesResponse parses an HTTP response from a ListPublicBucketEntriesWithResponse call
 func ParseListPublicBucketEntriesResponse(rsp *http.Response) (*ListPublicBucketEntriesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -21333,6 +21113,9 @@ type ServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(w http.ResponseWriter, r *http.Request)
+	// ListProtocols List the protocols Buckets can be read by
+	// (GET /protocols)
+	ListProtocols(w http.ResponseWriter, r *http.Request)
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	// (GET /public-bucket/entries)
 	ListPublicBucketEntries(w http.ResponseWriter, r *http.Request, params ListPublicBucketEntriesParams)
@@ -22384,6 +22167,20 @@ func (siw *ServerInterfaceWrapper) QueryPaths(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListProtocols operation middleware
+func (siw *ServerInterfaceWrapper) ListProtocols(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProtocols(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPublicBucketEntries operation middleware
 func (siw *ServerInterfaceWrapper) ListPublicBucketEntries(w http.ResponseWriter, r *http.Request) {
 
@@ -22406,15 +22203,15 @@ func (siw *ServerInterfaceWrapper) ListPublicBucketEntries(w http.ResponseWriter
 		return
 	}
 
-	// ------------- Optional query parameter "s3_region" -------------
+	// ------------- Optional query parameter "option" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "option", r.URL.Query(), &params.Option, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "option"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "option", Err: err})
 		}
 		return
 	}
@@ -22517,15 +22314,15 @@ func (siw *ServerInterfaceWrapper) GetPublicBucketPathPatterns(w http.ResponseWr
 		return
 	}
 
-	// ------------- Optional query parameter "s3_region" -------------
+	// ------------- Optional query parameter "option" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "option", r.URL.Query(), &params.Option, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "option"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "option", Err: err})
 		}
 		return
 	}
@@ -22576,15 +22373,15 @@ func (siw *ServerInterfaceWrapper) GetPublicBucketUsage(w http.ResponseWriter, r
 		return
 	}
 
-	// ------------- Optional query parameter "s3_region" -------------
+	// ------------- Optional query parameter "option" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "s3_region", r.URL.Query(), &params.S3Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "option", r.URL.Query(), &params.Option, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "s3_region"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "option"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "s3_region", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "option", Err: err})
 		}
 		return
 	}
@@ -24398,6 +24195,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/usage", wrapper.GetMachineUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/paths", wrapper.QueryPathsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/paths/query", wrapper.QueryPaths)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/protocols", wrapper.ListProtocols)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/entries", wrapper.ListPublicBucketEntries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/path-patterns", wrapper.GetPublicBucketPathPatterns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/usage", wrapper.GetPublicBucketUsage)
@@ -25236,6 +25034,44 @@ type QueryPathsdefaultJSONResponse struct {
 }
 
 func (response QueryPathsdefaultJSONResponse) VisitQueryPathsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProtocolsRequestObject struct {
+}
+
+type ListProtocolsResponseObject interface {
+	VisitListProtocolsResponse(w http.ResponseWriter) error
+}
+
+type ListProtocols200JSONResponse ProtocolList
+
+func (response ListProtocols200JSONResponse) VisitListProtocolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProtocolsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListProtocolsdefaultJSONResponse) VisitListProtocolsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -26616,6 +26452,9 @@ type StrictServerInterface interface {
 	// QueryPaths Search and group registered paths
 	// (POST /paths/query)
 	QueryPaths(ctx context.Context, request QueryPathsRequestObject) (QueryPathsResponseObject, error)
+	// ListProtocols List the protocols Buckets can be read by
+	// (GET /protocols)
+	ListProtocols(ctx context.Context, request ListProtocolsRequestObject) (ListProtocolsResponseObject, error)
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	// (GET /public-bucket/entries)
 	ListPublicBucketEntries(ctx context.Context, request ListPublicBucketEntriesRequestObject) (ListPublicBucketEntriesResponseObject, error)
@@ -27297,6 +27136,30 @@ func (sh *strictHandler) QueryPaths(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(QueryPathsResponseObject); ok {
 		if err := validResponse.VisitQueryPathsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProtocols operation middleware
+func (sh *strictHandler) ListProtocols(w http.ResponseWriter, r *http.Request) {
+	var request ListProtocolsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProtocols(ctx, request.(ListProtocolsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProtocols")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProtocolsResponseObject); ok {
+		if err := validResponse.VisitListProtocolsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

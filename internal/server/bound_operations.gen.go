@@ -94,6 +94,10 @@ func (boundOperations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 	return boundOps(ctx).QueryPaths(ctx, request)
 }
 
+func (boundOperations) ListProtocols(ctx context.Context, request apiv1.ListProtocolsRequestObject) (apiv1.ListProtocolsResponseObject, error) {
+	return boundOps(ctx).ListProtocols(ctx, request)
+}
+
 func (boundOperations) ListPublicBucketEntries(ctx context.Context, request apiv1.ListPublicBucketEntriesRequestObject) (apiv1.ListPublicBucketEntriesResponseObject, error) {
 	return boundOps(ctx).ListPublicBucketEntries(ctx, request)
 }

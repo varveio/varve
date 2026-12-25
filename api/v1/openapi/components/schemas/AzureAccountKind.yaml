@@ -1,0 +1,6 @@
+type: string
+description: >-
+  An Azure storage account's kind, in Azure's own spelling:
+  general-purpose v2, or the legacy Blob Storage account.
+enum: [StorageV2, BlobStorage]
+example: StorageV2

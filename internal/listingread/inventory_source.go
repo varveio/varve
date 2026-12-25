@@ -103,7 +103,7 @@ func bindingInventorySource(binding storage.RefreshBinding) (inventorySource, er
 	if !ok {
 		return inventorySource{}, errors.New("inventory source: invalid binding")
 	}
-	return bucketInventorySource(bucket.Provider, bucket.StorageAccount, bucket.Name), nil
+	return bucketInventorySource(bucket.Provider, bucket.Namespace, bucket.Name), nil
 }
 
 // checkSchema refuses, before admission reads any part, a dataset whose

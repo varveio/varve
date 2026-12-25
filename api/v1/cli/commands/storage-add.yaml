@@ -10,8 +10,9 @@
       Varve records its whole Filesystem. Below the mount point, it also
       registers the folder and normally takes a first measurement.
 
-      Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
-      Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+      Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
+      vercel://STORE for a Bucket. With --anonymous, omit --s3-profile
+      and --cloud-account.
       Only --lookup-location contacts the provider. With --anonymous the
       lookup sends no credentials.
 
@@ -43,7 +44,7 @@
     arguments:
       - name: PATH|URI
         help: A folder on this machine, or the URI of a bucket or container
-        sends: 'A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
+        sends: '`uri` for a Bucket, as typed; `filesystem.path`, absolute, for a path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
     flags:
       - {use_flag: slug}
       - {use_flag: description}
@@ -60,16 +61,16 @@
         help: Set retention for inventories Varve makes (latest, two by default, or all)
       - name: mount-only
         for: PATH
-        sends: 'settings.mount_only: true; nothing with --machine for another machine, or through an endpoint for the machine `VARVE_MACHINE` names, where the command checks the mount top itself'
+        sends: 'filesystem.mount_only: true; nothing with --machine for another machine, or through an endpoint for the machine `VARVE_MACHINE` names, where the command checks the mount top itself'
         help: Require the folder to be a mount point
       - name: write-marker
         for: PATH
-        sends: 'settings.write_marker: true; nothing with --machine for another machine, where the command writes the marker itself'
+        sends: 'filesystem.write_marker: true; nothing with --machine for another machine, where the command writes the marker itself'
         help: Also write .varveio-fs at the top of the mount
       - name: machine
         value: MACHINE
         for: PATH
-        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`); without the flag, of the machine `VARVE_MACHINE` names, when it is set. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine). Through an endpoint, the machine `VARVE_MACHINE` names is [added by the top of the folder''s mount](spec/cli/commands/storage-add.md#a-disk-of-the-machine-varve_machine-names).'
+        sends: 'filesystem.machine_id, the ID of the machine named (read with `getMachine`); without the flag, of the machine `VARVE_MACHINE` names, when it is set. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine). Through an endpoint, the machine `VARVE_MACHINE` names is [added by the top of the folder''s mount](spec/cli/commands/storage-add.md#a-disk-of-the-machine-varve_machine-names).'
         help: "The machine this command runs on, where PATH is, when it is not the server's"
       - use_flag: no_refresh
         for: PATH
@@ -93,66 +94,119 @@
         for: a URI
         sends: 'cloud_account_id, the ID of the cloud account named (read with `getCloudAccount`)'
         help: Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag
-# providers:begin add-flags
-      - name: s3-region
-        value: REGION
+# options:begin flags
+      - name: s3-compat
+        value: COMPAT
         for: 's3://'
-        sends: settings.region
-        help: Set the region (required for s3://)
+        sends: 'options.compat'
+        help: 'The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)'
+      - name: s3-dualstack
+        for: 's3://'
+        sends: 'options.dualstack: true'
+        help: 'Use AWS''s dual-stack (IPv6) endpoint'
+      - name: no-s3-dualstack
+        for: 's3://'
+        sends: 'options.dualstack: false'
+        help: 'Turn off --s3-dualstack'
       - name: endpoint-url
         value: URL
         for: 's3://'
-        sends: settings.endpoint_url
-        help: Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+        sends: 'options.endpoint_url'
+        help: 'The URL of an S3-compatible store'
+      - name: s3-fips
+        for: 's3://'
+        sends: 'options.fips: true'
+        help: 'Use AWS''s FIPS endpoint'
+      - name: no-s3-fips
+        for: 's3://'
+        sends: 'options.fips: false'
+        help: 'Turn off --s3-fips'
       - name: s3-path-style
         for: 's3://'
-        sends: 'settings.path_style: true'
-        help: Put the bucket name in the URL path
+        sends: 'options.path_style: true'
+        help: 'Address the bucket in the URL''s path, not its host name; the default with an endpoint URL'
       - name: no-s3-path-style
         for: 's3://'
-        sends: 'settings.path_style: false'
-        help: Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+        sends: 'options.path_style: false'
+        help: 'Turn off --s3-path-style'
       - name: s3-profile
-        value: NAME
+        value: PROFILE
         for: 's3://'
-        sends: settings.profile
-        help: Use this AWS profile for Bucket reads
+        sends: 'options.profile'
+        help: 'A profile in the AWS shared configuration, for its credentials and region'
+      - name: s3-region
+        value: REGION
+        for: 's3://'
+        sends: 'options.region'
+        help: 'The bucket''s region (required for s3://)'
+      - name: s3-requester-pays
+        for: 's3://'
+        sends: 'options.requester_pays: true'
+        help: 'Accept the request charges of a requester-pays bucket'
+      - name: no-s3-requester-pays
+        for: 's3://'
+        sends: 'options.requester_pays: false'
+        help: 'Turn off --s3-requester-pays'
+      - name: gcs-billing-project
+        value: PROJECT
+        for: 'gs://'
+        sends: 'options.billing_project'
+        help: 'The project billed for the requests, which a requester-pays bucket needs'
+      - name: azure-assume-flat
+        for: 'az://'
+        sends: 'options.assume_flat: true'
+        help: 'Take the namespace for flat when the account does not say, also with refuse_hns'
+      - name: no-azure-assume-flat
+        for: 'az://'
+        sends: 'options.assume_flat: false'
+        help: 'Turn off --azure-assume-flat'
+      - name: vercel-token-env
+        value: ENV
+        for: 'vercel://'
+        sends: 'options.token_env'
+        help: 'The environment variable that holds the store''s token, such as MEDIA_READ_WRITE_TOKEN'
+# options:end flags
       - name: gcs-location
         value: LOCATION
         for: 'gs://'
-        sends: settings.location
+        sends: pricing_settings.location
         help: Set the Bucket's location (for example, us-central1)
       - name: gcs-location-type
         value: TYPE
         for: 'gs://'
-        sends: settings.location_type
+        sends: pricing_settings.location_type
         help: 'region, dual-region or multi-region'
       - name: gcs-data-location
         value: REGION
         repeatable: true
         for: 'gs://'
-        sends: settings.data_locations
+        sends: pricing_settings.data_locations
         help: Set one of the two regions in a dual-region location
       - name: azure-region
         value: REGION
         for: 'az://'
-        sends: settings.region
+        sends: pricing_settings.region
         help: Set the storage account's region (for example, eastus)
       - name: azure-account-kind
         value: KIND
         for: 'az://'
-        sends: settings.account_kind
+        sends: pricing_settings.account_kind
         help: 'StorageV2 or BlobStorage'
       - name: azure-redundancy
         value: REDUNDANCY
         for: 'az://'
-        sends: settings.redundancy
+        sends: pricing_settings.redundancy
         help: 'LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS'
-# providers:end add-flags
     excludes:
-      - [live-listing, no-live-listing]
+# options:begin excludes
+      - [s3-dualstack, no-s3-dualstack]
+      - [s3-fips, no-s3-fips]
       - [s3-path-style, no-s3-path-style]
       - [anonymous, s3-profile]
+      - [s3-requester-pays, no-s3-requester-pays]
+      - [azure-assume-flat, no-azure-assume-flat]
+# options:end excludes
+      - [live-listing, no-live-listing]
       - [anonymous, cloud-account]
       - [machine, no-refresh]
     prints:
@@ -170,5 +224,4 @@
       - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data
-# providers:begin add-examples
-# providers:end add-examples
+      - varve storage add vercel://store_a1B2c3D4 --slug uploads

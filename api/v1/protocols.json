@@ -1,0 +1,215 @@
+{
+  "items": [
+    {
+      "address": [
+        {
+          "label": "Bucket",
+          "name": "bucket"
+        }
+      ],
+      "anonymous": true,
+      "cloud_account_provider": "aws",
+      "credentials": "The AWS SDK's chain: the environment, the shared configuration's profile, IAM Identity Center, web identity, or the instance's role",
+      "label": "Amazon S3 or compatible",
+      "name": "s3",
+      "options": [
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "s3-compat",
+          "help": "The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)",
+          "identity": false,
+          "label": "Compatible store",
+          "name": "compat",
+          "required": false,
+          "type": "enum",
+          "values": [
+            "auto",
+            "s3",
+            "r2",
+            "b2"
+          ]
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "s3-dualstack",
+          "help": "Use AWS's dual-stack (IPv6) endpoint",
+          "identity": false,
+          "label": "Dual-stack endpoint",
+          "name": "dualstack",
+          "required": false,
+          "type": "bool"
+        },
+        {
+          "class": "endpoint",
+          "costs": false,
+          "flag": "endpoint-url",
+          "help": "The URL of an S3-compatible store",
+          "identity": true,
+          "label": "Endpoint URL",
+          "name": "endpoint_url",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "s3-fips",
+          "help": "Use AWS's FIPS endpoint",
+          "identity": false,
+          "label": "FIPS endpoint",
+          "name": "fips",
+          "required": false,
+          "type": "bool"
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "s3-path-style",
+          "help": "Address the bucket in the URL's path, not its host name; the default with an endpoint URL",
+          "identity": false,
+          "label": "Path-style addressing",
+          "name": "path_style",
+          "required": false,
+          "type": "bool"
+        },
+        {
+          "class": "credential_ref",
+          "costs": false,
+          "flag": "s3-profile",
+          "help": "A profile in the AWS shared configuration, for its credentials and region",
+          "identity": false,
+          "label": "AWS profile",
+          "name": "profile",
+          "required": false,
+          "type": "string"
+        },
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "s3-region",
+          "help": "The bucket's region",
+          "identity": false,
+          "label": "Region",
+          "name": "region",
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "class": "plain",
+          "costs": true,
+          "flag": "s3-requester-pays",
+          "help": "Accept the request charges of a requester-pays bucket",
+          "identity": false,
+          "label": "Requester pays",
+          "name": "requester_pays",
+          "required": false,
+          "type": "bool"
+        }
+      ],
+      "pricing_settings": [],
+      "scheme": "s3"
+    },
+    {
+      "address": [
+        {
+          "label": "Bucket",
+          "name": "bucket"
+        }
+      ],
+      "anonymous": true,
+      "cloud_account_provider": "gcp",
+      "credentials": "Application Default Credentials: GOOGLE_APPLICATION_CREDENTIALS, gcloud's file, or the metadata server on Google Cloud",
+      "label": "Google Cloud Storage",
+      "name": "gcs",
+      "options": [
+        {
+          "class": "plain",
+          "costs": true,
+          "flag": "gcs-billing-project",
+          "help": "The project billed for the requests, which a requester-pays bucket needs",
+          "identity": false,
+          "label": "Billing project",
+          "name": "billing_project",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "pricing_settings": [
+        "location",
+        "location_type",
+        "data_locations"
+      ],
+      "scheme": "gs"
+    },
+    {
+      "address": [
+        {
+          "label": "Storage account",
+          "name": "account",
+          "pattern": "^[a-z0-9]{3,24}$"
+        },
+        {
+          "label": "Container",
+          "name": "container"
+        }
+      ],
+      "anonymous": true,
+      "cloud_account_provider": "azure",
+      "credentials": "The AZURE_STORAGE_SAS_TOKEN or AZURE_STORAGE_KEY environment variable, else Microsoft Entra ID as the Azure SDK finds it",
+      "label": "Azure Blob Storage",
+      "name": "azure_blob",
+      "options": [
+        {
+          "class": "plain",
+          "costs": false,
+          "flag": "azure-assume-flat",
+          "help": "Take the namespace for flat when the account does not say, also with refuse_hns",
+          "identity": false,
+          "label": "Assume a flat namespace",
+          "name": "assume_flat",
+          "required": false,
+          "type": "bool"
+        }
+      ],
+      "pricing_settings": [
+        "region",
+        "account_kind",
+        "redundancy"
+      ],
+      "scheme": "az"
+    },
+    {
+      "address": [
+        {
+          "label": "Store ID",
+          "name": "store",
+          "pattern": "^store_[0-9A-Za-z]+$"
+        }
+      ],
+      "anonymous": false,
+      "cloud_account_provider": null,
+      "credentials": "The BLOB_READ_WRITE_TOKEN environment variable",
+      "label": "Vercel Blob",
+      "name": "vercel_blob",
+      "options": [
+        {
+          "class": "credential_ref",
+          "costs": false,
+          "flag": "vercel-token-env",
+          "help": "The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN",
+          "identity": false,
+          "label": "Token variable",
+          "name": "token_env",
+          "pattern": "^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "pricing_settings": [],
+      "scheme": "vercel"
+    }
+  ]
+}

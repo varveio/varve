@@ -426,11 +426,10 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 	if s.serverReadOnly(ctx) {
 		return nil
 	}
-	settings := readStorageSettings(storage)
-	if settings.s3 != nil && strings.HasSuffix(settings.s3.Bucket, "--x-s3") {
+	if isDirectoryBucket(storage) {
 		return nil
 	}
-	if fs := settings.filesystem; fs != nil {
+	if fs := storage.Filesystem; fs != nil {
 		if s.namedHere(ctx).holds(fs.MachineID) {
 			// This machine lists its disk; no server reads it live.
 			return []step{{"to take an inventory", s.app.commandLine(programName+" inventory create", label)}}
@@ -487,7 +486,7 @@ func (s *session) otherMachine(ctx context.Context, storage apiv1.Storage) (stri
 	if !s.ofAnotherMachine(ctx, storage) {
 		return "", false
 	}
-	return s.machineSlug(ctx, readStorageSettings(storage).filesystem.MachineID), true
+	return s.machineSlug(ctx, storage.Filesystem.MachineID), true
 }
 
 // folderNoteSteps puts the first applicable listing step before registration.
@@ -787,7 +786,7 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 	}
 
 	text := failureText{sentence: label + " cannot be reached: " + reason}
-	if err == nil && readStorageSettings(*storage).filesystem != nil {
+	if err == nil && storage.Filesystem != nil {
 		text.steps = []step{{"to see its disks", programName + " machine check"}}
 	}
 
@@ -825,20 +824,19 @@ func (s *session) describeHostNotFound(ctx context.Context, details failureDetai
 	slug := s.storageLabel(ctx, details.text("storage_id"))
 	text := failureText{sentence: slug + " cannot be reached: the host " + details.text("host") + " was not found"}
 
-	storage, err := s.getStorage(ctx, details.text("storage_id"))
+	named, err := s.getStorage(ctx, details.text("storage_id"))
 	if err != nil {
 		return text
 	}
 
-	settings := readStorageSettings(*storage)
 	switch {
-	case settings.s3 != nil && settings.s3.EndpointURL == nil:
+	case isProtocol(*named, storage.BucketProviderS3) && optionOf(*named, storage.OptionEndpointURL) == "":
 		text.sentence += "; its region or endpoint is likely wrong"
 		text.steps = []step{{"to change its region", s.app.commandLine(programName+" storage edit", slug) + " --s3-region REGION"}}
-	case settings.s3 != nil:
+	case isProtocol(*named, storage.BucketProviderS3):
 		text.sentence += "; its endpoint is likely wrong"
 		text.steps = []step{{"to use another endpoint", "add the Bucket again with --endpoint-url"}}
-	case settings.azure != nil:
+	case isProtocol(*named, storage.BucketProviderAzure):
 		text.sentence += "; its storage account name is likely wrong"
 	}
 
@@ -872,8 +870,8 @@ func (s *session) describeInvalidRequest(ctx context.Context, details failureDet
 	message.sentence = s.memberAsFlag(field, message.sentence)
 
 	switch {
-	case command == "storage add" && field == "settings.path":
-		if rest, found := strings.CutPrefix(message.sentence, `"settings.path" `); found {
+	case command == "storage add" && field == "filesystem.path":
+		if rest, found := strings.CutPrefix(message.sentence, `"filesystem.path" `); found {
 			message.sentence = fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
 		}
 		message.steps = []step{{"to add a folder", "choose an existing folder that is not a symbolic link"}}
@@ -900,7 +898,7 @@ var memberFlags = map[string]string{
 	"cloud_account_id":     "cloud-account",
 	"description":          "description",
 	"manifest_digest":      "expected-digest",
-	"settings.path":        "path",
+	"filesystem.path":      "path",
 	"inventory_id":         "inventory",
 	"pattern_counts":       "pattern-counts",
 	"max_duration_seconds": "max-duration",
@@ -921,8 +919,8 @@ var bareRefusals = []string{"is ", "must ", "needs "}
 // member, that name the location by its member too; the command line names
 // it by its flag.
 var gcsLocationRefusals = []string{
-	`is needed with "settings.location": region, dual-region or multi-region`,
-	`needs "settings.location"`,
+	`is needed with "pricing_settings.location": region, dual-region or multi-region`,
+	`needs "pricing_settings.location"`,
 }
 
 // memberAsFlag is message with the member field it starts with named as
@@ -934,15 +932,15 @@ var gcsLocationRefusals = []string{
 func (s *session) memberAsFlag(field, message string) string {
 	flag := memberFlags[field]
 	if flag == "" {
-		flag = providerSettingsFlags[s.storageProvider][field]
+		flag = settingFlag(s.storageProtocol, field)
 	}
 	if flag == "" || s.command.Flags().Lookup(flag) == nil {
 		return message
 	}
 
 	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
-		if s.storageProvider == apiv1.StorageProtocolGcs && field == "settings.location_type" && slices.Contains(gcsLocationRefusals, rest) {
-			rest = strings.Replace(rest, `"settings.location"`, "--gcs-location", 1)
+		if field == "pricing_settings.location_type" && slices.Contains(gcsLocationRefusals, rest) {
+			rest = strings.Replace(rest, `"pricing_settings.location"`, "--gcs-location", 1)
 		}
 		return "--" + flag + " " + rest
 	}
@@ -965,17 +963,17 @@ type providerAccount struct {
 	cloud   apiv1.CloudProvider
 }
 
-var providerAccounts = map[apiv1.StorageProtocol]providerAccount{
-	apiv1.StorageProtocolS3:        {"Amazon S3", "an AWS account", apiv1.CloudProviderAws},
-	apiv1.StorageProtocolGcs:       {"Google Cloud Storage", "a Google Cloud account", apiv1.CloudProviderGcp},
-	apiv1.StorageProtocolAzureBlob: {"Azure Blob Storage", "an Azure account", apiv1.CloudProviderAzure},
+var providerAccounts = map[string]providerAccount{
+	"s3":         {"Amazon S3", "an AWS account", apiv1.CloudProviderAws},
+	"gcs":        {"Google Cloud Storage", "a Google Cloud account", apiv1.CloudProviderGcp},
+	"azure_blob": {"Azure Blob Storage", "an Azure account", apiv1.CloudProviderAzure},
 }
 
 // accountLink is the provider of the Bucket storage add or storage edit
 // links to a cloud account and the provider of that account, as the
 // command resolved them for its request.
 type accountLink struct {
-	bucket  apiv1.StorageProtocol
+	bucket  string
 	account apiv1.CloudProvider
 }
 

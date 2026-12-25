@@ -180,11 +180,11 @@ func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool
 // no key range of it and walks it folder by folder, sorting each folder.
 // Varve writes no live walk of such a Bucket into an inventory.
 func WalkRefused(bucket storage.BucketRecord) bool {
-	if bucket.Provider != storage.BucketProviderS3 || bucket.EndpointURL == nil {
+	if bucket.Provider != storage.BucketProviderS3 || bucket.Endpoint() == "" {
 		return false
 	}
 
-	host := *bucket.EndpointURL
+	host := bucket.Endpoint()
 	if endpoint := parsedEndpoint(host); endpoint != nil && endpoint.Host != "" {
 		host = endpoint.Hostname()
 	}

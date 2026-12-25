@@ -94,7 +94,7 @@ func TestContractSteps(t *testing.T) {
 		{
 			name:    "a folder that cannot be added",
 			command: commandAt(t, "storage add", nil),
-			failure: apierr.New(apierr.CodeInvalidRequest, `"settings.path" is not an existing folder, or is a symbolic link`, map[string]any{"field": "settings.path"}),
+			failure: apierr.New(apierr.CodeInvalidRequest, `"filesystem.path" is not an existing folder, or is a symbolic link`, map[string]any{"field": "filesystem.path"}),
 			want: "error: \"fxlink\" is not an existing folder, or is a symbolic link\n" +
 				"  to add a folder: choose an existing folder that is not a symbolic link\n",
 		},
@@ -135,7 +135,7 @@ func TestContractSteps(t *testing.T) {
 		{
 			name:    "a folder storage edit moves to",
 			command: commandAt(t, "storage edit", map[string]string{"path": "/mnt/work"}),
-			failure: apierr.New(apierr.CodeInvalidRequest, `"settings.path" is reached through a symbolic link`, map[string]any{"field": "settings.path"}),
+			failure: apierr.New(apierr.CodeInvalidRequest, `"filesystem.path" is reached through a symbolic link`, map[string]any{"field": "filesystem.path"}),
 			want:    "error: --path is reached through a symbolic link\n",
 		},
 		{

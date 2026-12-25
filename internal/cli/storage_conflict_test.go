@@ -121,7 +121,7 @@ func TestConflictText(t *testing.T) {
 		{
 			name:     "path style",
 			provider: apiv1.StorageProtocolS3,
-			field:    "settings.path_style",
+			field:    "options.path_style",
 			typed:    addTyped{"s3-path-style": nil},
 			sentence: "work is recorded already, and its --s3-path-style is not the one given",
 			steps:    []step{{"path style is fixed when a Bucket is added", "leave out --s3-path-style to keep work as it is"}},
@@ -129,7 +129,7 @@ func TestConflictText(t *testing.T) {
 		{
 			name:     "the path-style flag typed",
 			provider: apiv1.StorageProtocolS3,
-			field:    "settings.path_style",
+			field:    "options.path_style",
 			typed:    addTyped{"no-s3-path-style": nil},
 			sentence: "work is recorded already, and its --no-s3-path-style is not the one given",
 			steps:    []step{{"path style is fixed when a Bucket is added", "leave out --no-s3-path-style to keep work as it is"}},
@@ -146,8 +146,8 @@ func TestConflictText(t *testing.T) {
 		}
 	}
 
-	if _, known := conflictText(thisHost(), "work", "", "settings.path", addTyped{}, dataLocationsNone); known {
-		t.Errorf("conflictText knows settings.path, which storage add has no flag for")
+	if _, known := conflictText(thisHost(), "work", "", "filesystem.path", addTyped{}, dataLocationsNone); known {
+		t.Errorf("conflictText knows filesystem.path, which storage add has no flag for")
 	}
 }
 
@@ -224,7 +224,7 @@ func TestStorageAddConflict(t *testing.T) {
 		{
 			name:   "--no-s3-path-style",
 			args:   []string{"s3://example-styled", "--s3-region", "eu-west-1", "--no-s3-path-style"},
-			routes: conflict("styled", "settings.path_style"),
+			routes: conflict("styled", "options.path_style"),
 			stderr: "error: styled is recorded already, and its --no-s3-path-style is not the one given\n" +
 				"  path style is fixed when a Bucket is added: leave out --no-s3-path-style to keep styled as it is\n",
 			sent: []string{`POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"example-styled","path_style":false,"region":"eu-west-1"}}`},
@@ -232,7 +232,7 @@ func TestStorageAddConflict(t *testing.T) {
 		{
 			name:   "--s3-path-style",
 			args:   []string{"s3://example-hosted", "--s3-region", "eu-west-1", "--s3-path-style"},
-			routes: conflict("hosted", "settings.path_style"),
+			routes: conflict("hosted", "options.path_style"),
 			stderr: "error: hosted is recorded already, and its --s3-path-style is not the one given\n" +
 				"  path style is fixed when a Bucket is added: leave out --s3-path-style to keep hosted as it is\n",
 			sent: []string{`POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"example-hosted","path_style":true,"region":"eu-west-1"}}`},

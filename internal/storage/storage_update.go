@@ -64,13 +64,10 @@ type StorageUpdate struct {
 	Reader *BucketReader
 
 	Filesystem *FilesystemUpdate
-	S3         *S3Update
-	GCS        *GCSUpdate
-	Azure      *AzureUpdate
-	// Unset is the provider of a settings object stated for a protocol whose
-	// Buckets have no settings beyond their identity, which sets nothing;
-	// "" when the patch states none.
-	Unset BucketProvider
+	// Options sets the options of a Bucket it names, and removes those it
+	// gives nil. Pricing sets its pricing settings.
+	Options map[string]*string
+	Pricing *PricingUpdate
 
 	Inventory *InventorySelection
 
@@ -85,26 +82,53 @@ type FilesystemUpdate struct {
 	Path *string
 }
 
-// S3Update is the part of a patch only an S3 Bucket takes.
-type S3Update struct {
-	Region  *string
-	Profile Setting[string]
-}
+// PricingUpdate is a patch of a Bucket's BucketPricing, member by member.
+type PricingUpdate struct {
+	// Clear removes every setting before the others are applied.
+	Clear bool
 
-// GCSUpdate is the part of a patch only a GCS Bucket takes: its stated
-// location.
-type GCSUpdate struct {
 	Location      Setting[string]
 	LocationType  Setting[string]
 	DataLocations Setting[[]string]
+	Region        Setting[string]
+	AccountKind   Setting[string]
+	Redundancy    Setting[string]
 }
 
-// AzureUpdate is the part of a patch only an Azure container takes: how its
-// storage account is priced.
-type AzureUpdate struct {
-	Region      Setting[string]
-	AccountKind Setting[string]
-	Redundancy  Setting[string]
+// members are the names of the members update states.
+func (update PricingUpdate) members() []string {
+	var names []string
+	for _, member := range []struct {
+		name string
+		set  bool
+	}{
+		{"location", update.Location.Set}, {"location_type", update.LocationType.Set}, {"data_locations", update.DataLocations.Set},
+		{"region", update.Region.Set}, {"account_kind", update.AccountKind.Set}, {"redundancy", update.Redundancy.Set},
+	} {
+		if member.set {
+			names = append(names, member.name)
+		}
+	}
+	return names
+}
+
+// apply is pricing with update applied.
+func (update PricingUpdate) apply(pricing BucketPricing) BucketPricing {
+	if update.Clear {
+		pricing = BucketPricing{}
+	}
+	set(&pricing.Location, update.Location)
+	set(&pricing.LocationType, update.LocationType)
+	set(&pricing.Region, update.Region)
+	set(&pricing.AccountKind, update.AccountKind)
+	set(&pricing.Redundancy, update.Redundancy)
+	if update.DataLocations.Set {
+		pricing.DataLocations = nil
+		if update.DataLocations.Value != nil {
+			pricing.DataLocations = *update.DataLocations.Value
+		}
+	}
+	return pricing
 }
 
 // CloudAccountLookup reads one cloud account in the snapshot of the
@@ -325,8 +349,12 @@ func (update StorageUpdate) checkMembers(current Resource) error {
 			return invalidBucketMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
 		case update.Reader != nil:
 			return invalidBucketMember("reader", "is not taken by a Filesystem, which is read on its own machine")
+		case update.Options != nil:
+			return invalidBucketMember("options", "is taken only by a Bucket")
+		case update.Pricing != nil:
+			return invalidBucketMember("pricing_settings", "is taken only by a Bucket")
 		}
-		return update.checkProtocolObject("")
+		return nil
 	}
 
 	if err := checkBucketWritable(*current.Bucket); err != nil {
@@ -336,10 +364,9 @@ func (update StorageUpdate) checkMembers(current Resource) error {
 		return invalidBucketMember("all_containers", "is taken only by an Azure container")
 	}
 	if update.Filesystem != nil {
-		return invalidBucketMember("kind", "does not match the target Bucket")
+		return invalidBucketMember("filesystem", "is taken only by a Filesystem")
 	}
-
-	return update.checkProtocolObject(current.Bucket.Provider)
+	return nil
 }
 
 // checkBucketWritable refuses a Bucket whose stored settings this server
@@ -362,38 +389,8 @@ func copyAzurePricing(named, sibling BucketRecord) (BucketRecord, error) {
 		return BucketRecord{}, err
 	}
 
-	sibling.Region = named.Region
-	sibling.AccountKind = named.AccountKind
-	sibling.Redundancy = named.Redundancy
+	sibling.Pricing = named.Pricing
 	return sibling, nil
-}
-
-// checkProtocolObject refuses the first object of the patch, in the
-// contract's order, that a Bucket of provider does not take; a Filesystem,
-// provider "", takes none.
-func (update StorageUpdate) checkProtocolObject(provider BucketProvider) error {
-	stated := update.protocolObjects()
-	for _, protocol := range bucketProtocols {
-		if stated[protocol.Provider] && protocol.Provider != provider {
-			if provider == "" {
-				return invalidBucketMember("kind", "does not match the target Filesystem")
-			}
-			return invalidBucketMember("protocol", "does not match the target Bucket")
-		}
-	}
-
-	return nil
-}
-
-// protocolObjects reports, by the protocol that takes it, whether the patch
-// states each provider object.
-func (update StorageUpdate) protocolObjects() map[BucketProvider]bool {
-	return map[BucketProvider]bool{
-		BucketProviderS3:    update.S3 != nil,
-		BucketProviderGCS:   update.GCS != nil,
-		BucketProviderAzure: update.Azure != nil,
-		update.Unset:        update.Unset != "",
-	}
 }
 
 // bucket is stored with update applied. The merged settings are checked by
@@ -402,15 +399,32 @@ func (update StorageUpdate) protocolObjects() map[BucketProvider]bool {
 // unique in, and a cloud account is checked as a new Bucket's is. Which
 // bucket it is never changes.
 func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLookup) (BucketRecord, error) {
+	protocol, _ := ProtocolOf(stored.Provider)
+	for _, name := range slices.Sorted(maps.Keys(update.Options)) {
+		if _, known := protocol.Option(name); !known {
+			return BucketRecord{}, invalidOption(name, "is not an option of "+protocol.rules.noun)
+		}
+	}
+	if update.Pricing != nil {
+		for _, name := range update.Pricing.members() {
+			if !slices.Contains(protocol.Pricing, name) {
+				return BucketRecord{}, invalidBucketMember("pricing_settings."+name, "is not taken by "+protocol.rules.noun)
+			}
+		}
+	}
+
 	merged := update.mergedBucket(stored)
-	binding, err := merged.binding()
+	binding, err := merged.Record()
 	if err != nil {
 		return BucketRecord{}, err
 	}
-	if update.S3 != nil && update.S3.Region != nil && stored.EndpointURL == nil {
-		if s3Namespace(nil, update.S3.Region) != stored.Namespace {
-			return BucketRecord{}, invalidBucketMember("settings.region", "is in another AWS partition, where the name is another bucket")
+	for _, option := range protocol.Options {
+		if option.Identity && binding.Options[option.Name] != stored.Options[option.Name] {
+			return BucketRecord{}, invalidOption(option.Name, "says which Bucket this is and never changes")
 		}
+	}
+	if binding.Namespace != stored.Namespace {
+		return BucketRecord{}, invalidOption(OptionRegion, "is in another AWS partition, where the name is another bucket")
 	}
 	if update.CloudAccount.Value != nil {
 		if err := checkBucketCloudAccountIn(stored, *update.CloudAccount.Value, accounts); err != nil {
@@ -418,8 +432,6 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 		}
 	}
 
-	// Only the object the patch names takes the stored form of its
-	// members, so a patch that names none rewrites no setting.
 	changed := stored
 	changed.Slug = *merged.Slug
 	changed.LiveListing = *merged.LiveListing
@@ -434,11 +446,7 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 		}
 		changed.Reader = *update.Reader
 	}
-	if update.protocolObjects()[stored.Provider] {
-		changed.Region, changed.AWSProfile = binding.Region, binding.AWSProfile
-		changed.LocationType, changed.DualRegions = binding.LocationType, binding.DualRegions
-		changed.AccountKind, changed.Redundancy = binding.AccountKind, binding.Redundancy
-	}
+	changed.Options, changed.Pricing = binding.Options, binding.Pricing
 
 	return changed, nil
 }
@@ -460,25 +468,19 @@ func (update StorageUpdate) mergedBucket(stored BucketRecord) NewBucket {
 		merged.Anonymous = update.Anonymous
 	}
 
-	switch {
-	case update.S3 != nil:
-		if update.S3.Region != nil {
-			merged.Region = update.S3.Region
+	merged.Options = maps.Clone(merged.Options)
+	if merged.Options == nil {
+		merged.Options = map[string]string{}
+	}
+	for name, value := range update.Options {
+		if value == nil {
+			delete(merged.Options, name)
+		} else {
+			merged.Options[name] = *value
 		}
-		set(&merged.AWSProfile, update.S3.Profile)
-	case update.GCS != nil:
-		set(&merged.Region, update.GCS.Location)
-		set(&merged.LocationType, update.GCS.LocationType)
-		if update.GCS.DataLocations.Set {
-			merged.DataLocations = nil
-			if update.GCS.DataLocations.Value != nil {
-				merged.DataLocations = *update.GCS.DataLocations.Value
-			}
-		}
-	case update.Azure != nil:
-		set(&merged.Region, update.Azure.Region)
-		set(&merged.AccountKind, update.Azure.AccountKind)
-		set(&merged.Redundancy, update.Azure.Redundancy)
+	}
+	if update.Pricing != nil {
+		merged.Pricing = update.Pricing.apply(merged.Pricing)
 	}
 
 	return merged
@@ -488,37 +490,20 @@ func (update StorageUpdate) mergedBucket(stored BucketRecord) NewBucket {
 // member stated, so that the new Bucket's rules check it.
 func newBucketFrom(stored BucketRecord) NewBucket {
 	bucket := NewBucket{
-		Provider:      stored.Provider,
-		Name:          stored.Name,
-		Slug:          &stored.Slug,
-		LiveListing:   &stored.LiveListing,
-		CloudAccount:  stored.CloudAccount,
-		Anonymous:     &stored.Anonymous,
-		Region:        stored.Region,
-		EndpointURL:   stored.EndpointURL,
-		PathStyle:     stored.UsePathStyle,
-		AWSProfile:    stored.AWSProfile,
-		LocationType:  stored.LocationType,
-		DataLocations: storedDualRegions(stored),
-		AccountKind:   stored.AccountKind,
-		Redundancy:    stored.Redundancy,
+		Provider:     stored.Provider,
+		Name:         stored.Name,
+		Slug:         &stored.Slug,
+		LiveListing:  &stored.LiveListing,
+		CloudAccount: stored.CloudAccount,
+		Anonymous:    &stored.Anonymous,
+		Options:      stored.Options,
+		Pricing:      stored.Pricing,
 	}
-	if protocol, _ := ProtocolOf(stored.Provider); protocol.NamespaceInAddress {
-		bucket.StorageAccount = stored.Namespace
+	if protocol, _ := ProtocolOf(stored.Provider); protocol.NamespaceInAddress() {
+		bucket.Namespace = stored.Namespace
 	}
 
 	return bucket
-}
-
-// storedDualRegions is the regions a stored Bucket's location names, nil for
-// none. A record read back holds none as an empty list, which a new
-// Bucket's rules read as one stated, as they read a patch's empty list.
-func storedDualRegions(stored BucketRecord) []string {
-	if len(stored.DualRegions) == 0 {
-		return nil
-	}
-
-	return stored.DualRegions
 }
 
 // set applies setting to target when it is Set.

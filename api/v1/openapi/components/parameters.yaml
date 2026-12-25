@@ -503,15 +503,24 @@ PublicBucketURIParam:
   name: uri
   in: query
   required: true
-  description: Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+  description: Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
   schema: {type: string}
   example: s3://example-public/atlas/
-PublicBucketRegionParam:
-  name: s3_region
+PublicBucketOptionParam:
+  name: option
   in: query
-  description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-  schema: {type: string}
-  example: eu-west-1
+  description: >-
+    An option for a Bucket the record does not hold, as `NAME=VALUE`,
+    such as `region=eu-west-1`; repeat it for others. Only an option of
+    class `plain` without `costs` is taken, and a `string` one only when
+    it has a `pattern` (`ProtocolOption`). Without a region, an S3 read
+    starts in us-east-1 and retries once in the region S3 reports.
+  style: form
+  explode: true
+  schema:
+    type: array
+    items: {type: string}
+  example: [region=eu-west-1]
 PathQueryStorageIDsParam:
   name: storage_ids
   in: query

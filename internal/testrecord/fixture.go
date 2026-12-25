@@ -139,7 +139,7 @@ func (r *record) gcsBucket(slug, name string) storage.BucketRecord {
 func (r *record) s3Bucket(slug, name, endpoint string) storage.BucketRecord {
 	bucket := r.gcsBucket(slug, name)
 	bucket.Provider, bucket.Namespace = storage.BucketProviderS3, endpoint
-	bucket.Region, bucket.EndpointURL, bucket.UsePathStyle = new("us-east-1"), &endpoint, new(true)
+	bucket.Options = map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}
 	return bucket
 }
 

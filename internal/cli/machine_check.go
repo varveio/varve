@@ -145,7 +145,7 @@ func (s *session) checkHere(ctx context.Context, named *namedMachine) (apiv1.Fil
 		return apiv1.FilesystemMarkerCheck{}, err
 	}
 	for _, filesystem := range filesystems {
-		if readStorageSettings(filesystem).filesystem.MarkerRequired {
+		if filesystem.Filesystem.MarkerRequired {
 			return apiv1.FilesystemMarkerCheck{}, newFailure(apierr.CodeNotImplemented, map[string]any{"storage_id": string(filesystem.ID)},
 				printable(s.storageLabel(ctx, string(filesystem.ID)))+" requires its marker, and "+programName+" does not check the marker of a disk of this machine through a server yet")
 		}

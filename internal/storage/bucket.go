@@ -28,16 +28,13 @@ type BucketLocation struct {
 	DualRegions  []string
 }
 
-// validateAWSProfile checks the name of a profile in the AWS shared
-// configuration. It is a name only; no credential is read or stored.
-func validateAWSProfile(value string) error {
-	if !utf8.ValidString(value) || value == "" || utf8.RuneCountInString(value) > 128 || strings.ContainsFunc(value, func(character rune) bool {
+// credentialName reports whether value can name a credential of the machine
+// that reads: a profile in the AWS shared configuration, or an environment
+// variable. It is a name only; no credential is read or stored.
+func credentialName(value string) bool {
+	return utf8.ValidString(value) && value != "" && utf8.RuneCountInString(value) <= 128 && !strings.ContainsFunc(value, func(character rune) bool {
 		return unicode.IsSpace(character) || unicode.IsControl(character)
-	}) {
-		return apierr.New(apierr.CodeInvalidRequest, "invalid AWS profile name", nil)
-	}
-
-	return nil
+	})
 }
 
 // ValidateBucketCloudAccount refuses, with ErrCloudAccountMismatch, a cloud
@@ -48,12 +45,12 @@ func validateAWSProfile(value string) error {
 func ValidateBucketCloudAccount(bucket BucketRecord, account CloudAccountRecord) error {
 	protocol, known := ProtocolOf(bucket.Provider)
 	if known && protocol.Account == "" {
-		return cloudAccountMismatch(protocol.noun + " takes no cloud account")
+		return cloudAccountMismatch(protocol.rules.noun + " takes no cloud account")
 	}
 	if want := protocol.Account; account.Provider != want {
 		return cloudAccountMismatch(fmt.Sprintf("a %s bucket takes a %s cloud account, and this one is %s", bucket.Provider, want, account.Provider))
 	}
-	if bucket.EndpointURL != nil {
+	if bucket.Endpoint() != "" {
 		return cloudAccountMismatch("a bucket at a custom endpoint is not on AWS and takes no cloud account")
 	}
 
@@ -77,13 +74,13 @@ func (cloudAccountMismatch) Is(target error) bool {
 // region that begins `cn-`, `aws-us-gov` for one that begins `us-gov-`, and
 // `aws` for any other. One with an endpoint is named within the normalized
 // endpoint it was added with.
-func s3Namespace(endpointURL, region *string) string {
+func s3Namespace(endpoint, region string) string {
 	switch {
-	case endpointURL != nil:
-		return *endpointURL
-	case region != nil && strings.HasPrefix(*region, "cn-"):
+	case endpoint != "":
+		return endpoint
+	case strings.HasPrefix(region, "cn-"):
 		return "aws-cn"
-	case region != nil && strings.HasPrefix(*region, "us-gov-"):
+	case strings.HasPrefix(region, "us-gov-"):
 		return "aws-us-gov"
 	default:
 		return "aws"
@@ -261,26 +258,6 @@ func nonCanonicalNumericHost(hostname string) bool {
 	return last != "" && strings.Trim(last, "0123456789") == ""
 }
 
-// plainHTTPToRemoteHost reports whether endpoint, as normalizeBucketEndpoint
-// gives it, has the scheme http and a host that is not loopback: localhost,
-// or a literal address in 127.0.0.0/8 or ::1. A name is not resolved.
-func plainHTTPToRemoteHost(endpoint string) bool {
-	parsed, err := url.Parse(endpoint)
-	if err != nil || parsed.Scheme != "http" {
-		return false
-	}
-	hostname := parsed.Hostname()
-	if hostname == "localhost" {
-		return false
-	}
-	address, err := netip.ParseAddr(hostname)
-	if err != nil {
-		return true
-	}
-
-	return !address.WithZone("").Unmap().IsLoopback()
-}
-
 // bucketLocator is a Bucket's derived address: s3://name, gs://name, or
 // az://storage-account/container, the form swath records for a listing,
 // and empty for a provider this binary does not know, whose address it
@@ -290,7 +267,7 @@ func bucketLocator(record BucketRecord) string {
 	switch {
 	case !known:
 		return ""
-	case protocol.NamespaceInAddress:
+	case protocol.NamespaceInAddress():
 		return protocol.Scheme + "://" + record.Namespace + "/" + record.Name
 	default:
 		return protocol.Scheme + "://" + record.Name
@@ -300,20 +277,12 @@ func bucketLocator(record BucketRecord) string {
 // azureRedundancies are the redundancy options Azure prices block blobs by.
 var azureRedundancies = []string{"LRS", "ZRS", "GRS", "RA-GRS", "GZRS", "RA-GZRS"}
 
-var azureStorageAccountPattern = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
-
-// ValidAzureStorageAccount reports whether value has the form of a storage
-// account name: 3 to 24 lowercase letters and digits.
-func ValidAzureStorageAccount(value string) bool {
-	return azureStorageAccountPattern.MatchString(value)
-}
-
 var azureContainerPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// ValidAzureContainerName reports whether value has the form of a container
+// validAzureContainerName reports whether value has the form of a container
 // name: 3 to 63 lowercase letters, digits and single hyphens, beginning and
 // ending with a letter or digit, or one of the service's own containers.
-func ValidAzureContainerName(value string) bool {
+func validAzureContainerName(value string) bool {
 	if value == "$root" || value == "$web" || value == "$logs" {
 		return true
 	}
@@ -321,25 +290,41 @@ func ValidAzureContainerName(value string) bool {
 	return len(value) >= 3 && len(value) <= 63 && azureContainerPattern.MatchString(value)
 }
 
-// SplitBucketURI separates the Bucket address from its literal key. Key bytes
-// are never URL-decoded, path-cleaned or interpreted as endpoint settings.
-func SplitBucketURI(uri string) (root, path string, err error) {
+// SplitBucketURI separates the address of a Bucket from its literal key. Key
+// bytes are never URL-decoded, path-cleaned or interpreted as an option.
+func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 	scheme, rest, ok := strings.Cut(uri, "://")
 	protocol, known := ProtocolOfScheme(scheme)
 	if !ok || !known {
-		return "", "", invalidBucketMember("uri", "must name an S3, GCS or Azure Bucket")
+		return NewBucket{}, "", invalidBucketMember("uri", "must begin with "+schemeList())
 	}
-	name, path, _ := strings.Cut(rest, "/")
-	root = scheme + "://" + name
-	if protocol.NamespaceInAddress {
-		var container string
-		container, path, _ = strings.Cut(path, "/")
-		if !ValidAzureStorageAccount(name) || !ValidAzureContainerName(container) {
-			return "", "", invalidBucketMember("uri", "must name az://ACCOUNT/CONTAINER")
-		}
-		root += "/" + container
+	parts := strings.SplitN(rest, "/", len(protocol.Address)+1)
+	if len(parts) < len(protocol.Address) {
+		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm())
 	}
-	return root, path, nil
+	if len(parts) > len(protocol.Address) {
+		path = parts[len(protocol.Address)]
+		parts = parts[:len(protocol.Address)]
+	}
+	bucket = NewBucket{Provider: protocol.Provider, Name: parts[len(parts)-1], Namespace: strings.Join(parts[:len(parts)-1], "/")}
+	return bucket, path, nil
+}
+
+// ParseBucketURI reads the address of a whole Bucket. One '/' may end it.
+func ParseBucketURI(uri string) (NewBucket, error) {
+	bucket, path, err := SplitBucketURI(uri)
+	if err == nil && path != "" {
+		err = invalidBucketMember("uri", "names a path inside a Bucket; give the Bucket's own address")
+	}
+	return bucket, err
+}
+
+func schemeList() string {
+	var schemes []string
+	for _, protocol := range bucketProtocols {
+		schemes = append(schemes, protocol.Scheme+"://")
+	}
+	return strings.Join(schemes[:len(schemes)-1], ", ") + " or " + schemes[len(schemes)-1]
 }
 
 var awsRegionName = regexp.MustCompile(`^([a-z0-9]+-){2,}[0-9]+$`)
@@ -353,19 +338,26 @@ func ValidAWSRegion(region string) bool {
 // BucketPrices returns the price line for a Bucket's recorded settings, nil
 // when none applies, as for a provider no card prices (objprice.Lookup).
 func BucketPrices(bucket BucketRecord) (*objprice.Prices, error) {
-	facts := objprice.BucketFacts{
-		Provider:     string(bucket.Provider),
-		EndpointURL:  bucket.EndpointURL,
-		Region:       bucket.Region,
-		LocationType: bucket.LocationType,
-		DualRegions:  bucket.DualRegions,
-		AccountKind:  bucket.AccountKind,
-		Redundancy:   bucket.Redundancy,
-	}
-	if bucket.Provider == BucketProviderAzure {
+	facts := objprice.BucketFacts{Provider: string(bucket.Provider)}
+	switch pricing := bucket.Pricing; bucket.Provider {
+	case BucketProviderS3:
+		facts.Region = optional(bucket.Region())
+		facts.EndpointURL = optional(bucket.Endpoint())
+	case BucketProviderGCS:
+		facts.Region, facts.LocationType, facts.DualRegions = pricing.Location, pricing.LocationType, pricing.DataLocations
+	case BucketProviderAzure:
+		facts.Region, facts.AccountKind, facts.Redundancy = pricing.Region, pricing.AccountKind, pricing.Redundancy
 		// swath lists a flat namespace only.
 		facts.HierarchicalNamespace = new(false)
 	}
 
 	return objprice.Lookup(facts)
+}
+
+// optional is nil for "".
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }

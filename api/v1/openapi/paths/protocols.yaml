@@ -1,0 +1,17 @@
+get:
+  operationId: listProtocols
+  tags: [storage]
+  summary: List the protocols Buckets can be read by
+  description: >-
+    Answers what this server can add a Bucket of, and the options each
+    kind takes, so that a client can offer them without knowing them. It
+    reads nothing, and the answer changes only with the server's version.
+  responses:
+    '200':
+      description: The protocols, the common ones first.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/ProtocolList.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

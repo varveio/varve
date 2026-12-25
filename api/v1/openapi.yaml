@@ -650,7 +650,7 @@ paths:
         prices the listed classes when the read establishes a known price line.
       parameters:
         - $ref: '#/components/parameters/PublicBucketURIParam'
-        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/PublicBucketOptionParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
         - $ref: '#/components/parameters/UsageDepthParam'
         - $ref: '#/components/parameters/UsageSortParam'
@@ -676,7 +676,7 @@ paths:
         ambiguous URI. For an unrecorded Bucket use only its provider's service.
       parameters:
         - $ref: '#/components/parameters/PublicBucketURIParam'
-        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/PublicBucketOptionParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
       responses:
         '200':
@@ -699,7 +699,7 @@ paths:
         ambiguous URI. For an unrecorded Bucket use only its provider's service.
       parameters:
         - $ref: '#/components/parameters/PublicBucketURIParam'
-        - $ref: '#/components/parameters/PublicBucketRegionParam'
+        - $ref: '#/components/parameters/PublicBucketOptionParam'
         - $ref: '#/components/parameters/MaxDurationSecondsParam'
         - $ref: '#/components/parameters/EntrySortParam'
         - $ref: '#/components/parameters/DirectionParam'
@@ -898,16 +898,16 @@ paths:
       tags: [storage]
       summary: Add a Filesystem or Bucket to the record
       description: |
-        Choose `settings` for the storage kind and, for a Bucket, its
-        protocol. For a Filesystem, Varve checks the mount and marker. It can
+        Give `filesystem` for a disk or `uri` for a Bucket. For a
+        Filesystem, Varve checks the mount and marker. It can
         register a new folder below the mount point and take a first
         observation unless you set `refresh` to false. For a Filesystem of
-        another machine (`settings.machine_id`), Varve reads nothing and
+        another machine (`filesystem.machine_id`), Varve reads nothing and
         records the top of its mount.
 
         Varve writes a marker only on request. Adding a Bucket contacts the
         provider only for a requested location lookup. A repeat checks the
-        supplied settings against the record.
+        supplied members against the record.
 
         The full rules are in spec/api/addStorage.md, beside this file.
       requestBody:
@@ -1044,6 +1044,25 @@ paths:
               examples:
                 forced:
                   $ref: '#/components/examples/StorageRemovalWork'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /protocols:
+    get:
+      operationId: listProtocols
+      tags: [storage]
+      summary: List the protocols Buckets can be read by
+      description: >-
+        Answers what this server can add a Bucket of, and the options each
+        kind takes, so that a client can offer them without knowing them. It
+        reads nothing, and the answer changes only with the server's version.
+      responses:
+        '200':
+          description: The protocols, the common ones first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtocolList'
         default:
           $ref: '#/components/responses/Error'
 
@@ -2278,15 +2297,24 @@ components:
       name: uri
       in: query
       required: true
-      description: Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+      description: Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
       schema: {type: string}
       example: s3://example-public/atlas/
-    PublicBucketRegionParam:
-      name: s3_region
+    PublicBucketOptionParam:
+      name: option
       in: query
-      description: AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-      schema: {type: string}
-      example: eu-west-1
+      description: >-
+        An option for a Bucket the record does not hold, as `NAME=VALUE`,
+        such as `region=eu-west-1`; repeat it for others. Only an option of
+        class `plain` without `costs` is taken, and a `string` one only when
+        it has a `pattern` (`ProtocolOption`). Without a region, an S3 read
+        starts in us-east-1 and retries once in the region S3 reports.
+      style: form
+      explode: true
+      schema:
+        type: array
+        items: {type: string}
+      example: [region=eu-west-1]
     AnonymousParam:
       name: anonymous
       in: query
@@ -2760,12 +2788,12 @@ components:
         | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
         | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
         | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
-        | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+        | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `filesystem.path` for a move) |
         | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
         | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
         | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
         | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-        | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+        | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `options.region`, `options.endpoint_url` and `options.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `options.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
         | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
         | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
         | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
@@ -5292,9 +5320,11 @@ components:
           description: The provider URI including the requested prefix.
         storage_id:
           $ref: '#/components/schemas/StorageID'
-        s3_region:
-          type: string
-          description: The S3 region used, when applicable.
+        options:
+          allOf:
+            - $ref: '#/components/schemas/BucketOptions'
+          x-go-type: BucketOptions
+          description: The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one.
     PublicBucketPathPatterns:
       type: object
       x-go-type: URIPathPatterns
@@ -5308,9 +5338,11 @@ components:
           description: The provider URI including the requested prefix.
         storage_id:
           $ref: '#/components/schemas/StorageID'
-        s3_region:
-          type: string
-          description: The S3 region used, when applicable.
+        options:
+          allOf:
+            - $ref: '#/components/schemas/BucketOptions'
+          x-go-type: BucketOptions
+          description: The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one.
     PublicBucketEntries:
       type: object
       x-go-type: URIEntries
@@ -5324,9 +5356,11 @@ components:
           description: The provider URI including the requested prefix.
         storage_id:
           $ref: '#/components/schemas/StorageID'
-        s3_region:
-          type: string
-          description: The S3 region used, when applicable.
+        options:
+          allOf:
+            - $ref: '#/components/schemas/BucketOptions'
+          x-go-type: BucketOptions
+          description: The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one.
     EntryPage:
       type: object
       description: One page of the entries directly inside a folder or under a key prefix.
@@ -8056,18 +8090,6 @@ components:
         `Storage.reader` says what each value reads and refuses.
       enum: [client, server]
       example: client
-    StorageProtocol:
-      type: string
-      description: >-
-        The protocol a Bucket is read by, which is no company: an `s3`
-        Bucket may be at any S3-compatible endpoint. Create and patch
-        requests select a Bucket's `settings` schema with this closed
-        list. A response may show any stored protocol string
-        (`Storage.protocol`).
-# providers:begin provider-enum
-      enum: [s3, gcs, azure_blob]
-# providers:end provider-enum
-      example: s3
     Storage:
       type: object
       description: |
@@ -8086,8 +8108,10 @@ components:
         - inventory_id
         - created_at
         - updated_at
-        - settings
         - protocol
+        - filesystem
+        - options
+        - pricing_settings
         - cloud_account_id
         - anonymous
         - reader
@@ -8111,9 +8135,9 @@ components:
           description: >-
             Where the storage is, for showing: `file:///mnt/work`,
             `s3://example-archive`, `gs://example-results`,
-            `az://mediastore/images`. It is made from the settings below
-            and identifies nothing: two S3 Buckets at different endpoints
-            can show the same URI. It is the empty string for a Bucket
+            `az://mediastore/images`. For a Bucket it is the address it was
+            added by. It alone does not identify one: two S3 Buckets at
+            different endpoints can show the same URI. It is the empty string for a Bucket
             whose protocol this server does not know.
         description:
           type: string
@@ -8183,22 +8207,41 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: When its slug, settings, description or tags last changed. A refresh does not move it.
-        settings:
-          $ref: '#/components/schemas/StorageSettings'
         protocol:
-          anyOf:
-            - $ref: '#/components/schemas/StorageProtocol'
-            - type: string
-            - $ref: '#/components/schemas/NullValue'
+          type: string
           nullable: true
-          x-go-type: StorageProtocol
           readOnly: true
           description: >-
-            A Bucket's protocol; null for a Filesystem. It is an open
-            string: any string is taken, and `StorageProtocol` lists the
-            values this server knows. A Bucket whose protocol this
-            server does not know, as a later release may have recorded,
-            is shown with that protocol exactly as it is stored.
+            The protocol a Bucket is read by, a `Protocol.name` such as `s3`,
+            `gcs` or `azure_blob`; null for a Filesystem. It is no company: an
+            `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose
+            protocol this server does not know, as a later release may have
+            recorded, is shown with it as it is stored.
+        filesystem:
+          oneOf:
+            - $ref: '#/components/schemas/FilesystemSettings'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: FilesystemSettings
+          description: Where a Filesystem is; null for a Bucket.
+        options:
+          oneOf:
+            - $ref: '#/components/schemas/BucketOptions'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: BucketOptions
+          x-go-type-skip-optional-pointer: true
+          description: >-
+            The options a Bucket was given, and those Varve filled in when it
+            was added; `{}` when there are none, and null for a Filesystem. A
+            read-only server leaves out each of class `credential_ref`.
+        pricing_settings:
+          oneOf:
+            - $ref: '#/components/schemas/PricingSettings'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: PricingSettings
+          description: What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem.
         cloud_account_id:
           oneOf:
             - $ref: '#/components/schemas/CloudAccountID'
@@ -8255,7 +8298,7 @@ components:
             with, as `PathUsage.pricing` is in a usage report of it. Which
             table prices a Bucket is decided by the server alone
             (`StoragePricing`), and a client that names the table reads
-            it here and not from the Bucket's settings. Every answer
+            it here and not from `options` or `pricing_settings`. Every answer
             that has a `Storage` has it. Null for a Filesystem, and for
             a Bucket that has no price line.
       example:
@@ -8272,28 +8315,342 @@ components:
         inventory_use: null
         created_at: '2026-11-18T10:02:11.482019000Z'
         updated_at: '2026-11-18T10:05:40.006120000Z'
-        settings:
+        protocol: null
+        filesystem:
           machine_id: mch_d6jc2rofctc5g3p2m7f0
           path: /mnt/work
           marker_required: false
           boot_volume_group: null
-        protocol: null
+        options: null
+        pricing_settings: null
         cloud_account_id: null
         anonymous: false
         reader: null
         pricing: null
-    StorageSettings:
-      anyOf:
-        - $ref: '#/components/schemas/FilesystemSettings'
-# providers:begin read-any-of
-        - $ref: '#/components/schemas/S3Settings'
-        - $ref: '#/components/schemas/GCSSettings'
-        - $ref: '#/components/schemas/AzureBlobSettings'
-# providers:end read-any-of
-        - $ref: '#/components/schemas/OpaqueStorageSettings'
-    OpaqueStorageSettings:
+    Protocol:
       type: object
-      additionalProperties: true
+      description: |
+        One protocol this server reads Buckets by, with everything a client
+        needs to add one: the parts of its address, its options, and what
+        pricing settings it takes. A server of another version can have others.
+      required: [name, label, scheme, address, options, anonymous, credentials, cloud_account_provider, pricing_settings]
+      properties:
+        name:
+          type: string
+          description: What `Storage.protocol` says for a Bucket read by it.
+        label:
+          type: string
+          description: Its name for people.
+        scheme:
+          type: string
+          description: The scheme of its addresses, without `://`.
+        address:
+          type: array
+          description: >-
+            The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER`
+            has two. They follow the scheme, joined by `/`.
+          items:
+            $ref: '#/components/schemas/ProtocolAddressPart'
+        options:
+          type: array
+          description: The options its Buckets take, by name.
+          items:
+            $ref: '#/components/schemas/ProtocolOption'
+        anonymous:
+          type: boolean
+          description: Whether a public Bucket can be read without credentials (`Storage.anonymous`).
+        credentials:
+          type: string
+          description: Where the machine that reads looks for credentials, in words for people.
+        cloud_account_provider:
+          allOf:
+            - $ref: '#/components/schemas/CloudProvider'
+          nullable: true
+          description: The provider whose cloud accounts its Buckets can belong to; null for none.
+        pricing_settings:
+          type: array
+          description: The members of `PricingSettings` its Buckets take.
+          items:
+            type: string
+      example:
+        name: vercel_blob
+        label: Vercel Blob
+        scheme: vercel
+        address:
+          - {name: store, label: Store ID, pattern: '^store_[0-9A-Za-z]+$'}
+        options:
+          - name: token_env
+            type: string
+            label: Token variable
+            help: The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN
+            class: credential_ref
+            pattern: '^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$'
+            required: false
+            identity: false
+            costs: false
+            flag: vercel-token-env
+        anonymous: false
+        credentials: The BLOB_READ_WRITE_TOKEN environment variable
+        cloud_account_provider: null
+        pricing_settings: []
+    ProtocolAddressPart:
+      type: object
+      description: One part of a Bucket's address.
+      required: [name, label]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+          description: Its name for people.
+        pattern:
+          type: string
+          description: A regular expression its value matches; absent when there is none to give.
+      example:
+        name: bucket
+        label: Bucket
+    ProtocolOption:
+      type: object
+      description: One option of a protocol's Buckets (`Storage.options`).
+      required: [name, type, label, help, class, required, identity, costs, flag]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [string, bool, enum]
+          description: An `enum` is a string among `values`.
+        values:
+          type: array
+          description: The values of an `enum`; absent for another type.
+          items:
+            type: string
+        pattern:
+          type: string
+          description: A regular expression a `string` matches; absent when there is none to give.
+        label:
+          type: string
+          description: Its name for people.
+        help:
+          type: string
+          description: What it does, in one sentence.
+        class:
+          type: string
+          description: >-
+            What its value is: `plain`; `endpoint`, the URL the Bucket is read
+            at; or `credential_ref`, the name of a credential on the machine
+            that reads, never the credential. A client treats a class it does
+            not know as it treats `credential_ref`.
+        required:
+          type: boolean
+          description: Whether a Bucket cannot be added without it.
+        identity:
+          type: boolean
+          description: Whether it says which Bucket this is, so that it never changes.
+        costs:
+          type: boolean
+          description: Whether setting it can charge the reader's own account.
+        flag:
+          type: string
+          description: The flag of `varve storage add` that gives it, without the dashes.
+      example:
+        name: requester_pays
+        type: bool
+        label: Requester pays
+        help: Accept the request charges of a requester-pays bucket
+        class: plain
+        required: false
+        identity: false
+        costs: true
+        flag: s3-requester-pays
+    ProtocolList:
+      type: object
+      description: Every protocol this server reads Buckets by.
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Protocol'
+      example:
+        items: []
+    BucketOptions:
+      type: object
+      description: >-
+        A Bucket's options by name, as its protocol declares them
+        (`Protocol.options`): a boolean for an option of type `bool`, a string
+        for any other. An option left out has its protocol's default. An option
+        the protocol does not have is refused with `INVALID_REQUEST`, its
+        `details.field` naming it, as `options.region`.
+      additionalProperties:
+        anyOf:
+          - type: string
+          - type: boolean
+      x-go-type: OptionValues
+      example:
+        region: eu-west-1
+    BucketOptionsPatch:
+      type: object
+      description: >-
+        The options of a Bucket to change, by name. A value sets one, null
+        removes one so that its default applies, and the others are left alone.
+        Null is refused for an option its protocol requires, and so is any
+        change that would make the Bucket another one: its `endpoint_url`, or a
+        region in another AWS partition.
+      additionalProperties:
+        nullable: true
+        anyOf:
+          - type: string
+          - type: boolean
+      x-go-type: OptionValues
+      example:
+        profile: lab-readonly
+        requester_pays: null
+    PricingSettings:
+      type: object
+      description: >-
+        What only the price of a Bucket's objects depends on, as the person who
+        added it stated it, or for a GCS location as Google Cloud answered
+        `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings`
+        names the members a protocol's Buckets take; any other is refused with
+        `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type`
+        together, and `data_locations` only for a `dual-region`. An Azure
+        container has `region`, `account_kind` and `redundancy` together. An S3
+        Bucket is priced by its `region` option and has none.
+      additionalProperties: false
+      properties:
+        location:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The GCS bucket's location, in lowercase, such as `us-central1`, `us` or `nam4`.
+        location_type:
+          $ref: '#/components/schemas/GCSLocationType'
+        data_locations:
+          type: array
+          minItems: 2
+          maxItems: 2
+          description: The two regions of a dual-region whose regions the owner chose, in lowercase.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        region:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The Azure location the storage account is priced at, in lowercase, such as `eastus`.
+        account_kind:
+          $ref: '#/components/schemas/AzureAccountKind'
+        redundancy:
+          $ref: '#/components/schemas/AzureRedundancy'
+      example:
+        location: us
+        location_type: multi-region
+    PricingSettingsPatch:
+      type: object
+      description: >-
+        The pricing settings of a Bucket to change. A value sets a member and
+        null removes one. The Bucket must have, after the patch, the members
+        `PricingSettings` says belong together. With `all_containers`
+        (`updateStorage`) the result is given to every container of the storage
+        account.
+      additionalProperties: false
+      properties:
+        location:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 128
+          x-go-type: wire.Field[string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        location_type:
+          type: string
+          nullable: true
+          description: A `GCSLocationType`.
+          x-go-type: wire.Field[string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        data_locations:
+          type: array
+          nullable: true
+          minItems: 2
+          maxItems: 2
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+          x-go-type: wire.Field[[]string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        region:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 128
+          x-go-type: wire.Field[string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        account_kind:
+          type: string
+          nullable: true
+          description: An `AzureAccountKind`.
+          x-go-type: wire.Field[string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        redundancy:
+          type: string
+          nullable: true
+          description: An `AzureRedundancy`.
+          x-go-type: wire.Field[string]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+      example:
+        region: westeurope
+        account_kind: StorageV2
+        redundancy: ZRS
+    GCSLocationType:
+      type: string
+      description: The kind of a GCS location, in Google's own spelling.
+      enum: [region, dual-region, multi-region]
+      example: multi-region
+    AzureAccountKind:
+      type: string
+      description: >-
+        An Azure storage account's kind, in Azure's own spelling:
+        general-purpose v2, or the legacy Blob Storage account.
+      enum: [StorageV2, BlobStorage]
+      example: StorageV2
+    AzureRedundancy:
+      type: string
+      description: An Azure storage account's redundancy, in Azure's own spelling.
+      enum: [LRS, ZRS, GRS, RA-GRS, GZRS, RA-GZRS]
+      example: LRS
+    AWSProfile:
+      type: string
+      description: >-
+        The name of a profile in the AWS shared configuration on the machine
+        that reads a Bucket (`Storage.reader`): the server's, or the client's
+        for a Bucket read by the client, where a read fails when it has no such
+        profile. It is a name and never a credential: keys, SSO and assumed
+        roles stay in that configuration.
+      minLength: 1
+      maxLength: 128
+      pattern: '^[^\s\x00-\x1f\x7f]+$'
+      example: lab-readonly
     FilesystemVolumeID:
       type: object
       required: [kind, value]
@@ -8401,178 +8758,6 @@ components:
       example:
         machine_path: /Users
         filesystem_path: Users
-# providers:begin settings-schemas
-    S3Settings:
-      type: object
-      description: >-
-        An S3 bucket, or a bucket of a service that speaks the S3
-        protocol. Varve holds no credential for it.
-      required: [bucket, region, endpoint_url, path_style, profile]
-      properties:
-        bucket:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: The bucket's name at the provider. Fixed when the Bucket is added.
-        region:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: >-
-            The region requests are signed for, such as `eu-west-1`. For a
-            bucket with no `endpoint_url` it also gives the AWS partition
-            the name is unique in (`addStorage`), so it can be
-            corrected only within that partition. For a bucket at an
-            endpoint it is a setting like any other.
-        endpoint_url:
-          type: string
-          format: uri
-          nullable: true
-          description: >-
-            The endpoint of an S3-compatible service, in the form
-            `addStorage` stores it in; null for AWS itself. It is part
-            of which bucket this is, and never changes.
-        path_style:
-          type: boolean
-          description: >-
-            Whether the bucket is addressed in the URL path, as some
-            S3-compatible services need. A setting, not part of which
-            bucket this is; it is fixed when the Bucket is added, and no
-            patch changes it. It is the value in effect, whether the
-            request gave it or left it out: `true` for a Bucket added
-            without it at an `http` endpoint whose host is not loopback
-            (`NewS3Bucket.path_style`).
-        profile:
-          oneOf:
-            - $ref: '#/components/schemas/AWSProfile'
-            - $ref: '#/components/schemas/NullValue'
-          nullable: true
-          x-go-type: AWSProfile
-          description: The AWS profile that reads this Bucket, in place of its cloud account's; null for none.
-      example:
-        bucket: example-archive
-        region: eu-west-1
-        endpoint_url: null
-        path_style: false
-        profile: null
-    AWSProfile:
-      type: string
-      description: >-
-        The name of a profile in the AWS shared configuration on the
-        machine that reads the Bucket (`Storage.reader`): the server's,
-        or the client's for a Bucket read by the client, where a read
-        fails when it has no such profile. It is a name and
-        never a credential: keys, SSO and assumed roles stay in that
-        configuration.
-      minLength: 1
-      maxLength: 128
-      pattern: '^[^\s\x00-\x1f\x7f]+$'
-      example: lab-readonly
-    GCSSettings:
-      type: object
-      description: >-
-        A Google Cloud Storage bucket. Its location is what the person
-        who added it stated, and it is null when not stated: nothing is
-        looked up, unless the request that added it asked for that
-        (`CreateStorageRequest.lookup_location`), and then it is what Google
-        Cloud answered when it was added. `location`, `location_type`
-        and `data_locations` are stated and changed together.
-      required: [bucket, location, location_type, data_locations]
-      properties:
-        bucket:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: The bucket's name. Fixed when the Bucket is added.
-        location:
-          type: string
-          minLength: 1
-          maxLength: 128
-          nullable: true
-          description: The bucket's location in lowercase, such as `us-central1`, `us` or `nam4`; null when not stated.
-        location_type:
-          oneOf:
-            - $ref: '#/components/schemas/GCSLocationType'
-            - $ref: '#/components/schemas/NullValue'
-          nullable: true
-          x-go-type: GCSLocationType
-          description: Null exactly when `location` is null.
-        data_locations:
-          type: array
-          nullable: true
-          minItems: 2
-          maxItems: 2
-          description: The two regions of a dual-region whose regions the owner chose, in lowercase; null otherwise.
-          items:
-            type: string
-            minLength: 1
-            maxLength: 128
-      example:
-        bucket: example-results
-        location: us
-        location_type: multi-region
-        data_locations: null
-    GCSLocationType:
-      type: string
-      description: The kind of a GCS location, in Google's own spelling.
-      enum: [region, dual-region, multi-region]
-      example: multi-region
-    AzureBlobSettings:
-      type: object
-      description: |
-        One container of an Azure storage account.
-
-        The full rules are in spec/api/schemas/AzureBlobSettings.md, beside this file.
-      required: [storage_account, container, region, account_kind, redundancy]
-      properties:
-        storage_account:
-          type: string
-          pattern: '^[a-z0-9]{3,24}$'
-          description: The storage account the container is in. Fixed when the Bucket is added.
-        container:
-          type: string
-          minLength: 3
-          maxLength: 63
-          pattern: '^([a-z0-9]+(-[a-z0-9]+)*|\$root|\$web|\$logs)$'
-          description: The container's name. Fixed when the Bucket is added.
-        region:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^[a-z0-9-]+$'
-          nullable: true
-          description: The Azure location the storage account is priced at, in lowercase, such as `eastus`; null when not stated.
-        account_kind:
-          oneOf:
-            - $ref: '#/components/schemas/AzureAccountKind'
-            - $ref: '#/components/schemas/NullValue'
-          nullable: true
-          x-go-type: AzureAccountKind
-        redundancy:
-          oneOf:
-            - $ref: '#/components/schemas/AzureRedundancy'
-            - $ref: '#/components/schemas/NullValue'
-          nullable: true
-          x-go-type: AzureRedundancy
-      example:
-        storage_account: mediastore
-        container: images
-        region: eastus
-        account_kind: StorageV2
-        redundancy: LRS
-    AzureAccountKind:
-      type: string
-      description: >-
-        An Azure storage account's kind, in Azure's own spelling:
-        general-purpose v2, or the legacy Blob Storage account.
-      enum: [StorageV2, BlobStorage]
-      example: StorageV2
-    AzureRedundancy:
-      type: string
-      description: An Azure storage account's redundancy, in Azure's own spelling.
-      enum: [LRS, ZRS, GRS, RA-GRS, GZRS, RA-GZRS]
-      example: LRS
-# providers:end settings-schemas
     InventoryUse:
       type: object
       description: >-
@@ -8654,23 +8839,28 @@ components:
     CreateStorageRequest:
       type: object
       description: |
-        A Filesystem or a Bucket to add. `kind` and a non-null `settings`
-        object are required. For `kind: filesystem`, omit `protocol`
-        entirely and give `NewFilesystem` settings. For `kind: bucket`,
-        give a known `protocol` and the matching create settings from
-        `NewStorageSettings`. Unknown selectors, null selectors, settings
-        that do not match the selected schema, and any unknown member
-        are refused with `INVALID_REQUEST`. Common members keep their
-        own kind-specific rules.
+        A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
+        and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
+        (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
+        `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
+        and `refresh` only with `filesystem`. Any other member is refused with
+        `INVALID_REQUEST`.
       additionalProperties: false
-      required: [kind, settings]
       properties:
-        kind:
-          $ref: '#/components/schemas/StorageKind'
-        protocol:
-          $ref: '#/components/schemas/StorageProtocol'
-        settings:
-          $ref: '#/components/schemas/NewStorageSettings'
+        uri:
+          type: string
+          minLength: 1
+          description: >-
+            The Bucket's address, such as `s3://example-archive` or
+            `az://mediastore/images`: a scheme of `Protocol.scheme` and the
+            parts `Protocol.address` lists. One `/` may end it. An address that
+            goes on to name a key is refused.
+        filesystem:
+          $ref: '#/components/schemas/NewFilesystem'
+        options:
+          $ref: '#/components/schemas/BucketOptions'
+        pricing_settings:
+          $ref: '#/components/schemas/PricingSettings'
         slug:
           oneOf:
             - $ref: '#/components/schemas/Slug'
@@ -8741,18 +8931,10 @@ components:
             is refused there with `INVALID_REQUEST`, whichever value it
             has.
       example:
-        slug: work
-        kind: filesystem
-        settings:
-          path: /mnt/work/atlas
-    NewStorageSettings:
-      anyOf:
-        - $ref: '#/components/schemas/NewFilesystem'
-# providers:begin create-any-of
-        - $ref: '#/components/schemas/NewS3Bucket'
-        - $ref: '#/components/schemas/NewGCSBucket'
-        - $ref: '#/components/schemas/NewAzureBlobContainer'
-# providers:end create-any-of
+        slug: archive
+        uri: s3://example-archive
+        options:
+          region: eu-west-1
     NewFilesystem:
       type: object
       description: >-
@@ -8811,103 +8993,6 @@ components:
             the group itself, it is refused with `INVALID_REQUEST`.
       example:
         path: /mnt/work/atlas
-# providers:begin create-schemas
-    NewS3Bucket:
-      type: object
-      description: An S3 bucket to add. The members mean what they mean in `S3Settings`.
-      additionalProperties: false
-      required: [bucket, region]
-      properties:
-        bucket:
-          type: string
-          minLength: 1
-          maxLength: 255
-        region:
-          type: string
-          minLength: 1
-          maxLength: 128
-        endpoint_url:
-          type: string
-          format: uri
-          description: |
-            Only for an S3-compatible service.
-
-            The full rules are in spec/api/schemas/NewS3Bucket.md#endpoint_url, beside this file.
-        path_style:
-          type: boolean
-          description: |
-            Left out, it is `false`, but for one case: a new Bucket whose
-            `endpoint_url` has the scheme `http` and a host that is not
-            loopback is addressed in the URL path, and its `path_style`
-            is stored and answered as `true`.
-
-            The full rules are in spec/api/schemas/NewS3Bucket.md#path_style, beside this file.
-        profile:
-          $ref: '#/components/schemas/AWSProfile'
-      example:
-        bucket: example-archive
-        region: eu-west-1
-    NewGCSBucket:
-      type: object
-      description: >-
-        A GCS bucket to add. The members mean what they mean in
-        `GCSSettings`; `location_type` is given exactly when `location`
-        is.
-      additionalProperties: false
-      required: [bucket]
-      properties:
-        bucket:
-          type: string
-          minLength: 1
-          maxLength: 255
-        location:
-          type: string
-          minLength: 1
-          maxLength: 128
-        location_type:
-          $ref: '#/components/schemas/GCSLocationType'
-        data_locations:
-          type: array
-          minItems: 2
-          maxItems: 2
-          items:
-            type: string
-            minLength: 1
-            maxLength: 128
-      example:
-        bucket: example-results
-        location: us
-        location_type: multi-region
-    NewAzureBlobContainer:
-      type: object
-      description: >-
-        An Azure container to add. The members mean what they mean in
-        `AzureBlobSettings`; `region`, `account_kind` and `redundancy` are
-        given together or not at all.
-      additionalProperties: false
-      required: [storage_account, container]
-      properties:
-        storage_account:
-          type: string
-          pattern: '^[a-z0-9]{3,24}$'
-        container:
-          type: string
-          minLength: 3
-          maxLength: 63
-          pattern: '^([a-z0-9]+(-[a-z0-9]+)*|\$root|\$web|\$logs)$'
-        region:
-          type: string
-          minLength: 1
-          maxLength: 128
-          pattern: '^[a-z0-9-]+$'
-        account_kind:
-          $ref: '#/components/schemas/AzureAccountKind'
-        redundancy:
-          $ref: '#/components/schemas/AzureRedundancy'
-      example:
-        storage_account: mediastore
-        container: images
-# providers:end create-schemas
     CreateStorageResult:
       type: object
       description: What adding a storage did, with the stored state.
@@ -8961,12 +9046,10 @@ components:
           cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
           anonymous: false
           reader: server
-          settings:
-            bucket: example-archive
+          filesystem: null
+          options:
             region: eu-west-1
-            endpoint_url: null
-            path_style: false
-            profile: null
+          pricing_settings: null
           pricing:
             service: aws-s3
             region: eu-west-1
@@ -8983,8 +9066,8 @@ components:
         A JSON Merge Patch (RFC 7386) of a storage. An absent member is
         unchanged, null removes, a value sets; in `tags` the same holds
         for each key. `slug`, `live_listing`, `inventory_retention`,
-        `anonymous` and `settings` cannot be removed, so null is refused
-        for them.
+        `anonymous`, `reader`, `filesystem` and `options` cannot be
+        removed, so null is refused for them.
 
         The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
       additionalProperties: false
@@ -9045,7 +9128,7 @@ components:
           description: >-
             Sets `Storage.anonymous`, whose rule is applied to the Bucket
             as the whole patch leaves it: `true` together with
-            `cloud_account_id: null`, or with S3 `settings.profile: null`,
+            `cloud_account_id: null`, or with `options.profile: null`,
             is taken for a Bucket that has them.
           x-go-type: wire.Field[bool]
           x-go-type-import:
@@ -9091,25 +9174,26 @@ components:
             path: github.com/varveio/varve/internal/wire
           x-go-type-skip-optional-pointer: true
           x-omitzero: true
-        kind:
-          $ref: '#/components/schemas/StorageKind'
-        protocol:
-          $ref: '#/components/schemas/StorageProtocol'
-        settings:
-          $ref: '#/components/schemas/StorageSettingsPatch'
+        filesystem:
+          $ref: '#/components/schemas/FilesystemPatch'
+        options:
+          $ref: '#/components/schemas/BucketOptionsPatch'
+        pricing_settings:
+          oneOf:
+            - $ref: '#/components/schemas/PricingSettingsPatch'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          description: The pricing settings to change; null removes them all.
+          x-go-type: wire.Field[PricingSettingsPatch]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
       example:
         slug: scratch
         tags:
           site: lab-3
           owner: null
-    StorageSettingsPatch:
-      anyOf:
-        - $ref: '#/components/schemas/FilesystemPatch'
-# providers:begin patch-any-of
-        - $ref: '#/components/schemas/S3Patch'
-        - $ref: '#/components/schemas/GCSPatch'
-        - $ref: '#/components/schemas/AzureBlobPatch'
-# providers:end patch-any-of
     FilesystemPatch:
       type: object
       description: The part of a storage's patch that only a Filesystem takes.
@@ -9129,135 +9213,6 @@ components:
           x-omitzero: true
       example:
         path: /mnt/work2
-# providers:begin patch-schemas
-    S3Patch:
-      type: object
-      description: >-
-        The part of a storage's patch that only an S3 Bucket takes. The
-        bucket's name and its endpoint say which bucket it is and never
-        change; `path_style` is fixed when the Bucket is added. None of
-        the three is a member here.
-      additionalProperties: false
-      properties:
-        region:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: >-
-            Corrects the region. For a Bucket with no `endpoint_url`, a
-            region in another AWS partition is refused with
-            `INVALID_REQUEST`: that would be another bucket. A Bucket at
-            an endpoint takes any region.
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-        profile:
-          type: string
-          nullable: true
-          minLength: 1
-          maxLength: 128
-          description: >-
-            An `AWSProfile`. Null removes it. Changing it is right only
-            when the new profile reaches the same bucket, which Varve
-            cannot check.
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-      example:
-        profile: lab-readonly
-    GCSPatch:
-      type: object
-      description: >-
-        The part of a storage's patch that only a GCS Bucket takes: its
-        stated location. The patch is refused unless, after it,
-        `location_type` is set exactly when `location` is, and
-        `data_locations` only for a `dual-region`.
-      additionalProperties: false
-      properties:
-        location:
-          type: string
-          nullable: true
-          minLength: 1
-          maxLength: 128
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-        location_type:
-          type: string
-          nullable: true
-          description: A `GCSLocationType`.
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-        data_locations:
-          type: array
-          nullable: true
-          minItems: 2
-          maxItems: 2
-          items:
-            type: string
-            minLength: 1
-            maxLength: 128
-          x-go-type: wire.Field[[]string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-      example:
-        location: nam4
-        location_type: dual-region
-        data_locations: null
-    AzureBlobPatch:
-      type: object
-      description: >-
-        The part of a storage's patch that only an Azure container takes:
-        how its storage account is priced. The patch is refused unless,
-        after it, the three are all set or all null. It changes this
-        container alone, unless the call gives `all_containers`
-        (`updateStorage`).
-      additionalProperties: false
-      properties:
-        region:
-          type: string
-          nullable: true
-          minLength: 1
-          maxLength: 128
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-        account_kind:
-          type: string
-          nullable: true
-          description: An `AzureAccountKind`.
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-        redundancy:
-          type: string
-          nullable: true
-          description: An `AzureRedundancy`.
-          x-go-type: wire.Field[string]
-          x-go-type-import:
-            path: github.com/varveio/varve/internal/wire
-          x-go-type-skip-optional-pointer: true
-          x-omitzero: true
-      example:
-        region: westeurope
-        account_kind: StorageV2
-        redundancy: ZRS
-# providers:end patch-schemas
     StorageRemoval:
       type: object
       description: >-
@@ -9321,12 +9276,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-18T10:05:40.006120000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: false
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -9372,12 +9329,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-26T09:14:03.550871000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: true
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -10075,7 +10034,7 @@ components:
       properties:
         path:
           type: string
-          description: The absolute mount point, which `addStorage` takes as `settings.path`.
+          description: The absolute mount point, which `addStorage` takes as `filesystem.path`.
         label:
           type: string
           nullable: true
@@ -10270,7 +10229,7 @@ components:
           $ref: '#/components/schemas/StorageID'
         path:
           type: string
-          description: Its recorded place, which is `settings.path`.
+          description: Its recorded place, which is `filesystem.path`.
         reason:
           $ref: '#/components/schemas/UnreachableReason'
         marker_id:
@@ -10301,7 +10260,7 @@ components:
           $ref: '#/components/schemas/StorageID'
         path:
           type: string
-          description: Its recorded place, which is `settings.path`.
+          description: Its recorded place, which is `filesystem.path`.
         kind:
           $ref: '#/components/schemas/MountKind'
       example:
@@ -13653,12 +13612,14 @@ components:
         inventory_use: null
         created_at: '2026-11-18T10:02:11.482019000Z'
         updated_at: '2026-11-18T10:05:40.006120000Z'
-        settings:
+        protocol: null
+        filesystem:
           machine_id: mch_d6jc2rofctc5g3p2m7f0
           path: /mnt/work
           marker_required: false
           boot_volume_group: null
-        protocol: null
+        options: null
+        pricing_settings: null
         cloud_account_id: null
         anonymous: false
         reader: null
@@ -13686,12 +13647,10 @@ components:
         cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
         anonymous: false
         reader: server
-        settings:
-          bucket: example-archive
+        filesystem: null
+        options:
           region: eu-west-1
-          endpoint_url: null
-          path_style: false
-          profile: null
+        pricing_settings: null
         pricing:
           service: aws-s3
           region: eu-west-1
@@ -13715,12 +13674,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T09:12:40.118201000Z'
           updated_at: '2026-11-18T09:12:40.118201000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/photos
             marker_required: false
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -13745,12 +13706,10 @@ components:
           cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
           anonymous: false
           reader: server
-          settings:
-            bucket: example-archive
+          filesystem: null
+          options:
             region: eu-west-1
-            endpoint_url: null
-            path_style: false
-            profile: null
+          pricing_settings: null
           pricing:
             service: aws-s3
             region: eu-west-1
@@ -13771,12 +13730,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-18T10:05:40.006120000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: false
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -13788,16 +13749,14 @@ components:
       description: '`/mnt/work/atlas` is a folder on the disk mounted at `/mnt/work`. The Filesystem added is that disk, and `atlas` becomes a registered path in it.'
       value:
         slug: work
-        kind: filesystem
-        settings:
+        filesystem:
           path: /mnt/work/atlas
     CreateStorageRequestOtherMachine:
       summary: Add a disk of another machine, which the server does not read
       description: '`/workspace` is the top of a mount on the machine `sandbox` (`addMachine`). The server reads none of it, and registers nothing but the root.'
       value:
         slug: scratch
-        kind: filesystem
-        settings:
+        filesystem:
           path: /workspace
           machine_id: mch_d6jc2v8fctc5g3p2m7j0
     CreateStorageRequestBucket:
@@ -13805,10 +13764,8 @@ components:
       value:
         slug: archive
         cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
-        kind: bucket
-        protocol: s3
-        settings:
-          bucket: example-archive
+        uri: s3://example-archive
+        options:
           region: eu-west-1
     CreateStorageResultFolder:
       summary: The Filesystem was added, and the folder registered and read
@@ -13826,12 +13783,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-18T10:02:11.482019000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: false
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -13895,12 +13854,10 @@ components:
           cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
           anonymous: false
           reader: server
-          settings:
-            bucket: example-archive
+          filesystem: null
+          options:
             region: eu-west-1
-            endpoint_url: null
-            path_style: false
-            profile: null
+          pricing_settings: null
           pricing:
             service: aws-s3
             region: eu-west-1
@@ -13935,12 +13892,10 @@ components:
           cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
           anonymous: false
           reader: server
-          settings:
-            bucket: example-archive
+          filesystem: null
+          options:
             region: eu-west-1
-            endpoint_url: null
-            path_style: false
-            profile: null
+          pricing_settings: null
           pricing:
             service: aws-s3
             region: eu-west-1
@@ -13962,8 +13917,7 @@ components:
     StoragePatchMove:
       summary: The disk is now mounted at another path
       value:
-        kind: filesystem
-        settings:
+        filesystem:
           path: /mnt/work2
     StorageWorkRenamed:
       summary: 'The Filesystem after the rename: the same ID, a new slug'
@@ -13981,12 +13935,14 @@ components:
         inventory_use: null
         created_at: '2026-11-18T10:02:11.482019000Z'
         updated_at: '2026-11-26T09:02:17.660913000Z'
-        settings:
+        protocol: null
+        filesystem:
           machine_id: mch_d6jc2rofctc5g3p2m7f0
           path: /mnt/work
           marker_required: false
           boot_volume_group: null
-        protocol: null
+        options: null
+        pricing_settings: null
         cloud_account_id: null
         anonymous: false
         reader: null
@@ -14009,12 +13965,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-18T10:05:40.006120000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: false
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null
@@ -14043,12 +14001,14 @@ components:
           inventory_use: null
           created_at: '2026-11-18T10:02:11.482019000Z'
           updated_at: '2026-11-26T09:14:03.550871000Z'
-          settings:
+          protocol: null
+          filesystem:
             machine_id: mch_d6jc2rofctc5g3p2m7f0
             path: /mnt/work
             marker_required: true
             boot_volume_group: null
-          protocol: null
+          options: null
+          pricing_settings: null
           cloud_account_id: null
           anonymous: false
           reader: null

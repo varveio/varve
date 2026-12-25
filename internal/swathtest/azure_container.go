@@ -28,7 +28,7 @@ func AddAzureContainer(t *testing.T, databasePath, storageAccount, name string) 
 
 	slug := storageAccount + "-" + name
 	service := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	resource, _, err := service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderAzure, Name: name, Slug: &slug, StorageAccount: storageAccount, LiveListing: new(false)})
+	resource, _, err := service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderAzure, Name: name, Slug: &slug, Namespace: storageAccount, LiveListing: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

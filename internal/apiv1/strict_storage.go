@@ -17,7 +17,7 @@ import (
 // nullable, are refused, and so is a member, or a key of tags, given more
 // than once, which one reading would judge and another decode. Every
 // refusal that one member causes is INVALID_REQUEST naming it in
-// details.field, nested as the contract writes it (settings.region) and down to
+// details.field, nested as the contract writes it (options.region) and down to
 // the key of a tag (tags.team).
 
 // tagsMember says how a closed storage object takes its tags: values that
@@ -49,18 +49,14 @@ var (
 	}
 )
 
-// bucketSettingsShape is one Bucket protocol's settings objects, as the
-// generated bucketSettings gives them for each protocol of the StorageProtocol
-// enum: the members of its create and of its patch settings, and a new
-// value of the type each decodes into.
-type bucketSettingsShape struct {
-	create, patch       []objectMember
-	newCreate, newPatch func() any
-}
-
-// UnmarshalJSON decodes a createStorage body and validates settings against its selectors.
+// UnmarshalJSON decodes an addStorage body, which has exactly one of uri and
+// filesystem, and the other members only beside the one that takes them.
 func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
-	declared := []objectMember{
+	members, err := readObject(data, "", []objectMember{
+		{name: "uri"},
+		{name: "filesystem", members: newFilesystemMembers},
+		{name: "options"},
+		{name: "pricing_settings", members: pricingMembers(false)},
 		{name: "slug", nullable: true},
 		{name: "description"},
 		{name: "tags"},
@@ -71,119 +67,111 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 		{name: "reader"},
 		{name: "lookup_location"},
 		{name: "refresh"},
-		{name: "kind", required: true},
-		{name: "protocol"},
-		{name: "settings", required: true},
-	}
-	members, err := readStorageObject(data, declared, true)
+	})
 	if err != nil {
 		return err
 	}
-	if isJSONNull(members["slug"]) {
-		var kind StorageKind
-		_ = json.Unmarshal(members["kind"], &kind)
-		if kind != StorageKindFilesystem {
-			return memberError("slug", "cannot be null")
+	_, bucket := members["uri"]
+	_, filesystem := members["filesystem"]
+	switch {
+	case bucket && filesystem:
+		return memberError("filesystem", `is not taken beside "uri": a storage is a Filesystem or a Bucket`)
+	case !bucket && !filesystem:
+		return memberError("uri", `is required for a Bucket, or "filesystem" for a Filesystem`)
+	case bucket && isJSONNull(members["slug"]):
+		return memberError("slug", "cannot be null")
+	}
+	for _, name := range []string{"options", "pricing_settings"} {
+		if _, given := members[name]; given && filesystem {
+			return memberError(name, "is not taken by a Filesystem")
 		}
+	}
+	// PricingSettings are in answers too, where a member a later server adds
+	// is let through, so they are checked here and not when decoded.
+	if raw, given := members["pricing_settings"]; given {
+		if _, err := readObject(raw, "pricing_settings", pricingMembers(false)); err != nil {
+			return err
+		}
+	}
+	if err := checkStorageTags(members, tagsMember{}); err != nil {
+		return err
+	}
+	if err := checkOptionValues(members, false); err != nil {
+		return err
 	}
 
 	type closed CreateStorageRequest
 	return decodeObject(data, (*closed)(request), "")
 }
 
-// readStorageObject uses the parent's selectors to choose the nested schema.
-func readStorageObject(data []byte, declared []objectMember, create bool) (map[string]json.RawMessage, error) {
-	members, err := readMembers(data, "")
+// OptionValues are a Bucket's options on the wire, by name: each a string or
+// a bool, and in a patch nil for one to remove.
+type OptionValues map[string]any
+
+// checkOptionValues refuses options that are not an object of strings and
+// booleans, naming the option at fault. Whether the Bucket's protocol has the
+// option, and of which type, is for the operation.
+func checkOptionValues(members map[string]json.RawMessage, patch bool) error {
+	raw, present := members["options"]
+	if !present {
+		return nil
+	}
+	options, err := readMembers(raw, "options")
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	raw, hasSettings := members["settings"]
-	kind, protocol, selectorErr := storageSelectors(members, hasSettings, create)
-	var target any
-	if hasSettings && selectorErr == nil {
-		var nested []objectMember
-		switch {
-		case kind == StorageKindFilesystem && create:
-			nested, target = newFilesystemMembers, new(NewFilesystem)
-		case kind == StorageKindFilesystem:
-			nested, target = filesystemPatchMembers, new(FilesystemPatch)
-		case create:
-			nested, target = bucketSettings[protocol].create, bucketSettings[protocol].newCreate()
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		var value any
+		if err := json.Unmarshal(options[name], &value); err != nil {
+			return memberError(memberPath("options", name), "is not a string or a boolean")
+		}
+		switch value.(type) {
+		case string, bool:
+		case nil:
+			if !patch {
+				return memberError(memberPath("options", name), "cannot be null")
+			}
 		default:
-			nested, target = bucketSettings[protocol].patch, bucketSettings[protocol].newPatch()
-		}
-		declared[len(declared)-1].members = nested
-	}
-
-	if _, err := readObject(data, "", declared); err != nil {
-		return nil, err
-	}
-	if selectorErr != nil {
-		return nil, selectorErr
-	}
-	if err := checkStorageTags(members, tagsMember{nullValues: !create}); err != nil {
-		return nil, err
-	}
-	if target != nil {
-		if err := json.Unmarshal(raw, target); err != nil {
-			return nil, err
+			return memberError(memberPath("options", name), "is not a string or a boolean")
 		}
 	}
-	return members, nil
+	return nil
 }
 
-func storageSelectors(members map[string]json.RawMessage, hasSettings, create bool) (StorageKind, StorageProtocol, error) {
-	rawKind, hasKind := members["kind"]
-	rawProtocol, hasProtocol := members["protocol"]
-	if !hasSettings && !create {
-		switch {
-		case hasKind:
-			return "", "", memberError("kind", "requires settings")
-		case hasProtocol:
-			return "", "", memberError("protocol", "requires settings")
-		default:
-			return "", "", nil
-		}
+// pricingMembers are the members of PricingSettings, which only a patch
+// takes as null.
+func pricingMembers(nullable bool) []objectMember {
+	var members []objectMember
+	for _, name := range []string{"location", "location_type", "data_locations", "region", "account_kind", "redundancy"} {
+		members = append(members, objectMember{name: name, nullable: nullable})
 	}
-	if !hasKind {
-		return "", "", memberError("kind", "is required")
-	}
-
-	var kind StorageKind
-	if json.Unmarshal(rawKind, &kind) != nil || !kind.Valid() {
-		return "", "", memberError("kind", "must be filesystem or bucket")
-	}
-	if kind == StorageKindFilesystem {
-		if hasProtocol {
-			return "", "", memberError("protocol", "is not taken by a Filesystem")
-		}
-		return kind, "", nil
-	}
-	if !hasProtocol {
-		return "", "", memberError("protocol", "is required")
-	}
-	var protocol StorageProtocol
-	if json.Unmarshal(rawProtocol, &protocol) != nil || !protocol.Valid() {
-		return "", "", memberError("protocol", "is not a supported Bucket protocol")
-	}
-	return kind, protocol, nil
+	return members
 }
 
-// UnmarshalJSON decodes a Filesystem create settings object.
+// UnmarshalJSON decodes the pricing settings of an updateStorage patch.
+func (patch *PricingSettingsPatch) UnmarshalJSON(data []byte) error {
+	if _, err := readObject(data, "pricing_settings", pricingMembers(true)); err != nil {
+		return err
+	}
+
+	type closed PricingSettingsPatch
+	return decodeObject(data, (*closed)(patch), "pricing_settings")
+}
+
+// UnmarshalJSON decodes the filesystem of an addStorage body.
 func (request *NewFilesystem) UnmarshalJSON(data []byte) error {
-	members, err := readObject(data, "settings", newFilesystemMembers)
+	members, err := readObject(data, "filesystem", newFilesystemMembers)
 	if err != nil {
 		return err
 	}
 	if group, given := members["boot_volume_group"]; given {
-		if err := checkBootVolumeGroup(group, "settings.boot_volume_group"); err != nil {
+		if err := checkBootVolumeGroup(group, "filesystem.boot_volume_group"); err != nil {
 			return err
 		}
 	}
 
 	type closed NewFilesystem
-	return decodeObject(data, (*closed)(request), "settings")
+	return decodeObject(data, (*closed)(request), "filesystem")
 }
 
 // checkBootVolumeGroup checks the members of a boot volume group a request
@@ -220,10 +208,10 @@ func (request *WriteMarkerRequest) UnmarshalJSON(data []byte) error {
 
 // UnmarshalJSON decodes an updateStorage patch. The body is an object, {}
 // included. Null clears description, cloud_account_id, inventory_id, all
-// tags, or a tag by key. Slug, live_listing, inventory_retention, anonymous,
-// reader and settings and its selectors refuse null.
+// tags, a tag by key, an option by name, and the pricing settings, whole or by
+// member. Every other member refuses null.
 func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
-	declared := []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "slug"},
 		{name: "description", nullable: true},
 		{name: "tags", nullable: true},
@@ -233,12 +221,17 @@ func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 		{name: "anonymous"},
 		{name: "reader"},
 		{name: "inventory_id", nullable: true},
-		{name: "kind"},
-		{name: "protocol"},
-		{name: "settings"},
-	}
-	_, err := readStorageObject(data, declared, false)
+		{name: "filesystem", members: filesystemPatchMembers},
+		{name: "options"},
+		{name: "pricing_settings", nullable: true, members: pricingMembers(true)},
+	})
 	if err != nil {
+		return err
+	}
+	if err := checkStorageTags(members, tagsMember{nullValues: true}); err != nil {
+		return err
+	}
+	if err := checkOptionValues(members, true); err != nil {
 		return err
 	}
 
@@ -246,19 +239,19 @@ func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 	return decodeObject(data, (*closed)(patch), "")
 }
 
-// UnmarshalJSON decodes Filesystem patch settings, whose path is
-// never empty.
+// UnmarshalJSON decodes the filesystem of an updateStorage patch,
+// whose path is never empty.
 func (patch *FilesystemPatch) UnmarshalJSON(data []byte) error {
-	if _, err := readObject(data, "settings", filesystemPatchMembers); err != nil {
+	if _, err := readObject(data, "filesystem", filesystemPatchMembers); err != nil {
 		return err
 	}
 
 	type closed FilesystemPatch
-	if err := decodeObject(data, (*closed)(patch), "settings"); err != nil {
+	if err := decodeObject(data, (*closed)(patch), "filesystem"); err != nil {
 		return err
 	}
 	if patch.Path.Set && patch.Path.Value == "" {
-		return memberError("settings.path", "is empty")
+		return memberError("filesystem.path", "is empty")
 	}
 
 	return nil

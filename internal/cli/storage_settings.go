@@ -4,304 +4,341 @@
 package cli
 
 import (
-	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/wire"
 )
 
-type storageSettings struct {
-	filesystem *apiv1.FilesystemSettings
-	s3         *apiv1.S3Settings
-	gcs        *apiv1.GCSSettings
-	azure      *apiv1.AzureBlobSettings
-}
-
-// r2Endpoint reports whether the Bucket is at a Cloudflare R2 endpoint, whose
-// refreshed prefix Varve does not write into its inventory
-// (swathsource.WalkRefused).
-func (settings storageSettings) r2Endpoint() bool {
-	return settings.s3 != nil && swathsource.WalkRefused(storage.BucketRecord{Provider: storage.BucketProviderS3, EndpointURL: settings.s3.EndpointURL})
-}
-
-// readStorageSettings selects the typed settings by the storage kind and
-// provider; a Bucket of a provider with no typed settings has none.
-func readStorageSettings(storage apiv1.Storage) storageSettings {
-	if storage.Kind == apiv1.StorageKindFilesystem {
-		return storageSettings{filesystem: decodedSettings(storage.Settings.AsFilesystemSettings())}
+// bucketRecord is a Bucket the server answered as this command reads it. ok
+// is false for a Filesystem, and for a Bucket this varve does not know the
+// protocol or an option of, whose record holds only its provider and name.
+func bucketRecord(shown apiv1.Storage) (record storage.BucketRecord, ok bool) {
+	if shown.Kind != apiv1.StorageKindBucket {
+		return storage.BucketRecord{}, false
 	}
-	if storage.Kind == apiv1.StorageKindBucket && storage.Protocol != nil {
-		if read, typed := settingsReaders[*storage.Protocol]; typed {
-			return read(storage.Settings)
+	bucket, err := storage.ParseBucketURI(shown.URI)
+	if err != nil {
+		return storage.BucketRecord{}, false
+	}
+	bucket.Options = make(map[string]string, len(shown.Options))
+	for name, value := range shown.Options {
+		bucket.Options[name] = fmt.Sprint(value)
+	}
+	if record, err = bucket.Record(); err != nil {
+		return storage.BucketRecord{Provider: bucket.Provider, Name: bucket.Name}, false
+	}
+	return record, true
+}
+
+// optionOf is the value of a Bucket's option as text, "" when it has none.
+func optionOf(shown apiv1.Storage, name string) string {
+	if value, stated := shown.Options[name]; stated {
+		return fmt.Sprint(value)
+	}
+	return ""
+}
+
+// isProtocol reports whether shown is a Bucket of the protocol.
+func isProtocol(shown apiv1.Storage, provider storage.BucketProvider) bool {
+	return shown.Protocol != nil && *shown.Protocol == storage.ProviderName(provider)
+}
+
+// isDirectoryBucket reports whether shown is an S3 directory bucket.
+func isDirectoryBucket(shown apiv1.Storage) bool {
+	bucket, _ := bucketRecord(shown)
+	return storage.IsDirectoryBucket(bucket.Provider, bucket.Name)
+}
+
+// optionFlags are the flags that give a Bucket's options, each protocol's
+// from its description, and the values typed to them.
+type optionFlags struct {
+	values map[string]*string
+}
+
+// add gives command the flags of every option, those of storage add or, with
+// edit, those of storage edit.
+func (flags *optionFlags) add(command *cobra.Command, edit bool) {
+	flags.values = map[string]*string{}
+	eachOptionFlag(edit, func(_ storage.BucketProtocol, option storage.BucketOption, form storage.OptionFlag) {
+		if form.Sets != storage.OptionSetValue {
+			command.Flags().Bool(form.Name, false, option.Help)
+			return
+		}
+		flags.values[form.Name] = new(string)
+		stringFlag(command, flags.values[form.Name], form.Name, "", form.Value, option.Help)
+	})
+}
+
+// typed are the options the flags typed set, with the flags' effects; nil
+// for one to remove.
+func (flags *optionFlags) typed(changed func(string) bool, edit bool) apiv1.OptionValues {
+	options := apiv1.OptionValues{}
+	eachOptionFlag(edit, func(_ storage.BucketProtocol, option storage.BucketOption, form storage.OptionFlag) {
+		if !changed(form.Name) {
+			return
+		}
+		switch form.Sets {
+		case storage.OptionSetValue:
+			options[option.Name] = *flags.values[form.Name]
+		case storage.OptionRemove:
+			options[option.Name] = nil
+		default:
+			options[option.Name] = form.Sets == storage.OptionSetTrue
+		}
+	})
+	return options
+}
+
+func eachOptionFlag(edit bool, visit func(storage.BucketProtocol, storage.BucketOption, storage.OptionFlag)) {
+	for _, protocol := range storage.Protocols() {
+		for _, option := range protocol.Options {
+			forms := option.AddFlags()
+			if edit {
+				forms = option.EditFlags()
+			}
+			for _, form := range forms {
+				visit(protocol, option, form)
+			}
 		}
 	}
-	return storageSettings{}
 }
 
-// settingsReaders read the typed settings of each provider that has them.
-var settingsReaders = map[apiv1.StorageProtocol]func(apiv1.StorageSettings) storageSettings{
-	apiv1.StorageProtocolS3: func(settings apiv1.StorageSettings) storageSettings {
-		return storageSettings{s3: decodedSettings(settings.AsS3Settings())}
-	},
-	apiv1.StorageProtocolGcs: func(settings apiv1.StorageSettings) storageSettings {
-		return storageSettings{gcs: decodedSettings(settings.AsGCSSettings())}
-	},
-	apiv1.StorageProtocolAzureBlob: func(settings apiv1.StorageSettings) storageSettings {
-		return storageSettings{azure: decodedSettings(settings.AsAzureBlobSettings())}
-	},
+// optionFlagNames are the names of every option's flags.
+func optionFlagNames(edit bool) []string {
+	var names []string
+	eachOptionFlag(edit, func(_ storage.BucketProtocol, _ storage.BucketOption, form storage.OptionFlag) {
+		names = append(names, form.Name)
+	})
+	return names
 }
 
-func decodedSettings[T any](value T, err error) *T {
-	if err != nil {
+// optionExcludes are the pairs of option flags that exclude each other: the
+// two ways one option is given, and --anonymous with one that names a
+// credential.
+func optionExcludes(edit bool) [][2]string {
+	var pairs [][2]string
+	for _, protocol := range storage.Protocols() {
+		for _, option := range protocol.Options {
+			forms := option.AddFlags()
+			if edit {
+				forms = option.EditFlags()
+			}
+			if len(forms) == 2 {
+				pairs = append(pairs, [2]string{forms[0].Name, forms[1].Name})
+			}
+			if protocol.Anonymous && option.NamesCredential() && len(forms) > 0 {
+				pairs = append(pairs, [2]string{"anonymous", option.Flag})
+			}
+		}
+	}
+	return pairs
+}
+
+// pricingFlags are the flags that give a Bucket's pricing settings, each with
+// the member it gives and the provider whose Buckets take it.
+var pricingFlags = []struct {
+	name     string
+	member   string
+	provider storage.BucketProvider
+}{
+	{"gcs-location", "location", storage.BucketProviderGCS},
+	{"gcs-location-type", "location_type", storage.BucketProviderGCS},
+	{"gcs-data-location", "data_locations", storage.BucketProviderGCS},
+	{"azure-region", "region", storage.BucketProviderAzure},
+	{"azure-account-kind", "account_kind", storage.BucketProviderAzure},
+	{"azure-redundancy", "redundancy", storage.BucketProviderAzure},
+}
+
+// pricingValues are the values of pricingFlags.
+type pricingValues struct {
+	location      string
+	locationType  string
+	dataLocations []string
+	azureRegion   string
+	accountKind   string
+	redundancy    string
+}
+
+func (given *pricingValues) add(command *cobra.Command) {
+	stringFlag(command, &given.location, "gcs-location", "", "LOCATION", "The bucket's location, such as us-central1")
+	stringFlag(command, &given.locationType, "gcs-location-type", "", "TYPE", "region, dual-region or multi-region")
+	arrayFlag(command, &given.dataLocations, "gcs-data-location", "", "REGION", "One of the two regions of a dual-region")
+	stringFlag(command, &given.azureRegion, "azure-region", "", "REGION", "The storage account's region, such as eastus")
+	stringFlag(command, &given.accountKind, "azure-account-kind", "", "KIND", "StorageV2 or BlobStorage")
+	stringFlag(command, &given.redundancy, "azure-redundancy", "", "REDUNDANCY", "LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
+}
+
+// settings are the pricing settings of a new Bucket, nil when none is typed.
+func (given *pricingValues) settings(changed func(string) bool) *apiv1.PricingSettings {
+	pricing := apiv1.PricingSettings{}
+	if changed("gcs-location") {
+		pricing.Location = &given.location
+	}
+	if changed("gcs-location-type") {
+		pricing.LocationType = new(apiv1.GCSLocationType(given.locationType))
+	}
+	if changed("gcs-data-location") {
+		pricing.DataLocations = &given.dataLocations
+	}
+	if changed("azure-region") {
+		pricing.Region = &given.azureRegion
+	}
+	if changed("azure-account-kind") {
+		pricing.AccountKind = new(apiv1.AzureAccountKind(given.accountKind))
+	}
+	if changed("azure-redundancy") {
+		pricing.Redundancy = new(apiv1.AzureRedundancy(given.redundancy))
+	}
+	if pricing == (apiv1.PricingSettings{}) {
 		return nil
 	}
-	return &value
+	return &pricing
 }
 
-type storageCreate struct {
-	body  *apiv1.CreateStorageRequest
-	form  addForm
-	word  string
-	flags storageAddFlags
+// patch is the patch of a Bucket's pricing settings, unset when no flag of
+// them is typed.
+func (given *pricingValues) patch(changed func(string) bool) wire.Field[apiv1.PricingSettingsPatch] {
+	patch, stated := apiv1.PricingSettingsPatch{}, false
+	if changed("remove-gcs-location") {
+		patch.Location, patch.LocationType, patch.DataLocations = wire.Null[string](), wire.Null[string](), wire.Null[[]string]()
+		stated = true
+	}
+	if changed("remove-azure-pricing") {
+		patch.Region, patch.AccountKind, patch.Redundancy = wire.Null[string](), wire.Null[string](), wire.Null[string]()
+		stated = true
+	}
+	text := func(flag, value string, field *wire.Field[string]) {
+		if changed(flag) {
+			*field, stated = wire.Of(value), true
+		}
+	}
+	text("gcs-location", given.location, &patch.Location)
+	text("gcs-location-type", given.locationType, &patch.LocationType)
+	text("azure-region", given.azureRegion, &patch.Region)
+	text("azure-account-kind", given.accountKind, &patch.AccountKind)
+	text("azure-redundancy", given.redundancy, &patch.Redundancy)
+	if changed("gcs-data-location") {
+		patch.DataLocations, stated = wire.Of(given.dataLocations), true
+	}
+	if !stated {
+		return wire.Field[apiv1.PricingSettingsPatch]{}
+	}
+	return wire.Of(patch)
 }
 
-type storageUpdate struct {
-	patch *apiv1.StoragePatch
-	flags storageEditFlags
+// settingFlag is the flag of storage add and storage edit that gives a
+// member of a request for a Bucket of the protocol, "" for none.
+func settingFlag(protocol, field string) string {
+	known, _ := storage.ProtocolNamed(protocol)
+	if name, isOption := strings.CutPrefix(field, "options."); isOption {
+		option, _ := known.Option(name)
+		return option.Flag
+	}
+	member, _ := strings.CutPrefix(field, "pricing_settings.")
+	for _, flag := range pricingFlags {
+		if flag.provider == known.Provider && flag.member == member {
+			return flag.name
+		}
+	}
+	return ""
 }
 
-// writeStorageSettings projects the operand and flags onto the settings
-// and selectors of a create or update request.
-func writeStorageSettings[T storageCreate | storageUpdate](h host, request T, flags *pflag.FlagSet) error {
+// flagProvider is the provider whose Buckets alone take the flag name of
+// storage add or storage edit, "" for a flag of any storage.
+func flagProvider(name string, edit bool) storage.BucketProvider {
+	var provider storage.BucketProvider
+	eachOptionFlag(edit, func(protocol storage.BucketProtocol, _ storage.BucketOption, form storage.OptionFlag) {
+		if form.Name == name {
+			provider = protocol.Provider
+		}
+	})
+	switch name {
+	case "remove-gcs-location":
+		return storage.BucketProviderGCS
+	case "remove-azure-pricing", "all-containers":
+		return storage.BucketProviderAzure
+	}
+	for _, flag := range pricingFlags {
+		if flag.name == name {
+			return flag.provider
+		}
+	}
+	return provider
+}
+
+// writeBucketAdd sets the address, options and pricing settings of a
+// request for the Bucket at word, a URI of the protocol.
+func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketProtocol, word string, given storageAddFlags, flags *pflag.FlagSet) error {
+	scheme := protocol.Scheme + "://"
+	name, err := uriBucket(word, scheme, len(protocol.Address))
+	if err != nil {
+		return err
+	}
 	changed := typedFlags(flags)
-	switch request := any(request).(type) {
-	case storageCreate:
-		body, form, word := request.body, request.form, request.word
-		switch form {
-		case addPath:
-			path, err := serverPath(h, "PATH", word)
-			if err != nil {
-				return err
-			}
-			filesystem := apiv1.NewFilesystem{Path: path}
-			if changed("mount-only") {
-				filesystem.MountOnly = boolOf(true)
-			}
-			if changed("write-marker") {
-				filesystem.WriteMarker = boolOf(true)
-			}
-			body.Kind = apiv1.StorageKindFilesystem
-			if changed("no-refresh") {
-				body.Refresh = boolOf(false)
-			}
-			return body.Settings.FromNewFilesystem(filesystem)
-
-		default:
-			protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
-			identity := protocol.IdentityMembers()
-			name, err := uriBucket(word, string(form), len(identity))
-			if err != nil {
-				return err
-			}
-			// A URI that names fewer components than the identity sends
-			// the missing ones empty, for the operation to refuse.
-			components := strings.SplitN(name, "/", len(identity))
-			components = append(components, make([]string, len(identity)-len(components))...)
-			body.Kind = apiv1.StorageKindBucket
-			body.Protocol = new(apiv1.StorageProtocol(protocol.Name))
-			if settings, typed := addSettings[form]; typed {
-				return settings(request, components, changed)
-			}
-
-			members := make(map[string]string, len(identity))
-			for i, member := range identity {
-				members[member] = components[i]
-			}
-			encoded, err := json.Marshal(members)
-			if err != nil {
-				return err
-			}
-			return body.Settings.UnmarshalJSON(encoded)
+	for _, option := range protocol.Options {
+		if option.Required && !changed(option.Flag) {
+			return mistakef("%s needs --%s", displayWord(word), option.Flag)
 		}
-
-	case storageUpdate:
-		patch, given := request.patch, request.flags
-		s3, gcs, azure := s3Patch(changed, given), gcsPatch(changed, given), azurePatch(changed, given)
-		count := 0
-		for _, selected := range []bool{changed("path"), s3 != nil, gcs != nil, azure != nil} {
-			if selected {
-				count++
-			}
-		}
-		if count > 1 {
-			return newFailure(apierr.CodeInvalidRequest, nil, "settings flags for different storage kinds or protocols cannot be combined")
-		}
-		if count == 0 {
-			return nil
-		}
-
-		patch.Settings = new(apiv1.StorageSettingsPatch)
-		if changed("path") {
-			path, err := serverPath(h, "PATH", given.path)
-			if err != nil {
-				return err
-			}
-			patch.Kind = new(apiv1.StorageKindFilesystem)
-			return patch.Settings.FromFilesystemPatch(apiv1.FilesystemPatch{Path: wire.Of(path)})
-		}
-
-		patch.Kind = new(apiv1.StorageKindBucket)
-		switch {
-		case s3 != nil:
-			patch.Protocol = new(apiv1.StorageProtocolS3)
-			return patch.Settings.FromS3Patch(*s3)
-		case gcs != nil:
-			patch.Protocol = new(apiv1.StorageProtocolGcs)
-			return patch.Settings.FromGCSPatch(*gcs)
-		default:
-			patch.Protocol = new(apiv1.StorageProtocolAzureBlob)
-			return patch.Settings.FromAzureBlobPatch(*azure)
+	}
+	options := given.options.typed(changed, false)
+	if region, _ := options[storage.OptionRegion].(string); protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
+		if err := checkAWSRegion(region); err != nil {
+			return err
 		}
 	}
 
+	body.URI = new(scheme + name)
+	if len(options) > 0 {
+		body.Options = &options
+	}
+	body.PricingSettings = given.pricing.settings(changed)
 	return nil
 }
 
-// addSettings write the settings of the forms whose providers have settings
-// beyond the identity the URI gives, components; any other form's settings
-// are its identity members alone.
-var addSettings = map[addForm]func(request storageCreate, components []string, changed func(string) bool) error{
-	addS3:    addS3Settings,
-	addGCS:   addGCSSettings,
-	addAzure: addAzureSettings,
-}
-
-func addS3Settings(request storageCreate, components []string, changed func(string) bool) error {
-	given := request.flags
-	if !changed("s3-region") {
-		return mistakef("%s needs --s3-region", displayWord(request.word))
+// writeStorageEdit sets the members of an updateStorage patch that only one
+// kind of storage takes, and returns the protocol whose flags were typed, ""
+// for none. Flags of two kinds or protocols are refused.
+func writeStorageEdit(h host, patch *apiv1.StoragePatch, given storageEditFlags, flags *pflag.FlagSet) (string, error) {
+	changed := typedFlags(flags)
+	var kinds []string
+	if changed("path") {
+		kinds = append(kinds, "")
 	}
-	s3 := apiv1.NewS3Bucket{Bucket: components[0], Region: given.s3Region}
-	if changed("endpoint-url") {
-		s3.EndpointURL = &given.endpointURL
-	} else if err := checkAWSRegion(given.s3Region); err != nil {
-		return err
-	}
+	flags.Visit(func(flag *pflag.Flag) {
+		provider := flagProvider(flag.Name, true)
+		if provider == "" || flag.Name == "all-containers" || !changed(flag.Name) {
+			return
+		}
+		if name := storage.ProviderName(provider); !slices.Contains(kinds, name) {
+			kinds = append(kinds, name)
+		}
+	})
 	switch {
-	case changed("s3-path-style"):
-		s3.PathStyle = boolOf(true)
-	case changed("no-s3-path-style"):
-		s3.PathStyle = boolOf(false)
+	case len(kinds) > 1:
+		return "", newFailure(apierr.CodeInvalidRequest, nil, "settings flags for different storage kinds or protocols cannot be combined")
+	case len(kinds) == 0:
+		return "", nil
 	}
-	if changed("s3-profile") {
-		s3.Profile = &given.profile
-	}
-	return request.body.Settings.FromNewS3Bucket(s3)
-}
-
-func addGCSSettings(request storageCreate, components []string, changed func(string) bool) error {
-	given := request.flags
-	gcs := apiv1.NewGCSBucket{Bucket: components[0]}
-	if changed("gcs-location") {
-		gcs.Location = &given.location
-	}
-	if changed("gcs-location-type") {
-		locationType := apiv1.GCSLocationType(given.locationType)
-		gcs.LocationType = &locationType
-	}
-	if changed("gcs-data-location") {
-		gcs.DataLocations = &given.dataLocations
-	}
-	return request.body.Settings.FromNewGCSBucket(gcs)
-}
-
-func addAzureSettings(request storageCreate, components []string, changed func(string) bool) error {
-	given := request.flags
-	azure := apiv1.NewAzureBlobContainer{StorageAccount: components[0], Container: components[1]}
-	if changed("azure-region") {
-		azure.Region = &given.azureRegion
-	}
-	if changed("azure-account-kind") {
-		kind := apiv1.AzureAccountKind(given.accountKind)
-		azure.AccountKind = &kind
-	}
-	if changed("azure-redundancy") {
-		redundancy := apiv1.AzureRedundancy(given.redundancy)
-		azure.Redundancy = &redundancy
-	}
-	return request.body.Settings.FromNewAzureBlobContainer(azure)
-}
-
-// s3Patch is the S3 settings patch, or nil when no S3 settings flag was given.
-func s3Patch(typed func(string) bool, given storageEditFlags) *apiv1.S3Patch {
-	if !slices.ContainsFunc([]string{"s3-region", "s3-profile", "remove-s3-profile"}, typed) {
-		return nil
+	if changed("path") {
+		path, err := serverPath(h, "PATH", given.path)
+		if err != nil {
+			return "", err
+		}
+		patch.Filesystem = &apiv1.FilesystemPatch{Path: wire.Of(path)}
+		return "", nil
 	}
 
-	s3 := apiv1.S3Patch{}
-	if typed("s3-region") {
-		s3.Region = wire.Of(given.s3Region)
+	if options := given.options.typed(changed, true); len(options) > 0 {
+		patch.Options = &options
 	}
-	switch {
-	case typed("s3-profile"):
-		s3.Profile = wire.Of(given.profile)
-	case typed("remove-s3-profile"):
-		s3.Profile = wire.Null[string]()
-	}
-	return &s3
-}
-
-// gcsPatch is the GCS settings patch, or nil when no GCS settings flag was given.
-func gcsPatch(typed func(string) bool, given storageEditFlags) *apiv1.GCSPatch {
-	if !slices.ContainsFunc([]string{"gcs-location", "gcs-location-type", "gcs-data-location", "remove-gcs-location"}, typed) {
-		return nil
-	}
-
-	gcs := apiv1.GCSPatch{}
-	if typed("remove-gcs-location") {
-		gcs.Location = wire.Null[string]()
-		gcs.LocationType = wire.Null[string]()
-		gcs.DataLocations = wire.Null[[]string]()
-	}
-	if typed("gcs-location") {
-		gcs.Location = wire.Of(given.location)
-	}
-	if typed("gcs-location-type") {
-		gcs.LocationType = wire.Of(given.locationType)
-	}
-	if typed("gcs-data-location") {
-		gcs.DataLocations = wire.Of(given.dataLocations)
-	}
-	return &gcs
-}
-
-// azurePatch is the Azure settings patch, or nil when no flag of them was given.
-func azurePatch(typed func(string) bool, given storageEditFlags) *apiv1.AzureBlobPatch {
-	if !slices.ContainsFunc([]string{"azure-region", "azure-account-kind", "azure-redundancy", "remove-azure-pricing"}, typed) {
-		return nil
-	}
-
-	azure := apiv1.AzureBlobPatch{}
-	if typed("remove-azure-pricing") {
-		azure.Region = wire.Null[string]()
-		azure.AccountKind = wire.Null[string]()
-		azure.Redundancy = wire.Null[string]()
-	}
-	if typed("azure-region") {
-		azure.Region = wire.Of(given.azureRegion)
-	}
-	if typed("azure-account-kind") {
-		azure.AccountKind = wire.Of(given.accountKind)
-	}
-	if typed("azure-redundancy") {
-		azure.Redundancy = wire.Of(given.redundancy)
-	}
-	return &azure
+	patch.PricingSettings = given.pricing.patch(changed)
+	return kinds[0], nil
 }

@@ -21,7 +21,7 @@ required:
 properties:
   path:
     type: string
-    description: The absolute mount point, which `addStorage` takes as `settings.path`.
+    description: The absolute mount point, which `addStorage` takes as `filesystem.path`.
   label:
     type: string
     nullable: true

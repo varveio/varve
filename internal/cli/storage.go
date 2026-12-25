@@ -6,11 +6,15 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 func (a *app) newStorageGroup() *cobra.Command {
@@ -59,25 +63,16 @@ func storageColumns(ctx context.Context, s *session) []column[apiv1.Storage] {
 		textColumn("TAGS", "tags", wideOnly,
 			func(v apiv1.Storage) string { return tagCell(v.Tags) },
 			func(v apiv1.Storage) any { return v.Tags }),
-		wideStringColumn("REGION", "region", storageRegion),
-		wideStringColumn("ENDPOINT", "endpoint_url", func(v apiv1.Storage) *string {
-			s3 := readStorageSettings(v).s3
-			if s3 == nil || s3.EndpointURL == nil {
-				return nil
-			}
-			return new(redactedEndpoint(*s3.EndpointURL))
-		}),
-		wideStringColumn("PROFILE", "s3.profile", func(v apiv1.Storage) *string {
-			s3 := readStorageSettings(v).s3
-			if s3 == nil {
-				return nil
-			}
-			return (*string)(s3.Profile)
-		}),
+		textColumn("OPTIONS", "options", wideOnly,
+			func(v apiv1.Storage) string { return settingsCell(shownOptions(v)) },
+			func(v apiv1.Storage) any { return v.Options }),
+		textColumn("PRICING SETTINGS", "pricing_settings", wideOnly,
+			func(v apiv1.Storage) string { return settingsCell(pricingMembers(v)) },
+			func(v apiv1.Storage) any { return v.PricingSettings }),
 		wideStringColumn("CLOUD-ACCOUNT", "cloud_account_id", func(v apiv1.Storage) *string { return v.CloudAccountID }),
 		textColumn("MARKER", "filesystem.marker_required", wideOnly,
 			func(v apiv1.Storage) string {
-				filesystem := readStorageSettings(v).filesystem
+				filesystem := v.Filesystem
 				switch {
 				case filesystem == nil:
 					return unknownCell
@@ -88,7 +83,7 @@ func storageColumns(ctx context.Context, s *session) []column[apiv1.Storage] {
 				}
 			},
 			func(v apiv1.Storage) any {
-				filesystem := readStorageSettings(v).filesystem
+				filesystem := v.Filesystem
 				if filesystem == nil {
 					return nil
 				}
@@ -100,42 +95,6 @@ func storageColumns(ctx context.Context, s *session) []column[apiv1.Storage] {
 		textColumn("UPDATED", "updated_at", wideOnly,
 			func(v apiv1.Storage) string { return lineTime(v.UpdatedAt) },
 			func(v apiv1.Storage) any { return wireTime(v.UpdatedAt) }),
-		wideStringColumn("STORAGE ACCOUNT", "storage_account", func(v apiv1.Storage) *string {
-			azure := readStorageSettings(v).azure
-			if azure == nil {
-				return nil
-			}
-			return &azure.StorageAccount
-		}),
-		textColumn("PATH STYLE", "path_style", wideOnly,
-			func(v apiv1.Storage) string {
-				s3 := readStorageSettings(v).s3
-				if s3 == nil {
-					return ""
-				}
-				return yesNo(s3.PathStyle)
-			},
-			func(v apiv1.Storage) any {
-				s3 := readStorageSettings(v).s3
-				if s3 == nil {
-					return nil
-				}
-				return s3.PathStyle
-			}),
-		wideStringColumn("REDUNDANCY", "redundancy", func(v apiv1.Storage) *string {
-			azure := readStorageSettings(v).azure
-			if azure == nil {
-				return nil
-			}
-			return (*string)(azure.Redundancy)
-		}),
-		wideStringColumn("ACCOUNT KIND", "account_kind", func(v apiv1.Storage) *string {
-			azure := readStorageSettings(v).azure
-			if azure == nil {
-				return nil
-			}
-			return (*string)(azure.AccountKind)
-		}),
 		wideStringColumn("INVENTORY RETENTION", "inventory_retention", func(v apiv1.Storage) *string {
 			return (*string)(&v.InventoryRetention)
 		}),
@@ -166,22 +125,60 @@ func inventoryUseColumn(header, member string, value func(apiv1.InventoryUse) an
 	return col
 }
 
-func storageRegion(storage apiv1.Storage) *string {
-	settings := readStorageSettings(storage)
-	switch {
-	case settings.s3 != nil:
-		return &settings.s3.Region
-	case settings.gcs != nil && settings.gcs.Location != nil:
-		return settings.gcs.Location
-	case settings.azure != nil:
-		return settings.azure.Region
-	default:
+// setting is one option or pricing setting of a Bucket, as text.
+type setting struct{ name, value string }
+
+// shownOptions are a Bucket's options by name, with what an endpoint may
+// carry of a credential left out.
+func shownOptions(shown apiv1.Storage) []setting {
+	var options []setting
+	for _, name := range slices.Sorted(maps.Keys(shown.Options)) {
+		value := optionOf(shown, name)
+		if name == storage.OptionEndpointURL {
+			value = redactedEndpoint(value)
+		}
+		options = append(options, setting{name, value})
+	}
+	return options
+}
+
+// pricingMembers are the pricing settings a Bucket has, in the contract's
+// order.
+func pricingMembers(shown apiv1.Storage) []setting {
+	pricing := shown.PricingSettings
+	if pricing == nil {
 		return nil
 	}
+	var members []setting
+	add := func(name string, value *string) {
+		if value != nil {
+			members = append(members, setting{name, *value})
+		}
+	}
+	add("location", pricing.Location)
+	add("location_type", (*string)(pricing.LocationType))
+	if pricing.DataLocations != nil {
+		add("data_locations", new(strings.Join(*pricing.DataLocations, "+")))
+	}
+	add("region", pricing.Region)
+	add("account_kind", (*string)(pricing.AccountKind))
+	add("redundancy", (*string)(pricing.Redundancy))
+	return members
+}
+
+func settingsCell(settings []setting) string {
+	if len(settings) == 0 {
+		return unknownCell
+	}
+	pairs := make([]string, len(settings))
+	for i, each := range settings {
+		pairs[i] = each.name + "=" + each.value
+	}
+	return strings.Join(pairs, ",")
 }
 
 func storageMachine(ctx context.Context, s *session, storage apiv1.Storage) string {
-	filesystem := readStorageSettings(storage).filesystem
+	filesystem := storage.Filesystem
 	if filesystem == nil {
 		return unknownCell
 	}
@@ -190,7 +187,7 @@ func storageMachine(ctx context.Context, s *session, storage apiv1.Storage) stri
 }
 
 func storageMachineID(storage apiv1.Storage) any {
-	filesystem := readStorageSettings(storage).filesystem
+	filesystem := storage.Filesystem
 	if filesystem == nil {
 		return nil
 	}
@@ -401,15 +398,14 @@ func (s *session) noteListingUse(ctx context.Context, inventory apiv1.Inventory)
 	s.noteCredentialedUse(listed)
 }
 
-// plainHTTPEndpoint is the endpoint of storage when it is a Bucket whose
+// plainHTTPEndpoint is the endpoint of shown when it is a Bucket whose
 // endpoint has the scheme http and that is not read anonymously, without
 // credentials.
-func plainHTTPEndpoint(storage apiv1.Storage) (string, bool) {
-	s3 := readStorageSettings(storage).s3
-	if storage.Anonymous || s3 == nil || s3.EndpointURL == nil {
+func plainHTTPEndpoint(shown apiv1.Storage) (string, bool) {
+	endpoint := optionOf(shown, storage.OptionEndpointURL)
+	if shown.Anonymous || endpoint == "" {
 		return "", false
 	}
-	endpoint := *s3.EndpointURL
 	scheme, _, found := strings.Cut(endpoint, "://")
 	if !found || !strings.EqualFold(scheme, "http") {
 		return "", false
@@ -423,7 +419,7 @@ func plainHTTPEndpoint(storage apiv1.Storage) (string, bool) {
 // it prints.
 func storageFields(ctx context.Context, s *session, storage apiv1.Storage, showVolumeID bool) []field {
 	var marks machineMarks
-	if filesystem := readStorageSettings(storage).filesystem; filesystem != nil && filesystem.MachineID != "" {
+	if filesystem := storage.Filesystem; filesystem != nil && filesystem.MachineID != "" {
 		marks = s.machineMarks(ctx)
 	}
 	return storageDetails(ctx, s, storage, marks, showVolumeID)
@@ -432,7 +428,7 @@ func storageFields(ctx context.Context, s *session, storage apiv1.Storage, showV
 func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, marks machineMarks, showVolumeID bool) []field {
 	root := s.rooted(ctx, storage)
 	rootAddress := root.at("")
-	filesystem := readStorageSettings(storage).filesystem
+	filesystem := storage.Filesystem
 
 	lines := []field{{"Address", printable(rootAddress)}}
 	if storage.Slug != nil {
@@ -536,8 +532,8 @@ func inventoryUseFields(receipt *apiv1.InventoryUse) []field {
 	return lines
 }
 
-// providerFields are the lines of a Bucket's provider settings.
-func providerFields(storage apiv1.Storage) []field {
+// providerFields are the lines of a Bucket's options and pricing settings.
+func providerFields(shown apiv1.Storage) []field {
 	var lines []field
 	optionalLine := func(label string, value *string) {
 		if value != nil {
@@ -545,35 +541,38 @@ func providerFields(storage apiv1.Storage) []field {
 		}
 	}
 
-	if s3 := readStorageSettings(storage).s3; s3 != nil {
-		lines = append(lines, field{"Region", printable(s3.Region)})
-		if s3.EndpointURL != nil {
-			lines = append(lines, field{"Endpoint", printable(redactedEndpoint(*s3.EndpointURL))})
-		}
+	protocol := storage.BucketProtocol{}
+	if shown.Protocol != nil {
+		protocol, _ = storage.ProtocolNamed(*shown.Protocol)
 	}
-	if note := priceListNote(storage.Pricing); note != "" {
+	for _, each := range shownOptions(shown) {
+		option, known := protocol.Option(each.name)
+		label := option.Label
+		switch {
+		case !known:
+			label = each.name
+		case option.Type == source.OptionBool:
+			each.value = yesNo(each.value == "true")
+		}
+		optionalLine(label, &each.value)
+	}
+	if note := priceListNote(shown.Pricing); note != "" {
 		lines = append(lines, field{"Cost estimate", note})
 	}
-	if s3 := readStorageSettings(storage).s3; s3 != nil {
-		if s3.PathStyle {
-			lines = append(lines, field{"Path style", "yes"})
+	if pricing := shown.PricingSettings; pricing != nil {
+		if pricing.Location != nil {
+			location := *pricing.Location
+			if pricing.LocationType != nil {
+				location += " (" + string(*pricing.LocationType) + ")"
+			}
+			if pricing.DataLocations != nil {
+				location += " " + strings.Join(*pricing.DataLocations, " + ")
+			}
+			optionalLine("Location", &location)
 		}
-		optionalLine("Profile", s3.Profile)
-	}
-	if gcs := readStorageSettings(storage).gcs; gcs != nil && gcs.Location != nil {
-		location := *gcs.Location
-		if gcs.LocationType != nil {
-			location += " (" + string(*gcs.LocationType) + ")"
-		}
-		if gcs.DataLocations != nil && len(*gcs.DataLocations) > 0 {
-			location += " " + strings.Join(*gcs.DataLocations, " + ")
-		}
-		lines = append(lines, field{"Location", printable(location)})
-	}
-	if azure := readStorageSettings(storage).azure; azure != nil {
-		optionalLine("Region", azure.Region)
-		optionalLine("Account kind", (*string)(azure.AccountKind))
-		optionalLine("Redundancy", (*string)(azure.Redundancy))
+		optionalLine("Region", pricing.Region)
+		optionalLine("Account kind", (*string)(pricing.AccountKind))
+		optionalLine("Redundancy", (*string)(pricing.Redundancy))
 	}
 
 	return lines

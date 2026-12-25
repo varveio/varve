@@ -6,6 +6,8 @@ package cli
 import (
 	"context"
 	"strings"
+
+	"github.com/varveio/varve/internal/storage"
 )
 
 func inventoryStorageOperand(h host, word string) (string, error) {
@@ -18,11 +20,8 @@ func inventoryStorageOperand(h host, word string) (string, error) {
 		return parseOperand(h, operandStorage, word)
 	}
 
-	parts := 1
-	if form == addAzure {
-		parts = 2
-	}
-	if _, err := uriBucket(word, string(form), parts); err != nil {
+	protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+	if _, err := uriBucket(word, string(form), len(protocol.Address)); err != nil {
 		return "", mistakef("%q is not a STORAGE", displayWord(word))
 	}
 

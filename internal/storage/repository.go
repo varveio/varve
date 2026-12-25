@@ -156,23 +156,13 @@ type BucketRecord struct {
 	// Namespace is the scope a Bucket's name is unique in, set when it is
 	// added and never changed: with Provider and Name it is which real bucket
 	// this is.
-	Namespace    string
-	Name         string
-	Region       *string
-	EndpointURL  *string
-	UsePathStyle *bool
-	// LocationType and DualRegions are a GCS Bucket's location beside its
-	// Region; nil for S3 and for a GCS Bucket with no location.
-	LocationType *string
-	DualRegions  []string
-	// AccountKind and Redundancy are, with Region, the settings an Azure
-	// container's storage account is priced by: all three or none, and nil
-	// for S3 and GCS. Every container of a storage account shares them.
-	AccountKind *string
-	Redundancy  *string
-	// AWSProfile names the AWS shared-configuration profile that reads an S3
-	// Bucket, in place of its cloud account's; nil for none.
-	AWSProfile *string
+	Namespace string
+	Name      string
+	// Options are the options of the Bucket's protocol, as text by the names
+	// Swath gives them (BucketProtocol.Options); nil for none.
+	Options map[string]string
+	// Pricing is what only the price of its objects depends on.
+	Pricing BucketPricing
 	// CloudAccount is the cloud account that owns the Bucket; nil for none.
 	CloudAccount *extid.Payload
 	// CloudAccountAWSProfile is that cloud account's profile, which reads the
@@ -180,8 +170,8 @@ type BucketRecord struct {
 	// ignores it on a write.
 	CloudAccountAWSProfile *string
 	// Anonymous records that the Bucket is public: every read of it sends
-	// no credentials. It is never true beside an AWSProfile or a
-	// CloudAccount.
+	// no credentials. It is never true beside an option
+	// that names a credential or a CloudAccount.
 	Anonymous bool
 	// LiveListing records whether varve may list the Bucket from its provider.
 	LiveListing bool
@@ -219,16 +209,6 @@ func (reader BucketReader) OrServer() BucketReader {
 // Valid reports whether reader is one of the readers a Bucket can have.
 func (reader BucketReader) Valid() bool {
 	return reader == ReaderClient || reader == ReaderServer
-}
-
-// ReadProfile is the AWS profile that reads the Bucket: its own, else its
-// cloud account's, else nil for the ambient credential chain.
-func (record BucketRecord) ReadProfile() *string {
-	if record.AWSProfile != nil {
-		return record.AWSProfile
-	}
-
-	return record.CloudAccountAWSProfile
 }
 
 // PublicEndpoint reports whether this transient binding uses only the provider service.

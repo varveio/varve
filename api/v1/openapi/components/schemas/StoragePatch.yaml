@@ -3,8 +3,8 @@ description: |
   A JSON Merge Patch (RFC 7386) of a storage. An absent member is
   unchanged, null removes, a value sets; in `tags` the same holds
   for each key. `slug`, `live_listing`, `inventory_retention`,
-  `anonymous` and `settings` cannot be removed, so null is refused
-  for them.
+  `anonymous`, `reader`, `filesystem` and `options` cannot be
+  removed, so null is refused for them.
 
   The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
 additionalProperties: false
@@ -65,7 +65,7 @@ properties:
     description: >-
       Sets `Storage.anonymous`, whose rule is applied to the Bucket
       as the whole patch leaves it: `true` together with
-      `cloud_account_id: null`, or with S3 `settings.profile: null`,
+      `cloud_account_id: null`, or with `options.profile: null`,
       is taken for a Bucket that has them.
     x-go-type: wire.Field[bool]
     x-go-type-import:
@@ -111,12 +111,21 @@ properties:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
-  kind:
-    $ref: 'StorageKind.yaml'
-  protocol:
-    $ref: 'StorageProtocol.yaml'
-  settings:
-    $ref: 'StorageSettingsPatch.yaml'
+  filesystem:
+    $ref: 'FilesystemPatch.yaml'
+  options:
+    $ref: 'BucketOptionsPatch.yaml'
+  pricing_settings:
+    oneOf:
+      - $ref: 'PricingSettingsPatch.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    description: The pricing settings to change; null removes them all.
+    x-go-type: wire.Field[PricingSettingsPatch]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
 example:
   slug: scratch
   tags:

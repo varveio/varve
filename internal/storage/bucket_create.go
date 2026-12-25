@@ -4,6 +4,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,9 +12,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/varveio/swath/source"
+
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/objprice"
 )
 
 // NewBucket is a Bucket that createStorage adds, as the request states it.
@@ -23,9 +25,12 @@ type NewBucket struct {
 	Provider BucketProvider
 	// Name is the bucket's name, or an Azure container's.
 	Name string
-	// StorageAccount is an Azure container's storage account, "" for S3 and
-	// GCS.
-	StorageAccount string
+	// Namespace is the part of the address before the name, as an Azure
+	// container's storage account; "" for a protocol whose address has none.
+	Namespace string
+	// Options are the options of the Bucket's protocol, as text by name.
+	Options map[string]string
+	Pricing BucketPricing
 
 	Slug        *string
 	Description *string
@@ -40,17 +45,6 @@ type NewBucket struct {
 	// Reader is where the Bucket is read; nil takes the server's default
 	// (Placement.DefaultBucketReader).
 	Reader *BucketReader
-
-	// Region is an S3 bucket's region, a GCS bucket's location, or the
-	// region an Azure container is priced at.
-	Region        *string
-	EndpointURL   *string
-	PathStyle     *bool
-	AWSProfile    *string
-	LocationType  *string
-	DataLocations []string
-	AccountKind   *string
-	Redundancy    *string
 
 	// LookupLocation requests a read of location settings with the server client.
 	LookupLocation bool
@@ -87,9 +81,9 @@ func (s *Service) AddBucket(ctx context.Context, bucket NewBucket) (Resource, bo
 // whether a requested provider location lookup was skipped.
 func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (Resource, bool, bool, error) {
 	if bucket.LookupLocation && bucket.Provider == BucketProviderGCS {
-		bucket.Region, bucket.LocationType, bucket.DataLocations = nil, nil, nil
+		bucket.Pricing = BucketPricing{}
 	}
-	record, err := bucket.binding()
+	record, err := bucket.Record()
 	if err != nil {
 		return Resource{}, false, false, err
 	}
@@ -143,8 +137,13 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		}
 		skipped = location.Region == nil
 		if !skipped {
-			bucket.Region, bucket.LocationType, bucket.DataLocations = location.Region, location.LocationType, location.DualRegions
-			record, err = bucket.binding()
+			if bucket.Provider == BucketProviderS3 {
+				bucket.Options = maps.Clone(bucket.Options)
+				bucket.Options[OptionRegion] = *location.Region
+			} else {
+				bucket.Pricing = bucket.Pricing.PriceAt(location)
+			}
+			record, err = bucket.Record()
 			if err != nil {
 				return Resource{}, false, false, BucketUnreachable(storageID, &BucketUnreachableError{Reason: "network", Err: err})
 			}
@@ -299,7 +298,7 @@ func (s *Service) checkNewBucketCloudAccount(ctx context.Context, record *Bucket
 // belong to is an invalid cloud_account_id, and one accounts does not find
 // is CLOUD_ACCOUNT_NOT_FOUND.
 func checkBucketCloudAccountIn(record BucketRecord, id extid.Payload, accounts CloudAccountLookup) error {
-	if record.EndpointURL != nil {
+	if record.Endpoint() != "" {
 		return invalidBucketMember("cloud_account_id", "is taken by no bucket at an endpoint, which is on no cloud")
 	}
 
@@ -329,25 +328,20 @@ func invalidBucketMember(field, problem string) error {
 	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"%s" %s`, field, problem), map[string]any{"field": field})
 }
 
-// invalidBucketFlag is INVALID_REQUEST for the one request member at fault
-// that the command line gives by flag: the message names flag, as a person
-// types it, and details.field the member.
-func invalidBucketFlag(field, flag, problem string) error {
-	return apierr.New(apierr.CodeInvalidRequest, flag+" "+problem, map[string]any{"field": field})
-}
-
-// NewPublicBucketRecord constructs the validated transient BucketRecord of
-// a provider Bucket that no record holds, read without credentials: the
-// Bucket name, or an Azure container in storageAccount, and an S3 Bucket's
-// region, "" for none. The record is anonymous, lists live, is named by its
-// URI (BucketURI) and restricts access to the provider service
-// (BucketRecord.PublicEndpoint).
-func NewPublicBucketRecord(provider BucketProvider, storageAccount, name, region string) (BucketRecord, error) {
-	bucket := NewBucket{Provider: provider, StorageAccount: storageAccount, Name: name, Anonymous: new(true)}
-	if region != "" {
-		bucket.Region = &region
+// NewPublicBucketRecord is the transient record of a Bucket at its provider's
+// own service that no record holds, read without credentials. It lists live,
+// is named by its URI (BucketURI) and is restricted to that service
+// (BucketRecord.PublicEndpoint). Its options are plain ones that cost the
+// reader nothing.
+func NewPublicBucketRecord(bucket NewBucket) (BucketRecord, error) {
+	protocol, _ := ProtocolOf(bucket.Provider)
+	for _, name := range slices.Sorted(maps.Keys(bucket.Options)) {
+		if option, known := protocol.Option(name); known && !option.Transient() {
+			return BucketRecord{}, invalidOption(name, "is not taken for a Bucket the record does not hold")
+		}
 	}
-	record, err := bucket.binding()
+	bucket.Anonymous = new(true)
+	record, err := bucket.Record()
 	if err != nil {
 		return BucketRecord{}, err
 	}
@@ -357,189 +351,34 @@ func NewPublicBucketRecord(provider BucketProvider, storageAccount, name, region
 	return record, nil
 }
 
-// binding validates the provider's members and returns the Bucket's
-// identity and settings in their stored form. A public Bucket has no
-// credentials to state: anonymous is refused beside a profile or a cloud
-// account.
-func (bucket NewBucket) binding() (BucketRecord, error) {
-	protocol, known := ProtocolOf(bucket.Provider)
-	if !known {
-		return BucketRecord{}, fmt.Errorf("unknown bucket provider %q", bucket.Provider)
-	}
-	record, err := protocol.binding(bucket)
+// Transient reports whether a read of a Bucket the record does not hold
+// takes the option: it is plain, costs the reader nothing, and has text only
+// of a pattern, since it can be part of a host's name.
+func (option BucketOption) Transient() bool {
+	return option.Class == source.ClassPlain && !option.Costs && (option.Type != source.OptionString || option.Pattern != "")
+}
+
+// Record is the Bucket's identity and settings in their stored form. A
+// public Bucket has no credentials to state: anonymous is refused beside the
+// name of one or a cloud account, and for a protocol that needs one.
+func (bucket NewBucket) Record() (BucketRecord, error) {
+	record, err := bucket.address()
 	if err != nil {
 		return BucketRecord{}, err
 	}
 
 	record.Anonymous = bucket.Anonymous != nil && *bucket.Anonymous
-	if record.Anonymous && (record.AWSProfile != nil || record.CloudAccount != nil) {
+	if !record.Anonymous {
+		return record, nil
+	}
+	protocol, _ := ProtocolOf(record.Provider)
+	if !protocol.Anonymous {
+		return BucketRecord{}, errNoAnonymousReads(protocol)
+	}
+	if protocol.credentialed(record.Options) || record.CloudAccount != nil {
 		return BucketRecord{}, invalidBucketMember("anonymous", "is not taken by a Bucket with a profile or a cloud account, whose credentials it would not use")
 	}
 	return record, nil
-}
-
-func (bucket NewBucket) s3Binding() (BucketRecord, error) {
-	if validateBucketName(bucket.Name) != nil {
-		return BucketRecord{}, invalidBucketMember("settings.bucket", "is not a bucket name")
-	}
-	if bucket.Region == nil || validateBucketRegion(*bucket.Region) != nil {
-		return BucketRecord{}, invalidBucketMember("settings.region", "is not a region: letters, digits and '-'")
-	}
-	if bucket.AWSProfile != nil && validateAWSProfile(*bucket.AWSProfile) != nil {
-		return BucketRecord{}, invalidBucketMember("settings.profile", "is not a profile name")
-	}
-
-	record := BucketRecord{
-		Provider:     BucketProviderS3,
-		Name:         bucket.Name,
-		Region:       cloneString(bucket.Region),
-		AWSProfile:   cloneString(bucket.AWSProfile),
-		CloudAccount: cloneValue(bucket.CloudAccount),
-	}
-	if bucket.EndpointURL != nil {
-		endpoint, err := normalizeBucketEndpoint(*bucket.EndpointURL)
-		if err != nil {
-			return BucketRecord{}, invalidBucketMember("settings.endpoint_url", "is not an endpoint: "+err.Error())
-		}
-		record.EndpointURL = &endpoint
-	}
-
-	// Left out, path style is the default of the endpoint: in the URL path
-	// for http to a host that is not loopback, so a signed request goes to
-	// the host the user gave and not to one named after the bucket.
-	pathStyle := record.EndpointURL != nil && plainHTTPToRemoteHost(*record.EndpointURL)
-	if bucket.PathStyle != nil {
-		pathStyle = *bucket.PathStyle
-	}
-	record.UsePathStyle = &pathStyle
-
-	record.Namespace = s3Namespace(record.EndpointURL, record.Region)
-
-	return record, nil
-}
-
-func (bucket NewBucket) gcsBinding() (BucketRecord, error) {
-	if validateBucketName(bucket.Name) != nil {
-		return BucketRecord{}, invalidBucketMember("settings.bucket", "is not a bucket name")
-	}
-
-	record := BucketRecord{
-		Provider:     BucketProviderGCS,
-		Namespace:    "gcs",
-		Name:         bucket.Name,
-		CloudAccount: cloneValue(bucket.CloudAccount),
-	}
-	if bucket.Region != nil && bucket.LocationType == nil {
-		return BucketRecord{}, invalidBucketMember("settings.location_type", `is needed with "settings.location": region, dual-region or multi-region`)
-	}
-	if bucket.Region == nil && bucket.LocationType != nil {
-		return BucketRecord{}, invalidBucketMember("settings.location_type", `needs "settings.location"`)
-	}
-	if bucket.Region == nil {
-		if bucket.DataLocations != nil {
-			return BucketRecord{}, invalidBucketFlag("settings.data_locations", "--gcs-data-location", "is given only with a dual-region location")
-		}
-		return record, nil
-	}
-
-	if validateBucketRegion(*bucket.Region) != nil {
-		return BucketRecord{}, invalidBucketFlag("settings.location", "--gcs-location", "is not a location: letters, digits and '-'")
-	}
-	switch strings.ToLower(*bucket.LocationType) {
-	case objprice.GCSLocationRegion, objprice.GCSLocationDualRegion, objprice.GCSLocationMultiRegion:
-	default:
-		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "is not region, dual-region or multi-region")
-	}
-	location, err := NormalizeGCSLocation(BucketLocation{Region: bucket.Region, LocationType: bucket.LocationType, DualRegions: bucket.DataLocations})
-	if err != nil {
-		// The location and its type are valid, so what is refused is the
-		// regions it names.
-		return BucketRecord{}, invalidBucketFlag("settings.data_locations", "--gcs-data-location", "does not fit the location: "+err.Error())
-	}
-	record.Region, record.LocationType, record.DualRegions = location.Region, location.LocationType, location.DualRegions
-
-	return record, nil
-}
-
-func (bucket NewBucket) azureBinding() (BucketRecord, error) {
-	if !ValidAzureStorageAccount(bucket.StorageAccount) {
-		return BucketRecord{}, invalidBucketMember("settings.storage_account", "is not a storage account: 3 to 24 lowercase letters and digits")
-	}
-	if !ValidAzureContainerName(bucket.Name) {
-		return BucketRecord{}, invalidBucketMember("settings.container", "is not a container name")
-	}
-
-	record := BucketRecord{
-		Provider:     BucketProviderAzure,
-		Namespace:    bucket.StorageAccount,
-		Name:         bucket.Name,
-		CloudAccount: cloneValue(bucket.CloudAccount),
-	}
-	if bucket.Region == nil && bucket.AccountKind == nil && bucket.Redundancy == nil {
-		return record, nil
-	}
-
-	for _, member := range []struct {
-		name  string
-		flag  string
-		value *string
-	}{
-		{"settings.region", "--azure-region", bucket.Region},
-		{"settings.account_kind", "--azure-account-kind", bucket.AccountKind},
-		{"settings.redundancy", "--azure-redundancy", bucket.Redundancy},
-	} {
-		if member.value == nil {
-			return BucketRecord{}, invalidBucketFlag(member.name, member.flag, "is given with --azure-region, --azure-account-kind and --azure-redundancy, all three together")
-		}
-	}
-	if validateBucketRegion(*bucket.Region) != nil {
-		return BucketRecord{}, invalidBucketFlag("settings.region", "--azure-region", "is not a region: letters, digits and '-'")
-	}
-	if *bucket.AccountKind != objprice.AzureStorageV2 && *bucket.AccountKind != objprice.AzureBlobStorage {
-		return BucketRecord{}, invalidBucketFlag("settings.account_kind", "--azure-account-kind", "is not StorageV2 or BlobStorage")
-	}
-	if !slices.Contains(azureRedundancies, *bucket.Redundancy) {
-		return BucketRecord{}, invalidBucketFlag("settings.redundancy", "--azure-redundancy", "is not LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
-	}
-	region := strings.ToLower(*bucket.Region)
-	record.Region, record.AccountKind, record.Redundancy = &region, cloneString(bucket.AccountKind), cloneString(bucket.Redundancy)
-
-	return record, nil
-}
-
-// identityBinding is the binding of a protocol whose Buckets have no
-// settings beyond their identity (protocolRules): the bucket's name, and
-// the namespace before it when its address holds one, each refused as its
-// own member when it is no bucket name. A namespace not in the address is
-// the protocol's stored code.
-func (bucket NewBucket) identityBinding(protocol BucketProtocol) (BucketRecord, error) {
-	if validateBucketName(bucket.Name) != nil {
-		return BucketRecord{}, invalidBucketMember("settings."+protocol.identity[len(protocol.identity)-1], "is not a bucket name")
-	}
-
-	namespace := string(protocol.Provider)
-	if protocol.NamespaceInAddress {
-		if validateBucketName(bucket.StorageAccount) != nil {
-			return BucketRecord{}, invalidBucketMember("settings."+protocol.identity[0], "is not a namespace name")
-		}
-		namespace = bucket.StorageAccount
-	}
-
-	return BucketRecord{
-		Provider:     protocol.Provider,
-		Namespace:    namespace,
-		Name:         bucket.Name,
-		CloudAccount: cloneValue(bucket.CloudAccount),
-	}, nil
-}
-
-// CanonicalAzurePricing reports whether an Azure container's pricing
-// settings are valid and in the form azureBinding stores them, the region
-// lowercase.
-func CanonicalAzurePricing(region, accountKind, redundancy string) bool {
-	return validateBucketRegion(region) == nil && region == strings.ToLower(region) &&
-		(accountKind == objprice.AzureStorageV2 || accountKind == objprice.AzureBlobStorage) &&
-		slices.Contains(azureRedundancies, redundancy)
 }
 
 // root validates the description and tags to write on the Bucket's root and
@@ -583,7 +422,7 @@ type bucketMember struct {
 // An S3 lookup repeat also compares the effective anonymous value.
 // The members are taken in the contract's order: slug, description,
 // live_listing, inventory_retention, cloud_account_id, anonymous, the
-// provider's members in their schema's order, then tags in ascending order
+// options by name, the pricing settings, then tags in ascending order
 // of their keys' bytes. The members of a Bucket's identity are equal,
 // since the Bucket was found by them.
 func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, tags map[string]string, recorded Resource) error {
@@ -598,10 +437,12 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 		{"anonymous", compareAnonymous, given.Anonymous == stored.Anonymous},
 		{"reader", bucket.Reader != nil, given.Reader == stored.Reader},
 	}
-	protocol, _ := ProtocolOf(given.Provider)
-	for _, member := range protocol.settings(bucket, given, stored) {
-		member.name = "settings." + member.name
-		members = append(members, member)
+	protocol, _ := ProtocolOf(stored.Provider)
+	for _, name := range slices.Sorted(maps.Keys(bucket.Options)) {
+		members = append(members, bucketMember{"options." + name, true, sameOption(protocol, name, given.Options[name], stored.Options[name])})
+	}
+	for _, member := range given.Pricing.members(stored.Pricing) {
+		members = append(members, bucketMember{"pricing_settings." + member.name, member.stated, member.equal})
 	}
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
@@ -622,32 +463,13 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 	return nil
 }
 
-// s3Settings are an S3 Bucket's setting members, in their schema's order.
-func (bucket NewBucket) s3Settings(given, stored BucketRecord) []bucketMember {
-	return []bucketMember{
-		{"region", true, sameValue(given.Region, stored.Region)},
-		{"path_style", bucket.PathStyle != nil, sameValue(given.UsePathStyle, stored.UsePathStyle)},
-		{"profile", bucket.AWSProfile != nil, sameValue(given.AWSProfile, stored.AWSProfile)},
+// sameOption reports whether two values of an option are the same, "" being
+// none stated, which for a bool is false.
+func sameOption(protocol BucketProtocol, name, left, right string) bool {
+	if option, _ := protocol.Option(name); option.Type == source.OptionBool {
+		left, right = cmp.Or(left, "false"), cmp.Or(right, "false")
 	}
-}
-
-// gcsSettings are a GCS Bucket's setting members, in their schema's order.
-func (bucket NewBucket) gcsSettings(given, stored BucketRecord) []bucketMember {
-	return []bucketMember{
-		{"location", bucket.Region != nil, sameValue(given.Region, stored.Region)},
-		{"location_type", bucket.LocationType != nil, sameValue(given.LocationType, stored.LocationType)},
-		{"data_locations", bucket.DataLocations != nil, slices.Equal(given.DualRegions, stored.DualRegions)},
-	}
-}
-
-// azureSettings are an Azure container's setting members, in their
-// schema's order.
-func (bucket NewBucket) azureSettings(given, stored BucketRecord) []bucketMember {
-	return []bucketMember{
-		{"region", bucket.Region != nil, sameValue(given.Region, stored.Region)},
-		{"account_kind", bucket.AccountKind != nil, sameValue(given.AccountKind, stored.AccountKind)},
-		{"redundancy", bucket.Redundancy != nil, sameValue(given.Redundancy, stored.Redundancy)},
-	}
+	return left == right
 }
 
 // sameValue reports whether two optional values are both absent or equal.

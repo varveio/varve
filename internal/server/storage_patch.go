@@ -28,7 +28,7 @@ func (ops *operations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
 
-	_, _, update, err := storageRequestSettings(nil, request.Body)
+	update, err := storageUpdateFromWire(*request.Body)
 	if err != nil {
 		return nil, err
 	}

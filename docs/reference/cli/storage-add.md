@@ -8,8 +8,9 @@ Give Varve an existing folder reached without symbolic links.
 Varve records its whole Filesystem. Below the mount point, it also
 registers the folder and normally takes a first measurement.
 
-Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
-Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
+vercel://STORE for a Bucket. With --anonymous, omit --s3-profile
+and --cloud-account.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
@@ -57,11 +58,13 @@ varve storage add PATH|URI
 |---|---|
 | `--anonymous` | Read a public Bucket without credentials. For a `a URI` operand. |
 | `--azure-account-kind KIND` | StorageV2 or BlobStorage. For a `az://` operand. |
+| `--azure-assume-flat` | Take the namespace for flat when the account does not say, also with refuse_hns. For a `az://` operand. |
 | `--azure-redundancy REDUNDANCY` | LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS. For a `az://` operand. |
 | `--azure-region REGION` | Set the storage account's region (for example, eastus). For a `az://` operand. |
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag. For a `a URI` operand. |
 | `-d, --description TEXT` | Set the description. |
-| `--endpoint-url URL` | Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP). For a `s3://` operand. |
+| `--endpoint-url URL` | The URL of an S3-compatible store. For a `s3://` operand. |
+| `--gcs-billing-project PROJECT` | The project billed for the requests, which a requester-pays bucket needs. For a `gs://` operand. |
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. For a `gs://` operand. |
 | `--gcs-location LOCATION` | Set the Bucket's location (for example, us-central1). For a `gs://` operand. |
 | `--gcs-location-type TYPE` | region, dual-region or multi-region. For a `gs://` operand. |
@@ -70,20 +73,33 @@ varve storage add PATH|URI
 | `--lookup-location` | Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave. For a `a URI` operand. |
 | `--machine MACHINE` | The machine this command runs on, where PATH is, when it is not the server's. For a `PATH` operand. |
 | `--mount-only` | Require the folder to be a mount point. For a `PATH` operand. |
+| `--no-azure-assume-flat` | Turn off --azure-assume-flat. For a `az://` operand. |
 | `--no-live-listing` | Require inventory reads for browsing and non-root refreshes. |
 | `--no-refresh` | Register the folder without a first size reading. For a `PATH` operand. |
-| `--no-s3-path-style` | Put the bucket name in the hostname (the default except for HTTP to a non-loopback host). For a `s3://` operand. |
+| `--no-s3-dualstack` | Turn off --s3-dualstack. For a `s3://` operand. |
+| `--no-s3-fips` | Turn off --s3-fips. For a `s3://` operand. |
+| `--no-s3-path-style` | Turn off --s3-path-style. For a `s3://` operand. |
+| `--no-s3-requester-pays` | Turn off --s3-requester-pays. For a `s3://` operand. |
 | `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default. For a `a URI` operand. |
-| `--s3-path-style` | Put the bucket name in the URL path. For a `s3://` operand. |
-| `--s3-profile NAME` | Use this AWS profile for Bucket reads. For a `s3://` operand. |
-| `--s3-region REGION` | Set the region (required for s3://). For a `s3://` operand. |
+| `--s3-compat COMPAT` | The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3). For a `s3://` operand. |
+| `--s3-dualstack` | Use AWS's dual-stack (IPv6) endpoint. For a `s3://` operand. |
+| `--s3-fips` | Use AWS's FIPS endpoint. For a `s3://` operand. |
+| `--s3-path-style` | Address the bucket in the URL's path, not its host name; the default with an endpoint URL. For a `s3://` operand. |
+| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials and region. For a `s3://` operand. |
+| `--s3-region REGION` | The bucket's region (required for s3://). For a `s3://` operand. |
+| `--s3-requester-pays` | Accept the request charges of a requester-pays bucket. For a `s3://` operand. |
 | `--slug SLUG` | The handle to give it. |
 | `-t, --tag KEY=VALUE` | Set a tag. Repeatable. |
+| `--vercel-token-env ENV` | The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN. For a `vercel://` operand. |
 | `--write-marker` | Also write .varveio-fs at the top of the mount. For a `PATH` operand. |
 
-- `--live-listing` and `--no-live-listing` cannot be used together.
+- `--s3-dualstack` and `--no-s3-dualstack` cannot be used together.
+- `--s3-fips` and `--no-s3-fips` cannot be used together.
 - `--s3-path-style` and `--no-s3-path-style` cannot be used together.
 - `--anonymous` and `--s3-profile` cannot be used together.
+- `--s3-requester-pays` and `--no-s3-requester-pays` cannot be used together.
+- `--azure-assume-flat` and `--no-azure-assume-flat` cannot be used together.
+- `--live-listing` and `--no-live-listing` cannot be used together.
 - `--anonymous` and `--cloud-account` cannot be used together.
 - `--machine` and `--no-refresh` cannot be used together.
 
@@ -104,7 +120,7 @@ varve storage add PATH|URI
 
 It calls [`addStorage`](../api.md#addstorage).
 
-- `PATH|URI`: A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path.
+- `PATH|URI`: `uri` for a Bucket, as typed; `filesystem.path`, absolute, for a path.
 
 ## Output
 
@@ -132,6 +148,7 @@ varve storage add /workspace --machine sandbox --slug scratch --write-marker
 varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
 varve storage add az://mediastore/images --slug media
 varve storage add gs://example-public --anonymous --slug open-data
+varve storage add vercel://store_a1B2c3D4 --slug uploads
 ```
 
 ## Rules

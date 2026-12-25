@@ -37,7 +37,7 @@
         help: Stop using the current inventory
       - name: path
         value: PATH
-        sends: 'settings.path, absolute'
+        sends: 'filesystem.path, absolute'
         help: Record the new mount point of the same Filesystem
       - name: anonymous
         sends: 'anonymous: true'
@@ -56,45 +56,97 @@
       - name: remove-cloud-account
         sends: 'Unlink the storage from its cloud account. [Rules](spec/cli/commands/storage-edit.md#unlinking-a-cloud-account).'
         help: Unlink the Bucket from its cloud account
-# providers:begin edit-flags
+# options:begin flags
+      - name: s3-compat
+        value: COMPAT
+        sends: 'options.compat'
+        help: 'The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)'
+      - name: remove-s3-compat
+        sends: 'options.compat: null'
+        help: 'Undo --s3-compat'
+      - name: s3-dualstack
+        sends: 'options.dualstack: true'
+        help: 'Use AWS''s dual-stack (IPv6) endpoint'
+      - name: no-s3-dualstack
+        sends: 'options.dualstack: false'
+        help: 'Turn off --s3-dualstack'
+      - name: s3-fips
+        sends: 'options.fips: true'
+        help: 'Use AWS''s FIPS endpoint'
+      - name: no-s3-fips
+        sends: 'options.fips: false'
+        help: 'Turn off --s3-fips'
+      - name: s3-path-style
+        sends: 'options.path_style: true'
+        help: 'Address the bucket in the URL''s path, not its host name; the default with an endpoint URL'
+      - name: no-s3-path-style
+        sends: 'options.path_style: false'
+        help: 'Turn off --s3-path-style'
+      - name: s3-profile
+        value: PROFILE
+        sends: 'options.profile'
+        help: 'A profile in the AWS shared configuration, for its credentials and region'
+      - name: remove-s3-profile
+        sends: 'options.profile: null'
+        help: 'Undo --s3-profile'
       - name: s3-region
         value: REGION
-        sends: settings.region
-        help: Set the S3 region
-      - name: s3-profile
-        value: NAME
-        sends: settings.profile
-        help: Use this AWS profile for Bucket reads
-      - name: remove-s3-profile
-        sends: 'Forget the Bucket’s S3 profile. [Rules](spec/cli/commands/storage-edit.md#removing-the-s3-profile).'
-        help: Clear the Bucket's AWS profile and use the cloud account's profile if it has one
+        sends: 'options.region'
+        help: 'The bucket''s region'
+      - name: s3-requester-pays
+        sends: 'options.requester_pays: true'
+        help: 'Accept the request charges of a requester-pays bucket'
+      - name: no-s3-requester-pays
+        sends: 'options.requester_pays: false'
+        help: 'Turn off --s3-requester-pays'
+      - name: gcs-billing-project
+        value: PROJECT
+        sends: 'options.billing_project'
+        help: 'The project billed for the requests, which a requester-pays bucket needs'
+      - name: remove-gcs-billing-project
+        sends: 'options.billing_project: null'
+        help: 'Undo --gcs-billing-project'
+      - name: azure-assume-flat
+        sends: 'options.assume_flat: true'
+        help: 'Take the namespace for flat when the account does not say, also with refuse_hns'
+      - name: no-azure-assume-flat
+        sends: 'options.assume_flat: false'
+        help: 'Turn off --azure-assume-flat'
+      - name: vercel-token-env
+        value: ENV
+        sends: 'options.token_env'
+        help: 'The environment variable that holds the store''s token, such as MEDIA_READ_WRITE_TOKEN'
+      - name: remove-vercel-token-env
+        sends: 'options.token_env: null'
+        help: 'Undo --vercel-token-env'
+# options:end flags
       - name: gcs-location
         value: LOCATION
-        sends: settings.location
+        sends: pricing_settings.location
         help: Set the GCS location
       - name: gcs-location-type
         value: TYPE
-        sends: settings.location_type
+        sends: pricing_settings.location_type
         help: 'region, dual-region or multi-region'
       - name: gcs-data-location
         value: REGION
         repeatable: true
-        sends: settings.data_locations
+        sends: pricing_settings.data_locations
         help: Set one of the two regions in a dual-region location
       - name: remove-gcs-location
         sends: 'Clear the recorded GCS location, location type and data regions. [Rules](spec/cli/commands/storage-edit.md#removing-the-gcs-location).'
         help: Clear the recorded GCS location, location type and data regions
       - name: azure-region
         value: REGION
-        sends: settings.region
+        sends: pricing_settings.region
         help: Set the Azure container's region (for example, eastus)
       - name: azure-account-kind
         value: KIND
-        sends: settings.account_kind
+        sends: pricing_settings.account_kind
         help: Set the Azure account kind (StorageV2 or BlobStorage)
       - name: azure-redundancy
         value: REDUNDANCY
-        sends: settings.redundancy
+        sends: pricing_settings.redundancy
         help: Set the Azure account redundancy (for example, LRS)
       - name: remove-azure-pricing
         sends: 'Clear the container’s region, account kind and redundancy. [Rules](spec/cli/commands/storage-edit.md#removing-azure-pricing).'
@@ -102,14 +154,23 @@
       - name: all-containers
         sends: 'all_containers: true'
         help: Apply this container's region, account kind and redundancy to every recorded container in its storage account
-# providers:end edit-flags
     excludes:
+# options:begin excludes
+      - [s3-compat, remove-s3-compat]
+      - [s3-dualstack, no-s3-dualstack]
+      - [s3-fips, no-s3-fips]
+      - [s3-path-style, no-s3-path-style]
+      - [s3-profile, remove-s3-profile]
+      - [anonymous, s3-profile]
+      - [s3-requester-pays, no-s3-requester-pays]
+      - [gcs-billing-project, remove-gcs-billing-project]
+      - [azure-assume-flat, no-azure-assume-flat]
+      - [vercel-token-env, remove-vercel-token-env]
+# options:end excludes
       - [description, remove-description]
       - [live-listing, no-live-listing]
       - [anonymous, no-anonymous]
-      - [anonymous, s3-profile]
       - [anonymous, cloud-account]
-      - [s3-profile, remove-s3-profile]
       - [cloud-account, remove-cloud-account]
       - [gcs-location, remove-gcs-location]
       - [gcs-location-type, remove-gcs-location]
@@ -120,7 +181,7 @@
     needs_one_of: any flag of its own
     prints:
       - 'The receipt names the updated storage. [Rules](spec/cli/commands/storage-edit.md#the-updated-line).'
-      - 'with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the answer''s `settings.storage_account`'
+      - 'with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the storage account in the answer''s `uri`'
     examples:
       - varve storage edit work --slug scratch --tag site=lab-3
       - varve storage edit work --path /mnt/work2

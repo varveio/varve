@@ -122,7 +122,7 @@ func (s *session) serverReadsLive(ctx context.Context, storage apiv1.Storage) bo
 // than the record's own. Every Filesystem is when the record has no machine of
 // its own.
 func (s *session) ofAnotherMachine(ctx context.Context, storage apiv1.Storage) bool {
-	settings := readStorageSettings(storage).filesystem
+	settings := storage.Filesystem
 	if settings == nil {
 		return false
 	}
@@ -163,7 +163,7 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 	}
 
 	record, readErr := s.getRecord(s.command.Context())
-	settings := readStorageSettings(at.storage).filesystem
+	settings := at.storage.Filesystem
 	if readErr != nil || record.OwnMachine == nil || settings == nil || record.OwnMachine.ID != settings.MachineID {
 		return err
 	}

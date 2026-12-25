@@ -213,9 +213,9 @@ func testCloudAccountBuckets(t *testing.T, s *suite) {
 	for _, name := range []string{"logs", "audit"} {
 		bucket := r.gcsBucket(name, name)
 		bucket.Provider, bucket.Namespace = storage.BucketProviderS3, "aws"
-		bucket.Region, bucket.UsePathStyle, bucket.CloudAccount = new("us-east-1"), new(false), &account.ID
+		bucket.Options, bucket.CloudAccount = map[string]string{"region": "us-east-1"}, &account.ID
 		if name == "audit" {
-			bucket.AWSProfile = new("audit")
+			bucket.Options["profile"] = "audit"
 		}
 		ids[name] = r.addBucket(bucket)
 	}
@@ -229,12 +229,12 @@ func testCloudAccountBuckets(t *testing.T, s *suite) {
 		t.Errorf("ListCloudAccounts = (%s, %v), want 2 Buckets", format(listed), err)
 	}
 	bucket, err := r.store.GetBucketBySlug(r.ctx(), "logs")
-	if err != nil || bucket.AWSProfile != nil || !same(bucket.CloudAccountAWSProfile, new("prod-read")) || !same(bucket.ReadProfile(), new("prod-read")) {
+	if err != nil || bucket.Options["profile"] != "" || !same(bucket.CloudAccountAWSProfile, new("prod-read")) || bucket.ReadOptions()["profile"] != "prod-read" {
 		t.Errorf("GetBucketBySlug = (%s, %v), want read with the account's profile", format(bucket), err)
 	}
 
 	alone := r.gcsBucket("alone", "alone")
-	alone.Provider, alone.Namespace, alone.Region, alone.UsePathStyle = storage.BucketProviderS3, "aws", new("us-east-1"), new(false)
+	alone.Provider, alone.Namespace, alone.Options = storage.BucketProviderS3, "aws", map[string]string{"region": "us-east-1"}
 	aloneID := r.addBucket(alone)
 	// The store keeps a profile on any account it is given; the service
 	// refuses one on a GCP account.
@@ -247,17 +247,17 @@ func testCloudAccountBuckets(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
 		id   extid.StorageID
-		want *string
+		want string
 	}{
-		{"its account's", ids["logs"], new("prod-read")},
-		{"its own", ids["audit"], new("audit")},
-		{"none", aloneID, nil},
-		{"a GCS Bucket's", researchID, nil},
+		{"its account's", ids["logs"], "prod-read"},
+		{"its own", ids["audit"], "audit"},
+		{"none", aloneID, ""},
+		{"a GCS Bucket's", researchID, ""},
 	} {
 		binding, err := r.store.InventoryListingBinding(r.ctx(), test.id)
 		bucket, ok := binding.Bucket()
-		if err != nil || !ok || !same(bucket.AWSProfile, test.want) {
-			t.Errorf("InventoryListingBinding profile, %s = (%s, %t, %v), want %s", test.name, format(bucket.AWSProfile), ok, err, format(test.want))
+		if err != nil || !ok || bucket.Options["profile"] != test.want {
+			t.Errorf("InventoryListingBinding profile, %s = (%q, %t, %v), want %q", test.name, bucket.Options["profile"], ok, err, test.want)
 		}
 	}
 
@@ -269,7 +269,7 @@ func testCloudAccountBuckets(t *testing.T, s *suite) {
 		want   string
 	}{
 		{"bound to the account", func(bucket *storage.BucketRecord) { bucket.CloudAccount = &account.ID }, "prod-read"},
-		{"given its own profile", func(bucket *storage.BucketRecord) { bucket.AWSProfile = new("alone") }, "alone"},
+		{"given its own profile", func(bucket *storage.BucketRecord) { *bucket = bucket.WithOption("profile", "alone") }, "alone"},
 	} {
 		if _, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &aloneID}, at(1), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
 			changed := *current.Bucket
@@ -281,8 +281,8 @@ func testCloudAccountBuckets(t *testing.T, s *suite) {
 		}
 		binding, err := r.store.InventoryListingBinding(r.ctx(), aloneID)
 		bucket, _ := binding.Bucket()
-		if err != nil || !same(bucket.AWSProfile, new(test.want)) {
-			t.Errorf("InventoryListingBinding profile, %s = (%s, %v), want %q", test.name, format(bucket.AWSProfile), err, test.want)
+		if err != nil || bucket.Options["profile"] != test.want {
+			t.Errorf("InventoryListingBinding profile, %s = (%q, %v), want %q", test.name, bucket.Options["profile"], err, test.want)
 		}
 	}
 

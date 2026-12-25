@@ -1,22 +1,27 @@
 type: object
 description: |
-  A Filesystem or a Bucket to add. `kind` and a non-null `settings`
-  object are required. For `kind: filesystem`, omit `protocol`
-  entirely and give `NewFilesystem` settings. For `kind: bucket`,
-  give a known `protocol` and the matching create settings from
-  `NewStorageSettings`. Unknown selectors, null selectors, settings
-  that do not match the selected schema, and any unknown member
-  are refused with `INVALID_REQUEST`. Common members keep their
-  own kind-specific rules.
+  A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
+  and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
+  (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
+  `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
+  and `refresh` only with `filesystem`. Any other member is refused with
+  `INVALID_REQUEST`.
 additionalProperties: false
-required: [kind, settings]
 properties:
-  kind:
-    $ref: 'StorageKind.yaml'
-  protocol:
-    $ref: 'StorageProtocol.yaml'
-  settings:
-    $ref: 'NewStorageSettings.yaml'
+  uri:
+    type: string
+    minLength: 1
+    description: >-
+      The Bucket's address, such as `s3://example-archive` or
+      `az://mediastore/images`: a scheme of `Protocol.scheme` and the
+      parts `Protocol.address` lists. One `/` may end it. An address that
+      goes on to name a key is refused.
+  filesystem:
+    $ref: 'NewFilesystem.yaml'
+  options:
+    $ref: 'BucketOptions.yaml'
+  pricing_settings:
+    $ref: 'PricingSettings.yaml'
   slug:
     oneOf:
       - $ref: 'Slug.yaml'
@@ -87,7 +92,7 @@ properties:
       is refused there with `INVALID_REQUEST`, whichever value it
       has.
 example:
-  slug: work
-  kind: filesystem
-  settings:
-    path: /mnt/work/atlas
+  slug: archive
+  uri: s3://example-archive
+  options:
+    region: eu-west-1

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -563,7 +564,8 @@ func unresolvedHost(ctx context.Context, bucket *storage.BucketRefreshBinding, e
 	// The child finds the profile in its own environment's AWS configuration,
 	// which can be another than this process's, so the check reads none.
 	record := bucket.Record()
-	record.AWSProfile = nil
+	record.Options = maps.Clone(record.Options)
+	delete(record.Options, storage.OptionProfile)
 	err := swathsource.CheckListingHost(ctx, record, getenv)
 	var unreachable *storage.BucketUnreachableError
 	if errors.As(err, &unreachable) {

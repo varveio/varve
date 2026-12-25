@@ -6,12 +6,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // addTyped is what was typed to storage add, by a flag's long name: its
@@ -20,8 +21,9 @@ import (
 type addTyped map[string][]string
 
 // conflictFlags are the flags of storage add that set the member a
-// STORAGE_CONFLICT names in details.field; live_listing and settings.path_style
-// are each set by one of two, and a key of tags by --tag.
+// STORAGE_CONFLICT names in details.field; live_listing is set by
+// one of two, a key of tags by --tag, and an option or a pricing setting by its
+// settingFlag.
 var conflictFlags = map[string]string{
 	"inventory_retention": "inventory-retention",
 	"slug":                "slug",
@@ -30,28 +32,8 @@ var conflictFlags = map[string]string{
 	"anonymous":           "anonymous",
 }
 
-// providerSettingsFlags maps a request's selected provider and field to
-// the CLI flag that supplies it. Both S3 and Azure have settings.region.
-var providerSettingsFlags = map[apiv1.StorageProtocol]map[string]string{
-	apiv1.StorageProtocolS3: {
-		"settings.region":       "s3-region",
-		"settings.profile":      "s3-profile",
-		"settings.endpoint_url": "endpoint-url",
-	},
-	apiv1.StorageProtocolGcs: {
-		"settings.location":       "gcs-location",
-		"settings.location_type":  "gcs-location-type",
-		"settings.data_locations": "gcs-data-location",
-	},
-	apiv1.StorageProtocolAzureBlob: {
-		"settings.region":       "azure-region",
-		"settings.account_kind": "azure-account-kind",
-		"settings.redundancy":   "azure-redundancy",
-	},
-}
-
-// The provider settings a patch takes only together (GCSPatch,
-// AzureBlobPatch), in the order their step prints them.
+// The pricing settings a patch takes only together (PricingSettings), in the
+// order their step prints them.
 var (
 	gcsGroup   = []string{"gcs-location", "gcs-location-type", "gcs-data-location"}
 	azureGroup = []string{"azure-region", "azure-account-kind", "azure-redundancy"}
@@ -68,16 +50,19 @@ func typedToAdd(command *cobra.Command, given storageAddFlags) addTyped {
 		"no-live-listing":     nil,
 		"anonymous":           nil,
 		"cloud-account":       {given.cloudAccount},
-		"s3-region":           {given.s3Region},
-		"s3-profile":          {given.profile},
-		"no-s3-path-style":    nil,
-		"s3-path-style":       nil,
-		"gcs-location":        {given.location},
-		"gcs-location-type":   {given.locationType},
-		"gcs-data-location":   given.dataLocations,
-		"azure-region":        {given.azureRegion},
-		"azure-account-kind":  {given.accountKind},
-		"azure-redundancy":    {given.redundancy},
+		"gcs-location":        {given.pricing.location},
+		"gcs-location-type":   {given.pricing.locationType},
+		"gcs-data-location":   given.pricing.dataLocations,
+		"azure-region":        {given.pricing.azureRegion},
+		"azure-account-kind":  {given.pricing.accountKind},
+		"azure-redundancy":    {given.pricing.redundancy},
+	}
+
+	for _, name := range optionFlagNames(false) {
+		values[name] = nil
+		if value, takes := given.options.values[name]; takes {
+			values[name] = []string{*value}
+		}
 	}
 
 	typed := addTyped{}
@@ -104,11 +89,11 @@ func (s *session) explainConflict(ctx context.Context, err error, typed addTyped
 	field := details.text("field")
 
 	recorded := dataLocationsNone
-	if readsRecordedBucket(s.storageProvider, field, typed) {
+	if readsRecordedBucket(s.storageProtocol, field, typed) {
 		recorded = s.recordedDataLocations(ctx, details.text("storage_id"))
 	}
 
-	text, known := conflictText(s.app.host, s.detailsLabel(ctx, details), s.storageProvider, field, typed, recorded)
+	text, known := conflictText(s.app.host, s.detailsLabel(ctx, details), s.storageProtocol, field, typed, recorded)
 	if !known {
 		return err
 	}
@@ -132,16 +117,11 @@ const (
 // recordedDataLocations reads the Bucket recorded as storageID and says
 // whether it has two data locations, or that the read did not tell.
 func (s *session) recordedDataLocations(ctx context.Context, storageID string) dataLocations {
-	storage, err := s.getStorage(ctx, storageID)
-	if err != nil {
-		return dataLocationsUnknown
-	}
-
-	gcs := readStorageSettings(*storage).gcs
+	recorded, err := s.getStorage(ctx, storageID)
 	switch {
-	case gcs == nil:
+	case err != nil || !isProtocol(*recorded, storage.BucketProviderGCS):
 		return dataLocationsUnknown
-	case gcs.DataLocations != nil:
+	case recorded.PricingSettings != nil && recorded.PricingSettings.DataLocations != nil:
 		return dataLocationsTwo
 	default:
 		return dataLocationsNone
@@ -152,25 +132,24 @@ func (s *session) recordedDataLocations(ctx context.Context, storageID string) d
 // Bucket recorded has two data locations: the field is a GCS setting and
 // the --gcs-location-type typed is not dual-region. With no --gcs-location-type
 // typed, the type recorded stays, and the group's step runs as printed.
-func readsRecordedBucket(provider apiv1.StorageProtocol, field string, typed addTyped) bool {
+func readsRecordedBucket(protocol, field string, typed addTyped) bool {
 	locationType, typedType := typed["gcs-location-type"]
 
-	return !lookupConflict(provider, field, typed) && provider == apiv1.StorageProtocolGcs && providerSettingsFlags[provider][field] != "" && typedType && locationType[0] != "dual-region"
+	return !lookupConflict(protocol, field, typed) && slices.Contains(gcsGroup, settingFlag(protocol, field)) && typedType && locationType[0] != "dual-region"
 }
 
 // lookupConflict reports whether the lookup could supply the conflicting field.
-func lookupConflict(provider apiv1.StorageProtocol, field string, typed addTyped) bool {
+func lookupConflict(protocol, field string, typed addTyped) bool {
 	_, lookup := typed["lookup-location"]
-	return lookup && (provider == apiv1.StorageProtocolS3 && field == "settings.region" ||
-		provider == apiv1.StorageProtocolGcs && providerSettingsFlags[provider][field] != "")
+	return lookup && (field == "options.region" || slices.Contains(gcsGroup, settingFlag(protocol, field)))
 }
 
 // conflictText is the sentence and step of storage add's STORAGE_CONFLICT
 // on field, for the storage slug recorded, given what was typed and what
 // is known of the Bucket's data locations. known is false for a field
 // storage add has no flag for.
-func conflictText(h host, slug string, provider apiv1.StorageProtocol, field string, typed addTyped, recorded dataLocations) (text failureText, known bool) {
-	flag, tagKey, known := conflictFlag(provider, field, typed)
+func conflictText(h host, slug string, protocol, field string, typed addTyped, recorded dataLocations) (text failureText, known bool) {
+	flag, tagKey, known := conflictFlag(protocol, field, typed)
 	if !known {
 		return failureText{}, false
 	}
@@ -181,27 +160,22 @@ func conflictText(h host, slug string, provider apiv1.StorageProtocol, field str
 	text.sentence = slug + " is recorded already, and its " + named + " is not the one given"
 
 	switch {
-	case lookupConflict(provider, field, typed):
+	case lookupConflict(protocol, field, typed):
 		text.sentence = slug + " is recorded already, and its " + named + " is not the one this add would record"
 		text.steps = []step{{"to compare", h.commandLine(programName+" storage show", slug)}}
-	case field == "settings.path_style":
-		text.steps = []step{{
-			"path style is fixed when a Bucket is added",
-			"leave out " + named + " to keep " + printable(slug) + " as it is",
-		}}
-	case provider == apiv1.StorageProtocolGcs && strings.HasPrefix(field, "settings.") && recorded == dataLocationsTwo:
+	case slices.Contains(gcsGroup, flag) && recorded == dataLocationsTwo:
 		text.steps = []step{{
 			printable(slug) + " is recorded with two data locations, which only a dual-region has",
 			"forget its location first (--remove-gcs-location), then state the new one",
 		}}
-	case provider == apiv1.StorageProtocolGcs && strings.HasPrefix(field, "settings.") && recorded == dataLocationsUnknown:
+	case slices.Contains(gcsGroup, flag) && recorded == dataLocationsUnknown:
 		text.steps = []step{{
 			printable(slug) + " could not be read again",
 			"if it is recorded with two data locations, forget its location first (--remove-gcs-location), then state the new one",
 		}}
-	case provider == apiv1.StorageProtocolGcs && strings.HasPrefix(field, "settings."):
+	case slices.Contains(gcsGroup, flag):
 		text.steps = changeStep(h, slug, groupWords(gcsGroup, typed))
-	case provider == apiv1.StorageProtocolAzureBlob && strings.HasPrefix(field, "settings."):
+	case slices.Contains(azureGroup, flag):
 		text.steps = changeStep(h, slug, groupWords(azureGroup, typed))
 	default:
 		text.steps = changeStep(h, slug, flagWords(flag, tagKey, typed))
@@ -211,9 +185,8 @@ func conflictText(h host, slug string, provider apiv1.StorageProtocol, field str
 }
 
 // conflictFlag is the long name of the flag that sets field, and for a
-// key of tags the key. Of --live-listing and --no-live-listing, and of
-// --s3-path-style and --no-s3-path-style, it is the one typed.
-func conflictFlag(provider apiv1.StorageProtocol, field string, typed addTyped) (flag, tagKey string, known bool) {
+// key of tags the key. Of a flag and its --no- form it is the one typed.
+func conflictFlag(protocol, field string, typed addTyped) (flag, tagKey string, known bool) {
 	if key, isTag := strings.CutPrefix(field, "tags."); isTag {
 		return "tag", key, true
 	}
@@ -223,16 +196,13 @@ func conflictFlag(provider apiv1.StorageProtocol, field string, typed addTyped) 
 		}
 		return "live-listing", "", true
 	}
-	if provider == apiv1.StorageProtocolS3 && field == "settings.path_style" {
-		if _, off := typed["no-s3-path-style"]; off {
-			return "no-s3-path-style", "", true
-		}
-		return "s3-path-style", "", true
-	}
 
 	flag = conflictFlags[field]
-	if flag == "" && field != "settings.endpoint_url" {
-		flag = providerSettingsFlags[provider][field]
+	if flag == "" {
+		flag = settingFlag(protocol, field)
+	}
+	if _, off := typed["no-"+flag]; off {
+		flag = "no-" + flag
 	}
 	return flag, "", flag != ""
 }
@@ -295,7 +265,7 @@ func (s *session) explainMove(ctx context.Context, err error) error {
 		return err
 	}
 	details := failureDetails(failure.Details())
-	if details.text("field") != "settings.path" {
+	if details.text("field") != "filesystem.path" {
 		return err
 	}
 

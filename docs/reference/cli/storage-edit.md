@@ -30,37 +30,61 @@ varve storage edit STORAGE
 | `--all-containers` | Apply this container's region, account kind and redundancy to every recorded container in its storage account. |
 | `--anonymous` | Read a public Bucket without credentials. |
 | `--azure-account-kind KIND` | Set the Azure account kind (StorageV2 or BlobStorage). |
+| `--azure-assume-flat` | Take the namespace for flat when the account does not say, also with refuse_hns. |
 | `--azure-redundancy REDUNDANCY` | Set the Azure account redundancy (for example, LRS). |
 | `--azure-region REGION` | Set the Azure container's region (for example, eastus). |
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag. |
 | `-d, --description TEXT` | Set the description. |
+| `--gcs-billing-project PROJECT` | The project billed for the requests, which a requester-pays bucket needs. |
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. |
 | `--gcs-location LOCATION` | Set the GCS location. |
 | `--gcs-location-type TYPE` | region, dual-region or multi-region. |
 | `--inventory-retention RETENTION` | Set retention for inventories Varve makes (latest, two or all). Varve applies it when it puts a newly completed listing in use. |
 | `--live-listing` | Allow direct reads. The Bucket owner pays for live listing requests. |
 | `--no-anonymous` | Use credentials for Bucket reads again. |
+| `--no-azure-assume-flat` | Turn off --azure-assume-flat. |
 | `--no-inventory` | Stop using the current inventory. |
 | `--no-live-listing` | Require inventory reads for browsing and non-root refreshes. |
+| `--no-s3-dualstack` | Turn off --s3-dualstack. |
+| `--no-s3-fips` | Turn off --s3-fips. |
+| `--no-s3-path-style` | Turn off --s3-path-style. |
+| `--no-s3-requester-pays` | Turn off --s3-requester-pays. |
 | `--path PATH` | Record the new mount point of the same Filesystem. |
 | `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. |
 | `--remove-azure-pricing` | Clear the container's recorded region, account kind and redundancy. |
 | `--remove-cloud-account` | Unlink the Bucket from its cloud account. |
 | `--remove-description` | Remove the description. |
+| `--remove-gcs-billing-project` | Undo --gcs-billing-project. |
 | `--remove-gcs-location` | Clear the recorded GCS location, location type and data regions. |
-| `--remove-s3-profile` | Clear the Bucket's AWS profile and use the cloud account's profile if it has one. |
+| `--remove-s3-compat` | Undo --s3-compat. |
+| `--remove-s3-profile` | Undo --s3-profile. |
 | `--remove-tag KEY` | Remove a tag. Repeatable. |
-| `--s3-profile NAME` | Use this AWS profile for Bucket reads. |
-| `--s3-region REGION` | Set the S3 region. |
+| `--remove-vercel-token-env` | Undo --vercel-token-env. |
+| `--s3-compat COMPAT` | The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3). |
+| `--s3-dualstack` | Use AWS's dual-stack (IPv6) endpoint. |
+| `--s3-fips` | Use AWS's FIPS endpoint. |
+| `--s3-path-style` | Address the bucket in the URL's path, not its host name; the default with an endpoint URL. |
+| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials and region. |
+| `--s3-region REGION` | The bucket's region. |
+| `--s3-requester-pays` | Accept the request charges of a requester-pays bucket. |
 | `--slug SLUG` | Set a new slug. |
 | `-t, --tag KEY=VALUE` | Set a tag. Repeatable. |
+| `--vercel-token-env ENV` | The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN. |
 
+- `--s3-compat` and `--remove-s3-compat` cannot be used together.
+- `--s3-dualstack` and `--no-s3-dualstack` cannot be used together.
+- `--s3-fips` and `--no-s3-fips` cannot be used together.
+- `--s3-path-style` and `--no-s3-path-style` cannot be used together.
+- `--s3-profile` and `--remove-s3-profile` cannot be used together.
+- `--anonymous` and `--s3-profile` cannot be used together.
+- `--s3-requester-pays` and `--no-s3-requester-pays` cannot be used together.
+- `--gcs-billing-project` and `--remove-gcs-billing-project` cannot be used together.
+- `--azure-assume-flat` and `--no-azure-assume-flat` cannot be used together.
+- `--vercel-token-env` and `--remove-vercel-token-env` cannot be used together.
 - `--description` and `--remove-description` cannot be used together.
 - `--live-listing` and `--no-live-listing` cannot be used together.
 - `--anonymous` and `--no-anonymous` cannot be used together.
-- `--anonymous` and `--s3-profile` cannot be used together.
 - `--anonymous` and `--cloud-account` cannot be used together.
-- `--s3-profile` and `--remove-s3-profile` cannot be used together.
 - `--cloud-account` and `--remove-cloud-account` cannot be used together.
 - `--gcs-location` and `--remove-gcs-location` cannot be used together.
 - `--gcs-location-type` and `--remove-gcs-location` cannot be used together.
@@ -91,14 +115,13 @@ It calls [`updateStorage`](../api.md#updatestorage).
 - `--remove-azure-pricing`: Clear the container’s region, account kind and redundancy.
 - `--remove-cloud-account`: Unlink the storage from its cloud account.
 - `--remove-gcs-location`: Clear the recorded GCS location, location type and data regions.
-- `--remove-s3-profile`: Forget the Bucket’s S3 profile.
 
 ## Output
 
 Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 
 - The receipt names the updated storage.
-- with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the answer's `settings.storage_account`
+- with --all-containers, under that line: `Region, account kind and redundancy written to every container of ACCOUNT`, ACCOUNT being the storage account in the answer's `uri`
 
 Columns of `row`: the row of `storage list` for the storage as the operation answered it
 
