@@ -6,8 +6,6 @@ package compose
 import (
 	"context"
 
-	seekparquet "github.com/varveio/seekparquet/go"
-
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
@@ -28,14 +26,8 @@ const DefaultInventoriesDir = "inventories"
 var BoundedUsageLimits = explore.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 
 // ReadOnlyDatasets bounds the dataset caches kept by Varve's read-only server
-// for each opened inventory. Structural limits keep the reader's defaults;
-// cache bounds never refuse a read and instead reload past the cache cap.
-var ReadOnlyDatasets = listingread.DatasetReads{
-	Limits: seekparquet.Limits{
-		OffsetIndexMemory:    32 << 20,
-		PageIndexCacheMemory: 16 << 20,
-	},
-}
+// for each opened inventory.
+var ReadOnlyDatasets = listingread.ReadOnlyDatasets
 
 // RefuseLive returns a Bucket live-open hook (listingread.Options.OpenLive)
 // that refuses every live Bucket open with err.
