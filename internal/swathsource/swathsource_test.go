@@ -65,7 +65,7 @@ func TestBucketSourceAnonymously(t *testing.T) {
 		{Provider: storage.BucketProviderGCS, Name: "research"},
 	} {
 		_, options, err := bucketSource(bucket, true, "")
-		if err != nil || !options.Anonymous || options.Profile != "" {
+		if err != nil || !options.Anonymous || options.S3.Profile != "" {
 			t.Errorf("anonymous %s source = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
 		}
 		_, options, err = bucketSource(bucket, false, "")
@@ -75,7 +75,7 @@ func TestBucketSourceAnonymously(t *testing.T) {
 
 		bucket.Anonymous = true
 		_, options, err = bucketSource(bucket, false, "")
-		if err != nil || !options.Anonymous || options.Profile != "" {
+		if err != nil || !options.Anonymous || options.S3.Profile != "" {
 			t.Errorf("%s source of a Bucket recorded anonymous = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
 		}
 	}
@@ -109,6 +109,45 @@ func TestWalkRefused(t *testing.T) {
 	} {
 		if got := WalkRefused(test.bucket); got != test.want {
 			t.Errorf("%s: WalkRefused = %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
+// askedWorkers is an Inventory that keeps the workers its last Walk or
+// Summarize was asked for.
+type askedWorkers struct {
+	Inventory
+	workers int
+}
+
+func (inventory *askedWorkers) Walk(_ context.Context, request listing.WalkRequest, _ func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	inventory.workers = request.Workers
+	return listing.WalkSummary{}, nil
+}
+
+func (inventory *askedWorkers) Summarize(_ context.Context, _ []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
+	inventory.workers = options.Workers
+	return nil, listing.Evidence{}, nil
+}
+
+// TestBoundWorkers checks the workers a bounded inventory's walk and
+// summary use, whose zero is one for each processor.
+func TestBoundWorkers(t *testing.T) {
+	for _, test := range []struct{ bound, asked, want int }{
+		{bound: 2, asked: 0, want: 2},
+		{bound: 2, asked: 1, want: 1},
+		{bound: 2, asked: 8, want: 2},
+		{bound: 0, asked: 0, want: 0},
+		{bound: 0, asked: 8, want: 8},
+	} {
+		inner := &askedWorkers{}
+		bounded := BoundWorkers(inner, test.bound)
+		if _, err := bounded.Walk(t.Context(), listing.WalkRequest{Workers: test.asked}, nil); err != nil || inner.workers != test.want {
+			t.Errorf("a walk of %d workers bounded to %d uses %d, %v; want %d", test.asked, test.bound, inner.workers, err, test.want)
+		}
+		inner.workers = -1
+		if _, _, err := bounded.Summarize(t.Context(), nil, listing.SummaryOptions{Workers: test.asked}); err != nil || inner.workers != test.want {
+			t.Errorf("a summary of %d workers bounded to %d uses %d, %v; want %d", test.asked, test.bound, inner.workers, err, test.want)
 		}
 	}
 }

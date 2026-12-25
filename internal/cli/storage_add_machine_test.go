@@ -253,7 +253,9 @@ func TestStorageAddMachineRefusesSealedMacOSSystemVolume(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", server.URL)
 
 	var stdout, stderr bytes.Buffer
-	root := newRoot(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{}, sealedMacBootDisk{dataPoint: "/System/Volumes/Data"})
+	h := thisHost()
+	h.bootDisk = sealedMacBootDisk{dataPoint: "/System/Volumes/Data"}
+	root := newRoot(h, nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
 	exit := Run(t.Context(), root, []string{"storage", "add", "/", "--machine", "sandbox"})
 	got := commandRun{stdout: stdout.String(), stderr: stderr.String(), exit: exit}
 	got.check(t, commandRun{

@@ -57,7 +57,7 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 		if limit, err := parseN(registerLimit); registerLimit != "" && err == nil && limit < 1 {
 			return mistakef("--register-limit must be at least 1")
 		}
-		storage, err := parseOperand(operandStorage, args[0])
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			response, err := s.client.AnalyzeInventoryWithResponse(ctx, name, body)
 			var failure *apierr.Error
 			if errors.As(err, &failure) && failure.Code() == apierr.CodeRegistrationLimit {
-				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, patternCounts)})
+				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(a.host, storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, patternCounts)})
 			}
 			if err != nil {
 				return err
@@ -182,7 +182,7 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 // with the rule by object count on, the same with twice its number of
 // objects, so that it registers fewer folders; and the same with twice the
 // limit. --pattern-counts, where given, ends each.
-func registrationLimitSteps(storage string, details failureDetails, noParents, noMinObjects bool, minObjects, patternCounts string) []step {
+func registrationLimitSteps(h host, storage string, details failureDetails, noParents, noMinObjects bool, minObjects, patternCounts string) []step {
 	var given []string
 	if noParents {
 		given = append(given, "--no-register-parents")
@@ -194,7 +194,7 @@ func registrationLimitSteps(storage string, details failureDetails, noParents, n
 	var steps []step
 	if !details.isNull("register_min_objects") {
 		fewer := strconv.FormatInt(2*details.count("register_min_objects"), 10)
-		steps = append(steps, step{"to register fewer folders", commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
+		steps = append(steps, step{"to register fewer folders", h.commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
 	}
 	switch {
 	case minObjects != "":
@@ -203,5 +203,5 @@ func registrationLimitSteps(storage string, details failureDetails, noParents, n
 		given = append(given, "--no-register-min-objects")
 	}
 	more := strconv.FormatInt(2*details.count("register_limit"), 10)
-	return append(steps, step{"to allow more automatic registrations", commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
+	return append(steps, step{"to allow more automatic registrations", h.commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
 }

@@ -20,8 +20,6 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/ui"
 )
 
@@ -41,18 +39,17 @@ type Runners struct {
 	Swath func([]string, io.Writer, io.Writer)
 }
 
-// app is what every command of one run shares: how to open the record,
-// the global flags and the root's --version, the environment, and the
+// app is what every command of one run shares: the machine it runs on, how
+// to open the record, the global flags and the root's --version, and the
 // format the command chose.
 type app struct {
+	host
+
 	read, write Connect
 	flags       globals
 	version     bool
-	env         environment
 	format      outputFormat
 	screen      screen
-	now         func() time.Time
-	bootDisk    storage.BootDisk
 
 	// notedEndpoints are the http endpoints noteCredentialedUse has
 	// already written its note for in this run of varve.
@@ -64,16 +61,32 @@ type app struct {
 	userAgent string
 }
 
+// hostContextKey carries the host of a root command on its context so Run
+// uses the same host when reporting early errors, help, or data words.
+type hostContextKey struct{}
+
+// hostOf returns the host attached to root by newRoot, or thisHost when none
+// was attached.
+func hostOf(root *cobra.Command) host {
+	if root != nil && root.Context() != nil {
+		if h, ok := root.Context().Value(hostContextKey{}).(host); ok {
+			return h
+		}
+	}
+	return thisHost()
+}
+
 // New returns the root command. A command that only reads connects with
 // read, one that writes with write, so a read never creates a record that
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
-	return newRoot(read, write, stdout, stderr, build, runners, mounts.ThisBootDisk{})
+	return newRoot(thisHost(), read, write, stdout, stderr, build, runners)
 }
 
-func newRoot(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners, bootDisk storage.BootDisk) *cobra.Command {
-	shown := shownVersion(build)
-	a := &app{read: read, write: write, now: time.Now, bootDisk: bootDisk, format: formatTable, screen: readScreen(stdout, stderr), userAgent: userAgent(shown)}
+// newRoot is New on the machine h.
+func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
+	shown := shownVersion(h, build)
+	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown)}
 	version := versionLines(shown)
 
 	root := &cobra.Command{
@@ -103,10 +116,11 @@ func newRoot(read, write Connect, stdout, stderr io.Writer, build BuildInfo, run
 	if _, ok := terminalWidth(stderr); ok {
 		root.SetErr(colorTerminal{Writer: stderr, app: a})
 	}
+	root.SetContext(context.WithValue(context.Background(), hostContextKey{}, h))
 	root.SetFlagErrorFunc(flagMistake)
 	root.CompletionOptions.DisableDefaultCmd = true
 	a.flags.add(root)
-	installHelp(root)
+	installHelp(h, root)
 
 	// --version is the root's own switch, not Cobra's, which prints
 	// before the pre-run, so prepare refuses a global flag given with it.
@@ -126,7 +140,7 @@ func (a *app) prepare(command *cobra.Command) error {
 	if err := checkGlobals(command); err != nil {
 		return err
 	}
-	if err := checkForms(command); err != nil {
+	if err := checkForms(a.now, command); err != nil {
 		return err
 	}
 
@@ -138,7 +152,11 @@ func (a *app) prepare(command *cobra.Command) error {
 // mistake of the command line, and 130 when it was interrupted, except a
 // server, whose interrupt is its normal end (servesUntilInterrupted).
 func Run(ctx context.Context, root *cobra.Command, args []string) int {
-	if reportDataWord(root, args) {
+	savedCtx := root.Context()
+	h := hostOf(root)
+	defer root.SetContext(savedCtx)
+
+	if reportDataWord(h, root, args) {
 		return exitUsage
 	}
 
@@ -160,7 +178,7 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		if helpErr != nil {
 			return
 		}
-		helpErr = writeHelp(command)
+		helpErr = writeHelp(h, command)
 	})
 	command, err := root.ExecuteContextC(ctx)
 	root.SetHelpFunc(showHelp)
@@ -178,7 +196,7 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		return exitFailure
 	}
 
-	var a app
+	a := app{host: h}
 	var usage *usageError
 	var runnerUsage *UsageError
 	var made *madeFailure
@@ -188,13 +206,13 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		if help == "" && !usage.root && command != nil {
 			help = commandName(command)
 		}
-		a.reportUsage(root.ErrOrStderr(), asksJSON(command, args), help, usage.sentence, usage.field, usage.steps...)
+		a.reportUsage(root.ErrOrStderr(), asksJSON(h.env, command, args), help, usage.sentence, usage.field, usage.steps...)
 		return exitUsage
 	case errors.As(err, &runnerUsage):
 		a.reportUsage(root.ErrOrStderr(), false, commandName(command), runnerUsage.Error(), nil)
 		return exitUsage
 	case errors.As(err, &made):
-		a.writeDiagnostic(root.ErrOrStderr(), "error", asksJSON(command, args), made.err.Code(), made.text, made.err.Details(), made.err.RequestID())
+		a.writeDiagnostic(root.ErrOrStderr(), "error", asksJSON(h.env, command, args), made.err.Code(), made.text, made.err.Details(), made.err.RequestID())
 		return exitFailure
 	default:
 		a.writeDiagnostic(root.ErrOrStderr(), "error", false, apierr.CodeInternal, failureText{sentence: err.Error()}, nil, nil)

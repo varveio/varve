@@ -109,7 +109,7 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 	list := storageFigures(string(at.storage.ID))
 	columns := s.registeredPathColumns(ctx, list)
 	target := s.rowTarget(ctx)
-	columns = append(columns, typeAsColumn(target))
+	columns = append(columns, typeAsColumn(s.app.host, target))
 	columns = projectLsColumns(columns, projection)
 	stream := newRowStream(s.app, s.command, paging.all, columns)
 	defer stream.end()
@@ -202,6 +202,6 @@ func (s *session) noteNoneUnder(ctx context.Context, typed typedTarget, at *reso
 		at = &placed
 	}
 
-	register := step{"to register it", commandLine(programName+" register", at.address())}
+	register := step{"to register it", s.app.commandLine(programName+" register", at.address())}
 	s.app.note(s.command, lead+printableTarget(at.address()), s.folderNoteSteps(ctx, *at, register)...)
 }

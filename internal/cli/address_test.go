@@ -73,10 +73,10 @@ func TestAddressOfAFilesystemWithoutASlug(t *testing.T) {
 // word with a scheme.
 func TestStorageOperandTakesAFilesystemRoot(t *testing.T) {
 	mac, _, _, filesystems := addressFixture()
-	s := &session{machines: map[string]apiv1.Machine{"mac": mac, mac.ID: mac}, filesystems: &filesystems}
+	s := &session{app: &app{host: thisHost()}, machines: map[string]apiv1.Machine{"mac": mac, mac.ID: mac}, filesystems: &filesystems}
 
 	for _, word := range []string{"mac:/System/Volumes/Data", "mac:/System/Volumes/Data/", "mch_d6jc2rofctc5g3p2m7f0:/System/Volumes/Data"} {
-		operand, err := parseOperand(operandStorage, word)
+		operand, err := parseOperand(thisHost(), operandStorage, word)
 		if err != nil {
 			t.Fatalf("parseOperand(%q) = %v", word, err)
 		}
@@ -91,7 +91,7 @@ func TestStorageOperandTakesAFilesystemRoot(t *testing.T) {
 			t.Errorf("storageName(%q) = %v, want INVALID_REQUEST", word, err)
 		}
 	}
-	if _, err := parseOperand(operandStorage, "https://h/x"); err == nil {
+	if _, err := parseOperand(thisHost(), operandStorage, "https://h/x"); err == nil {
 		t.Error("parseOperand(https://h/x) took a word with a scheme")
 	}
 	if name, err := s.storageName(t.Context(), "work"); err != nil || name != "work" {

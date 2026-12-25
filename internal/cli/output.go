@@ -81,8 +81,8 @@ func (a *app) selectFormat(command *cobra.Command) error {
 	return nil
 }
 
-func defaultOutputFormat(env environment, formats []outputFormat) outputFormat {
-	if fromEnvironment := outputFormat(env.get("VARVE_OUTPUT")); slices.Contains(formats, fromEnvironment) {
+func defaultOutputFormat(env func(string) string, formats []outputFormat) outputFormat {
+	if fromEnvironment := outputFormat(env("VARVE_OUTPUT")); slices.Contains(formats, fromEnvironment) {
 		return fromEnvironment
 	}
 
@@ -93,7 +93,7 @@ func defaultOutputFormat(env environment, formats []outputFormat) outputFormat {
 // Before a command is known (command is the root or a group, which take no
 // format), VARVE_OUTPUT is read as it is given
 // (api/v1/spec/cli/errors.md).
-func asksJSON(command *cobra.Command, args []string) bool {
+func asksJSON(env func(string) string, command *cobra.Command, args []string) bool {
 	if command != nil {
 		if flag := command.Flags().Lookup("output"); flag != nil && flag.Changed {
 			return flag.Value.String() == string(formatJSON)
@@ -113,7 +113,7 @@ func asksJSON(command *cobra.Command, args []string) bool {
 		formats = []outputFormat{formatJSON}
 	}
 
-	return defaultOutputFormat(nil, formats) == formatJSON
+	return defaultOutputFormat(env, formats) == formatJSON
 }
 
 // findOutputFlag recovers an explicit format from arguments Cobra may

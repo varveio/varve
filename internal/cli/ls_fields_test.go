@@ -29,7 +29,7 @@ func TestListColumns(t *testing.T) {
 	// The note under a table whose PATH cannot be typed as printed says
 	// where the form to type is, which is not printed on Windows.
 	untyped := "note: 1 path cannot be typed as printed; -o wide has the form to type\n"
-	if !formsToType {
+	if !thisHost().formsToType() {
 		untyped = "note: 1 path cannot be typed as printed; -o json has the exact path\n"
 	}
 

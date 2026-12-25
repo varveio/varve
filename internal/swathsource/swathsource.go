@@ -59,6 +59,66 @@ func OpenInventory(dataset *reader.Dataset) (Inventory, error) {
 	return mountsKept{gapInventory: inventory, mounts: HeldMounts(dataset.Metadata()), reread: rereadPlaces(dataset.Metadata())}, nil
 }
 
+// OpenBoundedInventory is OpenInventory with its walks and summaries
+// bounded to workers workers (BoundWorkers).
+func OpenBoundedInventory(dataset *reader.Dataset, workers int) (Inventory, error) {
+	inventory, err := OpenInventory(dataset)
+	if err != nil {
+		return nil, err
+	}
+	return BoundWorkers(inventory, workers), nil
+}
+
+// BoundWorkers is inventory whose every Walk and Summarize uses at most
+// workers workers, whatever it asks; with zero workers it is inventory. Each
+// worker decodes its own pages, so the bound is one on memory. Gaps is
+// inventory's.
+func BoundWorkers(inventory Inventory, workers int) Inventory {
+	if workers <= 0 {
+		return inventory
+	}
+	bounded := boundedWorkers{Inventory: inventory, workers: workers}
+	if gaps, ok := inventory.(gapInventory); ok {
+		return boundedGaps{boundedWorkers: bounded, gaps: gaps}
+	}
+	return bounded
+}
+
+// boundedGaps is the boundedWorkers of an inventory that says where its gaps lie.
+type boundedGaps struct {
+	boundedWorkers
+	gaps gapInventory
+}
+
+func (inventory boundedGaps) Gaps(key []byte, subtree bool) (view.Gaps, error) {
+	return inventory.gaps.Gaps(key, subtree)
+}
+
+// boundedWorkers is an Inventory with BoundWorkers's bound.
+type boundedWorkers struct {
+	Inventory
+	workers int
+}
+
+func (inventory boundedWorkers) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	request.Workers = inventory.bound(request.Workers)
+	return inventory.Inventory.Walk(ctx, request, emit)
+}
+
+func (inventory boundedWorkers) Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
+	options.Workers = inventory.bound(options.Workers)
+	return inventory.Inventory.Summarize(ctx, targets, options)
+}
+
+// bound is asked, a number of workers whose zero is one for each
+// processor, or the inventory's workers where fewer.
+func (inventory boundedWorkers) bound(asked int) int {
+	if asked == 0 || asked > inventory.workers {
+		return inventory.workers
+	}
+	return asked
+}
+
 // Request names the resource Open lists live.
 type Request struct {
 	// Bucket is a Bucket's provider binding, for a live Bucket lister.
@@ -142,7 +202,7 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) 
 	}
 
 	if anonymous || bucket.Anonymous {
-		options.Anonymous, options.Profile = true, ""
+		options.Anonymous, options.S3.Profile = true, ""
 	}
 	return location, options, nil
 }
@@ -152,7 +212,7 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) 
 // listing request, when its storage account's namespace is hierarchical or
 // cannot be established flat: storage Varve does not list.
 func AzureSource(storageAccount, name string) (string, source.Options) {
-	return "az://" + storageAccount + "/" + name, source.Options{AzureRefuseHNS: true}
+	return "az://" + storageAccount + "/" + name, source.Options{Azure: source.AzureOptions{RefuseHNS: true}}
 }
 
 // WalkRefused reports whether bucket is an S3 Bucket at a Cloudflare R2
@@ -180,12 +240,12 @@ func s3Options(bucket storage.BucketRecord) (source.Options, error) {
 		return source.Options{}, errors.New("swathsource: S3 Bucket without region or path style")
 	}
 
-	options := source.Options{Region: *bucket.Region, PathStyle: *bucket.UsePathStyle}
+	options := source.Options{S3: source.S3Options{Region: *bucket.Region, PathStyle: *bucket.UsePathStyle}}
 	if bucket.EndpointURL != nil {
 		options.Endpoint = *bucket.EndpointURL
 	}
 	if profile := bucket.ReadProfile(); profile != nil {
-		options.Profile = *profile
+		options.S3.Profile = *profile
 	}
 	return options, nil
 }

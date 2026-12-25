@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
@@ -163,7 +164,7 @@ func listGCSObjects(t *testing.T, prefix string, objects map[string]int64, datas
 	}))
 	defer provider.Close()
 	if _, err := command.List(t.Context(), command.ListOptions{Source: "gs://fixture-gcs/" + prefix, Output: dataset,
-		EndpointURL: provider.URL, Anonymous: true}); err != nil {
+		Connection: &source.Options{Endpoint: provider.URL, Anonymous: true}}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -38,10 +38,6 @@ type screen struct {
 	printed atomic.Bool
 }
 
-// readScreen reads the terminals stdout and stderr are (screenOf); a test
-// stands in for it.
-var readScreen = screenOf
-
 // screenOf reads the terminals stdout and stderr are, if any.
 func screenOf(stdout, stderr io.Writer) screen {
 	var progress, besideTable io.Writer
@@ -153,7 +149,7 @@ func colorKind(writer io.Writer, kind string) string {
 	if !ok || terminal.app.flags.noColor {
 		return kind
 	}
-	if terminal.app.env.get("NO_COLOR") != "" || terminal.app.env.get("TERM") == "dumb" {
+	if terminal.app.env("NO_COLOR") != "" || terminal.app.env("TERM") == "dumb" {
 		return kind
 	}
 	color, ok := kindColors[kind]

@@ -23,7 +23,7 @@ func TestParseOperand(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got, err := parseOperand(c.kind, c.word)
+		got, err := parseOperand(thisHost(), c.kind, c.word)
 		if (err == nil) != c.ok || got != c.want {
 			t.Errorf("parseOperand(%s, %q) = %q, %v; want %q, ok %v", c.kind, c.word, got, err, c.want, c.ok)
 		}

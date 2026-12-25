@@ -338,9 +338,10 @@ func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.B
 }
 
 // Swath v0.5.0-rc.4 keeps its S3 client.Error internal. It carries the
-// S3 region in both the response diagnostic and the child's outcome.
+// S3 region in both the response diagnostic and the child's outcome. A
+// redirect from a Bucket's own endpoint also says to change the endpoint.
 // Keep only an unambiguous region token.
-var regionAdvice = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,62}): give --s3-region ([a-z0-9][a-z0-9-]{0,62})\)`)
+var regionAdvice = regexp.MustCompile(`^([a-z0-9][a-z0-9-]{0,62}): give (?:that region's --endpoint-url, and )?--s3-region ([a-z0-9][a-z0-9-]{0,62})\)`)
 
 // RedirectRegion is the region a refusal's message says an S3 bucket is
 // in, as swath reports a request sent to another region, and "" unless the

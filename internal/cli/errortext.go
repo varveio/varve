@@ -74,7 +74,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.CodePathAlreadyRegistered:
 		return failureText{
 			sentence: printableTarget(s.pathTarget(ctx, details)) + " is registered already",
-			steps:    []step{{"to see the registration", commandLine(programName+" show", s.pathTarget(ctx, details))}},
+			steps:    []step{{"to see the registration", s.app.commandLine(programName+" show", s.pathTarget(ctx, details))}},
 		}
 	case apierr.CodePathIsRoot:
 		storage := s.storageAt(ctx, details.text("storage_id"))
@@ -84,7 +84,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		}
 		return failureText{
 			sentence: fmt.Sprintf("%s is the root of %s and goes when the storage is removed", root, label),
-			steps:    []step{{"to remove the storage", commandLine(programName+" storage remove", label)}},
+			steps:    []step{{"to remove the storage", s.app.commandLine(programName+" storage remove", label)}},
 		}
 	case apierr.CodeInventoryRequired:
 		return s.describeInventoryRequired(ctx, details, message)
@@ -107,7 +107,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		id := details.text("inventory_id")
 		return failureText{
 			sentence: fmt.Sprintf("%s is being listed (%s)", slug, id),
-			steps:    []step{{"to stop that listing", commandLine(programName+" inventory cancel", id)}},
+			steps:    []step{{"to stop that listing", s.app.commandLine(programName+" inventory cancel", id)}},
 		}
 	case apierr.Code(apiv1.ErrorCodeINVENTORYINUSE):
 		slug := s.storageLabel(ctx, details.text("storage_id"))
@@ -115,7 +115,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			sentence: fmt.Sprintf("%s is the inventory in use for %s", details.text("inventory_id"), slug),
 			steps: []step{
 				{"to use another", programName + " inventory use INVENTORY"},
-				{"to use none", commandLine(programName+" storage edit", slug) + " --no-inventory"},
+				{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"},
 			},
 		}
 	case apierr.Code(apiv1.ErrorCodeSTORAGENOTLISTABLE):
@@ -128,7 +128,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.Code(apiv1.ErrorCodeINVENTORYNOTUSABLE):
 		return s.describeNotUsable(ctx, details)
 	case apierr.CodeInvalidInventory:
-		message.steps = importAgainSteps(details)
+		message.steps = importAgainSteps(s.app.host, details)
 		return message
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
@@ -150,7 +150,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		reason := details.text("reason")
 		if s.command.CommandPath() == programName+" inventory analyze" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
 			storage := s.storageLabel(ctx, details.text("storage_id"))
-			message.steps = []step{{"to analyze again", commandLine(programName+" inventory analyze", storage)}}
+			message.steps = []step{{"to analyze again", s.app.commandLine(programName+" inventory analyze", storage)}}
 		}
 		return message
 	case apierr.CodeCanceled:
@@ -180,7 +180,7 @@ func (s *session) describeUsageReadLimit(ctx context.Context, details failureDet
 	target := printableTarget(s.pathTarget(ctx, details))
 	limit := FormatCount(details.count("limit_files"))
 	storage := strings.TrimSuffix(s.addressIn(ctx, details, ""), ":")
-	count := commandLine(programName+" inventory analyze", storage)
+	count := s.app.commandLine(programName+" inventory analyze", storage)
 	// A read-only server analyzes nothing, so no step analyzes through one.
 	writes := !s.serverReadOnly(ctx)
 	if details.text("reason") == "not_registered" {
@@ -189,7 +189,7 @@ func (s *session) describeUsageReadLimit(ctx context.Context, details failureDet
 			// An analysis registers every folder this large, but not
 			// from a truncated inventory or above its own minimum:
 			// registering the path always gives it stored totals.
-			text.steps = []step{{"to store its totals", count}, {"if it still has none", commandLine(programName+" register", s.pathTarget(ctx, details))}}
+			text.steps = []step{{"to store its totals", count}, {"if it still has none", s.app.commandLine(programName+" register", s.pathTarget(ctx, details))}}
 		}
 		return text
 	}
@@ -209,7 +209,7 @@ func (s *session) describeUsageReadLimit(ctx context.Context, details failureDet
 			text.steps = []step{{"to store them again", count}}
 		}
 	default:
-		text.steps = []step{{"to see what its stored totals hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
+		text.steps = []step{{"to see what its stored totals hold", s.app.commandLine(programName+" du", s.pathTarget(ctx, details))}}
 	}
 	return text
 }
@@ -312,7 +312,7 @@ func (s *session) describeNotRegistered(ctx context.Context, details failureDeta
 		text.steps = append(text.steps, step{"nearest registered path", printableTarget(s.addressIn(ctx, details, details.text("nearest_registered_path")))})
 	}
 	if !s.serverReadOnly(ctx) {
-		text.steps = append(text.steps, step{"to register it", commandLine(programName+" register", path)})
+		text.steps = append(text.steps, step{"to register it", s.app.commandLine(programName+" register", path)})
 	}
 
 	return text
@@ -333,7 +333,7 @@ func (s *session) describeHasMetadata(ctx context.Context, details failureDetail
 
 	return failureText{
 		sentence: printableTarget(path) + " has " + joinAnd(has),
-		steps:    []step{{"to unregister it and delete them", commandLine(programName+" unregister", path, "--force")}},
+		steps:    []step{{"to unregister it and delete them", s.app.commandLine(programName+" unregister", path, "--force")}},
 	}
 }
 
@@ -354,7 +354,7 @@ func (s *session) describeMarkerConflict(ctx context.Context, details failureDet
 		return message
 	}
 
-	message.steps = []step{{"if this is that disk, move it", commandLine(programName+" storage edit", s.detailsLabel(ctx, details), "--path", details.text("found_path"))}}
+	message.steps = []step{{"if this is that disk, move it", s.app.commandLine(programName+" storage edit", s.detailsLabel(ctx, details), "--path", details.text("found_path"))}}
 
 	return message
 }
@@ -372,7 +372,7 @@ func (s *session) describeInventoryRequired(ctx context.Context, details failure
 		var target string
 		if commandName(s.command) == "ls" && s.target != nil {
 			target = s.target.address()
-			text.steps = []step{{"to list the registered paths at or under this folder", commandLine(programName+" paths", target)}}
+			text.steps = []step{{"to list the registered paths at or under this folder", s.app.commandLine(programName+" paths", target)}}
 		}
 		text.steps = append(text.steps, s.noInventorySteps(ctx, *st, slug, target)...)
 		return text
@@ -383,7 +383,7 @@ func (s *session) describeInventoryRequired(ctx context.Context, details failure
 		if readCommand && s.target != nil && (s.target.storage.InventoryID != nil || s.command.Name() == "ls" && forced) {
 			text.steps = []step{{"to read it from its inventory", "leave out --live"}}
 		}
-		text.steps = append(text.steps, step{"to allow live reads", commandLine(programName+" storage edit", slug) + " --live-listing"})
+		text.steps = append(text.steps, step{"to allow live reads", s.app.commandLine(programName+" storage edit", slug) + " --live-listing"})
 		return text
 	default:
 		return message
@@ -412,16 +412,16 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 
 	var steps []step
 	if target != "" && storage.LiveListing {
-		steps = append(steps, step{listFolderLiveLabel, targetLine(programName+" ls", target, "--live")})
+		steps = append(steps, step{listFolderLiveLabel, s.app.targetLine(programName+" ls", target, "--live")})
 	}
-	return append(steps, step{"to take an inventory", commandLine(programName+" inventory create", label)})
+	return append(steps, step{"to take an inventory", s.app.commandLine(programName+" inventory create", label)})
 }
 
 // folderNoteSteps puts the first applicable listing step before registration.
 func (s *session) folderNoteSteps(ctx context.Context, at resolved, register step) []step {
 	target := at.address()
 	if at.storage.InventoryID != nil {
-		return []step{{"to see what is in it", commandLine(programName+" ls", target)}, register}
+		return []step{{"to see what is in it", s.app.commandLine(programName+" ls", target)}, register}
 	}
 	steps := s.noInventorySteps(ctx, at.storage, at.label(), target)
 	if len(steps) > 0 {
@@ -433,16 +433,16 @@ func (s *session) folderNoteSteps(ctx context.Context, at resolved, register ste
 // importAgainSteps are the steps of an INVALID_INVENTORY refusal: with
 // cause not_one_filesystem, how to list the folder again so that it is
 // imported; none otherwise.
-func importAgainSteps(details failureDetails) []step {
+func importAgainSteps(h host, details failureDetails) []step {
 	if details.text("cause") != "not_one_filesystem" {
 		return nil
 	}
-	list := commandLine("swath", "list", "--one-file-system")
+	list := h.commandLine("swath", "list", "--one-file-system")
 	return []step{{"to import it", "list the folder again kept to one filesystem (" + list + ")"}}
 }
 
-func oneFilesystemStep(slug string) []step {
-	list := commandLine("swath", "list", "--one-file-system")
+func oneFilesystemStep(h host, slug string) []step {
+	list := h.commandLine("swath", "list", "--one-file-system")
 	return []step{{"to use it", fmt.Sprintf("list %s again kept to one filesystem (%s)", slug, list)}}
 }
 
@@ -467,7 +467,7 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 
 	if s.command.CommandPath() == programName+" inventory use" {
 		if details.text("reason") == "not_one_filesystem" {
-			return failureText{sentence: id + " cannot be put in use: its listing was not kept to one filesystem", steps: oneFilesystemStep(slug)}
+			return failureText{sentence: id + " cannot be put in use: its listing was not kept to one filesystem", steps: oneFilesystemStep(s.app.host, slug)}
 		}
 		reasons := map[string]string{
 			"other_storage":   "it lists another storage",
@@ -488,8 +488,8 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		return failureText{
 			sentence: fmt.Sprintf("%s is not covered by the inventory in use (scope: %s)", printableTarget(target), printableTarget(scope)),
 			steps: []step{
-				{"to see what it covers", commandLine(programName+" ls", scope)},
-				{"to see the listings of " + slug, commandLine(programName+" inventory list", slug)},
+				{"to see what it covers", s.app.commandLine(programName+" ls", scope)},
+				{"to see the listings of " + slug, s.app.commandLine(programName+" inventory list", slug)},
 			},
 		}
 	}
@@ -497,15 +497,15 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 	if details.text("reason") == "index_too_large" {
 		return failureText{
 			sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, indexLimitReason),
-			steps:    []step{{"to use none", commandLine(programName+" storage edit", slug) + " --no-inventory"}},
+			steps:    []step{{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"}},
 		}
 	}
 
 	return failureText{
 		sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): its listing is gone, was replaced or cannot be opened", slug, id),
 		steps: []step{
-			{"to list it anew", commandLine(programName+" inventory create", slug)},
-			{"to use none", commandLine(programName+" storage edit", slug) + " --no-inventory"},
+			{"to list it anew", s.app.commandLine(programName+" inventory create", slug)},
+			{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"},
 			{"to read it again", "put its listing back where it was"},
 		},
 	}
@@ -538,7 +538,7 @@ func (s *session) describeNamedNotUsable(ctx context.Context, details failureDet
 
 	return failureText{
 		sentence: id + " cannot be read here: " + reason,
-		steps:    []step{{"to see the listings of " + slug, commandLine(programName+" inventory list", slug)}},
+		steps:    []step{{"to see the listings of " + slug, s.app.commandLine(programName+" inventory list", slug)}},
 	}
 }
 
@@ -631,7 +631,7 @@ func (s *session) describeNotEmpty(ctx context.Context, details failureDetails) 
 
 	return failureText{
 		sentence: slug + " has " + strings.Join(has, " and "),
-		steps:    []step{{"to remove it with them", commandLine(programName+" storage remove", slug) + " --force"}},
+		steps:    []step{{"to remove it with them", s.app.commandLine(programName+" storage remove", slug) + " --force"}},
 	}
 }
 
@@ -648,7 +648,7 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 	}[cause]
 	if cause == "region_redirect" {
 		label := s.storageLabel(ctx, details.text("storage_id"))
-		return failureText{sentence: label + " cannot be reached: " + message.sentence, steps: []step{regionRepair(label, details)}}
+		return failureText{sentence: label + " cannot be reached: " + message.sentence, steps: []step{regionRepair(s.app.host, label, details)}}
 	}
 	if cause == "host_not_found" {
 		return s.describeHostNotFound(ctx, details)
@@ -680,9 +680,9 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 	return text
 }
 
-func regionRepair(slug string, details failureDetails) step {
+func regionRepair(h host, slug string, details failureDetails) step {
 	if region := details.text("region"); region != "" {
-		return step{"to fix the region", commandLine(programName+" storage edit", slug, "--s3-region", region)}
+		return step{"to fix the region", h.commandLine(programName+" storage edit", slug, "--s3-region", region)}
 	}
 	return step{"to check the region", "repeat storage add with --lookup-location"}
 }
@@ -720,7 +720,7 @@ func (s *session) describeHostNotFound(ctx context.Context, details failureDetai
 	switch {
 	case settings.s3 != nil && settings.s3.EndpointURL == nil:
 		text.sentence += "; its region or endpoint is likely wrong"
-		text.steps = []step{{"to change its region", commandLine(programName+" storage edit", slug) + " --s3-region REGION"}}
+		text.steps = []step{{"to change its region", s.app.commandLine(programName+" storage edit", slug) + " --s3-region REGION"}}
 	case settings.s3 != nil:
 		text.sentence += "; its endpoint is likely wrong"
 		text.steps = []step{{"to use another endpoint", "add the Bucket again with --endpoint-url"}}

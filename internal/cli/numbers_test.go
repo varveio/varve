@@ -29,7 +29,7 @@ func TestCountsAreGroupedInText(t *testing.T) {
 		t.Errorf("cloud account lines = %v, want Buckets 1,204", got)
 	}
 	inUse := apierr.New(apierr.CodeCloudAccountInUse, "in use", map[string]any{"bucket_count": 1204.0})
-	if got := describedText(t, &session{}, inUse); !strings.HasPrefix(got, "error: 1,204 Buckets belong to") {
+	if got := describedText(t, &session{app: &app{host: thisHost()}}, inUse); !strings.HasPrefix(got, "error: 1,204 Buckets belong to") {
 		t.Errorf("in use = %q", got)
 	}
 

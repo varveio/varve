@@ -112,11 +112,12 @@ func TestDuAsks(t *testing.T) {
 		{[]string{"du", "archive:", "-o", "json"}, true, "path=&depth=1"},
 	} {
 		t.Run(fmt.Sprintf("%v terminal %t", tc.args[2:], tc.terminal), func(t *testing.T) {
+			h := thisHost()
 			if tc.terminal {
-				t.Cleanup(useTerminal(120, 40))
+				h = terminalHost(120, 40)
 			}
 			server, stand := serveRoutes(t, duRoutes(duArchiveRoot))
-			runAgainst(t, server, tc.args...).succeeds(t, tc.args...)
+			runAgainstOn(t, h, server, tc.args...).succeeds(t, tc.args...)
 			if got := stand.queries(duUsageOf); !slices.Equal(got, []string{tc.want}) {
 				t.Errorf("getUsage queries = %q, want %q", got, tc.want)
 			}
@@ -476,9 +477,7 @@ func TestDuDatesNewerRows(t *testing.T) {
 	} {
 		server, _ := serveRoutes(t, duRoutes(tc.usage))
 		piped := runAgainst(t, server, tc.args...).succeeds(t, tc.args...)
-		restore := useTerminal(120, 40)
-		shown := runAgainst(t, server, tc.args...).succeeds(t, tc.args...)
-		restore()
+		shown := runAgainstOn(t, terminalHost(120, 40), server, tc.args...).succeeds(t, tc.args...)
 
 		lines := strings.Split(piped, "\n")
 		dated := strings.HasSuffix(lines[0], note) && strings.Count(piped, note) == 1 && strings.Contains(lines[1], "OBSERVED")
@@ -518,9 +517,8 @@ func TestDuReadsTheFoldersWhenTheViewIsRefused(t *testing.T) {
 		{refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"reason": "many_folders", "limit_files": 100000000, "limit_folders": 1000000}`),
 			"note: the largest items under archive:ia/ need more folders than a read holds, 1,000,000; these are its folders\n"},
 	} {
-		t.Cleanup(useTerminal(100, 40))
 		server, stand := serveRoutes(t, duRoutes(tc.refusal, ia))
-		got := runAgainst(t, server, "du", "archive:ia")
+		got := runAgainstOn(t, terminalHost(100, 40), server, "du", "archive:ia")
 		if got.exit != 0 || !strings.Contains(got.stdout, "\na/ ") || got.stderr != tc.note {
 			t.Errorf("du = %+v, want the folders and the note %q", got, tc.note)
 		}
@@ -532,7 +530,7 @@ func TestDuReadsTheFoldersWhenTheViewIsRefused(t *testing.T) {
 		var screen bytes.Buffer
 		server, _ = serveRoutes(t, duRoutes(tc.refusal, ia))
 		t.Setenv("VARVE_ENDPOINT", server.URL)
-		if exit := Run(t.Context(), New(nil, nil, &screen, &screen, BuildInfo{}, Runners{}), []string{"du", "archive:ia"}); exit != 0 {
+		if exit := Run(t.Context(), newRoot(terminalHost(100, 40), nil, nil, &screen, &screen, BuildInfo{}, Runners{}), []string{"du", "archive:ia"}); exit != 0 {
 			t.Fatalf("du exited %d: %s", exit, &screen)
 		}
 		if note, folders := strings.Index(screen.String(), tc.note), strings.Index(screen.String(), "archive:ia/"); folders < 0 || note < folders {
@@ -906,7 +904,8 @@ func TestDuFilesystemFigures(t *testing.T) {
 				command := &cobra.Command{}
 				command.SetOut(&stdout)
 				command.SetErr(&stderr)
-				a := &app{format: tc.format, now: func() time.Time { return listed.Add(time.Minute) }}
+				a := &app{host: thisHost(), format: tc.format}
+				a.now = func() time.Time { return listed.Add(time.Minute) }
 				if to == "terminal" {
 					a.screen.width, a.screen.height, a.screen.outTerminal = 100, 40, true
 				}
@@ -962,7 +961,7 @@ func TestDuNotesFolderMarkers(t *testing.T) {
 			command := &cobra.Command{}
 			command.SetOut(&stdout)
 			command.SetErr(&stderr)
-			s := &session{app: &app{format: tc.format, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
+			s := &session{app: &app{host: thisHost(), format: tc.format, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
 			usage := apiv1.PathUsage{
 				Path: "runs/", Coverage: apiv1.CoverageFull, FolderMarkers: tc.markers,
 				Subtree: apiv1.Measure{FileCount: new(int64(3)), SizeBytes: new(int64(3000))},
@@ -991,11 +990,11 @@ func TestDuWideEscapesRunOnChild(t *testing.T) {
 	server, _ := serveRoutes(t, routes)
 
 	got := runAgainst(t, server, "du", typed, "-o", "wide")
-	if got.exit != 0 || (formsToType && !strings.Contains(got.stdout, "TYPE AS")) {
+	if got.exit != 0 || (thisHost().formsToType() && !strings.Contains(got.stdout, "TYPE AS")) {
 		t.Fatalf("du wide = %+v, want exit 0 and TYPE AS", got)
 	}
 	for _, row := range strings.Split(got.stdout, "\n") {
-		if strings.HasPrefix(row, `key\u{7}/ `) && (!formsToType || strings.HasSuffix(row, `$'sample:key\007/'`)) {
+		if strings.HasPrefix(row, `key\u{7}/ `) && (!thisHost().formsToType() || strings.HasSuffix(row, `$'sample:key\007/'`)) {
 			return
 		}
 	}

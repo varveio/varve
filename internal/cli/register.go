@@ -233,7 +233,7 @@ func (s *session) interruptedRegistration(ctx context.Context, at resolved, err 
 	}
 	target := at.at(response.JSON200.Path)
 	return newFailure(apierr.CodeCanceled, nil, "canceled; "+printableTarget(target)+" is registered",
-		step{"to see it", commandLine(programName+" show", target)})
+		step{"to see it", s.app.commandLine(programName+" show", target)})
 }
 
 // writePathReceipt includes the stored path alongside the write outcome.
@@ -312,7 +312,7 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 		failure := result.Refresh.Error
 		var steps []step
 		if failure.Code == apiv1.ErrorCodeSTORAGEUNREACHABLE && failure.Details["reason"] == "region_redirect" {
-			steps = []step{regionRepair(at.label(), failure.Details)}
+			steps = []step{regionRepair(s.app.host, at.label(), failure.Details)}
 		}
 		s.app.warn(s.command, "the first reading of "+written+" failed: "+failure.Message, steps...)
 	}

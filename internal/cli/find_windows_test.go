@@ -20,7 +20,7 @@ func TestFindNativeWindowsMachineScope(t *testing.T) {
 	}
 
 	s := &session{
-		app:    &app{},
+		app:    &app{host: thisHost()},
 		client: client,
 		record: &apiv1.Record{OwnMachine: &apiv1.Machine{ID: "mch_d6jc2rofctc5g3p2m7f0", Slug: "host"}},
 	}

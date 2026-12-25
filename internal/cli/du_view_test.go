@@ -170,7 +170,7 @@ func TestDuViewBlanksUnknownFoldCells(t *testing.T) {
 	file := largestItem("large", apiv1.EntryKindFile, 4096, 1, 0, "", 0)
 	file.Subtree.AllocatedBytes = new(int64(4096))
 	at := resolved{storage: apiv1.Storage{Kind: apiv1.StorageKindFilesystem, Slug: new("disk")}}
-	s := session{app: &app{screen: screen{width: 80}}}
+	s := session{app: &app{host: thisHost(), screen: screen{width: 80}}}
 
 	drawing, err := s.drawDuView(at, apiv1.PathUsage{}, []apiv1.UsageLargestEntry{root, file}, duViewRows)
 	if err != nil {
@@ -262,7 +262,7 @@ func TestFoldOfNothingCostsNothing(t *testing.T) {
 // never fewer than the total and the largest few.
 func TestDuViewFitsTheTerminalsHeight(t *testing.T) {
 	for _, c := range []struct{ height, notes, rows int }{{0, 7, 20}, {24, 0, 21}, {24, 7, 14}, {50, 7, 40}, {10, 0, 7}, {3, 0, 7}} {
-		a := &app{screen: screen{height: c.height}}
+		a := &app{host: thisHost(), screen: screen{height: c.height}}
 		if got := a.duViewFits(c.notes); got != c.rows {
 			t.Errorf("rows on a terminal of %d lines with %d lines of notes = %d, want %d", c.height, c.notes, got, c.rows)
 		}
@@ -273,7 +273,7 @@ func TestDuViewSlashlessPrefixChildren(t *testing.T) {
 	var stdout bytes.Buffer
 	command := &cobra.Command{}
 	command.SetOut(&stdout)
-	s := &session{app: &app{format: formatTable, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
+	s := &session{app: &app{host: thisHost(), format: formatTable, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
 	slug := "sample"
 	bucket := apiv1.Storage{ID: "bk_d6jc2u0fctc5g3p2m7hg", Slug: &slug, Kind: apiv1.StorageKindBucket}
 	at := resolved{storage: bucket, path: "key"}
@@ -610,11 +610,12 @@ func TestDuDrawsTheView(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			h := thisHost()
 			if tc.width > 0 {
-				t.Cleanup(useTerminal(tc.width, 40))
+				h = terminalHost(tc.width, 40)
 			}
 			server, _ := serveRoutes(t, duRoutes(tc.usage))
-			got := runAgainst(t, server, tc.args...)
+			got := runAgainstOn(t, h, server, tc.args...)
 			tc.want.stdout = withInventoryAge(tc.want.stdout, got.stdout)
 			got.check(t, tc.want)
 		})
@@ -642,10 +643,9 @@ func TestDuViewLeavesItsNotesOnScreen(t *testing.T) {
 		"subtree": {"file_count": 30, "size_bytes": 476160},
 		"estimated_storage_cost": {"billable_bytes": 476160, "monthly_usd": "0.000010", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0},
 		"largest": [`+strings.Join(largest, ", ")+`]`)
-	t.Cleanup(useTerminal(width, height))
 	server, _ := serveRoutes(t, duRoutes(usage))
 
-	got := runAgainst(t, server, "du", "archive:")
+	got := runAgainstOn(t, terminalHost(width, height), server, "du", "archive:")
 	notes := 1
 	for line := range strings.Lines(got.stderr) {
 		notes += 1 + max(0, len([]rune(strings.TrimSuffix(line, "\n")))-1)/width
@@ -673,10 +673,9 @@ func TestDuViewWritesTheNoteItCounted(t *testing.T) {
 		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}], "next_cursor": null, "total": 1}`),
 		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}, {"storage_id": "` + duWorkID + `", "path": "proj/run-2"}], "next_cursor": null, "total": 2}`),
 	}
-	t.Cleanup(useTerminal(120, 40))
 	server, stand := serveRoutes(t, routes)
 
-	got := runAgainst(t, server, "du", "work:proj")
+	got := runAgainstOn(t, terminalHost(120, 40), server, "du", "work:proj")
 	const note = "note: 1 registered path here was measured after this inventory (run-1); it does not have its newer figure\n"
 	if got.exit != 0 || !strings.Contains(got.stdout, "run-1") || !strings.HasPrefix(got.stderr, note) {
 		t.Errorf("du = %+v, want the view and the note %q", got, note)

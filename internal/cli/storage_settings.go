@@ -79,14 +79,14 @@ type storageUpdate struct {
 
 // writeStorageSettings projects the operand and flags onto the settings
 // and selectors of a create or update request.
-func writeStorageSettings[T storageCreate | storageUpdate](request T, flags *pflag.FlagSet) error {
+func writeStorageSettings[T storageCreate | storageUpdate](h host, request T, flags *pflag.FlagSet) error {
 	changed := typedFlags(flags)
 	switch request := any(request).(type) {
 	case storageCreate:
 		body, form, word := request.body, request.form, request.word
 		switch form {
 		case addPath:
-			path, err := serverPath("PATH", word)
+			path, err := serverPath(h, "PATH", word)
 			if err != nil {
 				return err
 			}
@@ -149,7 +149,7 @@ func writeStorageSettings[T storageCreate | storageUpdate](request T, flags *pfl
 
 		patch.Settings = new(apiv1.StorageSettingsPatch)
 		if changed("path") {
-			path, err := serverPath("PATH", given.path)
+			path, err := serverPath(h, "PATH", given.path)
 			if err != nil {
 				return err
 			}

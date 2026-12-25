@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -131,20 +133,40 @@ func ReadListing(input io.Reader) (Listing, error) {
 // log to log and handing its progress to progress.
 func (listing Listing) options(log io.Writer, progress func(swath.ListProgress)) swath.ListOptions {
 	return swath.ListOptions{
-		Source:         listing.Source,
-		Stdout:         log,
-		Stderr:         log,
-		Progress:       progress,
-		Output:         listing.Output,
-		Report:         listing.Report,
-		Anonymous:      listing.Anonymous,
-		OneFileSystem:  listing.OneFileSystem,
-		EndpointURL:    listing.EndpointURL,
-		S3Region:       listing.S3Region,
-		S3Profile:      listing.S3Profile,
-		S3PathStyle:    listing.S3PathStyle,
-		S3FIPS:         listing.S3FIPS,
-		S3DualStack:    listing.S3DualStack,
-		AzureRefuseHNS: listing.AzureRefuseHNS,
+		Source:        listing.Source,
+		Connection:    listing.connection(),
+		Stdout:        log,
+		Stderr:        log,
+		Progress:      progress,
+		Output:        listing.Output,
+		Report:        listing.Report,
+		OneFileSystem: listing.OneFileSystem,
 	}
+}
+
+// connection is how the listing reaches the object store its Source names, or
+// nil for a source that is not an s3://, gs:// or az:// address. An unset
+// S3PathStyle, S3FIPS or S3DualStack is off.
+func (listing Listing) connection() *source.Options {
+	options := source.Options{Endpoint: listing.EndpointURL, Anonymous: listing.Anonymous}
+	switch scheme, _, _ := strings.Cut(listing.Source, "://"); scheme {
+	case "s3":
+		options.S3 = source.S3Options{
+			Region:    listing.S3Region,
+			Profile:   listing.S3Profile,
+			PathStyle: isSet(listing.S3PathStyle),
+			FIPS:      isSet(listing.S3FIPS),
+			DualStack: isSet(listing.S3DualStack),
+		}
+	case "gs":
+	case "az":
+		options.Azure.RefuseHNS = listing.AzureRefuseHNS
+	default:
+		return nil
+	}
+	return &options
+}
+
+func isSet(flag *bool) bool {
+	return flag != nil && *flag
 }

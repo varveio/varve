@@ -141,7 +141,7 @@ func (s *session) folderStep(storage, path string) (step, bool) {
 	if !ok {
 		return step{}, false
 	}
-	command, ok := retyped(s.command, word, word+"/")
+	command, ok := retyped(s.app.host, s.command, word, word+"/")
 	if !ok {
 		return step{}, false
 	}

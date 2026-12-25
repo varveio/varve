@@ -37,7 +37,7 @@ func (a *app) newMachineEdit() *cobra.Command {
 		if err := edit.check(command); err != nil {
 			return err
 		}
-		machine, err := machineOperand(args)
+		machine, err := machineOperand(a.host, args)
 		if err != nil {
 			return err
 		}

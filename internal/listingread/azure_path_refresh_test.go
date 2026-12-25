@@ -55,7 +55,7 @@ func TestRefreshAnAzurePathAnonymously(t *testing.T) {
 	}
 
 	anonymous = nil
-	walk.walkErr = fmt.Errorf("%w: Azure Blob: account mediastore: cannot establish that its namespace is flat (403); only flat accounts are listed (--azure-assume-flat asserts it)", listing.ErrUnsupported)
+	walk.walkErr = refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account mediastore: cannot establish that its namespace is flat (403); only flat accounts are listed (--azure-assume-flat asserts it)", listing.ErrUnsupported))
 	status, answer := serve(http.MethodPost, "/api/v1/storage/media/path/refresh?path=shots/", `{"anonymous": true}`)
 	if status != http.StatusConflict || swathtest.At(answer, "error.code") != "STORAGE_NOT_LISTABLE" {
 		t.Fatalf("refreshPath of a prefix, anonymous = %d %v, want STORAGE_NOT_LISTABLE", status, answer)

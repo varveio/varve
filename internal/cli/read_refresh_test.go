@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -277,7 +278,7 @@ func TestInventoryAgeReports(t *testing.T) {
 				if name == "du" {
 					args = append(args, "-d", "0")
 				}
-				got := runAged(t, nil, server.URL, listed.Add(test.wait), test.terminal, args...)
+				got := runAged(t, thisHost(), nil, server.URL, listed.Add(test.wait), test.terminal, args...)
 				stdout, stderr := bytes.NewBufferString(got.stdout), bytes.NewBufferString(got.stderr)
 				if got.exit != 0 {
 					t.Fatalf("exit %d: %s", got.exit, stderr)
@@ -324,25 +325,27 @@ func TestInventoryAgeReports(t *testing.T) {
 	}
 }
 
-// runAged runs du, summary or ls once with the clock at now, standard
-// output and error on one terminal when sameTerminal, and the server
+// runAged runs du, summary or ls once on the machine h with the clock at now,
+// standard output and error on one terminal when sameTerminal, and the server
 // reached through read when it is set, else at endpoint.
-func runAged(t *testing.T, read Connect, endpoint string, now time.Time, sameTerminal bool, args ...string) commandRun {
+func runAged(t *testing.T, h host, read Connect, endpoint string, now time.Time, sameTerminal bool, args ...string) commandRun {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
+	h.now = func() time.Time { return now }
+	h.env = func(key string) string {
+		if key == "VARVE_ENDPOINT" {
+			return endpoint
+		}
+		return ""
+	}
 	a := &app{
-		read: read,
-		now:  func() time.Time { return now },
-		env: func(key string) string {
-			if key == "VARVE_ENDPOINT" {
-				return endpoint
-			}
-			return ""
-		},
+		host:   h,
+		read:   read,
 		screen: screen{sameTerminal: sameTerminal},
 	}
 	root := &cobra.Command{Use: "varve", SilenceErrors: true, SilenceUsage: true,
 		PersistentPreRunE: func(command *cobra.Command, _ []string) error { return a.prepare(command) }}
+	root.SetContext(context.WithValue(context.Background(), hostContextKey{}, h))
 	a.flags.add(root)
 	root.AddCommand(a.newDu(), a.newSummary(), a.newLs())
 	root.SetOut(&stdout)

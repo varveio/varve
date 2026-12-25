@@ -101,9 +101,10 @@ generate-check:
 ## check: the completed-slice gate from CONTRIBUTING.md
 check: fmt-check vet test ui-check
 
-## race: run the suite under the race detector (milestone gate)
+## race: run the suite under the race detector (milestone gate); RACE_PACKAGES names a part of it
+RACE_PACKAGES ?= ./...
 race:
-	CGO_ENABLED=1 go test -race -count=1 -timeout=40m ./...
+	CGO_ENABLED=1 go test -race -count=1 -timeout=40m $(RACE_PACKAGES)
 
 ## clean: remove build output
 clean:

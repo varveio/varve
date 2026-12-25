@@ -315,7 +315,7 @@ func TestS3OptionsReadThroughTheBucketsElseItsAccountsProfile(t *testing.T) {
 	} {
 		bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "logs", Region: &region, UsePathStyle: &pathStyle, AWSProfile: test.own, CloudAccountAWSProfile: test.account}
 		options, err := s3Options(bucket)
-		if err != nil || options.Profile != test.want || options.Region != region {
+		if err != nil || options.S3.Profile != test.want || options.S3.Region != region {
 			t.Errorf("%s: s3Options() = (%+v, %v), want profile %q", test.name, options, err, test.want)
 		}
 	}

@@ -122,7 +122,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if s3 := settings.s3; s3 != nil && storage.IsDirectoryBucket(storage.BucketProviderS3, s3.Bucket) {
 		return newFailure(apierr.CodeStorageNotListable, map[string]any{"storage_id": st.ID, "protocol": *st.Protocol},
 			"Varve cannot list "+at.label()+": it is an S3 directory bucket, which Varve does not read live",
-			step{"to import a fresh listing", commandLine(programName+" inventory import", at.label(), "LOCATION")})
+			step{"to import a fresh listing", s.app.commandLine(programName+" inventory import", at.label(), "LOCATION")})
 	}
 
 	if fs := settings.filesystem; fs != nil {
@@ -135,13 +135,13 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 				step{"to read it live", "run " + s.readAgain(at.address(), "--live") + " on " + printable(s.machineSlug(ctx, string(fs.MachineID)))})
 		}
 	}
-	create := step{"to take an inventory", commandLine(programName+" inventory create", at.label())}
+	create := step{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}
 	if at.path == "" {
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a folder or prefix below the storage root", create)
 	}
 	if !st.LiveListing {
 		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonLiveListingOff}, at.label()+" is not read live",
-			step{"to allow live reads", commandLine(programName+" storage edit", at.label()) + " --live-listing"})
+			step{"to allow live reads", s.app.commandLine(programName+" storage edit", at.label()) + " --live-listing"})
 	}
 	given := typedFlags(s.command.Flags())
 	if given("max-duration") || given("live") {
@@ -211,7 +211,7 @@ func (s *session) checkReadRefreshFolder(ctx context.Context, at resolved) error
 		blocked = localfs.ListingFileAncestor(at.path, failure.Message())
 		if blocked == "" {
 			return newFailure(apierr.CodeInvalidRequest, nil, "--refresh could not verify a folder on this Filesystem",
-				step{"to list the Filesystem root live", commandLine(programName+" ls --live", at.at(""))})
+				step{"to list the Filesystem root live", s.app.commandLine(programName+" ls --live", at.at(""))})
 		}
 	}
 
@@ -246,9 +246,9 @@ func (s *session) checkLocalReadRefreshFolder(ctx context.Context, at resolved) 
 func (s *session) nonFolderReadStep(at resolved, path string) step {
 	if s.command.Name() == "du" {
 		parent := at.at(duParent(at.storage.Kind, path))
-		return step{"to list the parent folder live", commandLine(programName+" ls --live", parent)}
+		return step{"to list the parent folder live", s.app.commandLine(programName+" ls --live", parent)}
 	}
-	return step{"to take an inventory", commandLine(programName+" inventory create", at.label())}
+	return step{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}
 }
 
 func (s *session) liveReadStep(at resolved, word string) step {
@@ -283,7 +283,7 @@ func (s *session) readAgain(word, source string) string {
 		words = append(words, "--")
 	}
 
-	return commandLine(programName+" "+s.command.Name(), append(words, word)...)
+	return s.app.commandLine(programName+" "+s.command.Name(), append(words, word)...)
 }
 
 // inventoryAgeNote prepares a fresh-read note when the source line is at least
@@ -313,7 +313,7 @@ func (s *session) inventoryAgeNote(ctx context.Context, at resolved, word string
 		(refusal.err.Code() == apierr.CodeOnOtherMachine || refusal.err.Code() == apierr.CodeStorageNotListable):
 		steps = refusal.text.steps
 	case !at.storage.LiveListing:
-		steps = []step{{"to take an inventory", commandLine(programName+" inventory create", at.label())}}
+		steps = []step{{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}}
 	}
 
 	return func() { s.app.note(s.command, "the inventory is at least 7 days old", steps...) }

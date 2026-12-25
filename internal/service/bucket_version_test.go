@@ -22,6 +22,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
@@ -492,7 +493,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	t.Run("an imported inventory", func(t *testing.T) {
 		record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
 		location := filepath.Join(t.TempDir(), "listing")
-		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", EndpointURL: record.store.URL, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: io.Discard}); err != nil {
+		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", Connection: &source.Options{Endpoint: record.store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Output: location, Stderr: io.Discard}); err != nil {
 			t.Fatalf("listing: %v", err)
 		}
 		store := record.lister.store

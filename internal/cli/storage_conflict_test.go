@@ -140,13 +140,13 @@ func TestConflictText(t *testing.T) {
 		if c.posixOnly && runtime.GOOS == "windows" {
 			continue
 		}
-		text, known := conflictText("work", c.provider, c.field, c.typed, c.recorded)
+		text, known := conflictText(thisHost(), "work", c.provider, c.field, c.typed, c.recorded)
 		if !known || text.sentence != c.sentence || !slices.Equal(text.steps, c.steps) {
 			t.Errorf("%s: conflictText = %v, %+v; want %q, %+v", c.name, known, text, c.sentence, c.steps)
 		}
 	}
 
-	if _, known := conflictText("work", "", "settings.path", addTyped{}, dataLocationsNone); known {
+	if _, known := conflictText(thisHost(), "work", "", "settings.path", addTyped{}, dataLocationsNone); known {
 		t.Errorf("conflictText knows settings.path, which storage add has no flag for")
 	}
 }

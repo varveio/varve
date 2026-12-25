@@ -17,6 +17,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
@@ -311,7 +312,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	}))
 	defer provider.Close()
 	location := filepath.Join(t.TempDir(), "listing")
-	if _, err := swath.List(ctx, swath.ListOptions{Source: "s3://example-kept", EndpointURL: provider.URL, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: os.Stderr}); err != nil {
+	if _, err := swath.List(ctx, swath.ListOptions{Source: "s3://example-kept", Connection: &source.Options{Endpoint: provider.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Output: location, Stderr: os.Stderr}); err != nil {
 		t.Fatalf("fixture listing: %v", err)
 	}
 	status, answer := record.serve("POST", "/api/v1/storage", request)

@@ -28,12 +28,12 @@ func getCloudAccount(ctx context.Context, s *session, name string) (*apiv1.Cloud
 
 // cloudAccountOperand allows literal display names that cannot be sent as
 // route segments. The cloud-account commands resolve these through the list.
-func cloudAccountOperand(word string) (string, error) {
+func cloudAccountOperand(h host, word string) (string, error) {
 	if word == "." || word == ".." {
 		return word, nil
 	}
 
-	return parseOperand(operandCloudAccount, word)
+	return parseOperand(h, operandCloudAccount, word)
 }
 
 // resolveCloudAccount prefers the slug or ID, then looks for one exact
@@ -283,7 +283,7 @@ func (a *app) newCloudAccountShow() *cobra.Command {
 	setSingleRecordTSV(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		name, err := cloudAccountOperand(args[0])
+		name, err := cloudAccountOperand(a.host, args[0])
 		if err != nil {
 			return err
 		}
@@ -368,7 +368,7 @@ func (a *app) newCloudAccountEdit() *cobra.Command {
 	flags.Bool("remove-s3-profile", false, "Forget the AWS profile")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		account, err := cloudAccountOperand(args[0])
+		account, err := cloudAccountOperand(a.host, args[0])
 		if err != nil {
 			return err
 		}
@@ -445,7 +445,7 @@ func (a *app) newCloudAccountRemove() *cobra.Command {
 	setSingleRecordTSV(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		account, err := cloudAccountOperand(args[0])
+		account, err := cloudAccountOperand(a.host, args[0])
 		if err != nil {
 			return err
 		}

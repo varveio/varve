@@ -122,8 +122,6 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 // this machine's POSIX grammar, whichever is listed first, and a Bucket
 // key keeps an @.
 func TestTraceNamesTheTypedWord(t *testing.T) {
-	usePOSIXTargetGrammar(t)
-
 	filesystem := func(id, slug, path string) string {
 		return `{"id": "` + id + `", "slug": "` + slug + `", "kind": "filesystem", "settings": {"path": ` + strconv.Quote(path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	}
@@ -184,7 +182,7 @@ func TestTraceNamesTheTypedWord(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, c.routes)
-			got := runAgainst(t, server, "-v", "show", c.word)
+			got := runAgainstOn(t, posixHost(), server, "-v", "show", c.word)
 			if got.exit != 1 {
 				t.Errorf("show = %+v, want exit 1", got)
 			}
@@ -201,8 +199,6 @@ func TestTraceNamesTheTypedWord(t *testing.T) {
 }
 
 func TestFindFirmlinkRows(t *testing.T) {
-	usePOSIXTargetGrammar(t)
-
 	const (
 		dataID  = "fs_d6jc2s8fctc5g3p2m7g0"
 		mounted = "fs_d6jc2s8fctc5g3p2m7h0"
@@ -222,7 +218,7 @@ func TestFindFirmlinkRows(t *testing.T) {
 	})
 
 	for _, format := range []string{"table", "wide"} {
-		got := runAgainst(t, server, "find", word, "-o", format)
+		got := runAgainstOn(t, posixHost(), server, "find", word, "-o", format)
 		if got.exit != 0 {
 			t.Errorf("find %s: exit %d, stderr %q", format, got.exit, got.stderr)
 		}
@@ -231,12 +227,12 @@ func TestFindFirmlinkRows(t *testing.T) {
 			t.Errorf("find %s stdout = %q, want rows for %q and data:usr/local/a/b", format, got.stdout, diskPath)
 		}
 		const typeAs = `$'disk:a/why?\tnot'`
-		if format == "wide" && formsToType && !strings.Contains(got.stdout, typeAs) {
+		if format == "wide" && !strings.Contains(got.stdout, typeAs) {
 			t.Errorf("find wide stdout = %q, want TYPE AS %q", got.stdout, typeAs)
 		}
 	}
 
-	asJSON := runAgainst(t, server, "find", word, "-o", "json")
+	asJSON := runAgainstOn(t, posixHost(), server, "find", word, "-o", "json")
 	if asJSON.exit != 0 || !strings.Contains(asJSON.stdout, `"path": "a/why?\tnot"`) {
 		t.Errorf("find JSON: exit %d, stdout %q, want the exact stored path", asJSON.exit, asJSON.stdout)
 	}
@@ -256,7 +252,7 @@ func TestPlacePlainPathByHostGrammar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := session{app: &app{}, command: commandAt(t, "show", nil), client: client,
+	s := session{app: &app{host: thisHost()}, command: commandAt(t, "show", nil), client: client,
 		storages: map[string]apiv1.Storage{}, machines: map[string]apiv1.Machine{}}
 
 	typed, err := grammar{}.read(`/\srv/share/public/a\b`)
@@ -382,7 +378,7 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 			"error: no machine, Filesystem or Bucket is called \"nope\"\n" + recorded},
 	}
 	for _, c := range cases {
-		got := runLocal(t, server, c.args...)
+		got := runLocal(t, thisHost(), server, c.args...)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
 		}
@@ -518,7 +514,7 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 			notRegistered("audit")},
 	}
 	for _, c := range cases {
-		got := runLocal(t, serve(c.answers), c.args...)
+		got := runLocal(t, thisHost(), serve(c.answers), c.args...)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
 		}

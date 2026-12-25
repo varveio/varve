@@ -128,7 +128,6 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
 // show and summary for Users, and du for either Users or a path absent from
 // the complete inventory.
 func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) commandRun {
-	usePOSIXTargetGrammar(t)
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 
@@ -164,5 +163,5 @@ func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) comma
 		"POST /api/v1/paths/query":                         {ok(`{"items": [], "next_cursor": null, "total": 0}`)},
 	})
 
-	return func(args ...string) commandRun { return runAgainst(t, server, args...) }
+	return func(args ...string) commandRun { return runAgainstOn(t, posixHost(), server, args...) }
 }

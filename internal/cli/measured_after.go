@@ -64,10 +64,10 @@ func (s *session) measuredAfterNote(ctx context.Context, storage apiv1.Storage, 
 	if count == 1 {
 		sentence = "1 registered path here was measured after this inventory (" + names[0] + "); it does not have its newer figure"
 	}
-	steps := []step{{"for the newer figure", commandLine(programName+" show", resolvedStorage.at(paths[0]))}}
+	steps := []step{{"for the newer figure", s.app.commandLine(programName+" show", resolvedStorage.at(paths[0]))}}
 	if !s.serverReadOnly(ctx) {
 		label := resolvedStorage.label()
-		steps = append(steps, step{"to list " + label + " again", commandLine(programName+" inventory create", label)})
+		steps = append(steps, step{"to list " + label + " again", s.app.commandLine(programName+" inventory create", label)})
 	}
 
 	return func() { s.app.note(s.command, sentence, steps...) }, nil

@@ -21,7 +21,6 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/loopback"
-	"github.com/varveio/varve/internal/storagepath"
 )
 
 // connectEndpoint opens a client for the server at --endpoint or
@@ -45,7 +44,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 
 	switch parsed.Scheme {
 	case "unix":
-		if storagepath.NativeWindows || parsed.Host != "" || parsed.Path == "" {
+		if a.windows || parsed.Host != "" || parsed.Path == "" {
 			return nil, nil, invalidEndpoint(endpoint)
 		}
 		socket := parsed.Path
@@ -72,7 +71,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 	// name and gets no inherited token.
 	var pinned []netip.Addr
 	if parsed.Scheme == "http" {
-		pinned, err = loopback.Resolve(ctx, parsed.Hostname(), lookupLocalhost)
+		pinned, err = loopback.Resolve(ctx, parsed.Hostname(), a.lookupLocalhost)
 		switch {
 		case err == nil:
 		case slices.Contains(a.allowedHTTPHosts(command), parsed.Hostname()):
@@ -177,7 +176,7 @@ func (a *app) allowedHTTPHosts(command *cobra.Command) []string {
 	}
 
 	var hosts []string
-	for _, host := range strings.Split(a.env.get("VARVE_ALLOW_HTTP_HOSTS"), ",") {
+	for _, host := range strings.Split(a.env("VARVE_ALLOW_HTTP_HOSTS"), ",") {
 		if host = strings.TrimSpace(host); host != "" {
 			hosts = append(hosts, host)
 		}
@@ -185,10 +184,6 @@ func (a *app) allowedHTTPHosts(command *cobra.Command) []string {
 
 	return hosts
 }
-
-// lookupLocalhost resolves localhost for a plain-HTTP endpoint. A test
-// replaces it, so no test depends on the machine's resolver.
-var lookupLocalhost loopback.LookupFunc = net.DefaultResolver.LookupNetIP
 
 // dialPinned dials the endpoint's port on the loopback addresses its host
 // was verified to name, in order, and never the name itself: a resolver
@@ -227,7 +222,7 @@ func dialPinned(dial func(context.Context, string, string) (net.Conn, error), ad
 func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, error) {
 	file := a.flags.tokenFile
 	if !command.Flags().Changed("token-file") {
-		configured := a.env.get("VARVE_ENDPOINT")
+		configured := a.env("VARVE_ENDPOINT")
 		if configured != "" {
 			if command.Flags().Changed("endpoint") && strings.TrimSuffix(a.flags.endpoint, "/") != strings.TrimSuffix(configured, "/") {
 				return "", nil
@@ -235,9 +230,9 @@ func (a *app) token(command *cobra.Command, loopbackEndpoint bool) (string, erro
 		} else if !loopbackEndpoint {
 			return "", nil
 		}
-		file = a.env.get("VARVE_TOKEN_FILE")
+		file = a.env("VARVE_TOKEN_FILE")
 		if file == "" {
-			return strings.TrimSpace(a.env.get("VARVE_TOKEN")), nil
+			return strings.TrimSpace(a.env("VARVE_TOKEN")), nil
 		}
 	}
 

@@ -24,8 +24,8 @@ const untypable = "no command can be printed, since it holds a character that ca
 // after it comes from the error or from what was typed, so it is printed
 // as a shell reads one word. When a word cannot be so printed, the step is
 // untypable in place of the command.
-func commandLine(fixed string, words ...string) string {
-	windows := hostGrammar().windows
+func (h host) commandLine(fixed string, words ...string) string {
+	windows := h.windows
 	var line strings.Builder
 	line.WriteString(fixed)
 	for _, word := range words {
@@ -44,12 +44,12 @@ func commandLine(fixed string, words ...string) string {
 // as the user typed it, and then flags. Where target begins with "-", the
 // flags come first and "--" before target, so that a shell's words are
 // read as the same flags and operand.
-func targetLine(fixed, target string, flags ...string) string {
+func (h host) targetLine(fixed, target string, flags ...string) string {
 	if strings.HasPrefix(target, "-") {
-		return commandLine(fixed, slices.Concat(flags, []string{"--", target})...)
+		return h.commandLine(fixed, slices.Concat(flags, []string{"--", target})...)
 	}
 
-	return commandLine(fixed, slices.Concat([]string{target}, flags)...)
+	return h.commandLine(fixed, slices.Concat([]string{target}, flags)...)
 }
 
 // shellWord is typedWord of a word that holds no character printable
@@ -141,7 +141,7 @@ func (a *app) connected(command *cobra.Command, steps []step) []step {
 		return steps
 	}
 
-	connection := commandLine(programName, flags...)
+	connection := a.commandLine(programName, flags...)
 	out := make([]step, len(steps))
 	for i, s := range steps {
 		if rest, isCommand := strings.CutPrefix(s.text, programName+" "); isCommand {

@@ -5,7 +5,7 @@ package cli
 
 import "os"
 
-var windowsTargetGrammar = true
+const windowsTargetGrammar = true
 
 func pathJunction(path string, mode os.FileMode) bool {
 	if mode&os.ModeIrregular == 0 {
