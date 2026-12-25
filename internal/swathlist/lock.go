@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/varveio/varve/internal/localfs"
 )
 
 const patchPartsFolder = "patches"
@@ -64,11 +67,17 @@ func CreateLock(path string) (*Lock, error) {
 }
 
 // ProbeLock reports whether an exclusive lock is held at path. It opens
-// the file without creating it, tries a shared lock without waiting, and
-// closes it at once. A missing file is an error matching fs.ErrNotExist, never
-// a free lock.
+// the file without creating it, following links, or blocking on a named pipe,
+// tries a shared lock without waiting, and closes it at once. A missing file
+// is an error matching fs.ErrNotExist, never a free lock.
 func ProbeLock(path string) (bool, error) {
-	file, err := os.Open(path)
+	parent, err := localfs.OpenFolder(filepath.Dir(path))
+	if err != nil {
+		return false, fmt.Errorf("open lock %s: %w", path, err)
+	}
+	defer parent.Close()
+
+	file, err := parent.OpenFile(filepath.Base(path))
 	if err != nil {
 		return false, fmt.Errorf("open lock %s: %w", path, err)
 	}

@@ -148,6 +148,14 @@ func openMemberFileAt(parent int, name string) (*os.File, error) {
 	return checkedRegularFile(handle, name)
 }
 
+func openMemberFileRWAt(parent int, name string) (*os.File, error) {
+	handle, err := openMemberHandle(parent, name, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE)
+	if err != nil {
+		return nil, err
+	}
+	return checkedRegularFile(handle, name)
+}
+
 func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
 	handle, err := openMemberHandle(parent, name, windows.FILE_TRAVERSE)
 	if err != nil {

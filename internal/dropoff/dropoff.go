@@ -112,11 +112,27 @@ var contractLimits = limits{
 	LockWait:      10 * time.Second,
 }
 
-// Options configure DropOffs. All fields are required.
+// Options configure DropOffs. Offers, Now, Over, and either Folder or Home are
+// required.
 type Options struct {
 	// Folder is the absolute path of the dedicated drop-offs folder. The first
-	// reservation creates it inside an existing parent directory.
+	// reservation creates it inside an existing parent directory. When Home is
+	// set, Folder's base name names the drop-offs folder inside Home (defaulting
+	// to FolderName when Folder is empty), and Folder is used only to format
+	// ServerFolder DropOff.PutAt paths; disk operations use Home without
+	// reopening Folder's parent by path.
 	Folder string
+
+	// Home, when non-nil, is the already-open parent folder containing the
+	// drop-offs folder. DropOffs uses Home for every disk operation (Reserve,
+	// Put, Open, TakeTurn, CommitTurn, Clean, RemoveStorage, and background
+	// cleanups) without reopening the parent directory by path. Any open
+	// *localfs.Folder is accepted (unlike compose.Config.ListingHomeFolder,
+	// DropOffs does not require HasRoot).
+	//
+	// The caller owns Home, must keep it open until after DropOffs.Close
+	// returns, and is responsible for closing Home.
+	Home *localfs.Folder
 
 	// Offers lists the drop-off kinds a client may reserve, each at most once.
 	Offers []Offer
@@ -325,10 +341,10 @@ func unavailable(message string) error {
 	return apierr.New(apierr.CodeUnavailable, message, nil)
 }
 
-// notStored wraps a disk write failure as UNAVAILABLE. Unexpected non-folder or
-// non-regular entries remain internal faults.
+// notStored wraps a disk write failure as UNAVAILABLE. Unexpected non-folder,
+// non-regular, or foreign-owned entries remain internal faults.
 func notStored(err error) error {
-	if err == nil || errors.Is(err, localfs.ErrNotFolder) || errors.Is(err, localfs.ErrNotRegularFile) {
+	if err == nil || errors.Is(err, localfs.ErrNotFolder) || errors.Is(err, localfs.ErrNotRegularFile) || errors.Is(err, ErrNotOwned) {
 		return err
 	}
 	return apierr.Wrap(apierr.CodeUnavailable, "the server's disk cannot keep it now", nil, apierr.RecordFailure(err))

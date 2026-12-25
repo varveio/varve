@@ -53,7 +53,7 @@ func adoptRegularFile(fd int) (*os.File, error) {
 }
 
 func openDirectoryFile(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func openDirectoryFile(path string) (*os.File, error) {
 }
 
 func openDirectoryAt(parentFD int, name string) (*os.File, error) {
-	fd, err := unix.Openat(parentFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := unix.Openat(parentFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +81,15 @@ func openFileAt(parentFD int, name string) (*os.File, error) {
 
 func openMemberFileAt(parent int, name string) (*os.File, error) {
 	return openFileAt(parent, name)
+}
+
+func openMemberFileRWAt(parent int, name string) (*os.File, error) {
+	fd, err := unix.Openat(parent, name, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	return adoptRegularFile(fd)
 }
 
 func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
@@ -179,7 +188,7 @@ func isGone(err error) bool {
 }
 
 func openSearchAt(parent int, name string) (*os.File, error) {
-	fd, err := unix.Openat(parent, name, searchOnly|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := unix.Openat(parent, name, searchOnly|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

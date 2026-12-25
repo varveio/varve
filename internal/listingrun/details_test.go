@@ -16,8 +16,10 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 // TestStoredBytesAreReadWithTheReadsLimits measures a managed inventory
@@ -70,4 +72,41 @@ func managedInventory(t *testing.T) (string, extid.StorageID, extid.Payload, str
 	digest := listingread.ManifestSHA256(dataset.Metadata())
 	_ = dataset.Close()
 	return home, storageID, inventory, digest
+}
+
+// TestStoredBytesWithHomeFolderStaysBoundAfterRename verifies
+// InventoryStoredBytes works when Home is empty (only HomeFolder set) and
+// stays bound to the held folder after the home directory is renamed and
+// replaced by a symlink on disk.
+func TestStoredBytesWithHomeFolderStaysBoundAfterRename(t *testing.T) {
+	homeDir, storageID, inventory, digest := managedInventory(t)
+	wantSize := newRunner(t, Options{Home: homeDir, Reads: listingread.New(nil, listingread.Options{}), StopAllowance: time.Second}).
+		InventoryStoredBytes(t.Context(), storageID, inventory, digest)
+	if wantSize == nil || *wantSize <= 0 {
+		t.Fatalf("baseline InventoryStoredBytes = %v, want positive size", wantSize)
+	}
+
+	held, err := localfs.OpenFolder(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	movedDir := homeDir + "-moved"
+	decoyDir := t.TempDir()
+	if err := os.Rename(homeDir, movedDir); err != nil {
+		t.Fatalf("rename homeDir: %v", err)
+	}
+	testtemp.DirectoryLink(t, decoyDir, homeDir)
+
+	runner := newRunner(t, Options{
+		Home:          "",
+		HomeFolder:    held,
+		Reads:         listingread.New(nil, listingread.Options{}),
+		StopAllowance: time.Second,
+	})
+	gotSize := runner.InventoryStoredBytes(t.Context(), storageID, inventory, digest)
+	if gotSize == nil || *gotSize != *wantSize {
+		t.Fatalf("InventoryStoredBytes with HomeFolder after rename = %v, want %d", gotSize, *wantSize)
+	}
 }

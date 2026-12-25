@@ -205,3 +205,98 @@ func TestRenameOntoNew(t *testing.T) {
 		})
 	}
 }
+
+// TestOpenChildRootRefusesLinksAndPipes verifies OpenChildRoot refuses
+// symlinks inside the parent root, dangling links, regular files, and FIFOs
+// without blocking.
+func TestOpenChildRootRefusesLinksAndPipes(t *testing.T) {
+	path := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(path, "real"), 0o700))
+	must(t, os.Mkdir(filepath.Join(path, "other"), 0o700))
+	must(t, os.WriteFile(filepath.Join(path, "file"), []byte("x"), 0o600))
+	must(t, os.Symlink("other", filepath.Join(path, "link-in-root")))
+	must(t, os.Symlink("missing", filepath.Join(path, "link-dangling")))
+	must(t, unix.Mkfifo(filepath.Join(path, "pipe"), 0o600))
+
+	parent, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+
+	child, err := OpenChildRoot(parent, "real")
+	if err != nil {
+		t.Fatalf("OpenChildRoot(real): %v", err)
+	}
+	_ = child.Close()
+
+	if _, err := OpenChildRoot(parent, "absent"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("OpenChildRoot(absent) = %v, want fs.ErrNotExist", err)
+	}
+	for _, name := range []string{"link-in-root", "link-dangling", "file", "pipe"} {
+		done := make(chan error, 1)
+		go func() {
+			opened, err := OpenChildRoot(parent, name)
+			if opened != nil {
+				_ = opened.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, ErrNotFolder) {
+				t.Errorf("OpenChildRoot(%q) = %v, want ErrNotFolder", name, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("OpenChildRoot(%q) blocked", name)
+		}
+	}
+}
+
+// TestOpenFileReadWriteRefusesLinksAndPipes verifies OpenFileReadWrite opens
+// regular files for reading and writing while refusing symlinks, directories,
+// and FIFOs without blocking.
+func TestOpenFileReadWriteRefusesLinksAndPipes(t *testing.T) {
+	path, top, _ := heldFolder(t)
+	must(t, os.WriteFile(filepath.Join(path, "reg"), []byte("hi"), 0o600))
+	must(t, os.Symlink("reg", filepath.Join(path, "link")))
+	must(t, unix.Mkfifo(filepath.Join(path, "pipe"), 0o600))
+
+	f, err := top.OpenFileReadWrite("reg")
+	if err != nil {
+		t.Fatalf("OpenFileReadWrite(reg): %v", err)
+	}
+	if _, err := f.WriteAt([]byte("!"), 2); err != nil {
+		_ = f.Close()
+		t.Fatalf("WriteAt: %v", err)
+	}
+	_ = f.Close()
+	if got, err := os.ReadFile(filepath.Join(path, "reg")); err != nil || string(got) != "hi!" {
+		t.Fatalf("reg = %q, %v; want %q", got, err, "hi!")
+	}
+
+	if _, err := top.OpenFileReadWrite("missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("OpenFileReadWrite(missing) = %v, want fs.ErrNotExist", err)
+	}
+	for _, name := range []string{"link", "one", "pipe"} {
+		done := make(chan error, 1)
+		go func() {
+			opened, err := top.OpenFileReadWrite(name)
+			if opened != nil {
+				_ = opened.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("OpenFileReadWrite(%q) succeeded, want refusal", name)
+			}
+			if name == "pipe" && !errors.Is(err, ErrNotRegularFile) {
+				t.Errorf("OpenFileReadWrite(pipe) = %v, want ErrNotRegularFile", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("OpenFileReadWrite(%q) blocked", name)
+		}
+	}
+}

@@ -43,9 +43,13 @@ func (drops *DropOffs) RemoveStorage(ctx context.Context, storage extid.StorageI
 	})
 }
 
-// inHome opens the parent directory of Options.Folder and calls use. If the
-// parent directory does not exist, there is nothing to clean.
+// inHome runs use with the held parent folder when Options.Home is set, or
+// opens the parent directory of Options.Folder and closes it afterwards. If
+// the parent directory does not exist, there is nothing to clean.
 func (drops *DropOffs) inHome(use func(home *localfs.Folder) error) error {
+	if drops.options.Home != nil {
+		return use(drops.options.Home)
+	}
 	home, err := localfs.OpenFolder(filepath.Dir(drops.options.Folder))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -119,7 +123,7 @@ type overCandidate struct {
 // clean ends drop-offs selected by nextBatch under the folder lock, then
 // deletes their files outside the lock in batches of removedAtOnce.
 func (drops *DropOffs) clean(ctx context.Context, home *localfs.Folder, nextBatch func(*removal) ([]ended, error)) error {
-	top, err := home.Folder(filepath.Base(drops.options.Folder))
+	top, err := drops.openIn(home, false)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
