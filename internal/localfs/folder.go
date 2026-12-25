@@ -22,9 +22,9 @@ import (
 // folder than the one held.
 var ErrNotFolder = errors.New("not a folder, or a link to one")
 
-// betweenSteps runs between a check of a name and the act on it, and before
-// Folder opens one. A test sets it to swap the entry.
-var betweenSteps = func() {}
+// noStep does nothing. It is the step that an exported method takes between a
+// check of a name and the act on it.
+func noStep() {}
 
 // Folder is an open folder of Varve's own. A name given to it is one component,
 // looked up in the open folder whatever becomes of its path. A name that is a
@@ -90,7 +90,6 @@ func (folder *Folder) reopen() (opened *os.File, err error) {
 // Folder opens the folder name. A link, or anything but a folder, fails with
 // ErrNotFolder.
 func (folder *Folder) Folder(name string) (*Folder, error) {
-	betweenSteps()
 	var dir *os.File
 	err := folder.at("open", name, func(handle int) (err error) {
 		dir, err = openFolderAt(handle, name)
@@ -304,6 +303,12 @@ func (folder *Folder) CreateFile(name string) (file *os.File, err error) {
 // CreatePath is CreateFile of the file at name, its components joined by "/".
 // It makes each missing folder on the way, and follows no link.
 func (folder *Folder) CreatePath(name string) (*os.File, error) {
+	return folder.createPath(name, noStep)
+}
+
+// createPath is CreatePath. It calls beforeOpen once the first folder is made,
+// before it is opened.
+func (folder *Folder) createPath(name string, beforeOpen func()) (*os.File, error) {
 	first, rest, deeper := strings.Cut(name, "/")
 	if !deeper {
 		return folder.CreateFile(first)
@@ -311,6 +316,7 @@ func (folder *Folder) CreatePath(name string) (*os.File, error) {
 	if err := folder.MakeFolder(first); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
+	beforeOpen()
 	next, err := folder.Folder(first)
 	if err != nil {
 		return nil, err
@@ -344,14 +350,20 @@ func (folder *Folder) Rename(name, to string) error {
 // When the name was taken again it keeps the name to, and the error matches
 // fs.ErrExist too.
 func (folder *Folder) RenameFolder(name string, held *Folder, to string) error {
+	return folder.renameFolder(name, held, to, noStep)
+}
+
+// renameFolder is RenameFolder. It calls between once after the first check, and
+// again after the rename.
+func (folder *Folder) renameFolder(name string, held *Folder, to string, between func()) error {
 	if err := folder.checkHeld(name, held); err != nil {
 		return err
 	}
-	betweenSteps()
+	between()
 	if err := folder.renameNew(name, to); err != nil {
 		return err
 	}
-	betweenSteps()
+	between()
 	if err := folder.checkHeld(to, held); err != nil {
 		return errors.Join(err, folder.renameNew(to, name))
 	}
@@ -427,11 +439,17 @@ func (folder *Folder) Publish(name string, other *Folder, to string) error {
 // the folder can still put another in its place. Only an empty folder is
 // removed even then, never a file, a link or a folder with anything in it.
 func (folder *Folder) RemoveFolder(name string, held *Folder) error {
-	err := folder.settled(func() error {
+	return folder.removeFolder(name, held, noStep, time.Sleep)
+}
+
+// removeFolder is RemoveFolder. It calls between after each check, before the
+// removal, and waits with pause.
+func (folder *Folder) removeFolder(name string, held *Folder, between func(), pause func(time.Duration)) error {
+	err := folder.settled(pause, func() error {
 		if err := folder.checkHeld(name, held); err != nil {
 			return err
 		}
-		betweenSteps()
+		between()
 		return folder.removeEmpty(name)
 	})
 	if beingRemoved(err) {
@@ -444,7 +462,7 @@ func (folder *Folder) RemoveFolder(name string, held *Folder) error {
 // is. One with anything in it stays. Anything but a folder stays too, and is an
 // error matching ErrNotFolder.
 func (folder *Folder) RemoveEmptyFolder(name string) error {
-	return folder.settled(func() error { return folder.removeEmpty(name) })
+	return folder.settled(time.Sleep, func() error { return folder.removeEmpty(name) })
 }
 
 func (folder *Folder) removeEmpty(name string) error {
@@ -457,14 +475,12 @@ func (folder *Folder) removeEmpty(name string) error {
 	})
 }
 
-// pause waits before a refused removal is tried again. A test sets it.
-var pause = time.Sleep
-
 // settled is what remove comes to once every other removal that meets it has
 // ended. On Windows a name that another removes is refused for a moment
 // (beingRemoved). A refusal that lasts for about a second is the answer. In a
-// folder that is itself removed every name is gone.
-func (folder *Folder) settled(remove func() error) error {
+// folder that is itself removed every name is gone. pause waits before a
+// refused removal is tried again.
+func (folder *Folder) settled(pause func(time.Duration), remove func() error) error {
 	for wait := time.Millisecond; ; wait *= 2 {
 		err := remove()
 		if !beingRemoved(err) || wait > 512*time.Millisecond {
@@ -499,7 +515,12 @@ func (folder *Folder) leaving(name string) bool {
 
 // Remove removes the file or link name. A folder there stays, and is an error.
 func (folder *Folder) Remove(name string) error {
-	return folder.settled(func() error { return folder.removeFile(name) })
+	return folder.remove(name, time.Sleep)
+}
+
+// remove is Remove, which waits with pause.
+func (folder *Folder) remove(name string, pause func(time.Duration)) error {
+	return folder.settled(pause, func() error { return folder.removeFile(name) })
 }
 
 func (folder *Folder) removeFile(name string) error {
@@ -512,18 +533,25 @@ func (folder *Folder) removeFile(name string) error {
 // It holds a descriptor for each folder on the way down. A tree deeper than the
 // process has descriptors is an error, and what is below that depth stays.
 func (folder *Folder) RemoveAll(name string) error {
-	err := folder.settled(func() error { return folder.removeAll(name) })
+	return folder.removeTree(name, noStep, time.Sleep)
+}
+
+// removeTree is RemoveAll. It calls beforeOpen once name was not removed as a
+// file, before it is opened as a folder, and waits with pause.
+func (folder *Folder) removeTree(name string, beforeOpen func(), pause func(time.Duration)) error {
+	err := folder.settled(pause, func() error { return folder.removeAll(name, beforeOpen) })
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	return err
 }
 
-func (folder *Folder) removeAll(name string) error {
+func (folder *Folder) removeAll(name string, beforeOpen func()) error {
 	err := folder.removeFile(name)
 	if err == nil || errors.Is(err, fs.ErrNotExist) || beingRemoved(err) {
 		return err
 	}
+	beforeOpen()
 	held, openErr := folder.Folder(name)
 	if errors.Is(openErr, ErrNotFolder) {
 		return err // It is a file, which cannot be removed.
@@ -563,7 +591,7 @@ func (folder *Folder) emptyOnce() (removed bool, err error) {
 	for {
 		names, readErr := folder.dir.Readdirnames(removeBatch)
 		for _, name := range names {
-			removeErr := folder.removeAll(name)
+			removeErr := folder.removeAll(name, noStep)
 			if removeErr == nil {
 				removed = true
 			} else if !errors.Is(removeErr, fs.ErrNotExist) {

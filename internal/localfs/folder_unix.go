@@ -134,7 +134,7 @@ func replaceAt(parent int, name, to string) error {
 func renameFolderAt(parent int, name, to string) error {
 	err := uninterrupted(func() error { return renameNew(parent, name, parent, to) })
 	if errors.Is(err, errNoRenameNew) {
-		return renameOntoNew(parent, name, to)
+		return renameOntoNew(parent, name, to, noStep)
 	}
 	return err
 }
@@ -144,8 +144,8 @@ func renameFolderAt(parent int, name, to string) error {
 // folder replaces only an empty one, and only by a folder.
 //
 // When the rename fails, the folder made is removed, and one that took its name
-// is not.
-func renameOntoNew(parent int, name, to string) error {
+// is not. between runs once the folder is made and before the rename.
+func renameOntoNew(parent int, name, to string, between func()) error {
 	if err := makeFolderAt(parent, to); err != nil {
 		return fmt.Errorf("make the folder to rename onto: %w", err)
 	}
@@ -156,7 +156,7 @@ func renameOntoNew(parent int, name, to string) error {
 	if openErr == nil {
 		defer made.Close()
 	}
-	betweenSteps()
+	between()
 	err := uninterrupted(func() error { return unix.Renameat(parent, name, parent, to) })
 	if err == nil {
 		return nil

@@ -18,23 +18,23 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// between has each step run in turn where a method of a folder has checked a
-// name and not yet used it. No exported identifier reaches that moment.
-func between(t *testing.T, steps ...func()) {
+// between runs the next of steps at each call, and fails a test that does not
+// come to them all. A method of a folder calls it where it has checked a name
+// and not yet used it. No exported identifier reaches that moment.
+func between(t *testing.T, steps ...func()) func() {
 	t.Helper()
 	next := 0
-	betweenSteps = func() {
+	t.Cleanup(func() {
+		if next < len(steps) {
+			t.Errorf("the method came to %d of the %d steps", next, len(steps))
+		}
+	})
+	return func() {
 		if next < len(steps) {
 			steps[next]()
 		}
 		next++
 	}
-	t.Cleanup(func() {
-		betweenSteps = func() {}
-		if next < len(steps) {
-			t.Errorf("the method came to %d of the %d steps", next, len(steps))
-		}
-	})
 }
 
 // heldFolder makes the folder one in a new folder, and holds both.
@@ -129,8 +129,7 @@ func TestRenameFolderReplacesNothing(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path, top, held := heldFolder(t)
-			between(t, test.steps(t, path)...)
-			err := top.RenameFolder("one", held, "two")
+			err := top.renameFolder("one", held, "two", between(t, test.steps(t, path)...))
 			for _, want := range test.want {
 				if !errors.Is(err, want) {
 					t.Errorf("RenameFolder = %v, want %v", err, want)
@@ -154,8 +153,8 @@ func TestARemovalKeepsToItsKind(t *testing.T) {
 	} {
 		t.Run("RemoveFolder where there is "+test.name, func(t *testing.T) {
 			path, top, held := heldFolder(t)
-			between(t, func() { must(t, moveAway(path), test.put(path)) })
-			if err := top.RemoveFolder("one", held); !errors.Is(err, ErrNotFolder) {
+			swap := between(t, func() { must(t, moveAway(path), test.put(path)) })
+			if err := top.removeFolder("one", held, swap, time.Sleep); !errors.Is(err, ErrNotFolder) {
 				t.Errorf("RemoveFolder = %v, want ErrNotFolder", err)
 			}
 			if err := top.RemoveEmptyFolder("one"); !errors.Is(err, ErrNotFolder) {
@@ -188,16 +187,17 @@ func TestFolderOpensNoLinkPutThereMeanwhile(t *testing.T) {
 		{"a file", func(at string) error { return os.WriteFile(at, nil, 0o600) }},
 		{"a named pipe", func(at string) error { return unix.Mkfifo(at, 0o600) }},
 	} {
-		for method, open := range map[string]func(top *Folder) error{
-			"Folder": func(top *Folder) error {
+		for method, open := range map[string]func(top *Folder, swap func()) error{
+			"Folder": func(top *Folder, swap func()) error {
+				swap()
 				opened, err := top.Folder("one")
 				if err == nil {
 					_ = opened.Close()
 				}
 				return err
 			},
-			"CreatePath": func(top *Folder) error {
-				made, err := top.CreatePath("one/f")
+			"CreatePath": func(top *Folder, swap func()) error {
+				made, err := top.createPath("one/f", swap)
 				if err == nil {
 					_ = made.Close()
 				}
@@ -207,8 +207,8 @@ func TestFolderOpensNoLinkPutThereMeanwhile(t *testing.T) {
 			t.Run(method+" of "+test.name, func(t *testing.T) {
 				path, top, _ := heldFolder(t)
 				must(t, os.Mkdir(filepath.Join(path, "other"), 0o700))
-				between(t, func() { must(t, moveAway(path), test.put(filepath.Join(path, "one"))) })
-				if err := open(top); !errors.Is(err, ErrNotFolder) {
+				swap := between(t, func() { must(t, moveAway(path), test.put(filepath.Join(path, "one"))) })
+				if err := open(top, swap); !errors.Is(err, ErrNotFolder) {
 					t.Errorf("%s = %v, want ErrNotFolder", method, err)
 				}
 				wantKinds(t, filepath.Join(path, "away"), map[string]string{})
@@ -268,8 +268,8 @@ func TestRemoveAllFollowsNoLink(t *testing.T) {
 	wantKinds(t, filepath.Join(path, "other"), map[string]string{"kept": "other/kept"})
 
 	must(t, top.MakeFolder("one"))
-	between(t, func() { must(t, moveAway(path), os.Symlink("other", filepath.Join(path, "one"))) })
-	if err := top.RemoveAll("one"); err == nil {
+	swap := between(t, func() { must(t, moveAway(path), os.Symlink("other", filepath.Join(path, "one"))) })
+	if err := top.removeTree("one", swap, time.Sleep); err == nil {
 		t.Error("RemoveAll of a link put there meanwhile = nil")
 	}
 	wantKinds(t, path, map[string]string{"away": "folder", "one": "link", "other": "folder"})
@@ -351,10 +351,11 @@ func TestRenameOntoNew(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			path, top, _ := heldFolder(t)
 			must(t, test.make(path))
+			step := noStep
 			if test.between != nil {
-				between(t, func() { must(t, test.between(path)) })
+				step = between(t, func() { must(t, test.between(path)) })
 			}
-			err := top.withHandle("", func(handle int) error { return renameOntoNew(handle, test.from, "two") })
+			err := top.withHandle("", func(handle int) error { return renameOntoNew(handle, test.from, "two", step) })
 			if (err == nil) != (test.want == nil) || err != nil && !strings.HasPrefix(err.Error(), test.step) {
 				t.Errorf("renameOntoNew = %v, want %v, of the step %q", err, test.want, test.step)
 			}

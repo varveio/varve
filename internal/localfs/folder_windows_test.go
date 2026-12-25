@@ -127,13 +127,12 @@ func TestANameThatIsBeingRemoved(t *testing.T) {
 
 	// The other removal ends once this one was refused for it.
 	refused := 0
-	pause = func(time.Duration) {
+	pause := func(time.Duration) {
 		if refused++; refused == 1 {
 			_ = windows.CloseHandle(marked)
 		}
 	}
-	defer func() { pause = time.Sleep }()
-	if err := top.RemoveAll("a"); err != nil {
+	if err := top.removeTree("a", noStep, pause); err != nil {
 		t.Errorf("RemoveAll beside another removal = %v", err)
 	}
 	if refused == 0 {
@@ -146,7 +145,7 @@ func TestANameThatIsBeingRemoved(t *testing.T) {
 }
 
 // TestAFolderRemovedWhileItIsHeld asks a folder that another handle removed:
-// every name in it is absent, and no call waits for one. A folder that is
+// every name in it is absent, and no removal waits for one. A folder that is
 // there says so of itself.
 func TestAFolderRemovedWhileItIsHeld(t *testing.T) {
 	top, err := OpenFolder(t.TempDir())
@@ -178,8 +177,7 @@ func TestAFolderRemovedWhileItIsHeld(t *testing.T) {
 		_ = dot.Close()
 	}
 	waited := false
-	pause = func(time.Duration) { waited = true }
-	defer func() { pause = time.Sleep }()
+	pause := func(time.Duration) { waited = true }
 	for _, test := range []struct {
 		name string
 		try  func() error
@@ -190,9 +188,9 @@ func TestAFolderRemovedWhileItIsHeld(t *testing.T) {
 		{"Entries", func() error { _, err := a.Entries(); return err }, fs.ErrNotExist},
 		{"OpenFile", func() error { _, err := a.OpenFile("f"); return err }, fs.ErrNotExist},
 		{"Rename", func() error { return a.Rename("f", "g") }, fs.ErrNotExist},
-		{"Remove", func() error { return a.Remove("f") }, fs.ErrNotExist},
-		{"RemoveAll", func() error { return a.RemoveAll("f") }, nil},
-		{"RemoveFolder", func() error { return top.RemoveFolder("a", a) }, fs.ErrNotExist},
+		{"Remove", func() error { return a.remove("f", pause) }, fs.ErrNotExist},
+		{"RemoveAll", func() error { return a.removeTree("f", noStep, pause) }, nil},
+		{"RemoveFolder", func() error { return top.removeFolder("a", a, noStep, pause) }, fs.ErrNotExist},
 	} {
 		waited = false
 		if err := test.try(); !errors.Is(err, test.want) {
