@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 )
@@ -63,17 +64,32 @@ func newPlanNonce() []byte {
 	return nonce
 }
 
+// planInventoryBase is the inventory version bound into a refresh plan token.
+type planInventoryBase struct {
+	InventoryID    string `json:"inventory_id"`
+	ManifestSHA256 string `json:"manifest_sha256"`
+}
+
 // planClaim is what a plan token binds. Nonce is random, so that no two plans
 // share a token. PathsSHA256 is the digest of the paths it serves.
 type planClaim struct {
-	Version     int       `json:"v"`
-	Nonce       []byte    `json:"nonce"`
-	StorageID   string    `json:"storage_id"`
-	Path        string    `json:"path"`
-	BeganAt     time.Time `json:"began_at"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	PathsSHA256 string    `json:"paths_sha256"`
-	Registered  bool      `json:"registered"`
+	Version       int                `json:"v"`
+	Nonce         []byte             `json:"nonce"`
+	StorageID     string             `json:"storage_id"`
+	Path          string             `json:"path"`
+	BeganAt       time.Time          `json:"began_at"`
+	ExpiresAt     time.Time          `json:"expires_at"`
+	PathsSHA256   string             `json:"paths_sha256"`
+	Registered    bool               `json:"registered"`
+	InventoryBase *planInventoryBase `json:"inventory_base,omitempty"`
+}
+
+// planTokenDigest returns the SHA-256 hex digest of a plan's canonical MAC,
+// stored in a drop-off's state file to bind it to one plan without writing
+// the token or MAC to disk.
+func planTokenDigest(mac planMAC) string {
+	sum := sha256.Sum256(mac[:])
+	return hex.EncodeToString(sum[:])
 }
 
 // pathsDigest is the SHA-256 of paths, each written as its length and its
@@ -104,16 +120,19 @@ func (signer planSigner) mac(data []byte) []byte {
 	return sum.Sum(nil)
 }
 
-// errNotAPlan is the refusal of a plan token this handler did not make
-// over the request's Backend, or that was changed.
-var errNotAPlan = invalidMember("plan_token", "is not a refresh plan this server made")
+// errNotAPlan is the refusal of a malformed plan token (INVALID_REQUEST).
+var errNotAPlan = invalidMember("plan_token", "is not a valid refresh plan token")
+
+// errPlanUnknown is returned when a well-formed plan token was not signed by
+// this handler (PATH_REFRESH_CONFLICT, plan_unknown).
+var errPlanUnknown = errors.New("refresh plan is unknown to this handler")
 
 // open is the claim of token, when this signer signed it, and its signature,
-// which names the plan. Base64 decoding takes more than one spelling of a
-// token, and each is the same plan.
+// which names the plan. A malformed token returns errNotAPlan (INVALID_REQUEST);
+// a well-formed token signed by another key returns errPlanUnknown.
 func (signer planSigner) open(token string) (planClaim, planMAC, error) {
 	encoded, signature, found := strings.Cut(token, ".")
-	if !found {
+	if !found || encoded == "" || signature == "" || strings.Contains(signature, ".") {
 		return planClaim{}, planMAC{}, errNotAPlan
 	}
 	data, err := base64.RawURLEncoding.DecodeString(encoded)
@@ -121,12 +140,15 @@ func (signer planSigner) open(token string) (planClaim, planMAC, error) {
 		return planClaim{}, planMAC{}, errNotAPlan
 	}
 	mac, err := base64.RawURLEncoding.DecodeString(signature)
-	if err != nil || !hmac.Equal(mac, signer.mac(data)) {
+	if err != nil || len(mac) != sha256.Size {
 		return planClaim{}, planMAC{}, errNotAPlan
 	}
 	var claim planClaim
 	if err := json.Unmarshal(data, &claim); err != nil || claim.Version != planClaimVersion {
 		return planClaim{}, planMAC{}, errNotAPlan
+	}
+	if !hmac.Equal(mac, signer.mac(data)) {
+		return planClaim{}, planMAC{}, errPlanUnknown
 	}
 	return claim, planMAC(mac), nil
 }

@@ -26,10 +26,12 @@ type clientReader interface {
 	named() apiv1.Storage
 
 	// read reads path and paths, the registered paths under it, within limits.
+	// When patch is non-nil, it also arms the walk to capture a refresh patch
+	// into patch.dir and stores the serialized patch.json in patch.written.
 	// A read that a limit stopped before it found anything at path gives no
 	// result. A failure carries the code the server gives for the same read;
 	// label names the storage in it.
-	read(ctx context.Context, path string, paths []string, limits clientLimits, label string) ([]apiv1.PathReadResult, error)
+	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, error)
 
 	// recheck fails when the storage is no longer the one found before the read.
 	// What was read must then not be sent.
@@ -199,8 +201,8 @@ func (disk *clientDisk) named() apiv1.Storage {
 	return disk.storage
 }
 
-func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, label string) ([]apiv1.PathReadResult, error) {
-	results, err := readDiskOnClient(ctx, disk, path, paths, limits)
+func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, error) {
+	results, err := readDiskOnClient(ctx, disk, path, paths, limits, patch)
 	if errors.Is(err, localfs.ErrRootChanged) {
 		return nil, disk.changedTo(nil, label)
 	}

@@ -35,11 +35,11 @@ The first failing check decides the answer. A read-only server refuses with `REA
 
 1. [Body form](request-checks.md#the-first-checks-of-a-body) (`INVALID_REQUEST`). Reject U+0000 in `imported_from` (`field: imported_from`), both or neither of `handle` and `location` (`field: location`), `handle` without `manifest_digest` (`field: manifest_digest`), and `imported_from` beside `location` (`field: imported_from`).
 2. Storage lookup (`STORAGE_NOT_FOUND`).
-3. Handle check ([`handle_not_valid`](reserveDropOff.md#the-handle)), or `location` check above.
+3. Handle check ([`handle_not_valid`](reserveDropOff.md#the-handle)), including refusing a handle reserved with `plan_token`, or `location` check above.
 4. Repeat of a handle that already committed an inventory: answer [the repeat](#a-repeat-is-safe).
 5. `imported_from` with a handle reserved for `origin: client`: `INVALID_REQUEST`, `field: imported_from`.
 6. Storage accepts this `origin` ([*Who may send a listing*](reserveDropOff.md#who-may-send-a-listing)).
-7. Server admission (`UNAVAILABLE`, 503): the server is at its concurrent commit limit, or the drop-off is busy with another commit or upload.
+7. Server admission (`UNAVAILABLE`, 503): the server is at its concurrent commit and patch completion limit, or the drop-off is busy with another commit or upload.
 8. [Check the listing](#check-the-listing) (`INVALID_INVENTORY`).
 9. For a `location`, check for an existing inventory of [the same place and manifest](#a-repeat-is-safe).
 

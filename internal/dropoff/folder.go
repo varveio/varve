@@ -53,10 +53,11 @@ func nameOf(handle string) string {
 
 // state is the immutable metadata written once in a drop-off's state file.
 type state struct {
-	Kind      Kind      `json:"kind"`
-	Origin    string    `json:"origin"`
-	MaxBytes  int64     `json:"max_bytes"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Kind            Kind      `json:"kind"`
+	Origin          string    `json:"origin,omitempty"`
+	PlanTokenDigest string    `json:"plan_token_digest,omitempty"`
+	MaxBytes        int64     `json:"max_bytes"`
+	ExpiresAt       time.Time `json:"expires_at"`
 
 	// CommitKey identifies the drop-off's committed inventory in the record.
 	CommitKey string `json:"commit_key"`

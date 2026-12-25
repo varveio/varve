@@ -13,10 +13,11 @@ func (request *CommitInventoryRequest) UnmarshalJSON(data []byte) error {
 	return decodeObject(data, (*plain)(request), "")
 }
 
-// UnmarshalJSON requires a non-null kind and origin and rejects unknown
-// request members. Their values are the operation's to check.
+// UnmarshalJSON requires a non-null kind, refuses null origin or plan_token,
+// and rejects unknown request members. Which of origin and plan_token are
+// required, and their values, are the operation's to check.
 func (request *ReserveDropOffRequest) UnmarshalJSON(data []byte) error {
-	if _, err := readObject(data, "", []objectMember{{name: "kind", required: true}, {name: "origin", required: true}}); err != nil {
+	if _, err := readObject(data, "", []objectMember{{name: "kind", required: true}, {name: "origin"}, {name: "plan_token"}}); err != nil {
 		return err
 	}
 	type plain ReserveDropOffRequest

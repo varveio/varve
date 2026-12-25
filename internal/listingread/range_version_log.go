@@ -54,3 +54,14 @@ func (browser *inventoryBrowser) logVersion(ctx context.Context, prepared *stora
 		slog.Float64("duration_ms", milliseconds(duration)),
 	)
 }
+
+// logPatchDeclined logs a fixed reason word when a client's refresh patch is
+// declined and observations alone are published. It logs no path or error text.
+func (browser *inventoryBrowser) logPatchDeclined(ctx context.Context, reason string) {
+	if browser == nil || browser.logger == nil || !browser.logger.Enabled(ctx, slog.LevelInfo) {
+		return
+	}
+	browser.logger.LogAttrs(ctx, slog.LevelInfo, "Refresh patch declined",
+		slog.String("reason", reason),
+	)
+}

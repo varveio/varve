@@ -17,15 +17,16 @@ import (
 
 // BeginPathRefresh begins a refresh of a path that the client reads
 // (api/v1/spec/api/beginPathRefresh.md). The plan token signs what the plan
-// holds.
+// holds, including any offered inventory base.
 func (ops *operations) BeginPathRefresh(ctx context.Context, request apiv1.BeginPathRefreshRequestObject) (apiv1.BeginPathRefreshResponseObject, error) {
 	id, err := ops.clientRefreshTarget(ctx, request.Storage, request.Params.Path)
 	if err != nil {
 		return nil, err
 	}
 	path := request.Params.Path
+	includeBase := request.Params.IncludeInventoryBase == nil || *request.Params.IncludeInventoryBase
 
-	plan, err := ops.backend.Refresher.BeginPathRefresh(ctx, id, path)
+	plan, base, err := ops.backend.Refresher.BeginPathRefresh(ctx, id, path, includeBase)
 	if errors.Is(err, storage.ErrPathRecordNotFound) {
 		return nil, ops.notRegistered(ctx, request.Storage, id, path)
 	}
@@ -43,37 +44,78 @@ func (ops *operations) BeginPathRefresh(ctx context.Context, request apiv1.Begin
 		PathsSHA256: pathsDigest(plan.Paths),
 		Registered:  plan.Registered,
 	}
+	var wireBase *apiv1.PathRefreshInventoryBase
+	if base != nil {
+		invID := extid.NewInventoryID(base.InventoryID).String()
+		claim.InventoryBase = &planInventoryBase{
+			InventoryID:    invID,
+			ManifestSHA256: base.ManifestSHA256,
+		}
+		wireBase = &apiv1.PathRefreshInventoryBase{
+			InventoryID:     invID,
+			ManifestSha256:  base.ManifestSHA256,
+			Manifest:        base.Manifest,
+			BaseListsFolder: base.BaseListsFolder,
+		}
+	}
 	token, err := ops.plans.sign(claim)
 	if err != nil {
 		return nil, err
 	}
 	return apiv1.BeginPathRefresh200JSONResponse{
-		Target:     apiv1.StoragePath{StorageID: id.String(), Path: path},
-		BeganAt:    timestamp(claim.BeganAt),
-		ExpiresAt:  timestamp(claim.ExpiresAt),
-		Paths:      plan.Paths,
-		Registered: plan.Registered,
-		PlanToken:  token,
+		Target:        apiv1.StoragePath{StorageID: id.String(), Path: path},
+		BeganAt:       timestamp(claim.BeganAt),
+		ExpiresAt:     timestamp(claim.ExpiresAt),
+		Paths:         plan.Paths,
+		Registered:    plan.Registered,
+		InventoryBase: wireBase,
+		PlanToken:     token,
 	}, nil
 }
 
 // CompletePathRefresh completes a refresh of a path that the client read
-// with its observations (api/v1/spec/api/completePathRefresh.md). The answer
-// is refreshPath's.
+// with its observations and optional drop-off patch
+// (api/v1/spec/api/completePathRefresh.md). The answer is refreshPath's.
 //
 // It holds the plan while publishing and gives it back only when the read was
 // certainly not published, including on refusal or panic before the store call
 // (storage.PublicationState). A read that may have been published keeps the
 // plan spent so retrying cannot publish it twice.
 func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.CompletePathRefreshRequestObject) (apiv1.CompletePathRefreshResponseObject, error) {
+	body := *request.Body
+
+	// C1: handle and patch_manifest_digest must be given together or omitted.
+	var patchDigest string
+	switch {
+	case body.Handle != nil && body.PatchManifestDigest == nil:
+		return nil, invalidMember("patch_manifest_digest", `is required with "handle"`)
+	case body.Handle == nil && body.PatchManifestDigest != nil:
+		return nil, invalidMember("handle", `is required with "patch_manifest_digest"`)
+	case body.Handle != nil:
+		if err := checkHandle(*body.Handle); err != nil {
+			return nil, err
+		}
+		var valid bool
+		if patchDigest, valid = storage.ManifestSHA256(*body.PatchManifestDigest); !valid {
+			return nil, invalidMember("patch_manifest_digest", "is not sha256: and 64 lowercase hexadecimal digits")
+		}
+		if ops.backend.DropOffs == nil {
+			return nil, errNotImplemented
+		}
+	}
+
+	// C2: storage and path.
 	id, err := ops.clientRefreshTarget(ctx, request.Storage, request.Params.Path)
 	if err != nil {
 		return nil, err
 	}
 	path := request.Params.Path
-	body := *request.Body
 
+	// C3: plan_token form, handler signature, storage/path, and paths list.
 	claim, mac, err := ops.plans.open(body.PlanToken)
+	if errors.Is(err, errPlanUnknown) {
+		return nil, storage.PathRefreshConflict(id, path, storage.ReasonPlanUnknown)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +125,11 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 	case claim.PathsSHA256 != pathsDigest(body.Paths):
 		return nil, invalidMember("paths", "are not the paths of the refresh plan")
 	}
+
+	// C4: expiry and single-use table.
 	if !ops.backend.Refresher.Now().Before(claim.ExpiresAt) {
 		return nil, storage.PathRefreshConflict(id, path, storage.ReasonPlanExpired)
 	}
-
-	// A plan completes once: a read published again would be stamped as
-	// ended now, over what a later read published.
 	undo, err := ops.planUses.Use(ctx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
 	switch {
 	case errors.Is(err, ErrPlanUsed):
@@ -109,8 +150,24 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 		}
 	}()
 
+	plan := storage.PathRefreshPlan{
+		BeganAt:    claim.BeganAt,
+		Paths:      body.Paths,
+		Registered: claim.Registered,
+	}
+	if claim.InventoryBase != nil {
+		parsedID, parseErr := extid.ParseInventoryID(claim.InventoryBase.InventoryID)
+		if parseErr != nil {
+			return nil, errNotAPlan
+		}
+		plan.InventoryBase = &storage.InventoryVersion{
+			InventoryID:    parsedID.Payload,
+			ManifestSHA256: claim.InventoryBase.ManifestSHA256,
+		}
+	}
+
 	refresh := storage.ClientRefresh{
-		Plan:                  storage.PathRefreshPlan{BeganAt: claim.BeganAt, Paths: body.Paths, Registered: claim.Registered},
+		Plan:                  plan,
 		Results:               make([]storage.ClientPathResult, len(body.Results)),
 		RequireFull:           body.RequireFull != nil && *body.RequireFull,
 		AllowNewRegistrations: body.AllowNewRegistrations != nil && *body.AllowNewRegistrations,
@@ -118,14 +175,37 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 	for index, result := range body.Results {
 		refresh.Results[index] = clientPathResult(result)
 	}
+	if body.Handle != nil {
+		refresh.Patch = &storage.ClientPatchDropOff{
+			DropOffs:        ops.backend.DropOffs,
+			Handle:          *body.Handle,
+			ManifestSHA256:  patchDigest,
+			PlanTokenDigest: planTokenDigest(mac),
+		}
+	}
 
 	outcome, err := ops.backend.Refresher.CompletePathRefresh(ctx, id, path, refresh, &pubState)
-	if ctx.Err() == nil && isContextError(err) && !errors.Is(err, storage.ErrPathRecordNotFound) {
-		// The request did not end: the context error came from the store or
-		// host, not the caller.
-		return nil, detachedError(err, request.Storage)
+	if outcome.Cleanup != nil {
+		requestLogger(ctx).ErrorContext(ctx, "drop-off not ended after path refresh", "storage_id", id.String(), "error", outcome.Cleanup.Error())
 	}
-	answer, err := ops.refreshAnswer(ctx, request.Storage, id, path, outcome.Result, err)
+	if err != nil {
+		if ctx.Err() == nil && isContextError(err) && !errors.Is(err, storage.ErrPathRecordNotFound) {
+			// The request did not end: the context error came from the store or
+			// host, not the caller.
+			return nil, detachedError(err, request.Storage)
+		}
+		if body.Handle != nil && outcome.State != storage.PublicationNotPublished {
+			// Publication already ran detached from client cancellation.
+			return nil, detachedError(err, request.Storage)
+		}
+		_, err = ops.refreshAnswer(ctx, request.Storage, id, path, outcome.Result, err)
+		return nil, err
+	}
+	answerCtx := ctx
+	if body.Handle != nil {
+		answerCtx = context.WithoutCancel(ctx)
+	}
+	answer, err := ops.refreshAnswer(answerCtx, request.Storage, id, path, outcome.Result, nil)
 	if err != nil {
 		return nil, err
 	}

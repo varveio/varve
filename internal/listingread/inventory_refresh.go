@@ -409,10 +409,18 @@ func collectedTier(metadata reader.Metadata) string {
 	return *metadata.Collected.Metadata
 }
 
+// errRefreshSourceRefused marks an inventory that may only be browsed and
+// cannot take or feed a refresh.
+var errRefreshSourceRefused = errors.New("attached Swath inventory cannot feed a refresh")
+
 // refusedRefreshSource is the error of a refresh that would read an
 // inventory in use that may only be browsed.
 func refusedRefreshSource(reason string, cause error) error {
-	return apierr.Wrap(apierr.CodeInvalidRequest, "attached Swath inventory cannot feed a refresh: "+reason+"; it is browsed only", map[string]any{"reasons": []string{reason}}, cause)
+	wrapped := errRefreshSourceRefused
+	if cause != nil {
+		wrapped = errors.Join(errRefreshSourceRefused, cause)
+	}
+	return apierr.Wrap(apierr.CodeInvalidRequest, "attached Swath inventory cannot feed a refresh: "+reason+"; it is browsed only", map[string]any{"reasons": []string{reason}}, wrapped)
 }
 
 // filesystemInventoryObserver observes registered Filesystem paths from

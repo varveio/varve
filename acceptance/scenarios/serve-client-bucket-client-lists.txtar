@@ -28,4 +28,13 @@ varve ls wr:a/ -o json
 absent asked
 stdin stdout
 exec jq -e --arg inv $INV '.listing.source == "inventory" and .listing.inventory_id == $inv and .total == 6'
+varve register wr:a/ --no-refresh
+varve refresh wr:a/ -o json
+stdin stdout
+exec jq -e --arg inv $INV '.inventory_id == $inv and .source == "live" and .updated_count == 1'
+rm asked
+varve ls wr:a/ -o json
+absent asked
+stdin stdout
+exec jq -e --arg inv $INV '.listing.source == "inventory" and .listing.inventory_id == $inv and .total == 6'
 interrupt

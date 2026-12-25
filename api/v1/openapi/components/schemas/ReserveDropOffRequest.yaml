@@ -1,14 +1,24 @@
 type: object
-description: The kind of drop-off a client asks for, and what it puts there.
+description: >-
+  The kind of drop-off a client asks for, and what it puts there: give
+  `origin` for a listing, or `plan_token` for a refresh patch, never
+  both or neither.
 additionalProperties: false
-required: [kind, origin]
+required: [kind]
 properties:
   kind:
     allOf:
       - $ref: 'DropOffKind.yaml'
-    description: One of the kinds the server lists in `Server.drop_offs`.
+    description: >-
+      One of the kinds the server lists in `Server.drop_offs`. A refresh
+      patch takes `upload` alone.
   origin:
     $ref: 'DropOffOrigin.yaml'
+  plan_token:
+    type: string
+    description: >-
+      The `plan_token` that `beginPathRefresh` answered, for a drop-off
+      holding the files of a refresh patch.
 example:
   kind: upload
   origin: client

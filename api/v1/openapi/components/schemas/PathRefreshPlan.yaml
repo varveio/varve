@@ -1,12 +1,12 @@
 type: object
 description: |
   A refresh of a path that the client reads, as the server began it
-  (`beginPathRefresh`): when it began, the paths it reads, and the plan
-  token that the client sends back with what it found
-  (`completePathRefresh`).
+  (`beginPathRefresh`): when it began, the paths it reads, the inventory
+  base for a patch if any, and the plan token that the client sends back
+  with what it found (`completePathRefresh`).
 
   The full rules are in spec/api/beginPathRefresh.md, beside this file.
-required: [target, began_at, expires_at, paths, registered, plan_token]
+required: [target, began_at, expires_at, paths, registered, inventory_base, plan_token]
 properties:
   target:
     allOf:
@@ -23,10 +23,10 @@ properties:
     allOf:
       - $ref: 'Timestamp.yaml'
     description: >-
-      After this time, 24 hours after `began_at`, `completePathRefresh`
-      refuses the plan with `PATH_REFRESH_CONFLICT` and the reason
-      `expired`. A plan that a completion used already is refused with
-      the reason `plan_used`.
+      After this time, 24 hours after `began_at`, `reserveDropOff` and
+      `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT`
+      and the reason `expired`. A plan that a completion used already is
+      refused with the reason `plan_used`.
   paths:
     type: array
     items:
@@ -38,14 +38,27 @@ properties:
   registered:
     type: boolean
     description: >-
-      Whether the path named is registered. Always true for a
-      registered-path refresh plan.
+      Whether the path named is registered. A path that is not is a
+      folder or prefix read only to be written into the inventory in
+      use, as `refreshPath` reads one, and `inventory_base` is then not
+      null unless `include_inventory_base` is false.
+  inventory_base:
+    oneOf:
+      - $ref: 'PathRefreshInventoryBase.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PathRefreshInventoryBase
+    description: >-
+      The version of the inventory in use the read may be written
+      into, or null when the inventory in use takes none or
+      `include_inventory_base` is false.
   plan_token:
     type: string
     description: >-
-      Opaque. Send it back unchanged with the results. It holds no
-      secret. Only the server process that made it accepts it, so a
-      server that restarted refuses it.
+      Opaque. Send it back unchanged to `reserveDropOff` and
+      `completePathRefresh`. It holds no secret. Only the server handler
+      that made it accepts it; another handler, or the server after a
+      restart, refuses it with `PATH_REFRESH_CONFLICT` (`plan_unknown`).
 example:
   target:
     storage_id: fs_d6jc2s8fctc5g3p2m7g0
@@ -54,4 +67,5 @@ example:
   expires_at: '2026-11-27T09:02:30.120044710Z'
   paths: [atlas/runs/42, atlas/runs/42/checkpoints]
   registered: true
+  inventory_base: null
   plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl

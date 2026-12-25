@@ -1,8 +1,8 @@
 type: object
 description: |
-  A temporary place where a client puts the files of one listing, for the
-  server to record: its handle, and where and how to put
-  the files.
+  A temporary place where a client puts the files of one listing or one
+  refresh patch, for the server to copy and record: its handle, and
+  where and how to put the files.
 
   The full rules are in spec/api/reserveDropOff.md, beside this file.
 required: [handle, storage_id, origin, kind, put_at, max_bytes, expires_at]
@@ -12,13 +12,16 @@ properties:
   storage_id:
     allOf:
       - $ref: 'StorageID.yaml'
-    description: The one storage whose listing this drop-off takes.
+    description: The one storage whose listing or refresh patch this drop-off takes.
   kind:
     $ref: 'DropOffKind.yaml'
   origin:
-    allOf:
+    oneOf:
       - $ref: 'DropOffOrigin.yaml'
-    description: Who made the listing, as the request gave it.
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: DropOffOrigin
+    description: Who made the listing, as the request gave it; null for a refresh patch.
   put_at:
     type: string
     nullable: true
@@ -37,9 +40,10 @@ properties:
     allOf:
       - $ref: 'Timestamp.yaml'
     description: >-
-      When the handle ends, 24 hours after the reservation by the server's
-      clock. What was not committed by then has to be put at another
-      drop-off.
+      When the handle ends, by the server's clock: 24 hours after the
+      reservation for a listing, or the refresh plan's `expires_at` for
+      a patch. What was not committed or completed by then has to be put
+      at another drop-off.
 example:
   handle: d1.b3BhcXVl.c2lnbmF0dXJl
   storage_id: fs_d6jc2vgfctc5g3p2m7jg

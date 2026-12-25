@@ -6,13 +6,17 @@
 package swathlist
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
+
+const versionLockRetry = 5 * time.Millisecond
 
 // LockVersions takes, shared, the owner lock of the managed inventory
 // whose run folder is folder, waiting while another holds it exclusive,
@@ -24,28 +28,85 @@ import (
 // removes the lock file before it lets go. A lock file that is missing, or
 // that a removal removed while this waited, is an error matching
 // fs.ErrNotExist: the inventory's files are being removed or are gone.
-func LockVersions(folder string) (*Lock, error) {
+// Waiting ends when ctx ends, returning context.Cause(ctx). Any other
+// operational failure wraps ErrVersionLock.
+func LockVersions(ctx context.Context, folder string) (*Lock, error) {
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	default:
+	}
 	path := InventoryFiles{dir: filepath.Dir(folder), id: filepath.Base(folder)}.OwnerPath()
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return nil, fmt.Errorf("open lock %s: %w", path, err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("open lock %s: %w", path, err)
+		}
+		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, path, err)
 	}
-	if err := lockWaiting(file, syscall.LOCK_SH); err != nil {
-		return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), file.Close())
+	if err := lockSharedWaiting(ctx, file); err != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+			return nil, errors.Join(err, file.Close())
+		}
+		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, path, err), file.Close())
 	}
 
 	held, err := file.Stat()
 	if err != nil {
-		return nil, errors.Join(err, file.Close())
+		return nil, errors.Join(fmt.Errorf("%w: stat lock %s: %w", ErrVersionLock, path, err), file.Close())
 	}
 	named, err := os.Lstat(path)
 	if err == nil && !os.SameFile(held, named) {
 		err = &fs.PathError{Op: "lock", Path: path, Err: fs.ErrNotExist}
 	}
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), file.Close())
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), file.Close())
+		}
+		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, path, err), file.Close())
 	}
 	return &Lock{file: file}, nil
+}
+
+// lockSharedWaiting takes a shared flock on file, polling non-blocking with a
+// single ticker so the wait ends promptly when ctx ends.
+func lockSharedWaiting(ctx context.Context, file *os.File) error {
+	beforeLockWait(syscall.LOCK_SH)
+	var retry *time.Ticker
+	for {
+		select {
+		case <-ctx.Done():
+			if retry != nil {
+				retry.Stop()
+			}
+			return context.Cause(ctx)
+		default:
+		}
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+		switch {
+		case err == nil:
+			if retry != nil {
+				retry.Stop()
+			}
+			return nil
+		case errors.Is(err, syscall.EINTR):
+			continue
+		case !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN):
+			if retry != nil {
+				retry.Stop()
+			}
+			return err
+		}
+		if retry == nil {
+			retry = time.NewTicker(versionLockRetry)
+		}
+		select {
+		case <-ctx.Done():
+			retry.Stop()
+			return context.Cause(ctx)
+		case <-retry.C:
+		}
+	}
 }
 
 // lockOwner takes the inventory's owner lock exclusive, waiting while a

@@ -7,17 +7,12 @@ package swathlist
 
 import (
 	"context"
-	"errors"
 	"os"
 )
 
-// errNoVersions: swath's refresh writes versions of a listing on Linux,
-// macOS and Windows only.
-var errNoVersions = errors.New("an inventory takes versions on Linux, macOS and Windows only")
-
 // LockVersions refuses here, where swath's refresh writes no version.
-func LockVersions(string) (*Lock, error) {
-	return nil, errNoVersions
+func LockVersions(context.Context, string) (*Lock, error) {
+	return nil, ErrNoVersions
 }
 
 // pruneVersions removes nothing here, where swath's refresh writes no
