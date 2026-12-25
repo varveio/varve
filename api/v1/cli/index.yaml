@@ -82,6 +82,8 @@ commands:
 
   - {$ref: commands/storage-show.yaml}
 
+  - {$ref: commands/storage-check.yaml}
+
   - {$ref: commands/storage-edit.yaml}
 
   - {$ref: commands/storage-remove.yaml}

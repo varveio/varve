@@ -1,0 +1,25 @@
+post:
+  operationId: checkNewStorage
+  tags: [storage]
+  summary: Check that a Bucket can be read before adding it
+  description: |
+    Varve lists one short page of the Bucket, for at most five seconds,
+    and saves nothing. A Bucket that cannot be read is an answer
+    with `reachable` false and the `reason`, not an error.
+
+    The full rules are in spec/api/checkNewStorage.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CheckStorageRequest.yaml'
+  responses:
+    '200':
+      description: Whether the Bucket can be read.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/StorageCheck.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

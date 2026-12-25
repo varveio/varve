@@ -23,6 +23,7 @@ func (a *app) newStorageGroup() *cobra.Command {
 		a.newStorageAdd(),
 		a.newStorageList(),
 		a.newStorageShow(),
+		a.newStorageCheck(),
 		a.newStorageEdit(),
 		a.newStorageRemove(),
 		a.newStorageWriteMarker(),

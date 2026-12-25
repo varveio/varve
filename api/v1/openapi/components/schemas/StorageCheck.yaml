@@ -1,0 +1,31 @@
+type: object
+description: Whether a Bucket could be read, and what would make it readable.
+required: [reachable, reason, suggested_options]
+properties:
+  reachable:
+    type: boolean
+    description: Whether the provider answered the read.
+  reason:
+    type: string
+    nullable: true
+    description: >-
+      Why the read failed, null when `reachable`. `access_denied`: the
+      provider refused, or no credentials were found. `not_found`: the
+      provider has no such Bucket. `host_not_found`: the host its settings
+      name does not exist. `network`: the provider could not be reached or did not answer in time.
+      `region_redirect`: the Bucket is in another region. `not_listable`:
+      Varve does not list a Bucket of this kind. A later version can add a
+      reason.
+  suggested_options:
+    allOf:
+      - $ref: 'BucketOptions.yaml'
+    x-go-type: OptionValues
+    description: >-
+      Options to set, on the request or the recorded Bucket, to read it:
+      the `region` of an S3 Bucket when it is another, or when the request
+      gave none. Empty when there is nothing to suggest.
+example:
+  reachable: false
+  reason: region_redirect
+  suggested_options:
+    region: eu-west-1

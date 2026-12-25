@@ -237,10 +237,10 @@ With settings flags that select different kinds or protocols, the CLI returns `I
 Exit 2 applies to [the command line's own mistakes](errors.md#command-line-mistakes).
 Two rows there concern a protocol.
 
-- `storage add` knows the kind of storage from the form of its operand alone, without the record.
+- `storage add` and `storage check` know the kind of storage from the form of its operand alone, without the record.
   A flag whose `for` does not match that form is a command-line mistake, found before any request, with exit 2.
 - For an S3 Bucket with no endpoint, the CLI checks whether `--s3-region` has the shape of an AWS region.
-  In that case, a malformed `--s3-region` is a command-line mistake: `storage add` checks before any request, and `storage edit` after reading the storage.
+  In that case, a malformed `--s3-region` is a command-line mistake: `storage add` and `storage check` check before any request, and `storage edit` after reading the storage.
 
 No other command has a `for`.
 

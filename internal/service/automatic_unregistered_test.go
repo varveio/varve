@@ -41,6 +41,8 @@ var automaticElsewhere = map[string]string{
 	"listPublicBucketEntries":       "a public Bucket has no record",
 	"listProtocols":                 "it reads no record",
 	"listStorage":                   "it answers no path",
+	"checkNewStorage":               "it answers no path",
+	"checkStorage":                  "it answers no path",
 	"addStorage":                    "a new storage has no registration",
 	"updateStorage":                 "it answers no path",
 	"removeStorage":                 "it removes every registration of the storage, automatic or not",

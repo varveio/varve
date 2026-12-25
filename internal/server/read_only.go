@@ -59,12 +59,14 @@ var readOnlyAnswers = map[string]bool{
 	"listMachineMounts":             false,
 	"checkMachineFilesystemMarkers": false,
 
-	// They write.
+	// They write, or ask a provider.
 	"updateRecordMachine": false,
 	"addMachine":          false,
 	"updateMachine":       false,
 	"refreshMachine":      false,
 	"addStorage":          false,
+	"checkNewStorage":     false,
+	"checkStorage":        false,
 	"updateStorage":       false,
 	"removeStorage":       false,
 	"writeStorageMarker":  false,

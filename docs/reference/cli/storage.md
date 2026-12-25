@@ -5,7 +5,7 @@
 Manage Filesystems and Buckets in the record.
 
 Use these commands to record a Filesystem or Bucket, inspect it,
-change its settings or remove it from the record.
+check a Bucket, change its settings or remove it from the record.
 
 ## Usage
 
@@ -20,6 +20,7 @@ varve storage COMMAND
 | [`varve storage add`](storage-add.md) | Add a Filesystem or Bucket to the record |
 | [`varve storage list`](storage-list.md) | List Filesystems and Buckets in the record |
 | [`varve storage show`](storage-show.md) | Show saved details for a Filesystem or Bucket |
+| [`varve storage check`](storage-check.md) | Check that Varve can read a Bucket |
 | [`varve storage edit`](storage-edit.md) | Edit a Filesystem or Bucket in the record |
 | [`varve storage remove`](storage-remove.md) | Remove a Filesystem or Bucket from the record |
 | [`varve storage write-marker`](storage-write-marker.md) | Write a marker so Varve can recognize a disk |

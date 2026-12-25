@@ -33,7 +33,7 @@ error: s3://example-archive needs --s3-region
 error: --s3-region cannot be used with a path
   see: varve storage add --help
 -- want/key-after-bucket.txt --
-error: s3://example-archive/atlas names a key; a Bucket is added by s3://example-archive
+error: s3://example-archive/atlas names a key; the Bucket's URI is s3://example-archive
   see: varve storage add --help
 -- want/required-flag.txt --
 error: varve cloud-account add needs --provider

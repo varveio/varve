@@ -36,6 +36,7 @@ var localReads = map[string]struct {
 	"storage/bucket_location_lookup.go source.Open": {1, "the provider's lookup from this process, ProviderLocations"},
 	"storage/service.go readBucketLocation":         {1, "ProviderLocations, the lookup internal/service gives"},
 
+	"listingread/bucket_check.go swathsource.Open":                       {1, "a Bucket a client checks itself (CheckLiveBucket)"},
 	"listingread/bucket_children.go swathsource.Open":                    {1, "a Bucket's live lister when Options.OpenLive is nil"},
 	"listingread/live_read.go swathsource.Open":                          {2, "a Bucket's live lister when Options.OpenLive is nil, and the walk of a Filesystem root handed in"},
 	"listingread/refresh_observer.go swathsource.Open":                   {1, "a Bucket's live lister when Options.OpenLive is nil"},
