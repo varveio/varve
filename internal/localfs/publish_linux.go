@@ -9,14 +9,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// publishAt gives the file from in the directory fromFD the name to in the
-// directory toFD without replacing a file already there, failing with
-// EEXIST when one is: by renameat2 with RENAME_NOREPLACE, or, on a
-// filesystem that does not take that flag, by a hard link.
-func publishAt(fromFD int, from string, toFD int, to string) error {
+// renameNew renames from in fromFD to to in toFD without replacing an existing
+// entry, failing with EEXIST when to exists. Filesystems without
+// RENAME_NOREPLACE return errNoRenameNew.
+func renameNew(fromFD int, from string, toFD int, to string) error {
 	err := unix.Renameat2(fromFD, from, toFD, to, unix.RENAME_NOREPLACE)
 	if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EOPNOTSUPP) {
-		return publishByLink(fromFD, from, toFD, to)
+		return errNoRenameNew
 	}
 
 	return err

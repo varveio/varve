@@ -110,18 +110,25 @@ func directoryLink(t *testing.T, target, link string) {
 		t.Fatalf("junction target %q is not a directory", target)
 	}
 
-	if err := os.Mkdir(link, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := setJunction(link, target); err != nil {
-		if removeErr := os.Remove(link); removeErr != nil {
-			t.Fatal(removeErr)
-		}
+	if err := junction(target, link); err != nil {
 		if errors.Is(err, windows.ERROR_NOT_SUPPORTED) || errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
 			t.Skip("directory link fixture: junctions unavailable on test volume")
 		}
 		t.Fatal(err)
 	}
+}
+
+func junction(target, link string) error {
+	if err := os.Mkdir(link, 0o700); err != nil {
+		return err
+	}
+	if err := setJunction(link, target); err != nil {
+		if removeErr := os.Remove(link); removeErr != nil {
+			return removeErr
+		}
+		return err
+	}
+	return nil
 }
 
 func setJunction(link, target string) error {

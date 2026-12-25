@@ -167,6 +167,17 @@ func openMemberHandle(parent int, name string, access uint32) (windows.Handle, e
 	return handle, windowsError(err)
 }
 
+// namesNoFile reports whether err refuses a name that no file can have, such as
+// one that is too long or contains a disallowed character.
+func namesNoFile(err error) bool {
+	for _, refusal := range []error{windows.ERROR_INVALID_NAME, windows.ERROR_BAD_PATHNAME, windows.ERROR_FILENAME_EXCED_RANGE, windows.STATUS_OBJECT_NAME_INVALID} {
+		if errors.Is(err, refusal) {
+			return true
+		}
+	}
+	return false
+}
+
 func checkedRegularFile(handle windows.Handle, name string) (*os.File, error) {
 	metadata, err := statFile(int(handle))
 	if err == nil && metadata.Mode == modeRegular {

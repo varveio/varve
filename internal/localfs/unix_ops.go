@@ -87,6 +87,8 @@ func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
 	return openSearchAt(parent, name)
 }
 
+func namesNoFile(err error) bool { return errors.Is(err, unix.ENAMETOOLONG) }
+
 func createFileAt(parentFD int, name string, permissions uint32) (*os.File, error) {
 	fd, err := unix.Openat(parentFD, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, permissions)
 	if err != nil {
@@ -94,6 +96,19 @@ func createFileAt(parentFD int, name string, permissions uint32) (*os.File, erro
 	}
 
 	return adoptRegularFile(fd)
+}
+
+var errNoRenameNew = errors.New("the filesystem has no rename that replaces nothing")
+
+// publishAt uses renameNew, falling back to publishByLink on filesystems that
+// do not support non-replacing rename.
+func publishAt(fromFD int, from string, toFD int, to string) error {
+	err := renameNew(fromFD, from, toFD, to)
+	if errors.Is(err, errNoRenameNew) {
+		return publishByLink(fromFD, from, toFD, to)
+	}
+
+	return err
 }
 
 // publishByLink gives the file from in the directory fromFD the second
