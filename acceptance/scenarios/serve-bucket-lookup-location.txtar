@@ -1,0 +1,29 @@
+# Through varve serve, storage add --lookup-location has the server look up
+# the region of a Bucket added without a reader, in place of the one given.
+# While the file redirect is beside provider.py, it names us-east-1 as the
+# bucket's region.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env AWS_ACCESS_KEY_ID= AWS_SECRET_ACCESS_KEY=
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+cp flag redirect
+varve storage add s3://example-shared --slug wr --s3-region eu-west-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --lookup-location -o json
+stdin stdout
+exec jq -e '.created and .storage.settings.region == "us-east-1"'
+interrupt
+
+-- flag --
+redirect

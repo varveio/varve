@@ -56,8 +56,11 @@ AWSProfile:
   type: string
   description: >-
     The name of a profile in the AWS shared configuration on the
-    server's machine. It is a name and never a credential: keys, SSO
-    and assumed roles stay in that configuration.
+    machine that reads the Bucket (`Storage.reader`): the server's,
+    or the client's for a Bucket read by the client, where a read
+    fails when it has no such profile. It is a name and
+    never a credential: keys, SSO and assumed roles stay in that
+    configuration.
   minLength: 1
   maxLength: 128
   pattern: '^[^\s\x00-\x1f\x7f]+$'

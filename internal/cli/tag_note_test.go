@@ -77,7 +77,7 @@ func TestTagReceiptNamesTheFilesystemsBelow(t *testing.T) {
 		{"list failure", target, result, []string{"tag", "work:archive", "owner=platform"}, refusal(http.StatusInternalServerError, "INTERNAL", "{}"), 1, stdout, ""},
 		{"json", target, result, []string{"tag", "work:archive", "owner=platform", "-o", "json"}, ok(mounts), 0, jsonOutput, ""},
 		{"removal", target, result, []string{"edit", "work:archive", "--remove-tag", "project"}, ok(mounts), 0, stdout, ""},
-		{"bucket", `{"id":"` + receiptStorage + `","slug":"work","kind":"bucket"}`, result, []string{"tag", "work:archive", "owner=platform"}, ok(mounts), 0, stdout, ""},
+		{"bucket", `{"id":"` + receiptStorage + `","slug":"work","kind":"bucket","reader":"server"}`, result, []string{"tag", "work:archive", "owner=platform"}, ok(mounts), 0, stdout, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, stand := serveRoutes(t, map[string][]standInAnswer{

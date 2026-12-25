@@ -51,7 +51,7 @@
         help: Answer from storage now and save nothing
       - name: refresh
         sends: 'refreshPath before the inventory read, with require_full: true'
-        help: Refresh TARGET in the managed inventory in use, then read it
+        help: Refresh TARGET in the inventory in use, then read it
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds

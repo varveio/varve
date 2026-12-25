@@ -14,6 +14,7 @@ import (
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
@@ -570,7 +571,7 @@ func (source *listingSource) readAdmittedVersion(ctx context.Context, inventory 
 // readDataset runs read on the validated lease's inventory.
 func (source *listingSource) readDataset(ctx, limited context.Context, lease *inventoryLease, inventoryID *extid.Payload, read inventoryRead) (bool, error) {
 	listing := lease.listing
-	inventory, err := source.openInventory(listing.dataset)
+	inventory, err := source.listingInventory(listing)
 	if err != nil {
 		return false, err
 	}
@@ -644,12 +645,11 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 	return unavailableChildren()
 }
 
-// inventoryListingRefusal reports a recorded listing that is missing, has
-// an unreadable or different manifest, lacks a file of entries its
-// manifest names (one that is not a regular file included: ImportFolder),
-// or has unreadable Parquet data, or one past another of the reader's
-// limits (readerLimit), or whose key indexes need more memory than a read
-// keeps (indexLimit).
+// inventoryListingRefusal is the refusal of a recorded listing that a read
+// cannot use. That is one that is missing or damaged, or not at the version
+// recorded, or that lacks a file its manifest names. So is one that only the
+// server's clients may read (storage.ClientBucketError), or that is past a
+// limit of the reader (readerLimit, indexLimit).
 func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
 	if handle.InventoryID == nil {
 		return err
@@ -657,10 +657,14 @@ func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleR
 	if indexLimit(err) {
 		return indexLimitRefusal(id, handle, err)
 	}
+	if _, ok := errors.AsType[*storage.ClientBucketError](err); ok {
+		return storage.InventoryUnreadable(id, *handle.InventoryID, err)
+	}
 	code := seekparquet.RefusalCodeOf(err)
 	unreadableEntries := code == seekparquet.CodeMissingPart || code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
 	switch {
-	case unreadableEntries, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
+	case unreadableEntries, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission),
+		errors.Is(err, objfile.ErrObjectChanged):
 	default:
 		return err
 	}

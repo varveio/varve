@@ -26,12 +26,9 @@ var statusRules = []rule{
 }
 
 // testStatusCounts reads the status of an empty record and of one with
-// storages and registered paths: no own machine before one is created,
-// then the machine the first Filesystem's addition created, the
-// Filesystems and Buckets, the registered paths, every storage's root
-// among them and an automatic registration not (RecordStatus in the HTTP
-// contract), those of them that have no observation, never refreshed, and
-// the inventories pending and running.
+// storages, registered paths and inventories (RecordStatus in the HTTP
+// contract). The first Filesystem's addition creates the own machine, except in
+// a store with NoOwnMachine. An automatic registration is not counted.
 func testStatusCounts(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	empty, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{})
@@ -64,7 +61,11 @@ func testStatusCounts(t *testing.T, s *suite) {
 	if err != nil {
 		t.Fatalf("ReadStatus = %v", err)
 	}
-	wantSame(t, "ReadStatus own machine", status.OwnMachine, &storage.MachineRecord{ID: ownMachine.ID, Name: ownMachine.Name, FilesystemCount: 2, CreatedAt: base, UpdatedAt: base})
+	own := &storage.MachineRecord{ID: host.ID, Name: host.Name, FilesystemCount: 2, CreatedAt: base, UpdatedAt: base}
+	if s.lacking(NoOwnMachine) {
+		own = nil
+	}
+	wantSame(t, "ReadStatus own machine", status.OwnMachine, own)
 	want := storage.StatusCounts{FilesystemCount: 2, BucketCount: 1, RegisteredPathCount: 6, NeverRefreshedPathCount: 4}
 	if status.Counts != want || status.Activity != (storage.StatusActivity{}) {
 		t.Errorf("ReadStatus counts = %s and activity %s, want %s and none", format(status.Counts), format(status.Activity), format(want))
@@ -227,12 +228,11 @@ func testStatusNewerObservations(t *testing.T, s *suite) {
 	}
 }
 
-// testStatusPlaceOfAHostedLocator places machine paths of the record's own
-// machine (storage.StatusRequest.Machine) on a Filesystem whose locator
-// names a host and which has a boot volume group: the group's firmlink
-// places nothing, and neither does the share's path except on Windows,
-// where it is the Filesystem's. A path query scoped to the same machine
-// path returns the registered path placed, and nothing where none is.
+// testStatusPlaceOfAHostedLocator places machine paths of host on a Filesystem
+// whose locator names a host and which has a boot volume group. The group's
+// firmlink places nothing. The share's path is the Filesystem's, except on an
+// own machine that does not run Windows, which has no such path. A path query
+// scoped to the same machine path answers alike.
 //
 // That a Filesystem with a host in its locator supplies no boot placement
 // is current behavior, not stated in the contract.
@@ -248,7 +248,7 @@ func testStatusPlaceOfAHostedLocator(t *testing.T, s *suite) {
 	r.register(id, "Library", storage.RegisterPathInput{}, at(1))
 
 	var share *storage.StatusPlace
-	if storagepath.NativeWindows {
+	if storagepath.NativeWindows || s.lacking(NoOwnMachine) {
 		share = &storage.StatusPlace{StorageID: id, Path: "Library"}
 	}
 	for _, test := range []struct {
@@ -259,7 +259,7 @@ func testStatusPlaceOfAHostedLocator(t *testing.T, s *suite) {
 		{"Firmlink", "/Library", nil},
 		{"Share", "/remote/other/Library", share},
 	} {
-		scope := &storage.MachineScope{ID: extid.NewMachineID(ownMachine.ID), Path: test.path}
+		scope := &storage.MachineScope{ID: extid.NewMachineID(host.ID), Path: test.path}
 		status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: scope})
 		if err != nil {
 			t.Fatalf("%s: ReadStatus = %v", test.name, err)
@@ -293,7 +293,7 @@ func testStatusPlaceWithoutAnAddress(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/%FF", nil)
 
-	scope := &storage.MachineScope{ID: extid.NewMachineID(ownMachine.ID), Path: "/mnt/\xff/run"}
+	scope := &storage.MachineScope{ID: extid.NewMachineID(host.ID), Path: "/mnt/\xff/run"}
 	status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: scope})
 	if err != nil {
 		t.Fatalf("ReadStatus = %v", err)

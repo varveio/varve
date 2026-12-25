@@ -1,0 +1,36 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: reserveDropOff
+  tags: [inventories]
+  summary: Reserve a place to put a listing's files
+  description: |
+    A drop-off is a temporary place for the files of one listing. Varve
+    answers its handle, and says where and how to put the files. The
+    client puts them there, then calls `commitInventory` with the handle.
+
+    Reserving writes nothing in the record. A drop-off that is never
+    committed expires after 24 hours.
+
+    The full rules are in spec/api/reserveDropOff.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/ReserveDropOffRequest.yaml'
+        examples:
+          upload:
+            $ref: '../components/examples/inventories.yaml#/ReserveDropOffRequestUpload'
+  responses:
+    '201':
+      description: The drop-off, reserved by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/DropOff.yaml'
+          examples:
+            upload:
+              $ref: '../components/examples/inventories.yaml#/DropOffUpload'
+    default:
+      $ref: '../components/responses.yaml#/Error'

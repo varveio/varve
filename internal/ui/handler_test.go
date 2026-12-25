@@ -565,10 +565,10 @@ func TestV1InventoryWritesReachTheAPIWithTheBodyRead(t *testing.T) {
 		want                       int
 	}{
 		{route: "/api/v1/storage/archive/inventories", body: `{"anonymous":true}`, token: "session", want: http.StatusOK},
-		{route: "/api/v1/storage/archive/inventories/import", body: `{"location":"/data/listings/run"}`, token: "session", want: http.StatusOK},
+		{route: "/api/v1/storage/archive/inventories/commit", body: `{"location":"s3://listings/run/"}`, token: "session", want: http.StatusOK},
 		{route: "/api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/cancel", token: "session", want: http.StatusOK},
 		{route: "/api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/resume", origin: "http://" + testHost, token: "session", want: http.StatusOK},
-		{route: "/api/v1/storage/archive/inventories/import", body: `{"location":"/data/listings/run"}`, want: http.StatusUnauthorized},
+		{route: "/api/v1/storage/archive/inventories/commit", body: `{"location":"s3://listings/run/"}`, want: http.StatusUnauthorized},
 		{route: "/api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/cancel", origin: "https://attacker.test", token: "session", want: http.StatusForbidden},
 	} {
 		t.Run(test.route, func(t *testing.T) {

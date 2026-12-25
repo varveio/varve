@@ -337,7 +337,7 @@ func TestRecordKeptOnNoMachine(t *testing.T) {
 
 // TestManagedInventoryOfARecordKeptOnNoMachine: a backend whose record is
 // on no machine's disk shows a managed inventory, alone and in the list,
-// at its folder under the home its listings are kept in (ListingHome).
+// at /inventories/<storage>/<inventory>, and not where its files are.
 func TestManagedInventoryOfARecordKeptOnNoMachine(t *testing.T) {
 	record := newTestRecord(t)
 	backend := record.backend
@@ -348,7 +348,7 @@ func TestManagedInventoryOfARecordKeptOnNoMachine(t *testing.T) {
 		t.Fatalf("insert pending inventory = (%t, %v)", created, err)
 	}
 	id := extid.NewInventoryID(listing.ID).String()
-	want := filepath.Join(backend.ListingHome, "inventories", record.id.String(), id)
+	want := "/inventories/" + record.id.String() + "/" + id
 
 	handler := NewHandler(backend)
 	for _, route := range []string{"/api/v1/inventories/" + id, "/api/v1/inventories"} {

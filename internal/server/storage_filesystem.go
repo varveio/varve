@@ -80,7 +80,7 @@ func (ops *operations) filesystemAddResult(ctx context.Context, added storage.Fi
 	if err != nil {
 		return apiv1.CreateStorageResult{}, domainError(err, id.String())
 	}
-	result.Storage, err = storageFromResource(resource)
+	result.Storage, err = ops.backend.storageFromResource(resource)
 	if err != nil {
 		return apiv1.CreateStorageResult{}, err
 	}
@@ -101,7 +101,7 @@ func (ops *operations) WriteStorageMarker(ctx context.Context, request apiv1.Wri
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	stored, err := storageFromResource(resource)
+	stored, err := ops.backend.storageFromResource(resource)
 	if err != nil {
 		return nil, err
 	}

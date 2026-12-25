@@ -68,6 +68,7 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 		{name: "inventory_retention"},
 		{name: "cloud_account_id"},
 		{name: "anonymous"},
+		{name: "reader"},
 		{name: "lookup_location"},
 		{name: "refresh"},
 		{name: "kind", required: true},
@@ -219,8 +220,8 @@ func (request *WriteMarkerRequest) UnmarshalJSON(data []byte) error {
 
 // UnmarshalJSON decodes an updateStorage patch. The body is an object, {}
 // included. Null clears description, cloud_account_id, inventory_id, all
-// tags, or a tag by key. Slug, live_listing, inventory_retention, anonymous
-// and settings and its selectors refuse null.
+// tags, or a tag by key. Slug, live_listing, inventory_retention, anonymous,
+// reader and settings and its selectors refuse null.
 func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 	declared := []objectMember{
 		{name: "slug"},
@@ -230,6 +231,7 @@ func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 		{name: "inventory_retention"},
 		{name: "cloud_account_id", nullable: true},
 		{name: "anonymous"},
+		{name: "reader"},
 		{name: "inventory_id", nullable: true},
 		{name: "kind"},
 		{name: "protocol"},

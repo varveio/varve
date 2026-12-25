@@ -6,6 +6,7 @@
 - [Registered paths](registered-paths.md)
 - [Tags](tags.md)
 - [Inventories](inventories.md)
+- [Listings sent to a server](sent-listings.md)
 - [The source of a figure](source-of-a-figure.md)
 - [Refresh](refresh.md)
 - [Size and space on disk](sizes.md)

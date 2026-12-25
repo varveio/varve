@@ -63,7 +63,7 @@ func TestListAndShowStorage(t *testing.T) {
 			wantJSON(t, work, `{
 				"id": "`+record.id.String()+`", "slug": "work", "kind": "filesystem",
 				"uri": `+quote(diskTestURI(record.root))+`,
-				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": null, "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, work.CreatedAt)+`, "updated_at": `+jsonText(t, work.UpdatedAt)+`,
 				"pricing": null, "settings": {"machine_id": "`+machineID+`", "path": `+quote(record.root)+`, "marker_required": false, "boot_volume_group": null`+volumeMember+`},
 				"protocol": null, "cloud_account_id": null}`)
@@ -71,7 +71,7 @@ func TestListAndShowStorage(t *testing.T) {
 			archive := items["archive"]
 			wantJSON(t, archive, `{
 				"id": "`+archive.ID+`", "slug": "archive", "kind": "bucket", "uri": "s3://example-archive",
-				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, archive.CreatedAt)+`, "updated_at": `+jsonText(t, archive.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"}, "protocol": "s3", "cloud_account_id": "`+record.account+`",
 				"settings": {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": null}}`)
@@ -79,7 +79,7 @@ func TestListAndShowStorage(t *testing.T) {
 			results := items["results"]
 			wantJSON(t, results, `{
 				"id": "`+results.ID+`", "slug": "results", "kind": "bucket", "uri": "gs://results",
-				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, results.CreatedAt)+`, "updated_at": `+jsonText(t, results.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{"location_type":"multi-region"},"price_basis":"provider","rates_as_of":"2026-11-24","region":"us","service":"gcp-gcs"}, "protocol": "gcs", "cloud_account_id": null,
 				"settings": {"bucket": "results", "location": "us", "location_type": "multi-region", "data_locations": null}}`)
@@ -87,7 +87,7 @@ func TestListAndShowStorage(t *testing.T) {
 			images := items["images"]
 			wantJSON(t, images, `{
 				"id": "`+images.ID+`", "slug": "images", "kind": "bucket", "uri": "az://mediastore/images",
-				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, images.CreatedAt)+`, "updated_at": `+jsonText(t, images.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"LRS"},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eastus","service":"azure-blob"}, "protocol": "azure_blob", "cloud_account_id": null,
 				"settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)

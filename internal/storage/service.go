@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -46,6 +47,109 @@ type Service struct {
 
 	// cursorSecretID identifies the cursor secret (CursorSecretID).
 	cursorSecretID [32]byte
+
+	// placement is what SetPlacement set, nil for the default.
+	placement atomic.Pointer[Placement]
+}
+
+// DefaultBucketReader is the reader of a Bucket added without one, where the
+// server is told no other (Placement.DefaultBucketReader).
+const DefaultBucketReader = ReaderServer
+
+// Placement is where a server stands to the commands it answers.
+type Placement struct {
+	// DefaultBucketReader is the reader of a Bucket added without one.
+	DefaultBucketReader BucketReader
+
+	// ClientsRead reports that the server's commands run in other processes and
+	// read a Bucket of ReaderClient themselves (varve serve). The server then
+	// refuses to read one (CheckServerRead), and otherwise reads it as any other.
+	ClientsRead bool
+
+	// OwnClient states that the server answers only the person who runs it, as
+	// with no endpoint or in varve ui. It then reads a listing at any address,
+	// also inside a Bucket of ReaderClient. It counts for nothing beside
+	// ClientsRead.
+	OwnClient bool
+
+	// ImportFrom is a key prefix in an object store, as an s3://, gs:// or az://
+	// URI. The clients of a server not its OwnClient may name a listing to read
+	// only at or under it. When it is no such URI, they may name none.
+	ImportFrom string
+}
+
+func (placement Placement) itsOwnClient() bool {
+	return placement.OwnClient && !placement.ClientsRead
+}
+
+func (placement Placement) readerOf(stated *BucketReader) BucketReader {
+	if stated != nil {
+		return *stated
+	}
+	return placement.DefaultBucketReader
+}
+
+// OnlyClientsRead reports whether the server's clients read bucket, and the
+// server refuses to.
+func (placement Placement) OnlyClientsRead(bucket BucketRecord) bool {
+	return placement.ClientsRead && bucket.Reader == ReaderClient
+}
+
+// CheckServerRead refuses a read that the server would make of bucket when only
+// its clients read it (api/v1/spec/api/schemas/Storage.md#reader).
+// CheckClientRead is its counterpart, for a read that a client sends.
+func (placement Placement) CheckServerRead(bucket BucketRecord) error {
+	if !placement.OnlyClientsRead(bucket) {
+		return nil
+	}
+	return apierr.New(apierr.CodeInvalidRequest, "the server reads only a Bucket read by the server; the client reads this one itself (reader client)", map[string]any{
+		"field":      "storage",
+		"reason":     ReasonClientReader,
+		"storage_id": extid.ID{Type: extid.Bucket, Payload: bucket.ID}.String(),
+	})
+}
+
+// CheckClientRead refuses a read that a client sends of id: a Filesystem of the
+// record's own machine, a Bucket whose reader is not ReaderClient, or a Bucket
+// that no lister reads.
+func CheckClientRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
+	if id.Type == extid.Filesystem {
+		if filesystem.OnRecordMachine {
+			return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem of another machine; the server reads this one itself", map[string]any{"field": "storage"})
+		}
+		return nil
+	}
+
+	switch {
+	case bucket.Reader != ReaderClient:
+		return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Bucket read by the client; the server reads this one itself (reader server)", map[string]any{"field": "storage"})
+	case !bucket.Provider.Known() || bucket.UnreadSettings:
+		return ProviderNotListable(id, bucket.Provider)
+	case IsDirectoryBucket(bucket.Provider, bucket.Name):
+		return notListable(id, bucket, "Varve cannot list "+bucket.Slug+": it is an S3 directory bucket, which Varve does not read live")
+	}
+	return nil
+}
+
+// ReasonClientReader is the reason, or the cause, of a refused read of a Bucket
+// that only the server's clients read.
+const ReasonClientReader = "client_reader"
+
+// SetPlacement sets where the server stands to the commands it answers. A
+// request served meanwhile reads the placement before or after the call, whole.
+func (s *Service) SetPlacement(placement Placement) {
+	if !placement.DefaultBucketReader.Valid() {
+		placement.DefaultBucketReader = DefaultBucketReader
+	}
+	s.placement.Store(&placement)
+}
+
+// Placement is where the server stands to the commands it answers.
+func (s *Service) Placement() Placement {
+	if placement := s.placement.Load(); placement != nil {
+		return *placement
+	}
+	return Placement{DefaultBucketReader: DefaultBucketReader}
 }
 
 // Machine is what a service reads of the machine it runs on. A nil member

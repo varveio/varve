@@ -336,6 +336,43 @@ func TestBucketPrefixRefreshCases(t *testing.T) {
 	}
 }
 
+// TestARefreshWritesIntoNoListingOfOnePrefix refreshes live with the copy of a
+// listing of one prefix in use, which is not refreshable
+// (api/v1/spec/api/schemas/Inventory.md#refreshable). A prefix that is not
+// registered is refused inside it and outside it. A registered one takes the
+// measurement, and the listing stays as it was.
+func TestARefreshWritesIntoNoListingOfOnePrefix(t *testing.T) {
+	record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
+	listing := filepath.Join(t.TempDir(), "listing")
+	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake/a/", Output: listing, Connection: &source.Options{Endpoint: record.store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Stderr: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	served := swathtest.Wired{Handler: NewAPIHandler(record.lister.backend)}
+	status, answer := served.Importing(t, "lake", map[string]any{"location": listing, "use": false})
+	if status != http.StatusCreated || swathtest.At(answer, "inventory.refreshable") != false {
+		t.Fatalf("import of a/ = %d %v, want it not refreshable", status, answer)
+	}
+	if status, answer := served.PatchStorage(t, "lake", `{"inventory_id": "`+swathtest.At(answer, "inventory.id").(string)+`"}`); status != http.StatusOK {
+		t.Fatalf("updateStorage = %d %v", status, answer)
+	}
+	before := record.handle(t)
+	record.store.Put("a/b/new", 37, "STANDARD")
+	record.store.Put("a/new/one", 41, "STANDARD")
+
+	for _, prefix := range []string{"a/new/", "a/", "e/"} {
+		status, answer := served.Call(t, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+prefix, "{}")
+		if status != http.StatusNotFound || swathtest.At(answer, "error.code") != "PATH_NOT_REGISTERED" {
+			t.Errorf("refresh of %s, not registered = %d %v, want PATH_NOT_REGISTERED", prefix, status, answer)
+		}
+	}
+	if status, answer := served.Call(t, http.MethodPost, "/api/v1/storage/lake/path/refresh?path=a/b/", `{"source": "live"}`); status != http.StatusOK || answer["updated_count"] != 1.0 {
+		t.Errorf("refresh of a/b/, registered = %d %v, want its row updated", status, answer)
+	}
+	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
+		t.Errorf("the listing's manifest is %s after the refreshes, want %s", after.ManifestSHA256, before.ManifestSHA256)
+	}
+}
+
 // TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures: the figures
 // of a/ and of the Bucket, read from the inventory in use, are settled
 // from them and the prefix's old and new rows; e/'s, once the prefix under

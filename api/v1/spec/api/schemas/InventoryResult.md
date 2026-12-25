@@ -56,9 +56,9 @@ The listing records a verified folder at the top of another
 mount as encountered. It contributes no blocks or other
 figures and causes no shortfall. Paths below it are not
 reached.
-An external listing may be `truncated` without recording
-where, and every observation read from such a listing is
-`truncated` (rule 3).
+A listing a client committed may be `truncated` without
+recording where, and every observation read from such a listing
+is `truncated` (rule 3).
 
 ## Related rules
 

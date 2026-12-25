@@ -1,0 +1,82 @@
+# A folder is imported through a server by each kind of drop-off. An address in
+# an object store is read by the server only where it was started to read. Every
+# other address is refused, and nothing is recorded. Nothing listens on port 1,
+# where the provider's own variables put the store.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+
+env AWS_ENDPOINT_URL=http://127.0.0.1:1 AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=nobody AWS_SECRET_ACCESS_KEY=nothing AWS_MAX_ATTEMPTS=1 AWS_EC2_METADATA_DISABLED=true
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+env TOKEN=$VARVE_HOME/serve-token
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $TOKEN
+
+# The copy is the server's, whichever way the files travel.
+env VARVE_DROP_OFF_KIND=upload
+varve inventory import sample listing --endpoint http://127.0.0.1:$PORT --token-file $TOKEN -o json
+stdin stdout
+exec jq -e '.created and .inventory.in_use and .inventory.origin == "imported" and .inventory.files_kept == "in_record"'
+env VARVE_DROP_OFF_KIND=server_folder
+varve inventory import sample listing --endpoint http://127.0.0.1:$PORT --token-file $TOKEN -o json
+stdin stdout
+exec jq -e '.created and .inventory.in_use and .inventory.origin == "imported" and .inventory.files_kept == "in_record"'
+
+# A server that was not told where to read reads at no address.
+! varve inventory import sample s3://example-inventories/sample/ --endpoint http://127.0.0.1:$PORT --token-file $TOKEN
+status 1
+empty stdout
+cmp stderr want/not-allowed.txt
+varve inventory list sample --endpoint http://127.0.0.1:$PORT --token-file $TOKEN -o json
+stdin stdout
+exec jq -e '.total == 2'
+interrupt
+
+# One that was told reads below that prefix alone. What it cannot reach there is
+# refused as unreadable, and an address in a Bucket that only the client reads is
+# refused wherever it may read.
+env VARVE_HOME=$WORK/other-home
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+varve storage add s3://example-inventories --slug private --s3-region us-east-1 --reader client
+freeport OTHER
+[!windows] varve serve --listen 127.0.0.1:$OTHER --allow-import-from s3://example-inventories/ &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$OTHER --allow-import-from s3://example-inventories/ &
+waitfor tcp 127.0.0.1:$OTHER
+waitfor file $VARVE_HOME/serve-token
+! varve inventory import sample s3://example-inventories-2/sample/ --endpoint http://127.0.0.1:$OTHER --token-file $VARVE_HOME/serve-token -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error | .code == "INVALID_REQUEST" and .details.field == "location" and .details.reason == "location_not_allowed"'
+! varve inventory import sample s3://example-inventories/sample/ --endpoint http://127.0.0.1:$OTHER --token-file $VARVE_HOME/serve-token
+status 1
+empty stdout
+cmp stderr want/client-reader.txt
+varve storage edit private --reader server
+! varve inventory import sample s3://example-inventories/sample/ --endpoint http://127.0.0.1:$OTHER --token-file $VARVE_HOME/serve-token
+status 1
+empty stdout
+cmp stderr want/unreadable.txt
+varve inventory list sample -o json
+stdin stdout
+exec jq -e '.total == 0'
+interrupt
+
+-- want/not-allowed.txt --
+error: this server does not read listings at s3://example-inventories/sample/
+  to let it read there: start the server with varve serve --allow-import-from s3://example-inventories/sample/
+  to import a copy: download the listing and give its folder
+-- want/client-reader.txt --
+error: s3://example-inventories/sample/ is in private, which only the client reads
+  to import a copy: download the listing and give its folder
+-- want/unreadable.txt --
+error: the listing at s3://example-inventories/sample/ cannot be read
+  to let the server read it: give the server's account read access to s3://example-inventories/sample/

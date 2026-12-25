@@ -2,7 +2,7 @@ type: object
 description: >-
   What removing a storage took out of the record, and what it left
   where it was.
-required: [storage, path_count, inventory_count, external_inventory_locations, marker_path]
+required: [storage, path_count, inventory_count, in_place_inventory_locations, marker_path]
 properties:
   storage:
     allOf:
@@ -29,12 +29,12 @@ properties:
     format: int64
     minimum: 0
     description: The inventories whose rows were removed with it.
-  external_inventory_locations:
+  in_place_inventory_locations:
     type: array
     description: >-
-      Where the imported inventories among them are kept. Varve did
-      not write those and has not touched them; empty when there are
-      none.
+      Where the files are of the inventories among them that were kept
+      in place (`Inventory.files_kept`). Varve has not touched them;
+      empty when there are none.
     items:
       type: string
   marker_path:
@@ -68,8 +68,9 @@ example:
     protocol: null
     cloud_account_id: null
     anonymous: false
+    reader: null
     pricing: null
   path_count: 2
   inventory_count: 0
-  external_inventory_locations: []
+  in_place_inventory_locations: []
   marker_path: null

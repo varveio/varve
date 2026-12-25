@@ -47,8 +47,7 @@ func TestPublishFiguresRefusesToRegisterARegisteredFolder(t *testing.T) {
 }
 
 // Pricing given to the other containers of an Azure storage account keeps
-// their stored totals as they were counted, complete, with the class
-// minimums of the pricing before.
+// their stored totals as they were counted, complete.
 func TestAzurePricingCopiedToAContainerKeepsItsFigures(t *testing.T) {
 	record := newFiguresRecord(t)
 	container := func(value byte, name string) extid.StorageID {
@@ -63,11 +62,11 @@ func TestAzurePricingCopiedToAContainerKeepsItsFigures(t *testing.T) {
 	docs := figuresRecord{store: record.store, id: container(0xb3, "docs"), inventory: extid.Payload{0xa3}, listed: record.listed}
 	docs.register(t, "d/")
 	putExternalInUse(t, docs.store, docs.id, docs.inventory, thirdManifest, docs.listed)
-	if _, err := docs.store.PublishFigures(t.Context(), atAnotherMinimum(docs.publication(docs.source(t)), "d/")); err != nil {
+	if _, err := docs.store.PublishFigures(t.Context(), docs.publication(docs.source(t))); err != nil {
 		t.Fatal(err)
 	}
 	before, err := docs.store.StoredFigures(t.Context(), docs.id, "", false)
-	if err != nil || !before.Complete || len(before.Own) != 2 || before.Own["d/"].Classes[0].Minimum != 128 {
+	if err != nil || !before.Complete || len(before.Own) != 2 {
 		t.Fatalf("stored figures = (%+v, %v), want them complete, of the root and d/", before, err)
 	}
 

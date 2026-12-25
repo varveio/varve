@@ -51,24 +51,37 @@ func (ops *operations) refreshPath(ctx context.Context, request apiv1.RefreshPat
 	}
 
 	result, err := ops.backend.Refresher.RefreshPath(ctx, id, path, refresh)
-	if errors.Is(err, storage.ErrPathRecordNotFound) {
-		return nil, ops.notRegistered(ctx, request.Storage, id, path)
-	}
-	if err != nil {
-		return nil, domainErrorWithContext(ctx, err, request.Storage)
-	}
-
-	if result.Subtree != nil {
-		return apiv1.RefreshPath200JSONResponse(refreshResult(id, path, nil, result)), nil
-	}
-	refreshed, err := ops.readPath(ctx, request.Storage, id, path)
+	answer, err := ops.refreshAnswer(ctx, request.Storage, id, path, result, err)
 	if err != nil {
 		return nil, err
 	}
-	if refreshed == nil {
-		return nil, ops.notRegistered(ctx, request.Storage, id, path)
+	return apiv1.RefreshPath200JSONResponse(answer), nil
+}
+
+// refreshAnswer is the answer to a refresh of path in the storage id, which
+// storageParam named, that published result or was refused with err. The
+// path as it is stored now is read in a context the end of the request does
+// not stop, since what was published stands whatever comes of the request.
+func (ops *operations) refreshAnswer(ctx context.Context, storageParam string, id extid.StorageID, path string, result storage.PathRefreshResult, err error) (apiv1.RefreshResult, error) {
+	if errors.Is(err, storage.ErrPathRecordNotFound) {
+		return apiv1.RefreshResult{}, ops.notRegistered(ctx, storageParam, id, path)
 	}
-	return apiv1.RefreshPath200JSONResponse(refreshResult(id, path, refreshed, result)), nil
+	if err != nil {
+		return apiv1.RefreshResult{}, domainErrorWithContext(ctx, err, storageParam)
+	}
+	if result.Subtree != nil {
+		return refreshResult(id, path, nil, result), nil
+	}
+
+	ctx = context.WithoutCancel(ctx)
+	refreshed, err := ops.readPath(ctx, storageParam, id, path)
+	if err != nil {
+		return apiv1.RefreshResult{}, err
+	}
+	if refreshed == nil {
+		return apiv1.RefreshResult{}, ops.notRegistered(ctx, storageParam, id, path)
+	}
+	return refreshResult(id, path, refreshed, result), nil
 }
 
 // storageExists is STORAGE_NOT_FOUND for an ID no storage has: a typed ID
@@ -140,8 +153,8 @@ func refreshRequest(body *apiv1.RefreshRequest) (storage.PathRefreshRequest, err
 		duration := time.Duration(min(int64(*seconds), math.MaxInt64/int64(time.Second))) * time.Second
 		request.MaxDuration = &duration
 	}
-	if entries := body.MaxEntryCount; entries != nil && *entries < 1 {
-		return storage.PathRefreshRequest{}, invalidMember("max_entry_count", "must be at least 1")
+	if err := storage.CheckEntryLimit(body.MaxEntryCount); err != nil {
+		return storage.PathRefreshRequest{}, err
 	}
 
 	return request, nil

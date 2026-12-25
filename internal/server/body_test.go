@@ -161,10 +161,8 @@ func TestRequestBodyMemberRefusals(t *testing.T) {
 
 		{"/api/v1/storage/bucket/paths", `{}`, "path", ""},
 		{"/api/v1/storage/bucket/paths/batch", `{}`, "items", ""},
-		{"/api/v1/storage/bucket/inventories/import", `{}`, "location", ""},
 		{"/api/v1/paths/query", `{"filter":{"machine":{}}}`, "filter.machine.id", ""},
 		{"/api/v1/storage/bucket/paths", `null`, "", ""},
-		{"/api/v1/storage/bucket/inventories/import", `null`, "", ""},
 
 		// A value the decoder cannot hold is named by its wire member.
 		{"/api/v1/storage/work/paths", `{"path":"atlas","attributes":{"x":1e309}}`, "attributes", ""},

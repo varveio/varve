@@ -45,9 +45,9 @@ that last check: it is the Filesystem's root that has to
 be reachable and the volume expected, and the marker is
 looked for there, never in the folder, which need not
 hold one. The folder at `scope_prefix` is then placed
-again through that root, as the import placed it
-(`importInventory`, *Place the Filesystem folder* in
-spec/api/importInventory-prefix.md),
+again through that root, as the commit placed it
+(`commitInventory`, *Place the Filesystem folder* in
+spec/api/commitInventory-prefix.md),
 and only the comparison with the listing moves to it:
 what is said of the entries directly under the root is
 said of the entries directly under the folder, against
@@ -117,5 +117,5 @@ use changes nothing.
 
 - [Who carries the listing](../createInventory.md#who-carries-the-listing)
 - [Storage.inventory_id](Storage.md#inventory_id)
-- [Place the Filesystem folder](../importInventory-prefix.md#place-the-filesystem-folder)
+- [Place the Filesystem folder](../commitInventory-prefix.md#place-the-filesystem-folder)
 - [What a read publishes](../refreshPath-publication.md#what-a-read-publishes)

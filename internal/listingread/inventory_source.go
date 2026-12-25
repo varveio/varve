@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
@@ -85,7 +86,7 @@ func filesystemInventorySource(locator string, own bool) (inventorySource, error
 	return inventorySource{kind: "local", root: path, schema: reader.LocalV1, resource: "Filesystem"}, nil
 }
 
-// FilesystemRoot is the root a Filesystem's inventory lists, the path of
+// FilesystemRoot is the root of a Filesystem of the record's own machine, by
 // its current file: locator, compared lexically, as
 // filesystemInventorySource reads it; an invalid locator is an error.
 func FilesystemRoot(locator string) (string, error) {
@@ -114,12 +115,18 @@ func (source inventorySource) checkSchema(schema reader.SchemaID) error {
 	switch {
 	case schema == source.schema:
 		return nil
-	case schema == reader.S3VersionsV1 || schema == reader.GCSGenerationsV1 || schema == reader.AzureVersionsV1:
+	case listsVersions(schema):
 		return apierr.New(apierr.CodeInvalidRequest, versionsRefusal, map[string]any{"schema": string(schema), "reasons": []string{versionsRefusal}})
 	}
 	return apierr.New(apierr.CodeInvalidRequest, "Swath inventory is invalid", map[string]any{"reasons": []string{
 		fmt.Sprintf("schema %s is not a %s inventory of this kind; expected %s", schema, source.resource, source.schema),
 	}})
+}
+
+// listsVersions reports whether schema lists versions of objects, whose keys
+// repeat.
+func listsVersions(schema reader.SchemaID) bool {
+	return schema == reader.S3VersionsV1 || schema == reader.GCSGenerationsV1 || schema == reader.AzureVersionsV1
 }
 
 // acceptWhole accepts metadata as a complete listing of the whole of this
@@ -241,16 +248,26 @@ func (source inventorySource) bucketScope(metadata reader.Metadata) string {
 	return ""
 }
 
+// spaceFutureAllowance is how far after the server's clock a listing's
+// measurement of its filesystem's space may say it was taken, as its own times
+// may be.
+const spaceFutureAllowance = 5 * time.Minute
+
 // filesystemSpace is the space of the filesystem holding a Filesystem
 // listing's root, as the listing recorded it, or nil when it recorded no
-// complete, plausible measurement.
-func filesystemSpace(metadata reader.Metadata) *usage.FilesystemSpace {
+// complete, plausible measurement: one taken more than
+// spaceFutureAllowance after now is not. Free space can exceed the total
+// where the total is a quota (MeasuredSpace), so it is not compared.
+func filesystemSpace(metadata reader.Metadata, now time.Time) *usage.FilesystemSpace {
 	space := metadata.Filesystem
 	if space == nil || space.TotalBytes == nil || space.FreeBytes == nil || space.AvailableBytes == nil || space.MeasuredAt == nil {
 		return nil
 	}
 	measured := storage.Instant(*space.MeasuredAt)
 	if *space.TotalBytes <= 0 || *space.FreeBytes < 0 || *space.AvailableBytes < 0 || !swathrun.RecordableTime(measured) {
+		return nil
+	}
+	if space.MeasuredAt.After(now.Add(spaceFutureAllowance)) {
 		return nil
 	}
 
@@ -352,7 +369,7 @@ func sameRoot(root, listed string) bool {
 		inside, ok := storagepath.WindowsRelative(root, listed)
 		return ok && inside == ""
 	}
-	return strings.TrimSuffix(root, "/") == strings.TrimSuffix(listed, "/")
+	return trimSeparator(root) == trimSeparator(listed)
 }
 
 // trimSeparator removes one trailing path separator from a root path.

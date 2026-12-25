@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -37,12 +36,12 @@ func TestImportRemoteBucketReadsFooters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local, err := importListings{}.ReadListing(ctx, swathtest.Copy(t, directory), binding)
+	local, err := importListings{}.readReceived(ctx, folderAt(directory), binding, anyManifest)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	read, err := importListings{}.ReadListing(ctx, "s3://datasets/run/", binding)
+	read, err := importListings{}.ReadListing(ctx, "s3://datasets/run/", binding, anyManifest)
 	if err != nil {
 		t.Fatalf("remote import: %v", err)
 	}
@@ -90,9 +89,8 @@ func TestImportRemoteBucketChecksEveryPart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrNotAListing) {
-		t.Errorf("import with a part of another size = %v, want ErrNotAListing", err)
-	}
+	_, err = importListings{}.ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest)
+	wantPartRefused(t, err, "part_mismatch", "data/part-00001.parquet")
 }
 
 // TestColumnMatchesTheSchema checks a part's column against the schema's
@@ -169,7 +167,7 @@ func TestImportRemoteBucketChecksPartBounds(t *testing.T) {
 		swathtest.EditManifest(t, directory, func(manifest map[string]any) { edit(manifest["parts"].([]any)) })
 		swathtest.ServeS3(t, directory)
 
-		if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrNotAListing) {
+		if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrNotAListing) {
 			t.Errorf("%s: import = %v, want ErrNotAListing", name, err)
 		}
 	}
@@ -228,13 +226,13 @@ func TestImportRemoteBucketChecksManyParts(t *testing.T) {
 	}
 
 	swathtest.ServeS3(t, slicedListing(t, nil))
-	read, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding)
+	read, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest)
 	if err != nil || read.FileCount != 1109 || !read.Full {
 		t.Fatalf("import of 71 parts = %d files, full %t, %v; want 1109 files, full", read.FileCount, read.Full, err)
 	}
 
 	swathtest.ServeS3(t, slicedListing(t, func(parts []seekparquet.PartEntry) { parts[40].MaxKey = parts[40].MinKey }))
-	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrNotAListing) {
+	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrNotAListing) {
 		t.Errorf("import with the bounds of part 40 wrong = %v, want ErrNotAListing", err)
 	}
 
@@ -243,7 +241,7 @@ func TestImportRemoteBucketChecksManyParts(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := (importListings{}).ReadListing(ctx, "s3://datasets/run/", binding)
+		_, err := (importListings{}).ReadListing(ctx, "s3://datasets/run/", binding, anyManifest)
 		done <- err
 	}()
 	<-remote.Held()
@@ -270,10 +268,10 @@ func TestImportRemotePartChecksShareTheAllowance(t *testing.T) {
 	}
 
 	least := int64(partChecks * fixtureS3PartIndexBytes)
-	if _, err := (importListings{limits: &settings{importIndex: least}}).ReadListing(t.Context(), "s3://datasets/run/", binding); err != nil {
+	if _, err := (importListings{limits: &settings{importIndex: least}}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); err != nil {
 		t.Errorf("import within %d bytes: %v", least, err)
 	}
-	if _, err := (importListings{limits: &settings{importIndex: least - 1}}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrIndexLimit) {
+	if _, err := (importListings{limits: &settings{importIndex: least - 1}}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("import within %d bytes = %v, want ErrIndexLimit", least-1, err)
 	}
 }
@@ -306,7 +304,7 @@ func TestImportRemoteBucketChecksColumnsAcrossParts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrNotAListing) {
+	if _, err := (importListings{}).ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrNotAListing) {
 		t.Errorf("import of parts storing size differently = %v, want ErrNotAListing", err)
 	}
 }
@@ -356,30 +354,105 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 	}
 }
 
-// TestRemotePartChecksReportTheFirstPart reports, of two parts that fail
-// their checks, the first in manifest order, however their reads end.
-func TestRemotePartChecksReportTheFirstPart(t *testing.T) {
-	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
-	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
-		first := manifest["parts"].([]any)[0].(map[string]any)
-		first["max_key_base64"] = first["min_key_base64"]
-	})
-	remote := swathtest.ServeS3(t, directory)
-	data, err := os.ReadFile(filepath.Join(directory, "data", "part-00001.parquet"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote.Replace("data/part-00001.parquet", data[:len(data)-1], `"shorter"`)
-
-	for range 10 {
-		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", seekparquet.Limits{})
+// TestRemotePartChecksReportTheFirstFault reports, of two parts that fail
+// their checks, the one the contract's checks meet first, however their
+// reads end: a part that is not the file named before one whose rows are at
+// fault, and else the first in manifest order.
+func TestRemotePartChecksReportTheFirstFault(t *testing.T) {
+	const first, second = "data/part-00000.parquet", "data/part-00001.parquet"
+	shorten := func(t *testing.T, remote *swathtest.FakeS3, directory, name string) {
+		data, err := os.ReadFile(filepath.Join(directory, filepath.FromSlash(name)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = opened.checkParts(t.Context())
-		release()
-		if err == nil || !strings.Contains(err.Error(), "part-00000") {
-			t.Fatalf("check of two failing parts = %v, want the failure of part-00000", err)
-		}
+		remote.Replace(name, data[:len(data)-1], `"shorter"`)
+	}
+	for _, test := range []struct {
+		name   string
+		bounds bool // The first part's last key is not its manifest entry's.
+		short  []string
+		part   string
+	}{
+		{"two of another size", false, []string{first, second}, first},
+		{"rows at fault before another size", true, []string{second}, second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+			if test.bounds {
+				swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+					part := manifest["parts"].([]any)[0].(map[string]any)
+					part["max_key_base64"] = part["min_key_base64"]
+				})
+			}
+			remote := swathtest.ServeS3(t, directory)
+			for _, name := range test.short {
+				shorten(t, remote, directory, name)
+			}
+
+			for range 10 {
+				_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+				wantPartRefused(t, err, "part_mismatch", test.part)
+			}
+		})
 	}
 }
+
+// TestImportRemotePartFailures imports listings whose part cannot be read
+// from an object store as the manifest names it.
+func TestImportRemotePartFailures(t *testing.T) {
+	const part = "data/part-00001.parquet"
+	t.Run("missing", func(t *testing.T) {
+		directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+		if err := os.Remove(filepath.Join(directory, filepath.FromSlash(part))); err != nil {
+			t.Fatal(err)
+		}
+		swathtest.ServeS3(t, directory)
+		_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+		wantPartRefused(t, err, "part_missing", part)
+	})
+	t.Run("denied", func(t *testing.T) {
+		swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects)).DenyAll("<Error><Code>AccessDenied</Code></Error>", true)
+		_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", s3FixtureBinding(t), anyManifest)
+		wantPartRefused(t, err, "location_unreadable", "")
+	})
+	t.Run("replaced while it is read", func(t *testing.T) {
+		directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+		swathtest.KeepParts(t, directory, 1)
+		remote := swathtest.ServeS3(t, directory)
+		remote.SetBlocking(true)
+		binding := s3FixtureBinding(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := importListings{}.ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest)
+			done <- err
+		}()
+		// The read held answers with the version there before, which pins it.
+		<-remote.Held()
+		remote.Replace("data/part-00000.parquet", nil, `"replaced"`)
+		remote.Release()
+		wantPartRefused(t, <-done, "part_mismatch", "data/part-00000.parquet")
+	})
+}
+
+// s3FixtureBinding is the Bucket the s3 fixture lists.
+func s3FixtureBinding(t *testing.T) storage.RefreshBinding {
+	t.Helper()
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binding
+}
+
+// wantPartRefused requires err to refuse a listing for reason, at part.
+func wantPartRefused(t *testing.T, err error, reason storage.InvalidInventoryReason, part string) {
+	t.Helper()
+	refused, ok := errors.AsType[*storage.ListingRefusal](err)
+	if want := (storage.ListingRefusal{Reason: reason, Part: part}); !ok || *refused != want {
+		t.Errorf("import = %v (%+v), want %+v", err, refused, want)
+	}
+}
+
+// anyManifest is a check that takes every manifest, for a test of what the
+// parts and their rows show.
+func anyManifest(storage.ImportedListing) error { return nil }

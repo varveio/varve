@@ -1,5 +1,6 @@
   - code: UNAVAILABLE
-    sentence: 'Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](spec/cli/errors.md#the-unavailable-server-sentence).'
-    made_by_the_command_line: 'For an endpoint that gave no answer, with empty details. An `UNAVAILABLE` that a server answered is never given this sentence.'
+    sentence: 'Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](spec/cli/errors.md#the-unavailable-server-sentence). For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
+    made_by_the_command_line: 'For an endpoint that gave no answer, with empty details; and for a drop-off the command cannot write to (*Refusals* in spec/cli/sending-a-listing.md). An `UNAVAILABLE` that a server answered is never given this sentence.'
     steps:
+      - 'For the commit of a listing the command sent, show how to see what is recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
       - 'Without an endpoint, when permissions block the record folder, show how to choose another. [Rules](spec/cli/errors.md#the-unwritable-record-step).'

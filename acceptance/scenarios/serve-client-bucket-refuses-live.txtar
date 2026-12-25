@@ -1,0 +1,34 @@
+# A varve serve asked for the live entries, usage or path patterns of a Bucket
+# whose reader is client refuses each, and asks the provider for nothing:
+# only the client reads the Bucket. The server has credentials of its own,
+# and does not use them.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
+
+[!exec:curl] skip 'curl speaks to the server'
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+exec sh call.sh GET '/storage/wr/entries?path=a/&source=live'
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "storage"' body.json
+exec sh call.sh GET '/storage/wr/usage?path=a/&source=live'
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "storage"' body.json
+exec sh call.sh GET '/storage/wr/path-patterns?path=a/&source=live'
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "storage"' body.json
+absent asked
+interrupt

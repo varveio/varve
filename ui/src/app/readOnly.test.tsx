@@ -66,7 +66,7 @@ it.each(pages)("offers nothing that writes on %s of a read-only server, and send
   if (address === "/s/archive/") {
     await userEvent.click(screen.getByRole("button", { expanded: false, name: /^inventory of/ }));
     const details = await screen.findByRole("region", { name: "Inventory in use" });
-    await waitFor(() => expect(details.textContent).toContain("Managed: Varve's own files"));
+    await waitFor(() => expect(details.textContent).toContain("In record: Varve's own files"));
   }
   expect(document.body.textContent).not.toContain(archiveInUse.location);
   const sent = fetcher.mock.calls.map(([input, init]) => `${init?.method ?? "GET"} ${String(input).split("?", 1)[0]}`);

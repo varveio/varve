@@ -1,0 +1,46 @@
+type: object
+description: >-
+  A listing to record: the handle of the drop-off a client put it at, or
+  the location where it sits already. Exactly one of `handle` and
+  `location` is given (*What a client may name* in
+  spec/api/commitInventory.md).
+additionalProperties: false
+properties:
+  handle:
+    $ref: 'DropOffHandle.yaml'
+  location:
+    type: string
+    minLength: 1
+    description: >-
+      Where a listing sits already in an object store: the URI of a
+      key prefix (`s3://`, `gs://` or
+      `az://ACCOUNT/CONTAINER/PREFIX`). The server is set
+      up to read there, and refuses any other (*What a client may name* in
+      spec/api/commitInventory.md).
+  manifest_digest:
+    allOf:
+      - $ref: 'ManifestDigest.yaml'
+    description: >-
+      The digest the listing's `manifest.json` must have. Required with
+      `handle`, and taken from the client's own copy. With `location` it is
+      optional, and without it any manifest there is taken.
+  imported_from:
+    type: string
+    minLength: 1
+    maxLength: 4096
+    pattern: '^[^\x00]+$'
+    description: >-
+      Where the listing was, for people to read: a path on the client's
+      machine or a URI. It contains no U+0000. Only with a `handle` reserved
+      for `origin` `imported`. The server records it as given and never opens it.
+  use:
+    type: boolean
+    default: true
+    description: >-
+      Whether to put the inventory in use once it is recorded. A
+      listing of one prefix is put in use by a commit only into
+      a storage that has no listing of the whole storage in use
+      (`commitInventory`, *Its use* in spec/api/commitInventory.md).
+example:
+  location: s3://example-inventories/archive/2026-11-20/
+  use: false

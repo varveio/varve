@@ -18,11 +18,14 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 )
 
-// The commands that start, attach or carry on a listing: create and
+// The commands that start, import or carry on a listing. create and
 // resume wait for it unless --no-wait is given
-// (api/v1/spec/cli/waiting-for-a-listing.md); import attaches one that
+// (api/v1/spec/cli/waiting-for-a-listing.md); import takes one that
 // is complete already.
 
 func (a *app) newInventoryCreate() *cobra.Command {
@@ -86,7 +89,7 @@ func (a *app) newInventoryCreate() *cobra.Command {
 }
 
 func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.Inventory) {
-	if s.app.format != formatTable || inventory.Ownership != apiv1.InventoryOwnershipManaged || inventory.ScopePrefix != nil {
+	if s.app.format != formatTable || inventory.Origin != apiv1.InventoryOriginServer || inventory.ScopePrefix != nil {
 		return
 	}
 
@@ -121,7 +124,8 @@ func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.In
 // then writes the answer with the inventory as getInventory last gave it:
 // its line, and why it was not put in use when it was not. With -o json it
 // writes body, the answer as it came, with that last getInventory answer
-// in place of its inventory.
+// in place of its inventory. It does not wait for a listing the client
+// sent, which has ended.
 func (s *session) waitListingReceipt(ctx context.Context, writer io.Writer, body []byte, inventory apiv1.Inventory, receipt string) error {
 	slug := s.storageLabel(ctx, inventory.StorageID)
 	ended, endedBody, err := s.waitListing(ctx, inventory, slug)
@@ -156,8 +160,9 @@ func (s *session) waitListingReceipt(ctx context.Context, writer io.Writer, body
 	if err := s.writeListingReceipt(writer, nil, ended); err != nil {
 		return err
 	}
+	s.noteStorageMatch(ctx, s.command, ended)
 	s.noteFiguresToCount(ended, slug)
-	return s.reportListingEnd(ended, slug)
+	return s.reportListingEnd(ctx, ended, slug)
 }
 
 // noteFiguresToCount writes, for a listing of a whole Bucket that was put
@@ -179,7 +184,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 	)
 	command := &cobra.Command{
 		Use:   "import STORAGE LOCATION",
-		Short: "Attach a listing that was made elsewhere",
+		Short: "Import a Swath listing into the record",
 		Args:  operands([]string{"STORAGE", "LOCATION"}, 0, false),
 	}
 	operationCommand(command)
@@ -192,17 +197,13 @@ func (a *app) newInventoryImport() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		location, err := importLocation(a.host, args[1])
+		location, remote, err := importLocation(a.host, args[1])
 		if err != nil {
 			return err
 		}
-		body := apiv1.ImportInventoryRequest{Location: location}
+		imported := listingImport{typed: args[1], location: location, digest: digest}
 		if noUse {
-			use := false
-			body.Use = &use
-		}
-		if command.Flags().Changed("expected-digest") {
-			body.ExpectedManifestDigest = &digest
+			imported.use = new(false)
 		}
 
 		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
@@ -210,91 +211,161 @@ func (a *app) newInventoryImport() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := s.client.ImportInventoryWithResponse(ctx, storage, body)
-			if err != nil {
-				return hideTypedLocation(a.host, err, args[1], location)
+			send := s.importFolder
+			if remote {
+				send = s.importAddress
 			}
-			imported := response.JSON201
-			if imported == nil {
-				imported = response.JSON200
-			}
-			if _, err := answered(imported, response.Status()); err != nil {
-				return err
-			}
-
-			inventory := imported.Inventory
-			writer := command.OutOrStdout()
-			switch a.format {
-			case formatJSON:
-				err = writeJSON(writer, response.Body)
-			case formatTSV:
-				err = s.writeInventoryListRow(ctx, writer, inventory)
-			default:
-				line := inventoryLine(inventory)
-				if inventory.ScopePrefix != nil {
-					slug := s.displayInventoryStorage(ctx, inventory.StorageID)
-					line += ", of " + printableTarget(slug+":"+*inventory.ScopePrefix)
-				}
-				if _, err = fmt.Fprintln(writer, line); err == nil {
-					err = writeFields(writer, inventoryDetailFields(ctx, s, inventory, false))
-				}
-			}
+			recorded, body, err := send(ctx, storage, imported)
 			if err != nil {
 				return err
 			}
-			s.noteInventoryLeftOut(ctx, inventory)
-			s.noteStorageMatch(ctx, command, inventory)
-			if inventory.UseError == nil {
-				if !noUse && inventory.ScopePrefix != nil && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {
-					slug := s.displayInventoryStorage(ctx, inventory.StorageID)
-					a.note(command, inventory.ID+" was not put in use: "+slug+" has a listing of the whole storage in use",
-						step{"to browse it", s.app.commandLine("varve inventory use", inventory.ID)})
-				}
-				return nil
-			}
-			if a.format != formatJSON && a.format != formatTSV {
-				failure := failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}
-				if inventory.UseError.Code == "INVENTORY_NOT_USABLE" && inventory.UseError.Details["reason"] == "not_one_filesystem" {
-					failure.steps = oneFilesystemStep(s.app.host, s.storageLabel(ctx, inventory.StorageID))
-				}
-				a.writeDiagnostic(command.ErrOrStderr(), "error", false, "", failure, nil, nil)
-			}
-			return errReported
+			return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse)
 		})
 	}
 
 	return command
 }
 
-// hideTypedLocation applies import's privacy rule when path cleaning can
-// erase the delimiters that identify user information in the typed location.
-func hideTypedLocation(h host, err error, typed, sent string) error {
-	_, kept := redacted(typed)
-	if kept == len(typed) && !importNetworkPathWithPassword(typed) {
-		return err
-	}
+// listingImport is the listing that inventory import names: its LOCATION as
+// typed, and as importLocation reads it. An empty digest takes any manifest; a
+// nil use puts the listing in use.
+type listingImport struct {
+	typed, location, digest string
+	use                     *bool
+}
 
+// importAddress names a listing in an object store to the server, which reads
+// it there.
+func (s *session) importAddress(ctx context.Context, name string, imported listingImport) (*apiv1.CreateInventoryResult, []byte, error) {
+	request := apiv1.CommitInventoryRequest{Location: &imported.location, Use: imported.use}
+	if imported.digest != "" {
+		request.ManifestDigest = &imported.digest
+	}
+	response, err := s.client.CommitInventoryWithResponse(ctx, name, request)
+	if err != nil {
+		return nil, nil, s.addressRefused(ctx, err, imported)
+	}
+	return committedInventory(response)
+}
+
+// addressRefused is err, the refusal of the listing at an address, with the
+// words and steps that name the address.
+func (s *session) addressRefused(ctx context.Context, err error, imported listingImport) error {
 	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidInventory {
+	if !errors.As(err, &failure) {
 		return err
 	}
-
-	details := failure.Details()
-	sentence := failure.Message()
-	if canonical, ok := details["location"].(string); ok && canonical != "" {
-		sentence = strings.ReplaceAll(sentence, canonical, "the location")
+	details := failureDetails(failure.Details())
+	location := displayWord(imported.typed)
+	copied := step{"to import a copy", "download the listing and give its folder"}
+	switch details.text("reason") {
+	case storage.ReasonLocationNotAllowed:
+		serve := s.app.commandLine(programName+" serve", "--allow-import-from", location)
+		return explained(failure, failureText{
+			sentence: "this server does not read listings at " + location,
+			steps:    []step{{"to let it read there", "start the server with " + serve}, copied},
+		})
+	case storage.ReasonClientReader:
+		return explained(failure, failureText{
+			sentence: location + " is in " + s.storageLabel(ctx, details.text("storage_id")) + ", which only the client reads",
+			steps:    []step{copied},
+		})
+	case string(storage.InventoryLocationUnreadable):
+		return explained(failure, failureText{
+			sentence: failure.Message(),
+			steps:    []step{{"to let the server read it", "give the server's account read access to " + location}},
+		})
 	}
-	sentence = strings.ReplaceAll(sentence, sent, "the location")
-	if _, ok := details["location"]; ok {
-		details["location"] = "[redacted]"
+	return err
+}
+
+// importFolder sends the listing in a folder of this machine to the server,
+// which keeps a copy.
+func (s *session) importFolder(ctx context.Context, name string, imported listingImport) (*apiv1.CreateInventoryResult, []byte, error) {
+	offered, err := s.listingDropOffs(ctx, "it takes no listing")
+	if err != nil {
+		return nil, nil, err
+	}
+	named, err := s.getStorage(ctx, name)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	hidden := apierr.New(failure.Code(), sentence, details).WithHTTPStatus(failure.HTTPStatus())
-	if id := failure.RequestID(); id != nil {
-		hidden = hidden.WithRequestID(*id)
+	shown, place := imported.shown()
+	refuse := func(reason storage.InvalidInventoryReason, sentence string) error {
+		return newFailure(apierr.CodeInvalidInventory, map[string]any{"storage_id": string(named.ID), "location": place, "reason": string(reason)}, printable(sentence))
 	}
+	unreadable := func(err error) error {
+		return refuse(storage.InventoryLocationUnreadable, shown+" cannot be read: "+systemReason(err))
+	}
+	folder, err := localfs.OpenUnlinkedFolder(ctx, imported.location)
+	if err != nil {
+		return nil, nil, unreadable(err)
+	}
+	listing, err := swathlist.HoldListing(folder)
+	if missing, ok := errors.AsType[*swathlist.NoListingError](err); ok {
+		return nil, nil, refuse(storage.InventoryNotAListing, shown+" holds no listing: "+missing.Found)
+	}
+	if err != nil {
+		return nil, nil, unreadable(err)
+	}
+	defer listing.Close()
+	if found := storage.ManifestDigest(listing.ManifestSHA256); imported.digest != "" && imported.digest != found {
+		return nil, nil, refuse(storage.InventoryDigestMismatch, fmt.Sprintf("the manifest at %s has the digest %s, not %s", shown, found, imported.digest))
+	}
+	sent := sentListing{origin: apiv1.DropOffOriginImported, importedFrom: &imported.location, use: imported.use}
+	return s.sendHeld(ctx, string(named.ID), cmp.Or(slugText(*named), string(named.ID)), listing, offered, sent)
+}
 
-	return explained(hidden, failureText{sentence: sentence, steps: importAgainSteps(h, details)})
+// shown is how a refusal names the folder, and its place in the details. A
+// word that can hold a password is not echoed.
+func (imported listingImport) shown() (name, place string) {
+	if _, kept := redacted(imported.typed); kept != len(imported.typed) || importNetworkPathWithPassword(imported.typed) {
+		return "the location", "[redacted]"
+	}
+	return imported.typed, imported.location
+}
+
+// writeRecordedInventory prints the inventory that commitInventory answered in
+// body, and whether it was put in use. A failed use exits 1 (errReported). A
+// use asked for but not tried is only noted.
+func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Command, body []byte, inventory apiv1.Inventory, use bool) error {
+	a := s.app
+	writer := command.OutOrStdout()
+	var err error
+	switch a.format {
+	case formatJSON:
+		err = writeJSON(writer, body)
+	case formatTSV:
+		err = s.writeInventoryListRow(ctx, writer, inventory)
+	default:
+		line := inventoryLine(inventory)
+		if inventory.ScopePrefix != nil {
+			slug := s.displayInventoryStorage(ctx, inventory.StorageID)
+			line += ", of " + printableTarget(slug+":"+*inventory.ScopePrefix)
+		}
+		if _, err = fmt.Fprintln(writer, line); err == nil {
+			err = writeFields(writer, inventoryDetailFields(ctx, s, inventory, false))
+		}
+	}
+	if err != nil {
+		return err
+	}
+	s.noteInventoryLeftOut(ctx, inventory)
+	s.noteStorageMatch(ctx, command, inventory)
+	if inventory.UseError == nil {
+		if use && inventory.ScopePrefix != nil && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {
+			slug := s.displayInventoryStorage(ctx, inventory.StorageID)
+			a.note(command, inventory.ID+" was not put in use: "+slug+" has a listing of the whole storage in use",
+				step{"to browse it", s.app.commandLine("varve inventory use", inventory.ID)})
+		}
+		return nil
+	}
+	if a.format != formatJSON && a.format != formatTSV {
+		failure := s.notPutInUse(ctx, inventory, s.storageLabel(ctx, inventory.StorageID))
+		a.writeDiagnostic(command.ErrOrStderr(), "error", false, "", failure, nil, nil)
+	}
+	return errReported
 }
 
 // importNetworkPathWithPassword recognizes the scheme-less location
@@ -303,21 +374,22 @@ func importNetworkPathWithPassword(word string) bool {
 	return (strings.HasPrefix(word, "//") || strings.HasPrefix(word, `\\`)) && strings.Contains(word, "@")
 }
 
-// importLocation is LOCATION as importInventory takes it: a word that
-// begins s3://, gs:// or az:// exactly as typed; any other word as a path
-// on the server's machine, made absolute as a PATH is.
-func importLocation(h host, word string) (string, error) {
+// importLocation is LOCATION as inventory import reads it. A word that begins
+// s3://, gs:// or az:// is remote, an address exactly as typed. Any other is a
+// path on this machine, made absolute.
+func importLocation(h host, word string) (location string, remote bool, err error) {
 	if err := h.grammar().refuseSignature(word); err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	for _, scheme := range []string{"s3://", "gs://", "az://"} {
 		if strings.HasPrefix(word, scheme) {
-			return word, nil
+			return word, true, nil
 		}
 	}
 
-	return serverPath(h, "LOCATION", word)
+	location, err = serverPath(h, "LOCATION", word)
+	return location, false, err
 }
 
 func (a *app) newInventoryResume() *cobra.Command {

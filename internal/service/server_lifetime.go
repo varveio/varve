@@ -5,11 +5,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 )
 
 // Server is the record a long-running server, varve serve or varve ui,
@@ -25,6 +30,13 @@ type Server struct {
 	// registerOwnFolders writes Varve's own rows as a server start does
 	// (ownFolders.RegisterAll); Run runs it in the background.
 	registerOwnFolders func(context.Context)
+
+	// cleanLeft removes the drop-offs that are over
+	// (dropoff.DropOffs.Clean) and the listings a process was putting into
+	// the record when it stopped (swathlist.SweepAllAbandonedStaging). Run
+	// runs it in the background, again and again. It is nil for a read-only
+	// server, which has neither.
+	cleanLeft func(context.Context) error
 
 	// closeRecord closes the record; Close calls it once the lister's
 	// workers have returned (closeAfterListings).
@@ -48,13 +60,39 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 	record := compose(store, home, version, newCursorSecret(), logger)
 	backend := record.backend()
 	backend.Lister.LoggingTo(slog.Default())
+	backend.DropOffs.LoggingTo(slog.Default())
 	return &Server{
 		backend:            backend,
 		store:              store,
 		registerOwnFolders: newOwnFolders(home, record.service, logger).RegisterAll,
-		closeRecord:        record.close,
+		cleanLeft: func(ctx context.Context) error {
+			return errors.Join(record.dropOffs.Clean(ctx),
+				swathlist.SweepAllAbandonedStaging(ctx, string(record.listingHome), inventoriesDirectoryName, time.Now()))
+		},
+		closeRecord: record.close,
 	}, nil
 }
+
+// ServeClients makes the server one whose commands run in other processes
+// (varve serve). A Bucket added without a reader takes defaultReader. The
+// server never reads a Bucket read by the client, which the clients read
+// themselves (storage.Placement). They may name a listing at or under
+// importFrom, and none when it is "". It is called before the server serves
+// anything.
+func (selected *Server) ServeClients(defaultReader storage.BucketReader, importFrom string) {
+	selected.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: defaultReader, ClientsRead: true, ImportFrom: importFrom})
+}
+
+// ServeOwner makes the server the client itself of the person who runs it
+// (varve ui, storage.Placement.OwnClient). It is called before the server
+// serves anything. Without it or ServeClients, no listing's address is taken.
+func (selected *Server) ServeOwner() {
+	selected.backend.Service.SetPlacement(ownClient)
+}
+
+// ownClient is the placement of a server that is the client itself: a command
+// with no endpoint, and varve ui.
+var ownClient = storage.Placement{DefaultBucketReader: storage.DefaultBucketReader, OwnClient: true}
 
 // Upgraded reports the schema versions the open upgraded the record
 // between, as sqlite.Store.Upgraded does.
@@ -68,17 +106,37 @@ func (selected *Server) Handler() http.Handler {
 	return newServerHandler(selected.backend, slog.Default())
 }
 
-// Run calls serve with the handler and returns what it returns. Varve's
-// own folders are registered in the background meanwhile, so serving
-// never waits for them. Once serve returns, that registration is
-// canceled, and Run returns only after it has returned, so the record
-// Close closes has no writer of them left.
+// Run calls serve with the handler and returns what it returns. Varve's own
+// folders are registered in the background meanwhile, and cleanLeft runs
+// there at once and then every dropoff.CleanupInterval, so serving never
+// waits for either. Once serve returns, both are canceled, and Run returns
+// only after they have returned, so the record Close closes has no writer
+// of them left.
 func (selected *Server) Run(ctx context.Context, serve func(context.Context, http.Handler) error) error {
-	stop := startOwnFolders(ctx, selected.registerOwnFolders)
-	err := serve(ctx, selected.Handler())
-	stop()
+	stopOwnFolders := startBehind(ctx, selected.registerOwnFolders)
+	defer stopOwnFolders()
+	if selected.cleanLeft != nil {
+		ticker := time.NewTicker(dropoff.CleanupInterval)
+		defer ticker.Stop()
+		defer startBehind(ctx, func(ctx context.Context) { cleanAtEach(ctx, ticker.C, selected.cleanLeft) })()
+	}
 
-	return err
+	return serve(ctx, selected.Handler())
+}
+
+// cleanAtEach runs clean now and at each tick until ctx ends, and logs what
+// it could not remove.
+func cleanAtEach(ctx context.Context, ticks <-chan time.Time, clean func(context.Context) error) {
+	for {
+		if err := clean(ctx); err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "drop-offs that are over, or listings half recorded, were not all removed", "error", err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticks:
+		}
+	}
 }
 
 // Close stops every listing the server carries and then closes the
@@ -93,14 +151,14 @@ func (selected *Server) Close() error {
 	return closeAfterListings(selected.backend, selected.closeRecord)()
 }
 
-// startOwnFolders runs register in the background under its own
-// cancelable context. stop cancels it and returns once it has returned.
-func startOwnFolders(ctx context.Context, register func(context.Context)) (stop func()) {
+// startBehind runs work in the background under its own cancelable context.
+// stop cancels it and returns once it has returned.
+func startBehind(ctx context.Context, work func(context.Context)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		register(ctx)
+		work(ctx)
 	}()
 
 	return func() {

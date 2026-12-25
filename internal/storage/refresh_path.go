@@ -247,7 +247,12 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 	var truncated, notReached int64
 	for _, row := range rows {
 		if read.UnregisteredTarget && row.Path == read.Path {
-			continue
+			if row.Automatic {
+				// An automatic registration counts as none.
+				continue
+			}
+			// The folder was registered since: it is read again as a registered path's.
+			return SettledRead{}, errPathRegisteredDuringRead
 		}
 		record, reason := read.settleOne(row)
 		if reason == unchangedUncaptured {

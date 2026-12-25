@@ -1,10 +1,10 @@
 type: object
 description: |
   One listing of what a storage holds, kept as files. It covers
-  the whole storage or, for an import with `scope_prefix` set,
+  the whole storage or, for an imported one with `scope_prefix` set,
   one Filesystem folder and all under it or one Bucket key prefix
-  and every key under it (`importInventory`, *A listing of one
-  prefix, imported* in spec/api/importInventory-prefix.md). A storage
+  and every key under it (`commitInventory`, *A listing of one
+  prefix, imported* in spec/api/commitInventory-prefix.md). A storage
   has any number of inventories and at most one in use
   (`Storage.inventory_id`), which every read
   from the source `inventory` takes unless a refresh names
@@ -15,7 +15,10 @@ description: |
 required:
   - id
   - storage_id
-  - ownership
+  - origin
+  - refreshable
+  - files_kept
+  - imported_from
   - status
   - in_use
   - location
@@ -37,8 +40,40 @@ properties:
     allOf:
       - $ref: 'StorageID.yaml'
     description: The Filesystem or Bucket it lists. It never changes.
-  ownership:
-    $ref: 'InventoryOwnership.yaml'
+  origin:
+    allOf:
+      - $ref: 'InventoryOrigin.yaml'
+    description: |
+      Who made the listing, and whether for this inventory: `server`,
+      `client` or `imported`. It is
+      set when the inventory is recorded and never changes.
+
+      The full rules are in spec/api/schemas/Inventory.md#origin, beside this file.
+  refreshable:
+    type: boolean
+    description: |
+      Whether a live refresh of a folder or prefix may write what it read
+      into this inventory, as a new version. True for a `completed`
+      listing of the whole storage whose files are `in_record`,
+      whatever its `origin`, and false otherwise.
+
+      The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
+  files_kept:
+    allOf:
+      - $ref: 'InventoryFilesKept.yaml'
+    description: |
+      Whether the files are Varve's own, `in_record`, or stay where they
+      are, `in_place`. It never changes.
+
+      The full rules are in spec/api/schemas/Inventory.md#files_kept, beside this file.
+  imported_from:
+    type: string
+    nullable: true
+    description: >-
+      Where the listing of an imported inventory was before Varve had
+      it: as the client that committed it said (`commitInventory`). For people to read: no operation opens it. Null when
+      the client said nothing, for one kept in place, for every other
+      `origin`, and from a read-only server.
   status:
     $ref: 'InventoryStatus.yaml'
   in_use:
@@ -51,14 +86,19 @@ properties:
     type: string
     nullable: true
     description: >-
-      Where the listing's files are. For a managed inventory, the
-      absolute path on the server's machine of its folder in
-      Varve's record: `inventories`, the storage's ID and the
-      inventory's ID, under the record's home. For an external
-      one, the location it was imported from: an absolute path on
-      the server's machine, or the URI of a key prefix, in the
-      one form `importInventory` stores (*Store the location* in
-      spec/api/importInventory-record.md). Null from a read-only
+      Where the listing's files are, or the name a server with no
+      home shows them by. With `files_kept` `in_record`, the absolute path on the server's machine of its folder in Varve's
+      record: `inventories`, the storage's ID and the inventory's ID,
+      under the record's home. A server that keeps the record on no
+      machine's disk (`Record.home_path` null) may instead show that
+      folder, named the same way and joined with `/`, under a root of
+      its own that starts with `/`: a name for display, the same on
+      every OS, which need not be a path on any machine, the server's
+      included. With `in_place`, the URI of the key prefix in the
+      one form `commitInventory` stores (*Store the location* in
+      spec/api/commitInventory.md), or for some older inventories
+      an absolute path on the server's machine (*files_kept* in
+      spec/api/schemas/Inventory.md). Null from a read-only
       server (*A read-only server* in spec/api/schemas/Server.md),
       and from no other.
   scope_prefix:
@@ -68,10 +108,10 @@ properties:
     description: >-
       For an imported Filesystem folder, its path inside
       the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never
-      the root, in the spelling the disk returned at import. For an
+      the root, in the spelling the disk returned at the commit. For an
       imported Bucket key prefix, that prefix to the letter, ending in `/`
-      (`importInventory`, *A listing of one prefix, imported* in
-      spec/api/importInventory-prefix.md).
+      (`commitInventory`, *A listing of one prefix, imported* in
+      spec/api/commitInventory-prefix.md).
       It never changes. Null for a listing of the whole storage,
       and for no other.
   anonymous:
@@ -79,7 +119,7 @@ properties:
     description: >-
       True when a Bucket was listed without credentials, as asked
       or because its `Storage.anonymous` is true. False for a
-      Filesystem and for an external inventory.
+      Filesystem and for an inventory whose `origin` is not `server`.
   storage_match:
     allOf:
       - $ref: 'StorageMatch.yaml'
@@ -93,15 +133,15 @@ properties:
       - $ref: 'Timestamp.yaml'
     description: >-
       When the inventory was recorded: when its listing was asked for,
-      or when it was imported.
+      or when a client committed it.
   attempt:
     type: integer
     minimum: 1
     nullable: true
     description: >-
-      The number of the current attempt of a managed inventory: 1
+      The number of the current attempt of an inventory whose `origin` is `server`: 1
       at first, and one more for each `resumeInventory`. Null for
-      an external one.
+      any other.
   attempt_started_at:
     oneOf:
       - $ref: 'Timestamp.yaml'
@@ -111,7 +151,7 @@ properties:
     description: >-
       When the current attempt began to list, which is when the
       inventory became `running`. Null while it is `pending`, and
-      for an external inventory.
+      for an inventory whose `origin` is not `server`.
   finished_at:
     oneOf:
       - $ref: 'Timestamp.yaml'
@@ -119,8 +159,8 @@ properties:
     nullable: true
     x-go-type: Timestamp
     description: >-
-      When the inventory entered the status it ended in; for an
-      external one, when it was imported. Null while it is active,
+      When the inventory entered the status it ended in; for one a
+      client committed, when it was recorded. Null while it is active,
       and null again once `resumeInventory` has made it `pending`.
   cancel_requested_at:
     oneOf:
@@ -172,8 +212,9 @@ properties:
     x-go-type: ErrorBody
     description: >-
       Why this inventory was not put in use when it completed or
-      was imported: the refusal that `updateStorage` would have
-      answered, or the reason `settled_by_list` when
+      was committed: the refusal that `updateStorage` would have
+      answered, the reason `use_not_finished` when the commit ended
+      before it (`commitInventory`), or the reason `settled_by_list` when
       `listInventories` settled it (`createInventory`, *What a
       read settles* in spec/api/createInventory.md). Null when that
       succeeded or was not tried,
@@ -245,7 +286,10 @@ properties:
 example:
   id: inv_d6jd41gfctc5g3p2m7j0
   storage_id: bk_d6jc2u0fctc5g3p2m7hg
-  ownership: managed
+  origin: server
+  refreshable: true
+  files_kept: in_record
+  imported_from: null
   status: completed
   in_use: true
   location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0

@@ -14,7 +14,7 @@ These pages explain how the code does what `api/v1/` promises and never override
 
 - [SQLite record invariants](record.md) identifies the keys, constraints and checks owned by the adapter.
 - [Inspect a registration in SQLite](inspect-record.md) traces one fixture from a CLI write to its rows.
-- [Managed inventory attempts](inventories.md) covers ownership, cancellation, recovery and resume.
+- [Managed inventory attempts](inventories.md) covers ownership, cancellation, recovery and resume, and how a commit copies a client's listing from its drop-off.
 - [Inventory selection and retention](inventory-selection.md) follows the manifest, selection transaction and post-commit file removal.
 - [Inputs to a refresh](refresh-sources.md) identifies the source and scope each writer measures.
 - [Publishing a path observation](refresh-publication.md) covers settlement, concurrent registrations and version checks.

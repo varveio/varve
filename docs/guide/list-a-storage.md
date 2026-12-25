@@ -60,17 +60,24 @@ stderr> note: work keeps this listing and the one it replaced, and deletes the o
 To continue an interrupted listing, find its ID with `varve inventory list SLUG`
 and run `varve inventory resume ID`. See [Troubleshooting an interrupted listing](troubleshooting.md#-cannot-be-resumed).
 
+Through a server, the command itself lists a Bucket read by the client, or a
+disk of the machine it runs on when that is not the server's. It lists into
+a temporary folder (`TMPDIR`), sends the listing and waits. It refuses
+`--no-wait`. If it is interrupted, run it again.
+See [Listings sent to a server](../concepts/sent-listings.md).
+
 ## Check it worked
 
 <!-- example: continue -->
 ```console
 $ varve inventory list work
-ID                        STORAGE  PREFIX  STATUS     OWNERSHIP  IN-USE  FILES  ON DISK  ENDED
-inv_dc8q3fhr88g85r3s4feg  work             completed  managed    yes         …        …  0s ago
+ID                        STORAGE  PREFIX  STATUS     ORIGIN  IN-USE  FILES  ON DISK  ENDED
+inv_dc8q3fhr88g85r3s4feg  work             completed  server  yes         …        …  0s ago
 ```
 
 The row for the ID printed by `create` should have `completed` under
-`STATUS` and `yes` under `IN-USE`. If the completion line did not end
+`STATUS` and `yes` under `IN-USE`. `ORIGIN` says
+[who made the listing](../concepts/inventories.md#who-made-the-listing). If the completion line did not end
 in `in use`, see [Troubleshooting](troubleshooting.md#not-in-use-because).
 
 ## Next

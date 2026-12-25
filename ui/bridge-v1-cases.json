@@ -105,14 +105,14 @@
       "body": " { \"anonymous\" : false } "
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
       "body": "{\"location\":\"s3://example-inventories/archive/2026-11-20/\"}"
     },
     {
-      "request": "POST /api/v1/storage/BK_D6JC2U0FCTC5G3P2M7HG/inventories/import",
+      "request": "POST /api/v1/storage/BK_D6JC2U0FCTC5G3P2M7HG/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/listings/run\"}"
+      "body": "{\"location\":\"az://account/listings/run\"}"
     },
     {
       "request": "POST /api/v1/storage/work/paths",
@@ -798,53 +798,63 @@
       "body": "{}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
       "body": "{}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/run\",\"use\":false}"
+      "body": "{\"location\":\"s3://listings/run\",\"use\":false}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/run\",\"expected_manifest_digest\":\"sha256:00\"}"
+      "body": "{\"location\":\"s3://listings/run\",\"manifest_digest\":\"sha256:00\"}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
+      "content_type": "application/json",
+      "body": "{\"handle\":\"h\",\"manifest_digest\":\"sha256:00\"}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
       "body": "{\"location\":7}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"Location\":\"/data/run\"}"
+      "body": "{\"location\":\"s3://listings/other\",\"location\":\"s3://listings/run\"}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
+      "request": "POST /api/v1/storage/archive/inventories/commit",
+      "content_type": "application/json",
+      "body": "{\"Location\":\"s3://listings/run\"}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/x-www-form-urlencoded",
-      "body": "{\"location\":\"/data/run\"}"
+      "body": "{\"location\":\"s3://listings/run\"}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import",
-      "body": "{\"location\":\"/data/run\"}"
+      "request": "POST /api/v1/storage/archive/inventories/commit",
+      "body": "{\"location\":\"s3://listings/run\"}"
     },
     {
-      "request": "POST /api/v1/storage/archive/inventories/import?use=false",
+      "request": "POST /api/v1/storage/archive/inventories/commit?use=false",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/run\"}"
+      "body": "{\"location\":\"s3://listings/run\"}"
     },
     {
-      "request": "POST /api/v1/storage/%61rchive/inventories/import",
+      "request": "POST /api/v1/storage/%61rchive/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/run\"}"
+      "body": "{\"location\":\"s3://listings/run\"}"
     },
     {
-      "request": "POST /api/v1/storage/s3/inventories/import",
+      "request": "POST /api/v1/storage/s3/inventories/commit",
       "content_type": "application/json",
-      "body": "{\"location\":\"/data/run\"}"
+      "body": "{\"location\":\"s3://listings/run\"}"
     },
     {
       "request": "POST /api/v1/storage/inv_d6jd41gfctc5g3p2m7j0/inventories",

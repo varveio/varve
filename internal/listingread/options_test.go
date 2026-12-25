@@ -114,7 +114,10 @@ func TestLocalOnlyReadsNoRemoteInventory(t *testing.T) {
 			_, err := named.ResolveNamedListing(ctx, filesystemID, filesystem, handle)
 			return err
 		},
-		"import": func() error { _, err := reads.Importer().ReadListing(ctx, handle.Location, bucket); return err },
+		"import": func() error {
+			_, err := reads.Importer().ReadListing(ctx, handle.Location, bucket, anyManifest)
+			return err
+		},
 	} {
 		err := read()
 		var refusal *apierr.Error
@@ -143,6 +146,7 @@ func locatorOf(t *testing.T) string {
 func TestDatasetLimitsReachEveryRead(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
+	swathtest.ServeS3(t, directory)
 	handle := fixtureHandle(t, directory)
 	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
 	if err != nil {
@@ -162,7 +166,11 @@ func TestDatasetLimitsReachEveryRead(t *testing.T) {
 		for name, read := range map[string]func() error{
 			"publication time": func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err },
 			"space":            func() error { _, err := publication.ListingSpace(ctx, handle); return err },
-			"import":           func() error { _, err := reads.Importer().ReadListing(ctx, directory, bucket); return err },
+			"import": func() error {
+				_, err := reads.Importer().ReadListing(ctx, "s3://datasets/run/", bucket, anyManifest)
+				return err
+			},
+			"received listing": func() error { _, err := reads.ReadReceived(ctx, folderAt(directory), bucket, anyManifest); return err },
 			"settlement": func() error {
 				open := func() (*os.Root, error) { return os.OpenRoot(directory) }
 				_, err := reads.ReadFolderListing(ctx, bucket, open, nil, nil)
@@ -188,13 +196,14 @@ var errGone = errors.New("the client went away")
 // import and a settlement. An admission that waits until its caller has
 // left fails each read, asked once, with the context's cause; one that
 // fails while the caller waits fails it as an internal failure of the
-// server. One that admits is asked once for each read, which succeeds, and
+// host. One that admits is asked once for each read, which succeeds, and
 // released once it is over; a read that returns a source holds its one
 // admission until the source is closed, and closing it again releases
 // nothing more.
 func TestAdmitReachesEveryRead(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
+	swathtest.ServeS3(t, directory)
 	handle := fixtureHandle(t, directory)
 	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
 	if err != nil {
@@ -331,7 +340,11 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				return source(resolver.(storage.NamedListingResolver).ResolveNamedListing(ctx, workID, filesystem, listed))
 			}},
 			"import": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
-				_, err := reads.Importer().ReadListing(ctx, directory, bucket)
+				_, err := reads.Importer().ReadListing(ctx, "s3://datasets/run/", bucket, anyManifest)
+				return done(err)
+			}},
+			"received listing": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ReadReceived(ctx, folderAt(directory), bucket, anyManifest)
 				return done(err)
 			}},
 			"settlement": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
@@ -357,7 +370,9 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 				continue
 			case "fails":
 				if !errors.As(err, &reported) || reported.Code() != apierr.CodeInternal || errors.Is(err, refused) || strings.Contains(err.Error(), refused.Error()) {
-					t.Errorf("%s with an admission that fails = %v, want INTERNAL, not the hook's error", name, err)
+					t.Errorf("%s with an admission that fails = %v, want INTERNAL, not the host's error", name, err)
+				} else if reported.Message() != "the read of the listing could not be admitted" {
+					t.Errorf("%s with an admission that fails says %q, want the fixed message", name, reported.Message())
 				}
 				continue
 			}
@@ -387,4 +402,9 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			}
 		}
 	}
+}
+
+// folderAt opens the folder at path.
+func folderAt(path string) func() (*os.Root, error) {
+	return func() (*os.Root, error) { return os.OpenRoot(path) }
 }

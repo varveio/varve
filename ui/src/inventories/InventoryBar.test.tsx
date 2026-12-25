@@ -81,7 +81,8 @@ describe("the inventory details", () => {
     renderBar();
 
     const details = await screen.findByRole("region", { name: "Inventory in use" });
-    await waitFor(() => expect(details.textContent).toContain("Managed: Varve's own files"));
+    await waitFor(() => expect(details.textContent).toContain("In record: Varve's own files"));
+    expect(details.textContent).toContain("OriginServer: listed by the server");
     expect(screen.queryByRole("region", { name: "Inventory needing attention" })).toBeNull();
     expect(details.textContent).toContain(`Inventory${archiveInUse.id}`);
     expect(details.textContent).toContain(`Location${archiveInUse.location}`);
@@ -100,7 +101,7 @@ describe("the inventory details", () => {
     expect(details.textContent).toContain("inv_d6jd41gfctc5g3p2m7j8");
     expect(screen.getByRole("link", { name: "All inventories" }).getAttribute("href")).toBe("/inventories/archive?inventory=inv_d6jd41gfctc5g3p2m7j8");
     await waitFor(() => expect(details.querySelector("[data-code]")?.getAttribute("data-code")).toBe("INVENTORY_NOT_FOUND"));
-    expect(details.textContent).not.toContain("Ownership");
+    expect(details.textContent).not.toContain("Origin");
   });
 
   it("states when the inventory in use was published and since when it is in use, each by its own clock", async () => {
@@ -128,7 +129,7 @@ describe("the inventory details", () => {
     serve([archiveInUse], archiveInUse.id);
     renderBar();
     const without = await screen.findByRole("region", { name: "Inventory in use" });
-    await waitFor(() => expect(without.textContent).toContain("Managed: Varve's own files"));
+    await waitFor(() => expect(without.textContent).toContain("In record: Varve's own files"));
     expect(without.textContent).not.toContain("Published");
     expect(without.textContent).not.toContain("In use since");
   });

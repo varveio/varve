@@ -99,6 +99,7 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 		StoragePk:  fixture.storagePK(t),
 		ImportedAt: stamp,
 		Ownership:  ownership,
+		Origin:     string(storage.OriginServer),
 		Snapshot:   []byte{},
 		SettledAt:  stamp,
 	}
@@ -106,6 +107,7 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}
 	}
 	if location != "" {
+		params.Origin = string(storage.OriginImported)
 		params.Location = sql.NullString{String: location, Valid: true}
 		params.Coverage = sql.NullString{String: "full", Valid: true}
 		params.ObservedThrough = stamp

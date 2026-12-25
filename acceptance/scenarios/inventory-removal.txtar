@@ -1,7 +1,7 @@
 # With --force a storage is removed with its inventories: their rows go,
-# and so do the listing files Varve itself wrote. A listing made elsewhere
-# and attached is left where it is, to the last byte, and the answer says
-# where; so is a file that a person put in an inventory's folder.
+# and so do the listing files Varve itself wrote, its copy of a listing made
+# elsewhere among them. The listing it was copied from is left where it is, to
+# the last byte. So is a file that a person put in an inventory's folder.
 
 cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
 cp $SCENARIO_HELPERS/folders.sh folders.sh
@@ -43,8 +43,8 @@ cp stdout ext-before.txt
 exec sh tree.sh other-home/inventories
 cp stdout other-before.txt
 
-# Two inventories: one that Varve lists itself, and the listing in ext,
-# attached where it is and put in use.
+# Two inventories: one that Varve lists itself, and a copy of the listing in
+# ext, put in use.
 varve machine edit --slug devbox
 varve storage add lab --slug work
 varve register lab/data
@@ -52,11 +52,11 @@ varve inventory create work
 varve inventory import work ext
 varve inventory list work -o json
 cp stdout list.json
-exec jq -e '.total == 2 and (.items | map([.ownership, .in_use])) == [["external", true], ["managed", false]]' list.json
+exec jq -e '.total == 2 and (.items | map([.origin, .in_use])) == [["imported", true], ["server", false]]' list.json
 exec sh folders.sh list.json
 ! stdout gone
 
-# Attaching the listing changed nothing in it, entry for entry.
+# Importing the listing changed nothing in it, entry for entry.
 exec sh tree.sh ext
 cmp stdout ext-before.txt
 exec sh tree.sh other-home/inventories
@@ -69,8 +69,8 @@ exec sh note.sh list.json
 
 # Nothing counted is registered: lab/data, and lab, which storage add
 # made, are unregistered, and Varve's own folder, tagged by a person, is
-# untagged again. The answer counts no path and both inventories, and says
-# where the one is that Varve did not write.
+# untagged again. The answer counts no path and both inventories, and names no
+# listing left behind, as both are Varve's own files.
 varve unregister lab/data
 varve unregister lab
 varve tag .varve-home/inventories keep=yes
@@ -122,7 +122,7 @@ fi
 # instead: that the file is there with what it held, and that it is the
 # only file left in the folder.
 set -eu
-folder=$(jq -r '.items[] | select(.ownership == "managed") | .location' "$1")
+folder=$(jq -r '.items[] | select(.origin == "server") | .location' "$1")
 case $folder in
 /*|[A-Za-z]:\\*) ;;
 *)
@@ -145,9 +145,7 @@ count=$(find "$folder" ! -type d | wc -l)
 echo "$((count + 0)) file, the note, as it was"
 -- want/removed.json --
 {
-  "external_inventory_locations": [
-    "EXT"
-  ],
+  "in_place_inventory_locations": [],
   "inventory_count": 2,
   "marker_path": null,
   "path_count": 0,
@@ -160,7 +158,7 @@ echo "$((count + 0)) file, the note, as it was"
     "inventory_id": "INV",
     "inventory_retention": "two",
     "inventory_use": {
-      "location": "EXT",
+      "location": "MANAGED",
       "manifest_digest": "DIGEST",
       "published_at": "TIME",
       "put_in_use_at": "TIME",
@@ -175,6 +173,7 @@ echo "$((count + 0)) file, the note, as it was"
     "live_listing": true,
     "pricing": null,
     "protocol": null,
+    "reader": null,
     "settings": {
       "boot_volume_group": null,
       "machine_id": "MCH",

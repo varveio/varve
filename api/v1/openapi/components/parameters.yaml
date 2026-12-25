@@ -433,6 +433,29 @@ InventoryStatusParam:
     items:
       $ref: 'schemas/InventoryStatus.yaml'
   example: [completed]
+DropOffHandleParam:
+  name: handle
+  in: query
+  required: true
+  description: The handle `reserveDropOff` answered.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 512
+  example: d1.b3BhcXVl.c2lnbmF0dXJl
+DropOffFileNameParam:
+  name: name
+  in: query
+  required: true
+  description: >-
+    The file's path in the drop-off: `manifest.json`, or the path the
+    manifest gives a part. Components are joined by `/`, and none is
+    empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 1024
+  example: data/part-00000.parquet
 AnonymousParam:
   name: anonymous
   in: query

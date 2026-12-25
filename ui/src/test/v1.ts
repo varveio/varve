@@ -42,6 +42,7 @@ export const work = {
   settings: { machine_id: devbox.id, path: "/mnt/work", marker_required: false, boot_volume_group: null },
   protocol: null,
   cloud_account_id: null,
+  reader: null,
 } satisfies Storage;
 
 export const archive = {
@@ -60,6 +61,7 @@ export const archive = {
   protocol: "s3",
   cloud_account_id: "ca_d6jc2tgfctc5g3p2m7h0",
   settings: { bucket: "example-archive", region: "eu-west-1", endpoint_url: null, path_style: false, profile: null },
+  reader: "client",
 } satisfies Storage;
 
 export const labAWS = {
@@ -76,10 +78,10 @@ export const labAWS = {
   updated_at: "2026-11-19T11:40:55.018334671Z",
 } satisfies CloudAccount;
 
-export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false } } satisfies RecordInfo;
+export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false, default_bucket_reader: "server", drop_offs: [] } } satisfies RecordInfo;
 
 /** readOnlyRecord is the record as a read-only server answers it: no `live.` feature, no `inventory.create`. */
-export const readOnlyRecord = { ...record, home_path: null, server: { features: ["query.groups"], read_only: true } } satisfies RecordInfo;
+export const readOnlyRecord = { ...record, home_path: null, server: { features: ["query.groups"], read_only: true, default_bucket_reader: "server", drop_offs: [] } } satisfies RecordInfo;
 
 /**
  * answerRecord puts the record's read in `client` as answered for good: a server that writes, or
@@ -275,7 +277,7 @@ export function legacyWire(old: Fetch): Fetch {
       const [filesystems, buckets] = await Promise.all(["/api/filesystems", "/api/buckets"].map(async (path) => (await (await old(path)).json()).items ?? []));
       return Response.json(page([...filesystems, ...buckets].map(legacyStorage)));
     }
-    const started = /^\/api\/v1\/storage\/([^/?]+)\/inventories(\/import)?$/.exec(url);
+    const started = /^\/api\/v1\/storage\/([^/?]+)\/inventories(\/commit)?$/.exec(url);
     if (started && init?.method === "POST") {
       const [, storage, imported] = started;
       return answer(`/api/storage/id/${storage}/inventories${imported ?? ""}`, init, (created) => {

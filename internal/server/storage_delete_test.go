@@ -75,7 +75,7 @@ func TestDeleteStorageRefusesUntilForce(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("delete: %d %v", status, answer)
 	}
-	wantJSON(t, answer, `{"storage": `+jsonText(t, before)+`, "path_count": 1, "inventory_count": 0, "external_inventory_locations": [], "marker_path": null}`)
+	wantJSON(t, answer, `{"storage": `+jsonText(t, before)+`, "path_count": 1, "inventory_count": 0, "in_place_inventory_locations": [], "marker_path": null}`)
 
 	// It is gone, and nothing on the disk changed: not the files, and not
 	// the marker at its top.
@@ -109,7 +109,7 @@ func TestDeleteBucketRemovesItsOwnFolder(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("delete: %d %v", status, answer)
 	}
-	wantJSON(t, answer, `{"storage": `+jsonText(t, archive)+`, "path_count": 0, "inventory_count": 0, "external_inventory_locations": [], "marker_path": null}`)
+	wantJSON(t, answer, `{"storage": `+jsonText(t, archive)+`, "path_count": 0, "inventory_count": 0, "in_place_inventory_locations": [], "marker_path": null}`)
 
 	for path, registered := range map[string]bool{".varve/inventories": true, ownFolder: false} {
 		state, err := record.backend.Store.GetMetadataState(t.Context(), record.id.Owner(), path)

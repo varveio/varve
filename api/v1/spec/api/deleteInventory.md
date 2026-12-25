@@ -19,13 +19,16 @@ path. After the transaction commits, the inventory's folder is
 emptied of what Varve's lister wrote in it: the listing's
 manifest, the files the manifest names, and the lister's own
 working files, all of which the lister knows by name.
-For a managed inventory that a folder or prefix refresh has
+For an inventory that a folder or prefix refresh has
 versioned, this also removes the manifests and listing files
 retained for its earlier and current versions. The folder is
-removed when that leaves it empty. A file or folder
+removed when that leaves it empty. The folder of a copy of a
+listing a client committed is emptied the same way: its manifests and
+the parts they name. A file or folder
 that something else put there is not Varve's: it stays, and
 the inventory's folder with it. **What is never touched:** the
-files of an external inventory, wherever they are; anything in
+files of an inventory whose `files_kept` is `in_place`; the
+listing an inventory was copied from; anything in
 the storage; and every observation, which still names the
 inventory it was read from. The storage's own folder in
 Varve's record stays, registered, until the storage is

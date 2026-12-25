@@ -74,7 +74,7 @@ delete:
   description: |
     Varve removes the storage, its path registrations and its inventories
     from the record. It deletes its own listing files and leaves source
-    data, external listings and the Filesystem marker in place.
+    data, listings kept in place and the Filesystem marker where they are.
 
     Varve refuses while a listing is active: cancel it and wait for it
     to end first. If the storage has inventories or registered paths

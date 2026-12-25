@@ -17,29 +17,30 @@ const (
 	codeInventoryInUse  = apierr.CodeInventoryInUse
 )
 
-// ListingFiles names a managed inventory whose row a committed transaction
-// deleted, for the removal of what Varve's lister wrote for it: its folder
+// ListingFiles names a managed or received inventory whose row a committed
+// transaction deleted, for the removal of what Varve wrote for it. Its folder
 // is the one its storage's ID and its own ID name under the home's
-// inventories folder, and Attempts is how many attempts wrote a report and
-// a log beside it. Deleting an inventory, retention and removing a storage
+// inventories folder. Attempts is how many attempts of Varve's lister wrote a
+// report and a log beside it. Copied says that the folder is the copy of a
+// listing a client put, all of it Varve's whatever its names. Deleting an
+// inventory, retention and removing a storage
 // all hand their lists of it to one ListingFilesRemover after the commit.
 type ListingFiles struct {
 	StorageID   extid.StorageID
 	InventoryID extid.Payload
 	Attempts    int64
+	Copied      bool
 }
 
-// ListingFilesOf is what Varve's lister wrote for record, and false for an
+// ListingFilesOf is what Varve wrote for record, and false for an
 // external inventory, whose files Varve never touches.
 func ListingFilesOf(record InventoryRecord) (ListingFiles, bool) {
 	return listingFilesOf(record.StorageID, record.ID, record.Ownership, record.Attempt)
 }
 
-// listingFilesOf is what Varve's lister wrote for the inventory id of the
-// storage storageID, which attempt attempts made, and false for an
-// external one.
+// listingFilesOf is ListingFilesOf by the members of a record.
 func listingFilesOf(storageID extid.StorageID, id extid.Payload, ownership InventoryOwnership, attempt *int64) (ListingFiles, bool) {
-	if ownership != InventoryManaged {
+	if !ownership.InRecord() {
 		return ListingFiles{}, false
 	}
 
@@ -47,15 +48,20 @@ func listingFilesOf(storageID extid.StorageID, id extid.Payload, ownership Inven
 	if attempt != nil && *attempt > attempts {
 		attempts = *attempt
 	}
-	return ListingFiles{StorageID: storageID, InventoryID: id, Attempts: attempts}, true
+	return ListingFiles{StorageID: storageID, InventoryID: id, Attempts: attempts, Copied: ownership == InventoryReceived}, true
 }
 
-// ListingFilesRemover removes what Varve's lister wrote under the home,
-// and nothing else, after the transaction that deleted the rows has
+// copyOf is what Varve wrote for the received inventory id of storageID.
+func copyOf(storageID extid.StorageID, id extid.Payload) ListingFiles {
+	return ListingFiles{StorageID: storageID, InventoryID: id, Attempts: 1, Copied: true}
+}
+
+// ListingFilesRemover removes what Varve wrote under the home for an
+// inventory, and nothing else, after the transaction that deleted the rows has
 // committed. An entry already gone is no error, so the same call can be
 // repeated after a crash.
 type ListingFilesRemover interface {
-	// RemoveListings removes what the lister wrote for each listing.
+	// RemoveListings removes what Varve wrote for each listing.
 	RemoveListings(ctx context.Context, listings []ListingFiles) error
 
 	// RemoveStorageFolder removes the storage's own folder under the

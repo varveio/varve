@@ -23,9 +23,9 @@ func TestRefusedMemberNamedAsFlag(t *testing.T) {
 	}{
 		{
 			"a quoted member",
-			[]string{"inventory", "import", "media", "/data/listings/media", "--expected-digest", "bad"},
-			"POST /api/v1/storage/media/inventories/import",
-			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "expected_manifest_digest"}, "message": "\"expected_manifest_digest\" is not sha256: and 64 lowercase hexadecimal digits", "request_id": null}}`,
+			[]string{"inventory", "import", "media", "s3://example-inventories/media", "--expected-digest", "bad"},
+			"POST /api/v1/storage/media/inventories/commit",
+			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "manifest_digest"}, "message": "\"manifest_digest\" is not sha256: and 64 lowercase hexadecimal digits", "request_id": null}}`,
 			"error: --expected-digest is not sha256: and 64 lowercase hexadecimal digits\n",
 		},
 		{

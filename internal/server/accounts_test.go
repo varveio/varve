@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -258,6 +259,23 @@ func TestUpdateCloudAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// TestCloudAccountConflictOfTheStoreIsAnswered409 adds a cloud account
+// whose key another writer takes first: the store's refusal reaches the
+// client as the contract's conflict, not as the server's failure, and the
+// details the store does not give are null.
+func TestCloudAccountConflictOfTheStoreIsAnswered409(t *testing.T) {
+	handler, _ := failingRecord(t, func(string, string) error { return storage.ErrCloudAccountConflict })
+
+	response := serve(t, handler, t.Context(), http.MethodPost, "/api/v1/cloud-accounts", `{"name": "lab", "provider": "aws"}`)
+	var envelope apiv1.Error
+	if response.Code != http.StatusConflict || json.Unmarshal(response.Body.Bytes(), &envelope) != nil || envelope.Error.Code != apiv1.ErrorCodeCLOUDACCOUNTCONFLICT {
+		t.Fatalf("answer = %d %s, want 409 CLOUD_ACCOUNT_CONFLICT", response.Code, response.Body)
+	}
+	if want := map[string]any{"cloud_account_id": nil, "field": nil}; !reflect.DeepEqual(envelope.Error.Details, want) {
+		t.Errorf("details = %v, want both members, null", envelope.Error.Details)
+	}
 }
 
 // TestCloudAccountEditNamesTheFirstNullMember refuses a patch that

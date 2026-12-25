@@ -485,7 +485,7 @@ func TestAnInlineCursorOfALongPathIsStillTaken(t *testing.T) {
 // sealer seals anchors as the record's handler does, so that a test can
 // seal an anchor the server never issued.
 func (record queryRecord) sealer() anchorSealer {
-	ops, err := newOperations(record.backend)
+	ops, err := newOperations(record.backend, HandlerLimits{}.life())
 	if err != nil {
 		panic(err)
 	}

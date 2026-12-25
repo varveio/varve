@@ -25,6 +25,7 @@ import (
 
 // everyLack is every lack there is.
 var everyLack = []testrecord.Lack{
+	testrecord.NoOwnMachine,
 	testrecord.NoMachinePathReads,
 	testrecord.NoTagPagesWithoutOwn,
 	testrecord.NoQueryByPath,
@@ -34,7 +35,8 @@ var everyLack = []testrecord.Lack{
 // errLacking is what partialStore answers for what it lacks.
 var errLacking = apierr.New(apierr.CodeNotImplemented, "the store lacks this", nil)
 
-// partialStore is the SQLite store without what everyLack names.
+// partialStore is the SQLite store without what everyLack names. It refuses
+// each write that would create the record's own machine.
 type partialStore struct {
 	*sqlite.Store
 	// machineRead is the one read of a machine's paths the store lacks, ""
@@ -45,6 +47,18 @@ type partialStore struct {
 // lacksRead reports whether the store lacks the read of id's paths.
 func (s partialStore) lacksRead(id extid.StorageOrMachineID, read string) bool {
 	return id.Type == extid.Machine && (s.machineRead == "" || s.machineRead == read)
+}
+
+// AddFilesystem refuses a Filesystem of the record's own machine.
+func (s partialStore) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
+	if addition.Machine == nil {
+		return storage.FilesystemAdded{}, errLacking
+	}
+	return s.Store.AddFilesystem(ctx, addition)
+}
+
+func (partialStore) UpdateRecordMachine(context.Context, storage.OwnMachine, storage.MachineUpdate, time.Time) (storage.MachineRecord, error) {
+	return storage.MachineRecord{}, errLacking
 }
 
 func (s partialStore) GetRegisteredPath(ctx context.Context, id extid.StorageOrMachineID, path string) (storage.PathRecord, error) {
@@ -112,6 +126,16 @@ func (s partialStore) QueryPaths(ctx context.Context, query storage.PathQuery) (
 	return s.Store.QueryPaths(ctx, query)
 }
 
+// refusingStore is a partialStore that refuses to read the record's own
+// machine, where the contract has it answer that there is none.
+type refusingStore struct {
+	partialStore
+}
+
+func (refusingStore) GetRecordMachine(context.Context) (*storage.MachineRecord, error) {
+	return nil, errLacking
+}
+
 // brokenStore is a partialStore that writes less of a Filesystem than it is
 // given.
 type brokenStore struct {
@@ -141,6 +165,26 @@ func (s brokenStore) UpdateStorage(ctx context.Context, ref storage.StorageRef, 
 		}
 		return changed, err
 	}, options)
+}
+
+// clearingStore is a partialStore that clears the boot volume group of a
+// Filesystem a repeated add with none finds, where the contract has it keep
+// another machine's.
+type clearingStore struct {
+	partialStore
+}
+
+func (s clearingStore) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
+	added, err := s.partialStore.AddFilesystem(ctx, addition)
+	if err != nil || added.Created || addition.Record.BootVolumeGroup != nil || added.Resource.Filesystem.BootVolumeGroup == nil {
+		return added, err
+	}
+	id := added.Resource.ID()
+	added.Resource, err = s.UpdateStorage(ctx, storage.StorageRef{ID: &id}, addition.Now, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		current.Filesystem.BootVolumeGroup = nil
+		return current, nil
+	}, storage.UpdateStorageOptions{})
+	return added, err
 }
 
 // queryStore is a partialStore that answers queries by query.
@@ -234,6 +278,9 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	result := testrecord.Run(t, func(t *testing.T) testrecord.Store { return openPartial(t) }, everyLack...)
 
 	want := []string{
+		"Filesystems/Order/Locators",
+		"Filesystems/ReadsAgree/Locators",
+		"Machines/OwnMachineCreated",
 		"Metadata/Machine",
 		"Metadata/TagPages/ListTagKeyPage/LeaveOutOwn",
 		"Metadata/TagPages/ListTagValuePage/LeaveOutOwn",
@@ -245,7 +292,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 111
+	const core = 132
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress
@@ -325,6 +372,14 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 		failed []string
 		says   string
 	}{
+		{
+			name:   "OwnMachine",
+			open:   partial,
+			lacks:  without(testrecord.NoOwnMachine),
+			rules:  "Machines",
+			failed: []string{"Machines/OwnMachineCreated", "Machines/ReadsAgree", "Machines/Update"},
+			says:   "AddFilesystem(file:///mnt/a) = the store lacks this",
+		},
 		{
 			name:   "MachinePathReads",
 			open:   partial,
@@ -419,7 +474,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			lacks:  without(testrecord.NoQueryByPath),
 			rules:  "Queries",
 			failed: []string{"Queries/Path"},
-			says: "the store declares [NoMachinePathReads NoTagPagesWithoutOwn NoGroupsUnderCondition]; 8 rules ran and 0 were skipped; 3 rules or parts of rules skipped: " +
+			says: "the store declares [NoOwnMachine NoMachinePathReads NoTagPagesWithoutOwn NoGroupsUnderCondition]; 8 rules ran and 0 were skipped; 3 rules or parts of rules skipped: " +
 				"Queries/Groups/Filtered, Queries/Groups/UnfilteredCondition, Queries/Groups/UnfilteredTagsAndCondition\n",
 		},
 		{
@@ -486,8 +541,8 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			says:   "GetFilesystemByID group =\n        null\n",
 		},
 		{
-			// The suite's repeats give the recorded group or none, so without
-			// the marker each leaves the Filesystem it finds as it is.
+			// Without the marker, a repeat that gives the recorded group or none
+			// leaves the Filesystem it finds as it is.
 			name: "RepeatLeavesTheFilesystem",
 			open: openBroken(func(addition *storage.FilesystemAddition) {
 				judge := addition.Judge
@@ -500,6 +555,14 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			rules:  "Filesystems",
 			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup"},
 			says:   "want slug disk and marker expected true",
+		},
+		{
+			name:   "RepeatClearsTheGroup",
+			open:   func(t *testing.T) testrecord.Store { return clearingStore{openPartial(t)} },
+			lacks:  everyLack,
+			rules:  "Filesystems",
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere"},
+			says:   `"MarkerExpected":true,"BootVolumeGroup":null`,
 		},
 		{
 			name: "MoveNotWritten",
@@ -546,6 +609,14 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			change: testrecord.SilentCoreRule,
 			rules:  "Machines",
 			says:   "the run is below the suite's core: Machines/ReadsOfNone did not run",
+		},
+		{
+			name:   "OwnMachineRefused",
+			open:   func(t *testing.T) testrecord.Store { return refusingStore{openPartial(t)} },
+			lacks:  everyLack,
+			rules:  "Machines",
+			failed: []string{"Machines/ReadsOfNone", "Machines/ReadsAgree", "Machines/Update"},
+			says:   "GetRecordMachine of a record with a machine = (null, the store lacks this), want (nil, nil)",
 		},
 		{
 			name:  "UnknownLack",

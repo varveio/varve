@@ -21,6 +21,7 @@ var inventoryUseRules = []rule{
 	{"Selection", testInventorySelection, core},
 	{"RefusalRecorded", testInventoryUseRefusal, core},
 	{"AutomaticPrefix", testAutomaticPrefixUse, core},
+	{"PreparedAtAnOlderManifest", testUsePreparedAtAnOlderManifest, core},
 }
 
 // inventoryUseRecord is a Bucket, lake, with a/ and lab/ registered and
@@ -414,6 +415,87 @@ func testAutomaticPrefixUse(t *testing.T, s *suite) {
 				return
 			}
 			u.wantInUse(&u.prefix)
+		})
+	}
+}
+
+// testUsePreparedAtAnOlderManifest puts an inventory in use by a use prepared
+// before a new version of it was published: one kept in place, and a client's.
+//
+// While the inventory is in use, the answer is neither a change nor a refusal
+// (StoragePatch.inventory_id, Putting an inventory in use). Once another is, it
+// is storage.ErrSelectionChanged (storage.InventoryImportStore.PutInventoryInUse).
+// Nothing is written in either case. A use prepared at the new manifest is
+// taken.
+func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
+	for _, test := range []struct {
+		name     string
+		received bool
+	}{{"InPlace", false}, {"InRecord", true}} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			// Retention would delete unused, had the use of a client's applied it.
+			lake := r.clientBucket("lake", storage.RetentionLatest)
+			put := func(use storage.InventoryUse, minutes int) (storage.InventoryUseResult, error) {
+				t.Helper()
+				if !test.received {
+					return r.store.PutInventoryInUse(r.ctx(), use, at(minutes))
+				}
+				result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(minutes), "")
+				wantNone(t, "the files deleted", dropped, nil)
+				return result, err
+			}
+			var listed storage.InventoryRecord
+			if test.received {
+				listed, _ = r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+			} else {
+				listed, _ = r.external(lake, "gs://inventories/lake", 1, 1)
+			}
+			r.use(lake, listed, 2)
+			unused, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
+			stale := useOf(lake, listed, 3)
+			v := versionRecord{record: r, lake: lake, first: storage.InventoryVersion{InventoryID: listed.ID, ManifestSHA256: manifest(1)}}
+			if _, err := r.store.PublishInventoryVersion(r.ctx(), lake, v.belowUnregistered(v.first, manifest(3), 2, 4)); err != nil {
+				t.Fatalf("PublishInventoryVersion = %v", err)
+			}
+			current := r.readInventory(listed.ID)
+			if !current.InUse || current.Result.ManifestSHA256 != manifest(3) {
+				t.Fatalf("the inventory after its new version reads %s, want it in use at manifest 3", format(current))
+			}
+
+			// The suite's stores have no home, which a snapshot of an inventory
+			// in the record needs while it is in use.
+			var held snapshot
+			if !test.received {
+				held = r.everything()
+			}
+			result, err := put(stale, 5)
+			if err != nil {
+				t.Errorf("the older use of the inventory in use = %v, want no error", err)
+			}
+			wantSame(t, "the older use of the inventory in use", result, storage.InventoryUseResult{})
+			wantSame(t, "the inventory in use", r.readInventory(listed.ID), current)
+			if stored := (figuresRecord{record: r, lake: lake}).stored("", false); !same(stored.InventoryID, &listed.ID) || stored.ManifestSHA256 != manifest(3) {
+				t.Errorf("StoredFigures after the use of the one in use = %s, want its handle at manifest 3", format(stored))
+			}
+			r.wantInventories("after the use of the one in use", lake, listed.ID, unused.ID)
+			if !test.received {
+				wantHeld(t, "after the use of the one in use", r.everything(), held)
+			}
+
+			other, _ := r.external(lake, "gs://inventories/lake", 4, 5)
+			r.use(lake, other, 6)
+			held = r.everything()
+			result, err = put(stale, 7)
+			wantIs(t, "the older use once another is in use", err, storage.ErrSelectionChanged)
+			wantSame(t, "the older use once another is in use", result, storage.InventoryUseResult{})
+			if read := r.readInventory(other.ID); !read.InUse {
+				t.Errorf("the other inventory reads %s, want it still in use", format(read))
+			}
+			r.wantInventories("after the refusal", lake, listed.ID, unused.ID, other.ID)
+			wantHeld(t, "after the refusal", r.everything(), held)
+
+			r.use(lake, r.readInventory(listed.ID), 8)
 		})
 	}
 }

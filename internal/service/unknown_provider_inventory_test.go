@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -23,7 +24,7 @@ import (
 // Bucket with an inventory in use, as a newer binary of the same schema
 // version could, a provider this binary does not know, and finds each read
 // of that inventory answered as api/v1/spec/api/refreshPath-buckets.md#what-the-lister-does-not-read says (*What
-// the lister does not read*): importInventory is STORAGE_NOT_LISTABLE, a
+// the lister does not read*): commitInventory is STORAGE_NOT_LISTABLE, a
 // refresh from the inventory INVENTORY_NOT_USABLE, and getUsage and
 // listEntries INVALID_REQUEST. A query, with groups or without, reads the
 // record alone and still answers.
@@ -50,7 +51,7 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 		read func() error
 	}{
 		{"import", apierr.CodeStorageNotListable, func() error {
-			_, err := client.ImportInventoryWithResponse(ctx, "priced", apiv1.ImportInventoryRequest{Location: location, Use: new(false)})
+			_, err := (&swathtest.Record{Client: client}).ImportListing(ctx, "priced", swathtest.Import{Location: location, Use: new(false)})
 			return err
 		}},
 		{"refresh", apierr.CodeInventoryNotUsable, func() error {

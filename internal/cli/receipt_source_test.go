@@ -23,7 +23,7 @@ func TestReceiptNamesItsInventory(t *testing.T) {
 		listed    = "2026-11-25T12:23:40.998079000Z"
 		at        = "2026-11-24T03:10:00.000000000Z"
 	)
-	archive := `{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "inventory_id": "` + inventory + `"}`
+	archive := `{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "reader": "server", "inventory_id": "` + inventory + `"}`
 	registration := func(storage, path, observation string) string {
 		return `{"storage_id": "` + storage + `", "path": "` + path + `", "registered_at": "` + at + `", "observation": ` + observation + `}`
 	}

@@ -9,8 +9,12 @@ Get the address and location of your bucket or container from the
 provider. Choose a short name for it in your record. In the S3 example,
 `archive` is the slug for `s3://example-archive`.
 
-For a private bucket, give the Varve server process credentials that can list it.
-When you run a command without a server, the command uses its own environment.
+For a private bucket, give credentials that can list it to the machine
+that reads it. Through `varve serve`, the server reads a bucket, with
+the server's credentials, unless you add it with `--reader client`; the
+machine that runs each command then reads it with its own. When
+you run a command without a server, the command uses its own
+environment. See [Readers](../concepts/storage.md#readers).
 
 | Provider | Credentials for reads | Settings to get from the provider |
 | --- | --- | --- |
@@ -178,6 +182,9 @@ Check the location in your provider console.
 - **Azure** — Check the storage account location. Varve uses the location you supply.
 
 To save the location that S3 or GCS reports, add `--lookup-location` to the add command.
+A server that serves other machines does not look up the location of a
+bucket added with `--reader client`, or recorded with it before; give the
+location yourself.
 For example, run `varve storage add s3://example-archive --s3-region eu-west-1 --slug archive --lookup-location`.
 If the lookup is skipped, Varve keeps the location you supplied.
 

@@ -13,7 +13,7 @@ import "testing"
 // of any shape, and --all-containers is a query parameter whose refusal is
 // the server's.
 func TestStorageEdit(t *testing.T) {
-	const atEndpoint = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "archive", "region": "garage", "endpoint_url": "https://garage.example", "path_style": true, "profile": null}}`
+	const atEndpoint = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "reader": "client", "protocol": "s3", "settings": {"bucket": "archive", "region": "garage", "endpoint_url": "https://garage.example", "path_style": true, "profile": null}}`
 
 	for _, c := range []struct {
 		name   string

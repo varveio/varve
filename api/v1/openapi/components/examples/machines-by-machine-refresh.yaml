@@ -8,7 +8,10 @@ MachineRefreshDevbox:
       inventory:
         id: inv_d6jf9a8fctc5g3p2m7kg
         storage_id: fs_d6jc2s8fctc5g3p2m7g0
-        ownership: managed
+        origin: server
+        refreshable: false
+        files_kept: in_record
+        imported_from: null
         status: pending
         in_use: false
         location: /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf9a8fctc5g3p2m7kg

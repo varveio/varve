@@ -992,10 +992,10 @@ test("the proxy forwards the v1 inventory writes with the body it read", async (
   const rawHeaders = ["Content-Type", "application/json"];
   const screen = (url, body) => screenUnauthenticatedAPI(Object.assign(screenedRequest("POST", url, body), { rawHeaders }));
   const create = '{"anonymous":true}';
-  const imported = '{"location":"/data/listings/run"}';
+  const imported = '{"location":"s3://listings/run/"}';
 
   assert.deepEqual(await screen("/api/v1/storage/archive/inventories", create), { body: Buffer.from(create) });
-  assert.deepEqual(await screen("/api/v1/storage/archive/inventories/import", imported), { body: Buffer.from(imported) });
+  assert.deepEqual(await screen("/api/v1/storage/archive/inventories/commit", imported), { body: Buffer.from(imported) });
   assert.deepEqual(await screen("/api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/cancel"), { body: Buffer.alloc(0) });
   assert.ok((await screen("/api/v1/inventories/inv_d6jd41gfctc5g3p2m7j0/resume", "{}")).refusal);
 });

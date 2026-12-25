@@ -33,7 +33,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	}
 	location := swathtest.GCSListing(t)
 	if status, body := record.Importing(t, bucket, map[string]any{"location": location}); status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, body)
+		t.Fatalf("commitInventory = %d %v", status, body)
 	}
 
 	// deep/, above deep/one/, stays unregistered: the paths are those registered.

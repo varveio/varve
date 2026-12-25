@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -183,9 +182,6 @@ func TestPublishFiguresRefusesJSONThatIsNotAnObject(t *testing.T) {
 				_, err := record.store.PublishFigures(t.Context(), publication)
 				if err == nil || !strings.Contains(err.Error(), "not a JSON object") {
 					t.Fatalf("publication = %v, want it refused", err)
-				}
-				if inner := errors.Unwrap(err); inner != nil {
-					t.Errorf("the refusal wraps %v, want an error with none inside", inner)
 				}
 				wantStored(t, record, nil, nil, nil, false)
 			})

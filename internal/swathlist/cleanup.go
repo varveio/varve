@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -76,6 +77,9 @@ var folderDevice = fileDevice
 
 // pruneRunVersions prunes versions through the held run on supported platforms.
 var pruneRunVersions func(context.Context, *os.Root, *os.Root, InventoryFiles) (*Lock, error)
+
+// lockInventoryOwner takes an inventory's owner lock on supported platforms.
+var lockInventoryOwner func(storageFolder *os.Root, files InventoryFiles) (*Lock, error)
 
 // beforeLayoutCleanup runs after version pruning. A test holds it to replace
 // the run directory at the handoff.
@@ -144,6 +148,59 @@ func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts in
 		errs = append(errs, versions.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// RemoveCopiedInventory removes the copy of a client's listing, the inventory
+// files names, whose row a committed transaction deleted. Its folder goes with
+// all that is in it, and so does its owner lock, which it holds meanwhile. A
+// link is removed as a link. A folder on another device than the one that holds
+// it is left.
+func RemoveCopiedInventory(files InventoryFiles) error {
+	folder, err := openPathNoFollow(files.dir, 2)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+
+	var owner *Lock
+	if lockInventoryOwner != nil {
+		if owner, err = lockInventoryOwner(folder, files); err != nil {
+			return err
+		}
+	}
+	err = errors.Join(removeTree(folder, files.id), removeFile(folder, files.ownerName()))
+	if owner != nil {
+		err = errors.Join(err, owner.Close())
+	}
+	return err
+}
+
+// removeTree removes name from parent and, when it is a folder (openOwnFolder),
+// all that is in it. A folder on another device stays, and so do those that
+// hold it.
+func removeTree(parent *os.Root, name string) error {
+	folder, err := openOwnFolder(parent, name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errOtherDevice):
+		return nil
+	case errors.Is(err, errNotOwnFolder):
+		return removeFile(parent, name)
+	case err != nil:
+		return err
+	}
+	entries, err := fs.ReadDir(folder.FS(), ".")
+	errs := []error{err}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			errs = append(errs, removeTree(folder, entry.Name()))
+		} else {
+			errs = append(errs, removeFile(folder, entry.Name()))
+		}
+	}
+	return errors.Join(append(errs, folder.Close(), removeIfEmpty(parent, name))...)
 }
 
 // RemoveStorageFolder removes the folder storageID names in Varve's
@@ -358,7 +415,7 @@ func openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
 		return nil, err
 	}
 
-	own, err := onOwnDevice(parent, folder)
+	own, err := onOwnDevice(parent.FS(), folder.FS())
 	if err == nil && !own {
 		err = errOtherDevice
 	}
@@ -369,16 +426,15 @@ func openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
 }
 
 // onOwnDevice reports whether folder is on the device of parent, the
-// folder that holds it: one that is not is a mount point inside a managed
+// folder that holds it. One that is not is a mount point inside a managed
 // folder, where the lister wrote nothing. Where a device is not known, on
-// Windows, every folder is on its parent's device, and confined by its
-// os.Root alone.
-func onOwnDevice(parent, folder *os.Root) (bool, error) {
-	outer, err := parent.Stat(".")
+// Windows, every folder counts as on its parent's.
+func onOwnDevice(parent, folder fs.FS) (bool, error) {
+	outer, err := fs.Stat(parent, ".")
 	if err != nil {
 		return false, err
 	}
-	inner, err := folder.Stat(".")
+	inner, err := fs.Stat(folder, ".")
 	if err != nil {
 		return false, err
 	}
@@ -437,25 +493,35 @@ func sameFolder(folder *os.Root, info fs.FileInfo) (*os.Root, error) {
 }
 
 // ListingFiles is the storage.ListingFilesRemover of the listings Varve
-// writes in InventoriesDirectory: it removes them by the lister's own
-// names and without following a link.
+// writes in InventoriesDirectory. It removes one its lister made by the
+// lister's own names, and one it copied whole, following no link.
 type ListingFiles struct {
 	InventoriesDirectory string
 }
 
-// RemoveListings removes what the lister wrote for each listing, and
+// RemoveListings removes what Varve wrote for each listing, and
 // reports every failure.
 func (files ListingFiles) RemoveListings(ctx context.Context, listings []storage.ListingFiles) error {
 	var errs []error
 	for _, listing := range listings {
 		inventoryFiles := NewInventoryFiles(files.InventoriesDirectory, listing.StorageID.String(), extid.NewInventoryID(listing.InventoryID).String())
-		errs = append(errs, RemoveInventoryFiles(ctx, inventoryFiles, listing.Attempts))
+		if listing.Copied {
+			errs = append(errs, RemoveCopiedInventory(inventoryFiles))
+		} else {
+			errs = append(errs, RemoveInventoryFiles(ctx, inventoryFiles, listing.Attempts))
+		}
 	}
 	return errors.Join(errs...)
 }
 
-// RemoveStorageFolder removes the storage's folder of inventories when it
-// holds nothing.
-func (files ListingFiles) RemoveStorageFolder(_ context.Context, storageID extid.StorageID) error {
-	return RemoveStorageFolder(files.InventoriesDirectory, storageID.String())
+// RemoveStorageFolder removes the storage's folder of inventories when it holds
+// nothing. It first sweeps what sends that crashed left there
+// (SweepAbandonedStaging, SweepUnrecordedInventories). What a send still under
+// way staged or kept stays, and keeps this folder too.
+func (files ListingFiles) RemoveStorageFolder(ctx context.Context, storageID extid.StorageID) error {
+	now := time.Now()
+	home, inventories := filepath.Dir(files.InventoriesDirectory), filepath.Base(files.InventoriesDirectory)
+	swept := SweepAbandonedStaging(home, inventories, storageID.String(), now)
+	kept := SweepUnrecordedInventories(ctx, home, inventories, storageID.String(), now, func(string) (bool, error) { return false, nil })
+	return errors.Join(swept, kept, RemoveStorageFolder(files.InventoriesDirectory, storageID.String()))
 }

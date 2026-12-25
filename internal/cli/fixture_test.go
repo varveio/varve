@@ -48,10 +48,10 @@ import (
 const (
 	standInMachine     = `{"id": "mch_d6jc2rofctc5g3p2m7f0", "slug": "devbox"}`
 	standInWork        = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"path": "/mnt/work"}}`
-	standInArchive     = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket"}`
+	standInArchive     = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	standInInventoryID = "inv_d6jf8q0fctc5g3p2m7k0"
-	standInRunning     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "running", "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
-	standInNotUsed     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": false, "result": {"coverage": "truncated", "file_count": 310, "size_bytes": 4096}, "error": null, "use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}}`
+	standInRunning     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "running", "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
+	standInNotUsed     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": false, "result": {"coverage": "truncated", "file_count": 310, "size_bytes": 4096}, "error": null, "use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}}`
 )
 
 // standInRoutes is a stand-in server that answers each "METHOD /path" of
@@ -638,7 +638,7 @@ func posixHost() host {
 
 // lsRedactBucket is the Bucket a stand-in for ls answers in the tests of
 // a typed URI that carries a secret.
-const lsRedactBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "sample", "kind": "bucket", "protocol": "s3", "uri": "s3://fixture-bucket", "inventory_id": "` + standInInventoryID + `", "settings": {"bucket": "fixture-bucket", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
+const lsRedactBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "sample", "kind": "bucket", "reader": "server", "protocol": "s3", "uri": "s3://fixture-bucket", "inventory_id": "` + standInInventoryID + `", "settings": {"bucket": "fixture-bucket", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
 
 // lsRedactRoutes is a stand-in for ls on lsRedactBucket whose listing of
 // entries and of registered paths each answer the given answers.
@@ -666,9 +666,9 @@ const (
 const (
 	inventoryRoute    = "GET /api/v1/inventories/" + standInInventoryID
 	workByID          = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
-	standInInUse      = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": true, "location": "/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0", "attempt": 1, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:10:04.000000000Z", "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872, "allocated_bytes": null, "unsized_files": 0, "listing_started_at": "2026-11-24T02:58:07.000000000Z", "listing_finished_at": "2026-11-24T03:10:00.000000000Z", "manifest_digest": "sha256:9b"}, "error": null, "use_error": null}`
-	standInFailedWork = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "failed", "in_use": false, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:00:00.000000000Z", "result": null, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}, "request_id": null}, "use_error": null}`
-	standInExternal   = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "external", "status": "completed", "in_use": false, "location": "s3://example-inventories/work/", "result": {"coverage": "full", "file_count": 3, "size_bytes": 12}, "error": null, "use_error": null}`
+	standInInUse      = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": true, "location": "/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0", "attempt": 1, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:10:04.000000000Z", "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872, "allocated_bytes": null, "unsized_files": 0, "listing_started_at": "2026-11-24T02:58:07.000000000Z", "listing_finished_at": "2026-11-24T03:10:00.000000000Z", "manifest_digest": "sha256:9b"}, "error": null, "use_error": null}`
+	standInFailedWork = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "failed", "in_use": false, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:00:00.000000000Z", "result": null, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}, "request_id": null}, "use_error": null}`
+	standInExternal   = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "imported", "files_kept": "in_place", "refreshable": false, "status": "completed", "in_use": false, "location": "s3://example-inventories/work/", "result": {"coverage": "full", "file_count": 3, "size_bytes": 12}, "error": null, "use_error": null}`
 )
 
 // streamDeadline bounds every wait of these tests, so a build that holds

@@ -30,7 +30,7 @@ exec jq -e '[.total, (.items | map([.status, .resumable, .attempt, .in_use, .res
 exec jq -r '.items[0].id' first-list.json
 capture FIRST stdout '\A(inv_[0-9a-v]{19}[0g])\n\z'
 varve inventory list shared
-stdout '^'${FIRST@R}' +shared +interrupted +managed '
+stdout '^'${FIRST@R}' +shared +interrupted +server '
 
 rm hold
 varve inventory resume $FIRST

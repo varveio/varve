@@ -36,6 +36,7 @@ func storedInventory(status storage.InventoryStatus) storage.InventoryRecord {
 		ID:                extid.Payload{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
 		StorageID:         extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{12}}},
 		Ownership:         storage.InventoryManaged,
+		Origin:            storage.OriginServer,
 		Status:            status,
 		CreatedAt:         at,
 		Attempt:           &attempt,
@@ -140,9 +141,50 @@ func TestInventoryBucketAccessDenied(t *testing.T) {
 	}
 }
 
+func TestInventoryOriginFilesKeptAndRefreshable(t *testing.T) {
+	prefix, location := "archive/", "s3://example-inventories/archive/2026-11-20/"
+	folder := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{12}}}
+	for _, tc := range []struct {
+		name      string
+		status    storage.InventoryStatus
+		ownership storage.InventoryOwnership
+		prefix    *string
+
+		origin      storage.InventoryOrigin
+		kept        apiv1.InventoryFilesKept
+		refreshable bool
+	}{
+		{"listed by the server", storage.InventoryCompleted, storage.InventoryManaged, nil, "server", "in_record", true},
+		{"still running", storage.InventoryRunning, storage.InventoryManaged, nil, "server", "in_record", false},
+		{"failed", storage.InventoryFailed, storage.InventoryManaged, nil, "server", "in_record", false},
+		{"of one folder, in the record", storage.InventoryCompleted, storage.InventoryManaged, &prefix, "server", "in_record", false},
+		{"listed by a client", storage.InventoryCompleted, storage.InventoryReceived, nil, "client", "in_record", true},
+		{"imported by a copy", storage.InventoryCompleted, storage.InventoryReceived, nil, "imported", "in_record", true},
+		{"imported by a copy, of one folder", storage.InventoryCompleted, storage.InventoryReceived, &prefix, "imported", "in_record", false},
+		{"imported", storage.InventoryCompleted, storage.InventoryExternal, nil, "imported", "in_place", false},
+		{"imported, of one folder", storage.InventoryCompleted, storage.InventoryExternal, &prefix, "imported", "in_place", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := storedInventory(tc.status)
+			record.StorageID = folder
+			record.Ownership, record.Origin = tc.ownership, tc.origin
+			record.ScopePrefix = tc.prefix
+			record.Location = &location
+			shown, err := inventoryWire(record, "/home", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown.Origin != apiv1.InventoryOrigin(tc.origin) || shown.FilesKept != tc.kept || shown.Refreshable != tc.refreshable || shown.ImportedFrom != nil {
+				t.Errorf("origin %q, files_kept %q, refreshable %t, imported_from %v, want %q, %q, %t, null",
+					shown.Origin, shown.FilesKept, shown.Refreshable, shown.ImportedFrom, tc.origin, tc.kept, tc.refreshable)
+			}
+		})
+	}
+}
+
 func TestInventoryOfAnExternalListingHasNoAttempt(t *testing.T) {
 	record := storedInventory(storage.InventoryCompleted)
-	record.Ownership = storage.InventoryExternal
+	record.Ownership, record.Origin = storage.InventoryExternal, storage.OriginImported
 	location := "s3://example-inventories/archive/2026-11-20/"
 	record.Location = &location
 
@@ -222,7 +264,7 @@ func TestInventoryThatLacksWhatItsStatusRequiresIsNotShown(t *testing.T) {
 	unknownCode.ListingError = &storage.InventoryError{Code: "the provider said: denied"}
 	unknownStatus := storedInventory("importing")
 	external := storedInventory(storage.InventoryCompleted)
-	external.Ownership = storage.InventoryExternal
+	external.Ownership, external.Origin = storage.InventoryExternal, storage.OriginImported
 
 	for name, record := range map[string]storage.InventoryRecord{
 		"ended without a finish": noFinish, "completed without a result": noResult,
@@ -253,7 +295,7 @@ func TestInventoryThatBreaksTheContractsRulesIsNotShown(t *testing.T) {
 	location := "/listings/2026-11-20"
 	external := func(status storage.InventoryStatus) storage.InventoryRecord {
 		record := storedInventory(status)
-		record.Ownership = storage.InventoryExternal
+		record.Ownership, record.Origin = storage.InventoryExternal, storage.OriginImported
 		record.Location = &location
 		return record
 	}
@@ -602,7 +644,7 @@ func (record recordedUseError) GetInventoryRecord(ctx context.Context, id extid.
 func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 	for _, reason := range []string{
 		"other_storage", "not_completed", "unreadable", "index_too_large",
-		"not_one_filesystem", "settled_by_list", "volume_changed",
+		"not_one_filesystem", "settled_by_list", "use_not_finished", "volume_changed",
 	} {
 		t.Run(reason, func(t *testing.T) {
 			record := newTestRecord(t)

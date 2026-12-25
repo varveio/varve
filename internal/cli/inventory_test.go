@@ -20,7 +20,7 @@ const (
 	emptyInventoryPage   = `{"items":[],"next_cursor":null,"total":0}`
 	useInventoryRoute    = "PATCH /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
 	inventoryReceipt     = `"inventory_use":{"location":"s3://example/listing?sig=PRIVATE","manifest_digest":"sha256:9b","published_at":"2026-11-19T14:00:00Z","put_in_use_at":"2026-11-20T14:00:00Z"}`
-	importInventoryRoute = "POST /api/v1/storage/work/inventories/import"
+	commitInventoryRoute = "POST /api/v1/storage/work/inventories/commit"
 	archiveByID          = "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg"
 )
 
@@ -35,9 +35,9 @@ func TestInventoryList(t *testing.T) {
 	page := func(next string, items ...string) standInAnswer {
 		return ok(`{"items": [` + strings.Join(items, ", ") + `], "next_cursor": ` + next + `, "total": 2}`)
 	}
-	onePrefix := strings.Replace(standInInUse, `"ownership"`, `"scope_prefix": "LAB/data", "ownership"`, 1)
-	const tsvRunning = "inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\trunning\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t\\N\t\\N\t\\N\n"
-	const tsvInUse = "inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tmanaged\ttrue\t48210\t1318554959872\t2026-11-24T03:10:04.000000000Z\tfull\t2026-11-24T02:58:07.000000000Z\t/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\t0\t0\n"
+	onePrefix := strings.Replace(standInInUse, `"refreshable": true`, `"scope_prefix": "LAB/data", "refreshable": false`, 1)
+	const tsvRunning = "inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\trunning\tserver\tfalse\t\\N\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t\\N\t\\N\t\\N\n"
+	const tsvInUse = "inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tserver\ttrue\t48210\t1318554959872\t2026-11-24T03:10:04.000000000Z\tfull\t2026-11-24T02:58:07.000000000Z\t/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\t0\t0\n"
 	const noInventories = "note: no inventories\n  to request one: varve inventory create work\n  to import one: varve inventory import work LOCATION\n"
 
 	for _, test := range []struct {
@@ -51,9 +51,9 @@ func TestInventoryList(t *testing.T) {
 			name:  "every row shown",
 			pages: []standInAnswer{page("null", standInRunning, standInInUse)},
 			want: commandRun{stdout: "" +
-				"ID                        STORAGE  PREFIX  STATUS     OWNERSHIP  IN-USE   FILES  ON DISK  ENDED\n" +
-				"inv_d6jf8q0fctc5g3p2m7k0  work             running    managed                 —        —  \n" +
-				"inv_d6jf8q0fctc5g3p2m7k0  work             completed  managed    yes     48,210        —  Nd ago\n"},
+				"ID                        STORAGE  PREFIX  STATUS     ORIGIN  IN-USE   FILES  ON DISK  ENDED\n" +
+				"inv_d6jf8q0fctc5g3p2m7k0  work             running    server               —        —  \n" +
+				"inv_d6jf8q0fctc5g3p2m7k0  work             completed  server  yes     48,210        —  Nd ago\n"},
 			queries: []string{""},
 		},
 		{
@@ -62,8 +62,8 @@ func TestInventoryList(t *testing.T) {
 			args:  []string{"--limit", "1"},
 			want: commandRun{
 				stdout: "" +
-					"ID                        STORAGE  PREFIX  STATUS   OWNERSHIP  IN-USE  FILES  ON DISK  ENDED\n" +
-					"inv_d6jf8q0fctc5g3p2m7k0  work             running  managed                —        —  \n",
+					"ID                        STORAGE  PREFIX  STATUS   ORIGIN  IN-USE  FILES  ON DISK  ENDED\n" +
+					"inv_d6jf8q0fctc5g3p2m7k0  work             running  server              —        —  \n",
 				stderr: "note: 1 of 2 shown; --all for every row\n",
 			},
 			queries: []string{"limit=1"},
@@ -74,9 +74,9 @@ func TestInventoryList(t *testing.T) {
 			args:    []string{"work", "--all", "--status", "failed", "--status", "completed"},
 			queries: []string{"storage=work&status=failed&status=completed", "storage=work&status=failed&status=completed&cursor=next"},
 			want: commandRun{stdout: "" +
-				"ID                        STORAGE  PREFIX  STATUS     OWNERSHIP  IN-USE   FILES  ON DISK  ENDED\n" +
-				"inv_d6jf8q0fctc5g3p2m7k0  work             failed     managed                 —        —  Nd ago\n" +
-				"inv_d6jf8q0fctc5g3p2m7k0  work             completed  managed    yes     48,210        —  Nd ago\n"},
+				"ID                        STORAGE  PREFIX  STATUS     ORIGIN  IN-USE   FILES  ON DISK  ENDED\n" +
+				"inv_d6jf8q0fctc5g3p2m7k0  work             failed     server               —        —  Nd ago\n" +
+				"inv_d6jf8q0fctc5g3p2m7k0  work             completed  server  yes     48,210        —  Nd ago\n"},
 		},
 		{
 			name:    "tsv of a storage and a status",
@@ -97,7 +97,7 @@ func TestInventoryList(t *testing.T) {
 			pages: []standInAnswer{page("null", onePrefix)},
 			args:  []string{"-o", "tsv"},
 			want: commandRun{stdout: inventoryListTSVHeader +
-				"inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\tLAB/data\tcompleted\tmanaged\ttrue\t48210\t1318554959872\t2026-11-24T03:10:04.000000000Z\tfull\t2026-11-24T02:58:07.000000000Z\t/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\t0\t0\n"},
+				"inv_d6jf8q0fctc5g3p2m7k0\tfs_d6jc2s8fctc5g3p2m7g0\tLAB/data\tcompleted\tserver\ttrue\t48210\t1318554959872\t2026-11-24T03:10:04.000000000Z\tfull\t2026-11-24T02:58:07.000000000Z\t/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\t0\t0\n"},
 			queries: []string{""},
 		},
 		{
@@ -144,30 +144,34 @@ func TestInventoryShow(t *testing.T) {
 	// inUseLines are the lines of standInInUse, with access after Location
 	// and facts after Listed.
 	inUseLines := func(access, facts string) string {
-		return "ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-			"Storage:    work\n" +
-			"Ownership:  managed\n" +
-			"Status:     completed\n" +
-			"In use:     yes\n" +
-			"Location:   /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
+		return "ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+			"Storage:      work\n" +
+			"Origin:       server\n" +
+			"Files kept:   in record\n" +
+			"Refreshable:  yes\n" +
+			"Status:       completed\n" +
+			"In use:       yes\n" +
+			"Location:     /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
 			access +
-			"Attempt:    1\n" +
-			"Created:    2026-11-24 02:58 UTC\n" +
-			"Ended:      2026-11-24 03:10 UTC\n" +
-			"Coverage:   full\n" +
-			"Files:      48,210\n" +
-			"On disk:    —\n" +
-			"Size:       1.2 TiB\n" +
-			"Listed:     2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n" +
+			"Attempt:      1\n" +
+			"Created:      2026-11-24 02:58 UTC\n" +
+			"Ended:        2026-11-24 03:10 UTC\n" +
+			"Coverage:     full\n" +
+			"Files:        48,210\n" +
+			"On disk:      —\n" +
+			"Size:         1.2 TiB\n" +
+			"Listed:       2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n" +
 			facts
 	}
 	contractFields := withFacts(`,"anonymous":true,"stored_bytes":3145728,"scope_prefix":"atlas/runs","resumable":true,"resume_reason":"checkpoint_available","cancel_requested_at":"2026-11-24T03:10:00Z"`, `"artifact_state":"available",`)
-	refusedUse := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "ownership": "managed", "status": "completed", "in_use": false, "attempt": 1, "created_at": "2026-12-22T00:03:07.057417239Z", "finished_at": "2026-12-22T00:03:07.057417239Z", "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0", "result": {"allocated_bytes": null, "artifact_state": "available", "coverage": "full", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:07.057417239Z", "listing_started_at": "2026-12-22T00:03:07.057417239Z", "size_bytes": 1, "unmeasured_entries": 0, "unsized_files": 0}, "error": null, ` +
+	refusedUse := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": false, "attempt": 1, "created_at": "2026-12-22T00:03:07.057417239Z", "finished_at": "2026-12-22T00:03:07.057417239Z", "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0", "result": {"allocated_bytes": null, "artifact_state": "available", "coverage": "full", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:07.057417239Z", "listing_started_at": "2026-12-22T00:03:07.057417239Z", "size_bytes": 1, "unmeasured_entries": 0, "unsized_files": 0}, "error": null, ` +
 		`"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg"}, "message": "the inventory could not be put in use", "request_id": null}}`
 	const refusedUseLines = "" +
 		"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +
 		"Storage:             archive\n" +
-		"Ownership:           managed\n" +
+		"Origin:              server\n" +
+		"Files kept:          in record\n" +
+		"Refreshable:         yes\n" +
 		"Status:              completed\n" +
 		"In use:              no\n" +
 		"Location:            /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0\n" +
@@ -183,10 +187,10 @@ func TestInventoryShow(t *testing.T) {
 	// A listing of a Filesystem with a folder it could not read, as the
 	// server answers it: one entry left out, which the count of files
 	// does not miss, and the space on disk of what it read.
-	unreadEntry := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": true, "attempt": 1, "created_at": "2026-12-22T00:03:04.080528000Z", "finished_at": "2026-12-22T00:03:04.296005000Z", "location": "/runs/a", "stored_bytes": 5362, "result": {"allocated_bytes": 12288, "artifact_state": "available", "coverage": "truncated", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:04.188354000Z", "listing_started_at": "2026-12-22T00:03:04.152195000Z", "size_bytes": 5, "unmeasured_entries": 0, "unread_entries_only": 1, "unsized_files": 0}, "error": null, "use_error": null}`
+	unreadEntry := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": true, "attempt": 1, "created_at": "2026-12-22T00:03:04.080528000Z", "finished_at": "2026-12-22T00:03:04.296005000Z", "location": "/runs/a", "stored_bytes": 5362, "result": {"allocated_bytes": 12288, "artifact_state": "available", "coverage": "truncated", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:04.188354000Z", "listing_started_at": "2026-12-22T00:03:04.152195000Z", "size_bytes": 5, "unmeasured_entries": 0, "unread_entries_only": 1, "unsized_files": 0}, "error": null, "use_error": null}`
 	// An import of a filtered listing, which records no space on disk for
 	// the root it lists.
-	unmeasuredEntry := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "external", "status": "completed", "in_use": false, "created_at": "2026-12-22T00:03:05.496118000Z", "finished_at": "2026-12-22T00:03:05.496118000Z", "location": "/runs/a", "result": {"allocated_bytes": 8192, "artifact_state": "available", "coverage": "truncated", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:05.436475000Z", "listing_started_at": "2026-12-22T00:03:05.421443000Z", "size_bytes": 5, "unmeasured_entries": 1, "unsized_files": 0}, "error": null, "use_error": null}`
+	unmeasuredEntry := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "imported", "files_kept": "in_place", "refreshable": false, "status": "completed", "in_use": false, "created_at": "2026-12-22T00:03:05.496118000Z", "finished_at": "2026-12-22T00:03:05.496118000Z", "location": "/runs/a", "result": {"allocated_bytes": 8192, "artifact_state": "available", "coverage": "truncated", "file_count": 1, "listing_finished_at": "2026-12-22T00:03:05.436475000Z", "listing_started_at": "2026-12-22T00:03:05.421443000Z", "size_bytes": 5, "unmeasured_entries": 1, "unsized_files": 0}, "error": null, "use_error": null}`
 
 	for _, test := range []struct {
 		name    string
@@ -199,16 +203,41 @@ func TestInventoryShow(t *testing.T) {
 	}{
 		{name: "its lines", answers: []standInAnswer{ok(standInInUse)}, want: commandRun{stdout: inUseLines("", "")}},
 		{
+			name: "where an imported listing was",
+			answers: []standInAnswer{ok(strings.Replace(standInInUse, `"origin": "server"`,
+				`"origin": "imported", "imported_from": "/listings/work"`, 1))},
+			want: commandRun{stdout: "" +
+				"ID:             inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Storage:        work\n" +
+				"Origin:         imported\n" +
+				"Files kept:     in record\n" +
+				"Imported from:  /listings/work\n" +
+				"Refreshable:    yes\n" +
+				"Status:         completed\n" +
+				"In use:         yes\n" +
+				"Location:       /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Attempt:        1\n" +
+				"Created:        2026-11-24 02:58 UTC\n" +
+				"Ended:          2026-11-24 03:10 UTC\n" +
+				"Coverage:       full\n" +
+				"Files:          48,210\n" +
+				"On disk:        —\n" +
+				"Size:           1.2 TiB\n" +
+				"Listed:         2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n"},
+		},
+		{
 			name:    "the progress of a running listing",
 			answers: []standInAnswer{ok(strings.Replace(standInRunning, `"progress": null`, `"progress": {"entry_count": 1503, "size_bytes": 2048}`, 1))},
 			want: commandRun{stdout: "" +
-				"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-				"Storage:    work\n" +
-				"Ownership:  managed\n" +
-				"Status:     running\n" +
-				"In use:     no\n" +
-				"Created:    0001-01-01 00:00 UTC\n" +
-				"Progress:   1,503 entries, — on disk\n"},
+				"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Storage:      work\n" +
+				"Origin:       server\n" +
+				"Files kept:   in record\n" +
+				"Refreshable:  no\n" +
+				"Status:       running\n" +
+				"In use:       no\n" +
+				"Created:      0001-01-01 00:00 UTC\n" +
+				"Progress:     1,503 entries, — on disk\n"},
 		},
 		{
 			name:    "--wait on a listing that failed",
@@ -216,14 +245,16 @@ func TestInventoryShow(t *testing.T) {
 			args:    []string{"--wait"},
 			want: commandRun{
 				stdout: "" +
-					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-					"Storage:    work\n" +
-					"Ownership:  managed\n" +
-					"Status:     failed\n" +
-					"In use:     no\n" +
-					"Created:    2026-11-24 02:58 UTC\n" +
-					"Ended:      2026-11-24 03:00 UTC\n" +
-					"Error:      the disk went away\n",
+					"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:      work\n" +
+					"Origin:       server\n" +
+					"Files kept:   in record\n" +
+					"Refreshable:  no\n" +
+					"Status:       failed\n" +
+					"In use:       no\n" +
+					"Created:      2026-11-24 02:58 UTC\n" +
+					"Ended:        2026-11-24 03:00 UTC\n" +
+					"Error:        the disk went away\n",
 				exit: 1,
 			},
 		},
@@ -254,13 +285,15 @@ func TestInventoryShow(t *testing.T) {
 		},
 		{
 			name:    "the contract's fields, of a Bucket",
-			answers: []standInAnswer{ok(onBucket(contractFields))},
+			answers: []standInAnswer{ok(strings.Replace(onBucket(contractFields), `"refreshable": true`, `"refreshable": false`, 1))},
 			storage: archiveByID,
 			want: commandRun{stdout: "" +
 				"ID:              inv_d6jf8q0fctc5g3p2m7k0\n" +
 				"Storage:         archive\n" +
 				"Prefix:          archive:atlas/runs\n" +
-				"Ownership:       managed\n" +
+				"Origin:          server\n" +
+				"Files kept:      in record\n" +
+				"Refreshable:     no\n" +
 				"Status:          completed\n" +
 				"In use:          yes\n" +
 				"Location:        /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
@@ -287,7 +320,7 @@ func TestInventoryShow(t *testing.T) {
 		{
 			name:    "facts recorded",
 			answers: []standInAnswer{ok(withFacts(`,"anonymous":true,"stored_bytes":3145728,"resumable":true,"resume_reason":"checkpoint_available"`, `"artifact_state":"available",`))},
-			want:    commandRun{stdout: inUseLines("Access:     anonymous\n", "Artifact:   available\nResume:     checkpoint_available\nStored:     3.0 MiB\n")},
+			want:    commandRun{stdout: inUseLines("Access:       anonymous\n", "Artifact:     available\nResume:       checkpoint_available\nStored:       3.0 MiB\n")},
 		},
 		{
 			name:    "facts null",
@@ -297,7 +330,7 @@ func TestInventoryShow(t *testing.T) {
 		{
 			name:    "measured zero and credentialed access",
 			answers: []standInAnswer{ok(withFacts(`,"anonymous":false,"stored_bytes":0`, ""))},
-			want:    commandRun{stdout: inUseLines("", "Stored:     0 B\n")},
+			want:    commandRun{stdout: inUseLines("", "Stored:       0 B\n")},
 		},
 		{
 			name:    "a stop requested is dated after Ended",
@@ -305,7 +338,9 @@ func TestInventoryShow(t *testing.T) {
 			want: commandRun{stdout: "" +
 				"ID:              inv_d6jf8q0fctc5g3p2m7k0\n" +
 				"Storage:         work\n" +
-				"Ownership:       managed\n" +
+				"Origin:          server\n" +
+				"Files kept:      in record\n" +
+				"Refreshable:     yes\n" +
 				"Status:          completed\n" +
 				"In use:          yes\n" +
 				"Location:        /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
@@ -324,19 +359,21 @@ func TestInventoryShow(t *testing.T) {
 			answers: []standInAnswer{ok(onBucket(strings.Replace(standInInUse, `"size_bytes": 1318554959872, "allocated_bytes": null, "unsized_files": 0,`, `"size_bytes": null, "allocated_bytes": null, "unsized_files": null,`, 1)))},
 			storage: archiveByID,
 			want: commandRun{stdout: "" +
-				"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-				"Storage:    archive\n" +
-				"Ownership:  managed\n" +
-				"Status:     completed\n" +
-				"In use:     yes\n" +
-				"Location:   /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
-				"Attempt:    1\n" +
-				"Created:    2026-11-24 02:58 UTC\n" +
-				"Ended:      2026-11-24 03:10 UTC\n" +
-				"Coverage:   full\n" +
-				"Files:      48,210\n" +
-				"Size:       —\n" +
-				"Listed:     2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n"},
+				"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Storage:      archive\n" +
+				"Origin:       server\n" +
+				"Files kept:   in record\n" +
+				"Refreshable:  yes\n" +
+				"Status:       completed\n" +
+				"In use:       yes\n" +
+				"Location:     /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Attempt:      1\n" +
+				"Created:      2026-11-24 02:58 UTC\n" +
+				"Ended:        2026-11-24 03:10 UTC\n" +
+				"Coverage:     full\n" +
+				"Files:        48,210\n" +
+				"Size:         —\n" +
+				"Listed:       2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n"},
 		},
 		{
 			name:    "a lower bound: Size bare beside Files, and unknown",
@@ -344,7 +381,9 @@ func TestInventoryShow(t *testing.T) {
 			want: commandRun{stdout: "" +
 				"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +
 				"Storage:             work\n" +
-				"Ownership:           managed\n" +
+				"Origin:              server\n" +
+				"Files kept:          in record\n" +
+				"Refreshable:         yes\n" +
 				"Status:              completed\n" +
 				"In use:              no\n" +
 				"Created:             0001-01-01 00:00 UTC\n" +
@@ -360,22 +399,24 @@ func TestInventoryShow(t *testing.T) {
 			answers: []standInAnswer{ok(unreadEntry)},
 			want: commandRun{
 				stdout: "" +
-					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-					"Storage:    work\n" +
-					"Ownership:  managed\n" +
-					"Status:     completed\n" +
-					"In use:     yes\n" +
-					"Location:   /runs/a\n" +
-					"Attempt:    1\n" +
-					"Created:    2026-12-22 00:03 UTC\n" +
-					"Ended:      2026-12-22 00:03 UTC\n" +
-					"Coverage:   truncated\n" +
-					"Files:      1\n" +
-					"On disk:    12.0 KiB\n" +
-					"Size:       5 B\n" +
-					"Listed:     2026-12-22 00:03 UTC to 2026-12-22 00:03 UTC\n" +
-					"Artifact:   available\n" +
-					"Stored:     5.2 KiB\n",
+					"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:      work\n" +
+					"Origin:       server\n" +
+					"Files kept:   in record\n" +
+					"Refreshable:  yes\n" +
+					"Status:       completed\n" +
+					"In use:       yes\n" +
+					"Location:     /runs/a\n" +
+					"Attempt:      1\n" +
+					"Created:      2026-12-22 00:03 UTC\n" +
+					"Ended:        2026-12-22 00:03 UTC\n" +
+					"Coverage:     truncated\n" +
+					"Files:        1\n" +
+					"On disk:      12.0 KiB\n" +
+					"Size:         5 B\n" +
+					"Listed:       2026-12-22 00:03 UTC to 2026-12-22 00:03 UTC\n" +
+					"Artifact:     available\n" +
+					"Stored:       5.2 KiB\n",
 				stderr: "note: 1 entry could not be read\n",
 			},
 		},
@@ -384,30 +425,34 @@ func TestInventoryShow(t *testing.T) {
 			answers: []standInAnswer{ok(unmeasuredEntry)},
 			want: commandRun{
 				stdout: "" +
-					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-					"Storage:    work\n" +
-					"Ownership:  external\n" +
-					"Status:     completed\n" +
-					"In use:     no\n" +
-					"Location:   /runs/a\n" +
-					"Created:    2026-12-22 00:03 UTC\n" +
-					"Ended:      2026-12-22 00:03 UTC\n" +
-					"Coverage:   truncated\n" +
-					"Files:      at least 1\n" +
-					"On disk:    8.0 KiB\n" +
-					"Size:       5 B\n" +
-					"Listed:     2026-12-22 00:03 UTC to 2026-12-22 00:03 UTC\n" +
-					"Artifact:   available\n",
+					"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:      work\n" +
+					"Origin:       imported\n" +
+					"Files kept:   in place\n" +
+					"Refreshable:  no\n" +
+					"Status:       completed\n" +
+					"In use:       no\n" +
+					"Location:     /runs/a\n" +
+					"Created:      2026-12-22 00:03 UTC\n" +
+					"Ended:        2026-12-22 00:03 UTC\n" +
+					"Coverage:     truncated\n" +
+					"Files:        at least 1\n" +
+					"On disk:      8.0 KiB\n" +
+					"Size:         5 B\n" +
+					"Listed:       2026-12-22 00:03 UTC to 2026-12-22 00:03 UTC\n" +
+					"Artifact:     available\n",
 				stderr: "note: 1 entry under work: has no recorded space on disk and is not in On disk\n",
 			},
 		},
 		{
 			name:    "the reason of an interruption before Resume",
-			answers: []standInAnswer{ok(`{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","ownership":"managed","status":"interrupted","in_use":false,"location":"/runs/a","attempt":1,"created_at":"2026-11-24T02:58:07Z","finished_at":"2026-11-24T03:10:04Z","interruption_reason":"process_lost","resume_reason":"checkpoint_available","resumable":true}`)},
+			answers: []standInAnswer{ok(`{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","origin":"server","files_kept":"in_record","refreshable":false,"status":"interrupted","in_use":false,"location":"/runs/a","attempt":1,"created_at":"2026-11-24T02:58:07Z","finished_at":"2026-11-24T03:10:04Z","interruption_reason":"process_lost","resume_reason":"checkpoint_available","resumable":true}`)},
 			want: commandRun{stdout: "" +
 				"ID:                   inv_d6jf8q0fctc5g3p2m7k0\n" +
 				"Storage:              work\n" +
-				"Ownership:            managed\n" +
+				"Origin:               server\n" +
+				"Files kept:           in record\n" +
+				"Refreshable:          no\n" +
 				"Status:               interrupted\n" +
 				"In use:               no\n" +
 				"Location:             /runs/a\n" +

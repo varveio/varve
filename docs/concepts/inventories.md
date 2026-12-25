@@ -10,29 +10,60 @@ A storage can have several inventories and use at most one at a time.
 Everyone reading from the inventory sees that selection. See
 [The source of a figure](source-of-a-figure.md).
 
-A *managed* inventory covers the whole disk or Bucket. Varve makes the listing and keeps it in the record's home.
-When the listing goes into use, Varve uses it to update eligible registered paths.
+When a listing goes into use, Varve uses it to update eligible registered paths.
 For the effect of one unread folder on a whole-disk listing, see
 [Lower bounds and unknown figures](sizes.md#lower-bounds-and-unknown-figures).
 
-A listing imported from Swath is *external*. Varve reads its files where
-you keep them. An external inventory can cover a single folder or prefix,
-and you can put it in use on its own.
+### Who made the listing
+
+`varve inventory show ID` answers on its `Origin` line, and
+`varve inventory list` in its `ORIGIN` column.
+
+| Origin | Who made the listing | What it covers |
+| --- | --- | --- |
+| `server` | The server, or your own command when it uses no server | The whole disk or Bucket |
+| `client` | A command that read the storage itself and [sent the listing](sent-listings.md) | The whole disk or Bucket |
+| `imported` | Someone earlier. You imported a listing that existed already | The whole disk or Bucket, or a single folder or prefix |
+
+An inventory with the origin `server` is called *managed*. You can put an
+imported listing of one folder in use on its own.
+
+### Where the files are
+
+The `Files kept` line of `varve inventory show ID` says who keeps the
+listing's files. `Location` says where they are.
+
+| Files kept | Which listings | Who deletes the files |
+| --- | --- | --- |
+| `in record` | Every listing Varve made, and its copy of each listing sent or imported from a folder | Varve, with the inventory or its storage |
+| `in place` | A listing imported from a cloud address | You. Varve only reads them, so keep them there unchanged |
+
+A record can also hold a listing kept `in place` in a folder. Keep that folder too.
+
+The `Refreshable` line says whether a refresh of one folder can
+[update the inventory](refresh.md#when-the-inventory-also-changes).
 
 ### How many listings Varve keeps
 
-When Varve finishes a whole-storage listing and puts it in use, it can
-delete older managed listings without prompting. A deleted ID no longer works.
+When a new whole-storage listing goes into use, Varve can delete older ones
+without prompting. A deleted ID no longer works.
 
-| Retention setting | Whole-storage listings Varve keeps from its own runs |
+- After a listing of origin `server`, it deletes older ones of origin `server` or `client`.
+- After one of origin `client`, it deletes older ones of that origin alone.
+
+| Retention setting | Which of those listings Varve keeps |
 | --- | --- |
 | `latest` | The new listing alone |
-| `two` (default) | The new listing plus the one it replaced if that was managed |
+| `two` (default) | The new listing plus the one it replaced |
 | `all` | Every listing |
 
-Changing the setting, importing a listing or switching between listings
-deletes nothing. Retention leaves imported files alone. See the
-[retention rules](../../api/v1/spec/api/createInventory.md).
+The setting never deletes an imported listing. A separate cap can. A storage
+keeps at most eight copies of origin `client`, and eight of origin `imported`,
+that are not in use. When you send or import one more, Varve deletes the oldest.
+The cap leaves out listings kept `in place`.
+
+Changing the setting or switching between listings deletes nothing. See the
+[retention rules](../../api/v1/spec/api/schemas/Storage.md#inventory_retention).
 
 ### What a listing costs
 
@@ -100,4 +131,5 @@ Listing leaves the source files and objects untouched.
 
 - [List a whole storage](../guide/list-a-storage.md)
 - [Import a listing](../guide/import-a-listing.md)
+- [Listings sent to a server](sent-listings.md)
 - [Switch the inventory in use](../guide/switch-inventories.md)

@@ -72,7 +72,7 @@ func writeRemoval(writer io.Writer, label string, removal apiv1.StorageRemoval) 
 	if removal.InventoryCount > 0 {
 		lines = append(lines, "  "+inventories(removal.InventoryCount))
 	}
-	for _, location := range removal.ExternalInventoryLocations {
+	for _, location := range removal.InPlaceInventoryLocations {
 		lines = append(lines, "  left where it is: "+printable(location))
 	}
 	if removal.MarkerPath != nil {

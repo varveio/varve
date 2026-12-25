@@ -30,14 +30,15 @@ func at(minutes int) time.Time {
 	return base.Add(time.Duration(minutes) * time.Minute)
 }
 
-// ownMachine is the record's own machine as the first write that needs it
-// creates it.
-var ownMachine = storage.OwnMachine{ID: extid.Payload{'m', 1}, Name: "host"}
+// host is the machine the suite's Filesystems are on: the record's own, or for
+// a store with NoOwnMachine one the fixture adds.
+var host = storage.OwnMachine{ID: extid.Payload{'m', 1}, Name: "host"}
 
 // record is one test's store and what the test added to it. Every ID it
 // gives is new to the store, and no ID of one kind is another's.
 type record struct {
 	t     *testing.T
+	suite *suite
 	store Store
 	ids   int
 }
@@ -45,7 +46,7 @@ type record struct {
 // newRecord opens a new, empty store for t.
 func newRecord(t *testing.T, s *suite) *record {
 	t.Helper()
-	return &record{t: t, store: s.open(t)}
+	return &record{t: t, suite: s, store: s.open(t)}
 }
 
 // ctx is the context of the record's calls.
@@ -65,12 +66,13 @@ func storageID(kind extid.Type, payload extid.Payload) extid.StorageID {
 	return extid.StorageID{ID: extid.ID{Type: kind, Payload: payload}}
 }
 
-// filesystemAddition is a new Filesystem at locator on the record's own
-// machine, with slug, which a test may change before adding it. Its judge
-// admits whatever is recorded at the place and reports no marker of its
-// own.
+// filesystemAddition is a new Filesystem at locator on host, with slug,
+// which a test may change before adding it. Its judge admits whatever is
+// recorded at the place and reports no marker of its own. For a store with
+// NoOwnMachine, host is added here unless the record has it.
 func (r *record) filesystemAddition(locator string, slug *string) storage.FilesystemAddition {
-	return storage.FilesystemAddition{
+	r.t.Helper()
+	addition := storage.FilesystemAddition{
 		Record: storage.FilesystemRecord{
 			ID:                 r.payload('f'),
 			Slug:               slug,
@@ -81,11 +83,19 @@ func (r *record) filesystemAddition(locator string, slug *string) storage.Filesy
 			CreatedAt:          base,
 			UpdatedAt:          base,
 		},
-		Own:     ownMachine,
+		Own:     host,
 		Now:     base,
 		Judge:   func(*storage.Resource, storage.FilesystemByID) (bool, error) { return false, nil },
 		Recheck: func(context.Context) error { return nil },
 	}
+	if r.suite.lacking(NoOwnMachine) {
+		machine := storage.MachineRecord{ID: host.ID, Name: host.Name, CreatedAt: base, UpdatedAt: base}
+		if _, _, err := r.store.AddMachine(r.ctx(), machine, func(storage.MachineRecord) error { return nil }); err != nil {
+			r.t.Fatalf("AddMachine(%s) = %v", host.Name, err)
+		}
+		addition.Machine, addition.Own = &host.ID, storage.OwnMachine{}
+	}
+	return addition
 }
 
 // wantNoOwnMachine fails the test unless the record has no machine of its
@@ -117,6 +127,7 @@ func (r *record) gcsBucket(slug, name string) storage.BucketRecord {
 		Namespace:          "gcs",
 		Name:               name,
 		LiveListing:        true,
+		Reader:             storage.ReaderServer,
 		InventoryRetention: storage.RetentionTwo,
 		CreatedAt:          base,
 		UpdatedAt:          base,
@@ -179,6 +190,11 @@ func (r *record) addCloudAccount(account storage.CloudAccountRecord) {
 // manifest is a manifest digest of n: 64 hexadecimal digits.
 func manifest(n int) string {
 	return fmt.Sprintf("%064x", n)
+}
+
+// commitKey is a commit key of n: 64 hexadecimal digits, no manifest's.
+func commitKey(n int) string {
+	return fmt.Sprintf("c%063x", n)
 }
 
 // pending records a new managed inventory of id, requested at minutes.
@@ -244,6 +260,49 @@ func (r *record) externalUnder(id extid.StorageID, prefix, location string, n, m
 		r.t.Fatalf("InsertExternalInventory = %v", err)
 	}
 	return inventory, created
+}
+
+// clientBucket adds a Bucket named slug that its clients read, with the
+// retention given.
+func (r *record) clientBucket(slug string, retention storage.InventoryRetention) extid.StorageID {
+	r.t.Helper()
+	bucket := r.gcsBucket(slug, slug)
+	bucket.Reader, bucket.InventoryRetention = storage.ReaderClient, retention
+	return r.addBucket(bucket)
+}
+
+// committed is the row of a listing of manifest n of id that a client commits
+// with origin and commit key n at minutes.
+func (r *record) committed(id extid.StorageID, origin storage.InventoryOrigin, n, minutes int) storage.ExternalInventory {
+	return storage.ExternalInventory{
+		ID:         r.payload('i'),
+		StorageID:  id,
+		ImportedAt: at(minutes),
+		Result:     *listingResult(n, minutes),
+		Origin:     origin,
+		CommitKey:  commitKey(n),
+	}
+}
+
+// receive records row as a received inventory (InsertReceivedInventory).
+func (r *record) receive(row storage.ExternalInventory) (storage.InventoryRecord, bool) {
+	r.t.Helper()
+	inventory, created, err := r.store.InsertReceivedInventory(r.ctx(), row)
+	if err != nil {
+		r.t.Fatalf("InsertReceivedInventory = %v", err)
+	}
+	return inventory, created
+}
+
+// useReceived puts inventory in use at minutes (PutReceivedInventoryInUse) and
+// returns the files of those retention deleted.
+func (r *record) useReceived(id extid.StorageID, inventory storage.InventoryRecord, minutes int) []storage.ListingFiles {
+	r.t.Helper()
+	result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), useOf(id, inventory, minutes), at(minutes), "")
+	if err != nil || !result.Changed || result.Refusal != nil {
+		r.t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want it put in use", format(result), err)
+	}
+	return dropped
 }
 
 // readInventory reads the inventory id.

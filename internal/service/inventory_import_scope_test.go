@@ -4,7 +4,9 @@
 package service
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -17,7 +19,7 @@ func TestImportBucketPrefixWithoutUse(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	dataset := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
 
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{
 		Location: dataset,
 		Use:      new(false),
 	})
@@ -45,7 +47,7 @@ func TestImportRefusesInvalidBucketPrefix(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dataset := swathtest.BucketPrefixDataset(t, test.prefix, test.uri, test.empty)
-			_, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{
+			_, err := record.ImportListing(t.Context(), id, swathtest.Import{
 				Location: dataset,
 				Use:      new(false),
 			})
@@ -63,7 +65,7 @@ func TestImportRefusesInvalidBucketPrefix(t *testing.T) {
 func TestRefreshCannotNameBucketPrefixInventory(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	dataset := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{
 		Location: dataset,
 		Use:      new(false),
 	})
@@ -104,7 +106,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 		t.Fatalf("select whole listing: %v", err)
 	}
 	dataset := swathtest.BucketPrefixDataset(t, "a/b/", "gs://fixture-gcs/a/b/", true)
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
 	if err != nil || imported.Inventory.InUse || imported.Inventory.UseError != nil {
 		t.Fatalf("default import with whole listing = (%+v, %v), want record-only success", imported, err)
 	}
@@ -157,6 +159,44 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 	}
 }
 
+// TestPrefixImportYieldsToAWholeListingPutInUse imports a listing of one
+// prefix, with none in use, and puts a whole listing in use before the import
+// puts its own. The import then tries nothing: the whole listing stays in use,
+// and the prefix's inventory has no use_error.
+func TestPrefixImportYieldsToAWholeListingPutInUse(t *testing.T) {
+	for _, moment := range []string{"before it reads the listing", "before its transaction"} {
+		t.Run(moment, func(t *testing.T) {
+			fixture := commitFixture{sendFixture: sendFixture{record: newWiredRecord(t)}}
+			id := fixture.record.AddGCSBucket(t, "fixture-gcs")
+			var whole any
+			putWhole := func() {
+				location := swathtest.Dataset(t, swathtest.GCSObjects)
+				status, answer := fixture.record.Importing(t, id, map[string]any{"location": location})
+				if inventory, _ := answer["inventory"].(map[string]any); status != http.StatusCreated || inventory["in_use"] != true {
+					t.Fatalf("put the whole listing in use = %d %v", status, answer)
+				}
+				whole = answer["inventory"].(map[string]any)["id"]
+			}
+			store := eventStore{Store: fixture.record.store, inserted: putWhole}
+			if moment == "before its transaction" {
+				store.inserted, store.use = nil, func(context.Context) error { putWhole(); return nil }
+			}
+			held := fixture.record
+			held.Handler = fixture.over(t, store, nil)
+
+			prefix := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
+			status, answer := held.Importing(t, id, map[string]any{"location": prefix})
+			inventory, _ := answer["inventory"].(map[string]any)
+			if status != http.StatusCreated || inventory["in_use"] != false || inventory["use_error"] != nil {
+				t.Fatalf("import = %d %v, want it recorded, not in use, with no use_error", status, answer)
+			}
+			if _, bucket := fixture.record.Call(t, http.MethodGet, "/api/v1/storage/"+id, ""); whole == nil || bucket["inventory_id"] != whole {
+				t.Fatalf("in use = %v, want the whole listing %v", bucket["inventory_id"], whole)
+			}
+		})
+	}
+}
+
 func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	whole := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
@@ -170,7 +210,7 @@ func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
 		coverage["complete"] = false
 	})
 
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Created || imported.Inventory.InUse || imported.Inventory.UseError != nil {
 		t.Fatalf("import with whole selected = (%+v, %v), want record-only success without use_error", imported, err)
 	}
@@ -184,7 +224,7 @@ func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
 func TestAutomaticallySelectImportedBucketPrefix(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	dataset := swathtest.BucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("default import without whole listing = (%+v, %v), want in use", imported, err)
 	}

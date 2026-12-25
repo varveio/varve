@@ -1,0 +1,14 @@
+type: object
+description: The kind of drop-off a client asks for, and what it puts there.
+additionalProperties: false
+required: [kind, origin]
+properties:
+  kind:
+    allOf:
+      - $ref: 'DropOffKind.yaml'
+    description: One of the kinds the server lists in `Server.drop_offs`.
+  origin:
+    $ref: 'DropOffOrigin.yaml'
+example:
+  kind: upload
+  origin: client

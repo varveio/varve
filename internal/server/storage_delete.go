@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
@@ -14,8 +15,8 @@ import (
 // transaction, in which the storage is found by its ID or slug, and
 // answers the storage as it was and a count of what went with it. Each
 // stopped listing of that storage is settled before removal. After the
-// commit, managed inventory files are removed. A cleanup failure is logged
-// and the answer is still a success.
+// commit, managed inventory files and the storage's drop-offs are removed.
+// A cleanup failure is logged and the answer is still a success.
 func (ops *operations) RemoveStorage(ctx context.Context, request apiv1.RemoveStorageRequestObject) (apiv1.RemoveStorageResponseObject, error) {
 	if !ops.servesStorage() {
 		return nil, errNotImplemented
@@ -29,19 +30,24 @@ func (ops *operations) RemoveStorage(ctx context.Context, request apiv1.RemoveSt
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	logCleanupError(ctx, "storage_id", removal.Resource.ID().String(), removal.CleanupError)
+	cleanupErr := removal.CleanupError
+	if ops.backend.DropOffs != nil {
+		// The storage is gone whatever comes of the request.
+		cleanupErr = errors.Join(cleanupErr, ops.backend.DropOffs.RemoveStorage(context.WithoutCancel(ctx), removal.Resource.ID()))
+	}
+	logCleanupError(ctx, "storage_id", removal.Resource.ID().String(), cleanupErr)
 
-	removed, err := storageFromResource(removal.Resource)
+	removed, err := ops.backend.storageFromResource(removal.Resource)
 	if err != nil {
 		return nil, err
 	}
 
 	return apiv1.RemoveStorage200JSONResponse{
-		Storage:                    removed,
-		PathCount:                  removal.PathCount,
-		InventoryCount:             removal.InventoryCount,
-		ExternalInventoryLocations: removal.ExternalInventoryLocations,
-		MarkerPath:                 removal.MarkerPath,
+		Storage:                   removed,
+		PathCount:                 removal.PathCount,
+		InventoryCount:            removal.InventoryCount,
+		InPlaceInventoryLocations: removal.ExternalInventoryLocations,
+		MarkerPath:                removal.MarkerPath,
 	}, nil
 }
 

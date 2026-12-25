@@ -22,6 +22,7 @@ var hostileAnswers = map[string]string{
   "id": "` + bucketID + osc8 + `",
   "slug": "archive",
   "kind": "bucket",
+  "reader": "client` + osc8 + `",
   "protocol": "s3` + osc8 + `",
   "uri": "s3://archive` + osc8 + `",
   "description": "d` + osc8 + `",
@@ -78,7 +79,10 @@ var hostileAnswers = map[string]string{
 	"/api/v1/inventories/" + inventoryID: `{
   "id": "` + inventoryID + osc8 + `",
   "storage_id": "` + bucketID + `",
-  "ownership": "imported` + osc8 + `",
+  "origin": "imported` + osc8 + `",
+  "files_kept": "in_place` + osc8 + `",
+  "refreshable": false,
+  "imported_from": "/listings` + osc8 + `",
   "status": "succeeded",
   "in_use": false,
   "location": "s3://listing` + osc8 + `",
@@ -121,7 +125,7 @@ func TestTextViewsEscapeServerText(t *testing.T) {
 		answer string
 		texts  []string
 	}{
-		{[]string{"storage", "show", bucketID}, "/api/v1/storage/" + bucketID, []string{bucketID, "s3", "s3://archive", "d", "team=t", inventoryID}},
+		{[]string{"storage", "show", bucketID}, "/api/v1/storage/" + bucketID, []string{bucketID, "s3", "s3://archive", "client", "d", "team=t", inventoryID}},
 		{[]string{"machine", "show", machineID}, "/api/v1/machines/" + machineID, []string{machineID, "d", "team=t"}},
 		{[]string{"show", bucketID + ":key"}, "/api/v1/storage/" + bucketID + "\x1b]8;;http://x\a\n/path", []string{"d", "team=t", "object", "complete", inventoryID}},
 		{[]string{"inventory", "show", inventoryID}, "/api/v1/inventories/" + inventoryID, []string{inventoryID, "imported", "s3://listing"}},

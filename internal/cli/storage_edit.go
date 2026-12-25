@@ -35,7 +35,7 @@ var storageEditRules = rules{
 	},
 	needsOneOf: append([]string{
 		"slug", "live-listing", "no-live-listing", "inventory-retention", "no-inventory", "path",
-		"anonymous", "no-anonymous", "s3-region", "s3-profile", "remove-s3-profile",
+		"anonymous", "no-anonymous", "reader", "s3-region", "s3-profile", "remove-s3-profile",
 		"cloud-account", "remove-cloud-account",
 		"gcs-location", "gcs-location-type", "gcs-data-location", "remove-gcs-location",
 		"azure-region", "azure-account-kind", "azure-redundancy", "remove-azure-pricing", "all-containers",
@@ -46,6 +46,7 @@ var storageEditRules = rules{
 // description and tags.
 type storageEditFlags struct {
 	retention     string
+	reader        string
 	slug          string
 	path          string
 	s3Region      string
@@ -81,6 +82,7 @@ func (a *app) newStorageEdit() *cobra.Command {
 	stringFlag(command, &given.path, "path", "", "PATH", "Where the Filesystem's disk is mounted now")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
 	flags.Bool("no-anonymous", false, "Read it with credentials again")
+	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server")
 	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "An S3 bucket's region")
 	stringFlag(command, &given.profile, "s3-profile", "", "NAME", "The AWS profile that reads it")
 	flags.Bool("remove-s3-profile", false, "Read it with its cloud account's profile again")
@@ -198,6 +200,13 @@ func storageEditPatch(h host, command *cobra.Command, given storageEditFlags, me
 		patch.Anonymous = wire.Of(true)
 	case typed("no-anonymous"):
 		patch.Anonymous = wire.Of(false)
+	}
+	if typed("reader") {
+		reader, err := parseReader(given.reader)
+		if err != nil {
+			return patch, "", err
+		}
+		patch.Reader = wire.Of(reader)
 	}
 
 	switch {

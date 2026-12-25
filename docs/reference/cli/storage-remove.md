@@ -9,9 +9,9 @@ to end first.
 If Varve refuses removal because the storage has registered paths
 or inventories, use --force to remove their records too.
 
-Varve deletes its managed listing files from the record's home,
+Varve deletes the listing files it keeps in the record's home,
 even if that home is on the Filesystem you remove. It leaves your
-data, imported listing files and any disk marker in place.
+data, listings kept in place and any disk marker where they are.
 
 ## Usage
 
@@ -52,7 +52,7 @@ It calls [`removeStorage`](../api.md#removestorage).
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
 - `Removed Filesystem STORAGE` or `Removed Bucket STORAGE`, STORAGE as `storage add` prints it
-- When records were removed or external listings or disk markers remain, show the corresponding counts and locations.
+- When records were removed, or listings kept in place or a disk marker remain, show the corresponding counts and locations.
 
 ## Examples
 

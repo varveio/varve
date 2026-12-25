@@ -26,7 +26,7 @@ func readRefreshRoutes() map[string][]standInAnswer {
 		"GET /api/v1/storage/work":                      {ok(disk)},
 		"GET /api/v1/record":                            {ok(`{"own_machine":` + standInMachine + `}`)},
 		"GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0": {ok(standInMachine)},
-		"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"ownership":"managed","status":"completed","in_use":true}`)},
+		"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"origin":"server","files_kept":"in_record","refreshable":true,"status":"completed","in_use":true}`)},
 		"POST /api/v1/paths/query":                      {ok(`{"items":[]}`)},
 	}
 }
@@ -86,7 +86,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: work is not read live\n  to allow live reads: varve storage edit work --live-listing\n"},
 		{name: "another machine", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/record", standInMachine, "null"),
 			stderr: "error: the disk is on another machine\n  to read it live: run varve du --live work:data on devbox\n"},
-		{name: "an imported inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"managed"`, `"external"`),
+		{name: "an imported inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"refreshable":true`, `"refreshable":false`),
 			stderr: "error: the inventory in use was imported\n  to read it live: varve du --live work:data\n"},
 		{name: "an inventory no longer in use", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"in_use":true`, `"in_use":false`),
 			stderr: "error: the selected inventory is no longer in use\n  to read it live: varve du --live work:data\n"},
@@ -212,7 +212,7 @@ func directoryBucketReadRoutes() map[string][]standInAnswer {
 		"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"logs--use1-az4--x-s3","region":"us-east-1"}}`
 	return map[string][]standInAnswer{
 		"GET /api/v1/storage/lake":                      {ok(bucket)},
-		"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"ownership":"external","status":"completed"}`)},
+		"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"origin":"imported","files_kept":"in_place","refreshable":false,"status":"completed"}`)},
 		"POST /api/v1/paths/query":                      {ok(`{"items":[]}`)},
 	}
 }
@@ -270,7 +270,7 @@ func TestInventoryAgeReports(t *testing.T) {
 				}
 				routes["GET "+storagePath+"/entries"] = []standInAnswer{ok(`{"items":[` + item + `],"listing":{"source":"inventory",` + base + `},"warnings":[]}`)}
 				if test.imported {
-					routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(`{"ownership":"external","status":"completed"}`)}
+					routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(`{"origin":"imported","files_kept":"in_place","refreshable":false,"status":"completed"}`)}
 				}
 
 				server, stand := serveRoutes(t, routes)

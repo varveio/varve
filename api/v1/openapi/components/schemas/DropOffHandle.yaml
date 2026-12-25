@@ -1,0 +1,8 @@
+type: string
+minLength: 1
+maxLength: 512
+description: >-
+  Names one drop-off to the server that issued it. It is opaque: send it
+  back unchanged. It belongs to one storage and ends at
+  `DropOff.expires_at` (*The handle* in spec/api/reserveDropOff.md).
+example: d1.b3BhcXVl.c2lnbmF0dXJl

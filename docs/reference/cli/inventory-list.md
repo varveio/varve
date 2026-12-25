@@ -65,7 +65,7 @@ Columns of `inventories`:
 | STORAGE | `storage_id` | in a table the storage's slug |
 | PREFIX | `scope_prefix` | For a one-prefix listing, show its folder or key prefix. Otherwise leave the cell empty. |
 | STATUS | `status` |  |
-| OWNERSHIP | `ownership` |  |
+| ORIGIN | `origin` |  |
 | IN-USE | `in_use` | `yes`, or empty |
 | FILES | `result.file_count` | With a result, show the number of files in the listing. Otherwise show `—` in the table. |
 | SIZE | `result.size_bytes` | Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. |

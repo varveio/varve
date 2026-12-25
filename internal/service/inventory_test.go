@@ -31,6 +31,7 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	store.SetListingHome(string(selected.home))
 	beforeRoot, _ := selected.Path(ctx, bucket.ID, "")
 	beforeChild, _ := selected.Path(ctx, bucket.ID, "registered/")
 	beforeClaim, err := store.ClaimRegistrationObservation(ctx, id, "registered/", 0, true)
@@ -42,9 +43,9 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 		t.Fatalf("bucket before import = (%+v, %v)", before, err)
 	}
 	location := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
-	imported, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: location + "/"})
+	imported, err := selected.ImportListing(ctx, bucket.ID, swathtest.Import{Location: location})
 	item := imported.Inventory
-	if err != nil || !imported.Created || item.Ownership != apiv1.InventoryOwnershipExternal || *item.Location != location || !item.InUse || item.Result == nil {
+	if err != nil || !imported.Created || item.Origin != apiv1.InventoryOriginImported || item.FilesKept != apiv1.InventoryFilesKeptInRecord || *item.ImportedFrom != location || !item.InUse || item.Result == nil {
 		t.Fatalf("import = (%+v, %v)", imported, err)
 	}
 	published := item.Result.ListingFinishedAt.Time
@@ -80,21 +81,16 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 	if err != nil || len(page.Items) == 0 || page.Listing.Source != apiv1.SourceInventory || !page.Listing.ObservedAt.Equal(published) {
 		t.Fatalf("imported contents = (%+v, %v)", page, err)
 	}
-	again, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: location})
-	if err != nil || again.Created || again.Inventory.ID != item.ID {
-		t.Fatalf("second import = (%+v, %v)", again, err)
-	}
-
 	incomplete := swathtest.Copy(t, location)
 	swathtest.EditManifest(t, incomplete, func(manifest map[string]any) {
 		swathtest.Extension(manifest)["coverage"].(map[string]any)["complete"] = false
 	})
-	partial, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: incomplete})
+	partial, err := selected.ImportListing(ctx, bucket.ID, swathtest.Import{Location: incomplete})
 	if err != nil || !partial.Created || partial.Inventory.InUse || partial.Inventory.UseError == nil || partial.Inventory.Result == nil || partial.Inventory.Result.Coverage != apiv1.CoverageTruncated {
 		t.Fatalf("partial import = (%+v, %v)", partial, err)
 	}
 	handle, found, err := store.GetInventoryHandle(ctx, id)
-	if err != nil || !found || handle.Location != location {
+	if err != nil || !found || handle.Location != *item.Location {
 		t.Fatalf("partial import changed handle = (%+v, %t, %v)", handle, found, err)
 	}
 
@@ -107,7 +103,7 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 	filesystemID := swathtest.StorageIDOf(t, created.Storage)
 	// A Bucket's listing is not a Filesystem inventory: it is refused as
 	// the listing of other storage, and nothing is stored.
-	_, err = selected.ImportInventory(ctx, created.Storage.ID, apiv1.ImportInventoryRequest{Location: location})
+	_, err = selected.ImportListing(ctx, created.Storage.ID, swathtest.Import{Location: location})
 	if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidInventory || portable.Details()["reason"] != "other_storage" {
 		t.Fatalf("Bucket listing on a Filesystem = %v (%v)", err, portable.Details())
 	}

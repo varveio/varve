@@ -204,7 +204,8 @@ func (s *session) traceTarget(word, names string) {
 	}
 }
 
-// requestShown limits the trace to the API operation path and its query.
+// requestShown limits the trace to the API operation path and its query,
+// without the handle of a drop-off.
 func (a *app) requestShown(u *url.URL, directory string) string {
 	operation, ok := strings.CutPrefix(u.EscapedPath(), directory)
 	if !ok || !strings.HasSuffix(directory, "/api/v1/") {
@@ -213,11 +214,14 @@ func (a *app) requestShown(u *url.URL, directory string) string {
 
 	path := "/api/v1/" + operation
 	if u.ForceQuery || u.RawQuery != "" {
-		return path + "?" + u.RawQuery
+		return path + "?" + handleInQuery.ReplaceAllString(u.RawQuery, "${1}[redacted]")
 	}
 
 	return path
 }
+
+// handleInQuery is a drop-off's handle in an escaped query.
+var handleInQuery = regexp.MustCompile(`((?:^|&)handle=)[^&]*`)
 
 // absolute makes a path on this machine absolute against the working
 // directory as the system resolves it, then removes ".", "..", empty

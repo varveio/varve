@@ -65,7 +65,7 @@ func openWorkspace(home, inventories, storageID string, create bool) (*Workspace
 	for _, name := range []string{inventories, storageID} {
 		next, err := openRealFolder(root, name, create)
 		if err == nil {
-			own, deviceErr := onOwnDevice(root, next)
+			own, deviceErr := onOwnDevice(root.FS(), next.FS())
 			ownDevice = ownDevice && own && deviceErr == nil
 		}
 		_ = root.Close()

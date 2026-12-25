@@ -146,7 +146,7 @@ func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, bod
 
 	for _, item := range refreshed.Items {
 		if waited && item.Inventory != nil && !putInUse(*item.Inventory) {
-			_ = s.reportListingEnd(*item.Inventory, s.refreshedLabel(ctx, item))
+			_ = s.reportListingEnd(ctx, *item.Inventory, s.refreshedLabel(ctx, item))
 		}
 	}
 

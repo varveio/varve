@@ -44,8 +44,11 @@ A read-only server refuses `live` that a request asks for with
 1. `inventory` needs an inventory in use. Without one the
    request is refused with `INVENTORY_REQUIRED` and the
    reason `no_inventory`.
-2. `live`, on a Filesystem of a machine other than the
-   server's, is refused with `ON_OTHER_MACHINE`.
+2. `live`, on a storage that the server does not read, is
+   refused: on a Filesystem of a machine other than the
+   server's with `ON_OTHER_MACHINE`, and on a Bucket whose
+   `reader` is `client` with `INVALID_REQUEST` and the reason
+   `client_reader` (*reader*).
 3. `live`, with `live_listing` off, is refused with
    `INVENTORY_REQUIRED` and the reason `live_listing_off`,
    whether the request asked for `live` or the operation
@@ -103,9 +106,17 @@ took. The registration stays committed in every row.
 
 ## inventory_retention
 
-A new storage has `two`. An imported inventory (`ownership`
-`external`) is never deleted by it, whatever the value, and
-neither are its files. A change of the setting deletes
+A new storage has `two`. It applies to the inventories the server
+listed and those a client listed ([`Inventory.origin`](Inventory.md#origin)
+`server` and `client`), alike, when a listing of the server's completes
+and is put in use. When an inventory a client listed is put in use
+(`commitInventory`), it applies to those of that origin alone: such a
+commit never deletes one the server made. An
+imported inventory (`origin` `imported`) is never deleted by
+it, whatever the value. Apart from it, a
+storage keeps at most 8 copies of the listings clients committed, for each
+`origin`, that are not in use
+([`commitInventory`](../commitInventory.md#what-is-kept)). A change of the setting deletes
 nothing when it is made: it is followed from the next such
 listing that completes. `deleteInventory` and
 `removeStorage` delete what they say whatever the value.
@@ -116,12 +127,12 @@ Null when there is none. It is always a
 `completed` inventory of this storage. It lists the whole
 storage, or it is an imported listing of one prefix, which
 those reads answer from at and under its `scope_prefix`
-and not beside it (`importInventory`, *What is read while it is in use*
-in spec/api/importInventory-reads.md). Three things change
+and not beside it (`commitInventory`, *What is read while it is in use*
+in spec/api/commitInventory-prefix.md). Three operations change
 it, and all three do what `StoragePatch.inventory_id`
 describes: `updateStorage` with that member, a listing of
 the whole storage made by Varve that completes
-(`createInventory`), and `importInventory`. A change of it does not move
+(`createInventory`), and `commitInventory`. A change of it does not move
 `updated_at`.
 
 
@@ -136,8 +147,8 @@ registered, which passes such an inventory over
 (`live_listing`). An answer from the totals and patterns
 `analyzeInventory` stored for the inventory at its recorded
 manifest, and an answer a read-only server kept, read no
-listing and make no check (`importInventory`, *Reading it
-afterwards* in spec/api/importInventory-record.md). The refusal changes nothing in the
+listing and make no check (`commitInventory`, *Reading it
+afterwards* in spec/api/commitInventory.md). The refusal changes nothing in the
 record: the inventory stays in use throughout, until
 another is put in its place or none is
 (`StoragePatch.inventory_id`). Every read makes the check
@@ -187,11 +198,73 @@ it compares a repeat. A shared access signature or an
 account key in the server's environment is not a setting
 of the Bucket and is not refused; it is not used for it.
 
+## reader
+
+A Bucket's `reader` is who reads it: who makes its live reads, its
+listings and the first measurement of a path registered in it. A
+Filesystem has none, and its `reader` is null: its machine
+(`settings.machine_id`) decides, the server reading a Filesystem of its
+own machine, and a client on the machine of any other reading it there
+and sending what it read.
+
+A Bucket's `reader` is one of two:
+
+| `reader` | Who reads the Bucket |
+|---|---|
+| `client` | The client, which is the command a person runs, and no server that reads for others. It reads with that person's credentials and network. It sends the server a listing of the whole Bucket by `commitInventory` for a listing of `origin` `client`. `varve serve` refuses a read of the Bucket that it would make itself: a live `listEntries`, `getUsage`, `getPathPatterns` and `refreshPath`, a `refreshPath` of the root, `createInventory` and `resumeInventory` are `INVALID_REQUEST` with the field `storage`, the reason `client_reader` and the Bucket's `storage_id`, and so is a public Bucket read by a URI that names it (`listPublicBucketEntries`, `getPublicBucketUsage`, `getPublicBucketPathPatterns`). |
+| `server` | The server, and no other. The server refuses a listing of the Bucket that a client sends: `reserveDropOff` and `commitInventory` for a listing of `origin` `client` are `INVALID_REQUEST` with the field `storage`. |
+
+A Bucket added without a `reader` takes the server's default
+([`Server.default_bucket_reader`](Server.md#default_bucket_reader)),
+which is `server` unless the server was started with another.
+Every Bucket recorded before readers is read by the `server`.
+`updateStorage` changes it, but not to `client` while the server lists
+the Bucket ([*A new reader*](../updateStorage.md#a-new-reader)).
+A listing the server was already starting when the `reader` changes to
+`client` may still run once, with the server's credentials.
+
+The server (`varve serve`) refuses such a read of a Bucket whose
+`reader` is `client` whether it would send credentials or not. The first
+observation of a path being registered, which refuses nothing, takes
+none from a live read (*The first observation of a path being
+registered*, under `live_listing`, its row *A live read is not
+allowed*), and `addStorage` does not look up the Bucket's location
+([`CreateStorageRequest`](CreateStorageRequest.md#lookup_location)). The
+client that registered the path measures it itself. The server answers
+from the inventory in use as for any Bucket.
+
+That holds for listings kept in such a Bucket too. `varve serve` refuses a
+`location` inside it (`commitInventory`) with `INVALID_REQUEST` and the
+reason `client_reader`. An inventory whose files
+are kept in place inside it is not read while its `reader` is `client`:
+the read is `INVENTORY_NOT_USABLE` with the reason `unreadable` and the
+`cause` `client_reader`.
+An address is inside a Bucket when both name the same provider and
+bucket, or for Azure the same storage account and container.
+For S3 and Google Cloud Storage the match is by bucket name only, so a
+Bucket of the same name under another cloud account or endpoint is
+treated as the same.
+
+A command with no endpoint, and `varve ui` over its own record, is the
+client. It reads with the credentials of the person running it, and that
+is what `reader` `client` means. The Bucket is exclusive to its client
+against a server that reads for others, as `varve serve` does. So such a
+command makes each of these reads itself, and none is refused.
+
+A Bucket that no lister of this server reads, as one of a protocol or
+with a setting it does not know, or an S3 directory bucket, is read by no
+client either: `reserveDropOff` and `commitInventory` for a listing of `origin` `client` refuse it with `STORAGE_NOT_LISTABLE`.
+
+A Bucket's `settings.profile` and its cloud account's profile are read
+on the machine that reads the Bucket.
+The reader says who reads the Bucket, not who may send a read: any
+holder of the server's token can send one (`SECURITY.md`).
+
 ## Related rules
 
 - [A listing named](../refreshPath-named-listing.md#a-listing-named)
 - [What the lister does not read](../refreshPath-buckets.md#what-the-lister-does-not-read)
 - [What a read settles](../createInventory.md#what-a-read-settles)
 - [One transaction settles it](../createInventory.md#one-transaction-settles-it)
-- [What is read while it is in use](../importInventory-reads.md)
+- [What is read while it is in use](../commitInventory-prefix.md#what-is-read-while-it-is-in-use)
 - [StoragePatch.inventory_id](StoragePatch.md#inventory_id)

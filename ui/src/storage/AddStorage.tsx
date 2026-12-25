@@ -2,8 +2,9 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useState } from "react";
-import { createInventory, importInventory } from "../api/v1/inventories";
-import { listMachineMounts, machineKeys, machineListQuery, type Mount } from "../api/v1/machines";
+import { clientsRead } from "../api/clientsRead";
+import { createInventory, importListing } from "../api/v1/inventories";
+import { listMachineMounts, machineKeys, machineListQuery, type Mount, recordQuery } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
 import { addStorage, type NewStorage, storageBody, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
@@ -175,7 +176,10 @@ function AddStorageForm() {
   const s3 = draft.provider === "s3";
   const cliSetup = bucket && draft.provider === "s3-compatible";
   const noun = bucket ? "bucket" : "folder";
-  const contents = draft.contents;
+  // A Bucket added here takes the server's default reader.
+  const defaults = useQuery({ ...recordQuery, enabled: clientsRead() });
+  const lists = !bucket || cliSetup || !clientsRead() || (defaults.isSuccess && defaults.data.server?.default_bucket_reader !== "client");
+  const contents = draft.contents === "list" && !lists ? "none" : draft.contents;
   const canMark = !bucket;
   // Generation 0 is this page's own read of the proposal, which no setup list shares.
   const proposal = useQuery({
@@ -223,7 +227,7 @@ function AddStorageForm() {
 
       if (contents === "list") await createInventory(storage.id, storage.kind === "bucket" && draft.anonymous);
       if (contents === "existing") {
-        await importInventory(storage.id, draft.inventoryLocation);
+        await importListing(storage.id, draft.inventoryLocation);
         // The storage may have existed, with reads of another inventory still cached.
         await invalidateAfterUse(queryClient, storage.id);
       }
@@ -321,17 +325,17 @@ function AddStorageForm() {
     <fieldset className="add-storage-section" disabled={add.isPending}>
       <legend className="section-title">Its contents</legend>
       <div className="add-storage-choices">
-        <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />
+        {lists && <ContentsChoice checked={contents === "list"} label="List it now" note="Varve lists the storage for Files and Overview. The listing can omit entries it could not read." onChoose={() => update({ contents: "list" })} />}
         <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />
-        <ContentsChoice checked={contents === "none"} label="Nothing yet" note={`Add the ${noun} now and list it later.`} onChoose={() => update({ contents: "none" })} />
+        <ContentsChoice checked={contents === "none"} label="Nothing yet" note={lists ? `Add the ${noun} now and list it later.` : `Add the ${noun} now. The client that runs a command reads it: run varve inventory create to list it.`} onChoose={() => update({ contents: "none" })} />
       </div>
       {bucket && contents === "list" && <label className="add-storage-check window-choice">
         <input checked={draft.anonymous} onChange={(event) => update({ anonymous: event.target.checked })} type="checkbox" />
         <span>List without credentials (public bucket)</span>
       </label>}
       {contents === "existing" && <div className="flex flex-col gap-1">
-        <LabeledInput aria-describedby="add-storage-inventory-hint" autoComplete="off" className="font-mono" error={errors.inventoryLocation} label="Inventory location" onChange={(event) => update({ inventoryLocation: event.target.value })} placeholder="/data/listings/run" spellCheck={false} value={draft.inventoryLocation} />
-        <p className="meta" id="add-storage-inventory-hint">A Swath listing at an absolute path on the server’s machine or at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} {vocabulary["in-varve-store"].sentence}</p>
+        <LabeledInput aria-describedby="add-storage-inventory-hint" autoComplete="off" className="font-mono" error={errors.inventoryLocation} label="Inventory location" onChange={(event) => update({ inventoryLocation: event.target.value })} placeholder="s3://example-inventories/archive/2026-11-20/" spellCheck={false} value={draft.inventoryLocation} />
+        <p className="meta" id="add-storage-inventory-hint">A Swath listing at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} Import one in a folder with <code>varve inventory import</code>.</p>
       </div>}
     </fieldset>
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -85,9 +86,9 @@ func inventoryColumns(ctx context.Context, s *session, list listFigures) []colum
 		textColumn("STATUS", "status", everywhere,
 			func(v apiv1.Inventory) string { return string(v.Status) },
 			func(v apiv1.Inventory) any { return string(v.Status) }),
-		textColumn("OWNERSHIP", "ownership", everywhere,
-			func(v apiv1.Inventory) string { return string(v.Ownership) },
-			func(v apiv1.Inventory) any { return string(v.Ownership) }),
+		textColumn("ORIGIN", "origin", everywhere,
+			func(v apiv1.Inventory) string { return string(v.Origin) },
+			func(v apiv1.Inventory) any { return string(v.Origin) }),
 		textColumn("IN-USE", "in_use", everywhere,
 			func(v apiv1.Inventory) string { return yesOrEmpty(v.InUse) },
 			func(v apiv1.Inventory) any { return v.InUse }),
@@ -387,10 +388,6 @@ func inventoryFields(ctx context.Context, s *session, inventory apiv1.Inventory)
 }
 
 func inventoryDetailFields(ctx context.Context, s *session, inventory apiv1.Inventory, showListingFacts bool) []field {
-	inUse := "no"
-	if inventory.InUse {
-		inUse = "yes"
-	}
 	slug := s.displayInventoryStorage(ctx, inventory.StorageID)
 	disk := onDisk(inventory.StorageID)
 	lines := []field{
@@ -401,9 +398,16 @@ func inventoryDetailFields(ctx context.Context, s *session, inventory apiv1.Inve
 		lines = append(lines, field{"Prefix", printableTarget(slug + ":" + *inventory.ScopePrefix)})
 	}
 	lines = append(lines,
-		field{"Ownership", printable(string(inventory.Ownership))},
+		field{"Origin", printable(string(inventory.Origin))},
+		field{"Files kept", printable(strings.ReplaceAll(string(inventory.FilesKept), "_", " "))},
+	)
+	if inventory.ImportedFrom != nil {
+		lines = append(lines, field{"Imported from", printable(*inventory.ImportedFrom)})
+	}
+	lines = append(lines,
+		field{"Refreshable", yesNo(inventory.Refreshable)},
 		field{"Status", printable(string(inventory.Status))},
-		field{"In use", inUse},
+		field{"In use", yesNo(inventory.InUse)},
 	)
 	if inventory.Location != nil {
 		lines = append(lines, field{"Location", printable(*inventory.Location)})

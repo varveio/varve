@@ -17,10 +17,9 @@ import (
 
 // This file is the one place the refresh flow calls swath's refresh
 // package, which walks a folder of a Filesystem or a key prefix of a
-// Bucket once, writes the walk into a managed inventory's folder as a new
-// version, and names that version. Swath alone names the files it writes
-// there, and removes them when the inventory is removed
-// (swathlist.RemoveInventoryFiles).
+// Bucket once, writes the walk into a managed or received inventory's folder as
+// a new version, and names that version. Swath alone names the files it writes
+// there, and swathlist.RemoveInventoryFiles removes them.
 
 // errWalkAgain ends a walk of a Bucket's prefix whose version swath
 // refused after it had handed on batches: the walk may not have read the
@@ -28,7 +27,7 @@ import (
 // (bucketObserver.walk).
 var errWalkAgain = errors.New("local: the walk written into a version ended early; walk again")
 
-// rangePrepare is one refresh's version of a managed inventory: the walk
+// rangePrepare is one refresh's version of the inventory in use: the walk
 // of the folder or prefix that swath writes into the inventory's folder as
 // a version built on base, and what came of it.
 type rangePrepare struct {
@@ -42,6 +41,9 @@ type rangePrepare struct {
 	base     string
 	volumeID *storage.VolumeID
 	required bool
+
+	// limits are the reads' settings. They are nil outside a capture.
+	limits *settings
 
 	// allowUnread asks swath to write a walk that went on past places it
 	// could not read, and located each, as a partial range that records

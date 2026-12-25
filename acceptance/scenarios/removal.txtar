@@ -205,14 +205,14 @@ def a_storage:
   | if .kind == "filesystem" then .settings |= a_filesystem else . end;
 
 if $view == "removal" then
-  need(["storage", "path_count", "inventory_count", "external_inventory_locations", "marker_path"])
+  need(["storage", "path_count", "inventory_count", "in_place_inventory_locations", "marker_path"])
   | .storage |= a_storage
 else
   error("views.jq: no view called \($view)")
 end
 -- want/removed.json --
 {
-  "external_inventory_locations": [],
+  "in_place_inventory_locations": [],
   "inventory_count": 0,
   "marker_path": null,
   "path_count": 3,
@@ -229,6 +229,7 @@ end
     "live_listing": true,
     "pricing": null,
     "protocol": null,
+    "reader": null,
     "settings": {
       "boot_volume_group": null,
       "machine_id": "MCH",

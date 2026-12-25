@@ -34,7 +34,9 @@ func keptVersion() storage.InventoryVersionUpdate {
 // other paths otherwise; the stored totals are kept where they are
 // complete, were counted for the version replaced, and the update counted
 // the very range it replaced for both versions; otherwise the figures
-// that hold the replaced range go.
+// that hold the replaced range go. No operation sends the root's range: a
+// refresh of the root makes a new listing, which clears every figure once
+// it is put in use.
 func TestInventoryVersionUpdateFiguresAction(t *testing.T) {
 	c := strings.Repeat("c", 64)
 	tests := []struct {

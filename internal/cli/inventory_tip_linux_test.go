@@ -151,7 +151,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, truncated
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	const inv = "inv_d6jf8q0fctc5g3p2m7k0"
 	const archive = "/api/v1/storage/" + id
-	storage := fmt.Sprintf(`{"id":%q,"slug":"archive","kind":"bucket","live_listing":%t,"anonymous":true}`, id, live)
+	storage := fmt.Sprintf(`{"id":%q,"slug":"archive","kind":"bucket","reader":"server","live_listing":%t,"anonymous":true}`, id, live)
 	if inUse {
 		storage = strings.TrimSuffix(storage, "}") + `,"inventory_id":"` + inv + `"}`
 	}

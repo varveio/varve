@@ -18,9 +18,9 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// importedAt is a Filesystem work and a listing of its root imported, not
-// in use, from base/real/dataset, a location with no link in it.
-func importedAt(t *testing.T, base string) (wiredRecord, string) {
+// keptAt is a Filesystem work and a listing of its root kept in place, not
+// in use, in base/real/dataset, a location with no link in it.
+func keptAt(t *testing.T, base string) (wiredRecord, string) {
 	t.Helper()
 	record := newWiredRecord(t)
 	root := t.TempDir()
@@ -32,20 +32,16 @@ func importedAt(t *testing.T, base string) (wiredRecord, string) {
 	if err := os.CopyFS(location, os.DirFS(swathtest.OneFilesystemListing(t, root))); err != nil {
 		t.Fatal(err)
 	}
-	status, imported := record.Importing(t, "work", map[string]any{"location": location, "use": false})
-	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
-	}
-	return record, imported["inventory"].(map[string]any)["id"].(string)
+	return record, record.KeptInFolder(t, record.store, "work", location, false)["id"].(string)
 }
 
-// An imported listing is read again, when it is put in use, through the
-// production constructor's reader: at its plain location it reads as at
-// import, and once a component of its location is a link to a folder
+// A listing kept in a folder is read again, when it is put in use, through the
+// production constructor's reader: at its plain location it reads as it
+// did, and once a component of its location is a link to a folder
 // holding the same bytes, the read is refused and serves nothing.
-func TestImportedListingLaterReadFollowsNoLink(t *testing.T) {
+func TestAListingKeptInAFolderIsReadFollowingNoLink(t *testing.T) {
 	t.Run("plain", func(t *testing.T) {
-		record, inventory := importedAt(t, t.TempDir())
+		record, inventory := keptAt(t, t.TempDir())
 
 		status, answer := record.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`)
 		if status != http.StatusOK || answer["inventory_id"] != inventory {
@@ -58,7 +54,7 @@ func TestImportedListingLaterReadFollowsNoLink(t *testing.T) {
 
 	t.Run("intermediate directory link", func(t *testing.T) {
 		base := t.TempDir()
-		record, inventory := importedAt(t, base)
+		record, inventory := keptAt(t, base)
 		if err := os.Rename(filepath.Join(base, "real"), filepath.Join(base, "moved")); err != nil {
 			t.Fatal(err)
 		}

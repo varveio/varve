@@ -63,7 +63,7 @@ func TestInventoryVersionRecountWithOnlyEmptyDirectories(t *testing.T) {
 	}
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
 	listed := record.ListOnce(t)
-	opened, release, err := openImportListing(t.Context(), listed["location"].(string), seekparquet.Limits{})
+	opened, release, err := openFolderImport(t.Context(), listed["location"].(string), seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,5 +80,45 @@ func TestInventoryVersionRecountWithOnlyEmptyDirectories(t *testing.T) {
 	}
 	if figures.coverage != storage.InventoryCoverageFull {
 		t.Fatalf("inventory version recount with the root on disk = %s, want full", figures.coverage)
+	}
+}
+
+// TestInventoryVersionRecountOfADiskElsewhereOpensNoRoot recounts, as a
+// version of a listing of a disk of another machine, a listing whose rows
+// give no device for its root: the root's path names nothing of that disk
+// here, so it is not opened, and the recount judges without it.
+func TestInventoryVersionRecountOfADiskElsewhereOpensNoRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
+	listed := record.ListOnce(t)
+	opened, release, err := openFolderImport(t.Context(), listed["location"].(string), seekparquet.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	source, err := filesystemInventorySource((&url.URL{Scheme: "file", Path: root}).String(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedProbe := rootVolumeProbe
+	t.Cleanup(func() { rootVolumeProbe = savedProbe })
+	opens := 0
+	rootVolumeProbe.device = func(opened *os.File) (uint64, bool) {
+		opens++
+		return savedProbe.device(opened)
+	}
+	volume := storage.VolumeID{}
+	capture := &versionCapture{source: source, handle: storage.InventoryHandleRecord{VolumeID: &volume}, elsewhere: true}
+	measure := versionMeasure{capture: capture, next: opened.dataset, metadata: opened.dataset.Metadata()}
+	var figures versionFigures
+	if err := measure.walkTotals(t.Context(), &figures); err != nil {
+		t.Fatal(err)
+	}
+	if opens != 0 {
+		t.Fatalf("the recount opened the root %d times, want none", opens)
 	}
 }

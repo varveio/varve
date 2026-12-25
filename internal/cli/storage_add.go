@@ -35,7 +35,7 @@ const (
 // other takes every form.
 var (
 	addPathFlags = []string{"mount-only", "write-marker", "no-refresh", "machine"}
-	addURIFlags  = []string{"anonymous", "lookup-location", "cloud-account"}
+	addURIFlags  = []string{"anonymous", "reader", "lookup-location", "cloud-account"}
 )
 
 // addFlagTakes reports whether the storage add flag name takes form.
@@ -66,6 +66,7 @@ var storageAddRules = rules{excludes: [][2]string{
 // storageAddFlags are the values of storage add's flags.
 type storageAddFlags struct {
 	retention     string
+	reader        string
 	slug          string
 	description   string
 	tags          []string
@@ -104,6 +105,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 	stringFlag(command, &given.machine, "machine", "", "MACHINE", "The machine the disk is on, when it is not the server's")
 	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
+	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server; without it, the server's default")
 	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "The bucket's region; needed for s3://")
 	stringFlag(command, &given.endpointURL, "endpoint-url", "", "URL", "The endpoint of an S3-compatible service")
 	flags.Bool("s3-path-style", false, "Address the bucket in the URL path")
@@ -240,6 +242,13 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 	if typed("anonymous") {
 		body.Anonymous = boolOf(true)
+	}
+	if typed("reader") {
+		reader, err := parseReader(given.reader)
+		if err != nil {
+			return apiv1.CreateStorageRequest{}, "", err
+		}
+		body.Reader = &reader
 	}
 
 	if typed("lookup-location") {

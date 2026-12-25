@@ -18,7 +18,7 @@ import (
 // asked.
 type listingRead ImportedListing
 
-func (read listingRead) ReadListing(context.Context, string, RefreshBinding) (ImportedListing, error) {
+func (read listingRead) ReadListing(context.Context, string, RefreshBinding, ManifestCheck) (ImportedListing, error) {
 	return ImportedListing(read), nil
 }
 
@@ -38,6 +38,7 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 
 	for name, test := range map[string]struct {
 		started, finished time.Time
+		published         *time.Time
 		whole             bool
 		reason            string
 		message           string
@@ -58,10 +59,18 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 		},
 		"began late, ended within the allowance": {
 			started:  late,
-			finished: now,
+			finished: now.Add(time.Minute),
 			whole:    true,
 			reason:   "ends_in_future",
 			message:  "the listing says it began at 2026-11-27T12:05:00.000001000Z, later than now",
+		},
+		"published late, ended within the allowance": {
+			started:   now,
+			finished:  now,
+			published: &late,
+			whole:     true,
+			reason:    "ends_in_future",
+			message:   "the listing says it was published at 2026-11-27T12:05:00.000001000Z, later than now",
 		},
 		"ended exactly 5 minutes late": {
 			started:  now.Add(5 * time.Minute),
@@ -77,7 +86,7 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 			started:  now,
 			finished: late,
 			reason:   "scoped",
-			message:  "the listing at /listings/work is of part of the storage, not of the whole of it",
+			message:  "the listing at s3://listings/work/ is of part of the storage, not of the whole of it",
 		},
 	} {
 		importer := &InventoryImporter{
@@ -87,11 +96,12 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 				Whole:             test.whole,
 				ListingStartedAt:  &test.started,
 				ListingFinishedAt: &test.finished,
+				PublishedAt:       test.published,
 			},
 			now: func() time.Time { return now },
 		}
 
-		_, err := importer.checkListing(t.Context(), id, "/listings/work", "/listings/work", RefreshBinding{}, "")
+		_, err := importer.checkListing(t.Context(), id, "s3://listings/work/", RefreshBinding{}, "")
 		if test.reason == "" {
 			if err != nil {
 				t.Errorf("%s: checkListing = %v, want it admitted", name, err)

@@ -151,6 +151,7 @@ func storageColumns(ctx context.Context, s *session) []column[apiv1.Storage] {
 		inventoryUseColumn("IN USE SINCE", "put_in_use_at", func(v apiv1.InventoryUse) any {
 			return wireTime(v.PutInUseAt)
 		}),
+		wideStringColumn("READER", "reader", func(v apiv1.Storage) *string { return (*string)(v.Reader) }),
 	}
 }
 
@@ -494,12 +495,24 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, ownM
 	if storage.Anonymous {
 		lines = append(lines, field{"Access", "anonymous"})
 	}
+	if storage.Reader != nil {
+		lines = append(lines, field{"Reader", printable(string(*storage.Reader))})
+	}
 	lines = append(lines, providerFields(storage)...)
 
 	return append(lines,
 		field{"Added", lineTime(storage.CreatedAt)},
 		field{"Updated", lineTime(storage.UpdatedAt)},
 	)
+}
+
+// parseReader is the reader a --reader flag names: client or server.
+func parseReader(value string) (apiv1.BucketReader, error) {
+	reader := apiv1.BucketReader(value)
+	if !reader.Valid() {
+		return "", mistakef("--reader needs client or server, got %q", displayWord(value))
+	}
+	return reader, nil
 }
 
 // inventoryUseFields renders the inventory receipt shared by storage show and inventory use.

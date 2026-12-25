@@ -40,7 +40,7 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, "")
 	}
-	stored, err := storageFromResource(resource)
+	stored, err := ops.backend.storageFromResource(resource)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +70,7 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 		LiveListing:        body.LiveListing,
 		InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
 		Anonymous:          body.Anonymous,
+		Reader:             (*storage.BucketReader)(body.Reader),
 		LookupLocation:     body.LookupLocation != nil && *body.LookupLocation,
 	}
 	if body.Tags != nil {

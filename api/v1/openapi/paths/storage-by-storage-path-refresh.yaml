@@ -9,14 +9,14 @@ post:
     For the root, Varve starts or joins a whole-storage inventory and
     returns without waiting for the listing. For other paths, Varve reads
     live storage or an inventory and updates observations before returning.
-    Eligible live reads also update the managed inventory in use.
+    Eligible live reads also update the inventory in use.
 
     Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
     remote inventory can bill the account that hosts it. Limited or
     incomplete reads can produce truncated observations.
 
     Register the path first unless the refresh can write a folder or key
-    prefix into the managed inventory in use. Such a refresh saves what it
+    prefix into the inventory in use. Such a refresh saves what it
     could read, as a lower bound, unless `require_full` is given.
 
     The path is taken exactly as given. Where a Bucket path without its

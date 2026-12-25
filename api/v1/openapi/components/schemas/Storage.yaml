@@ -19,6 +19,7 @@ required:
   - protocol
   - cloud_account_id
   - anonymous
+  - reader
 properties:
   id:
     $ref: 'StorageID.yaml'
@@ -62,9 +63,12 @@ properties:
     allOf:
       - $ref: 'InventoryRetention.yaml'
     description: |
-      Which of the storage's managed inventories Varve keeps.
-      When a managed listing completes and is put in use, Varve
-      deletes older managed listings according to this setting.
+      Which of the storage's inventories Varve keeps, of those whose
+      `origin` is `server` or `client`. When a listing of the server's
+      completes and is put in use, Varve deletes older ones of both
+      according to this setting. When a commit with `origin` `client`
+      (`commitInventory`) is put in use, it deletes older ones of that
+      origin alone. An imported inventory is never deleted by it.
       No other operation applies retention, including settlement
       by `getInventory` or `listInventories` (*What a read settles*
       in spec/api/createInventory.md). The table says which listings
@@ -72,11 +76,15 @@ properties:
       (`createInventory`, *One transaction settles it* in
       spec/api/createInventory.md, step 3).
 
-      | `inventory_retention` | What the storage keeps of the listings of the whole of it that Varve made |
+      | `inventory_retention` | What the storage keeps of the listings of the whole of it that the server or a client made |
       |---|---|
       | `latest` | Only the inventory in use |
       | `two` | The inventory in use and the one it replaced |
-      | `all` | Every managed inventory |
+      | `all` | Every one of them |
+
+      Apart from this setting, a storage keeps at most 8 copies of
+      listings clients committed, for each `origin`, that are not in
+      use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
 
       The full rules are in spec/api/schemas/Storage.md#inventory_retention, beside this file.
   inventory_id:
@@ -139,6 +147,19 @@ properties:
       always for a Filesystem.
 
       The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
+  reader:
+    oneOf:
+      - $ref: 'BucketReader.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: BucketReader
+    description: |
+      Who reads a Bucket: who makes its live reads, its listings and
+      the first measurement of a path registered in it. Null for a
+      Filesystem, which its own machine reads
+      (`FilesystemSettings.machine_id`).
+
+      The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
   inventory_use:
     oneOf:
       - $ref: 'InventoryUse.yaml'
@@ -188,4 +209,5 @@ example:
   protocol: null
   cloud_account_id: null
   anonymous: false
+  reader: null
   pricing: null

@@ -32,7 +32,7 @@ func TestAzureInventoryImportByStorageAccount(t *testing.T) {
 	if err := selected.ImportInUse(ctx, container.String(), fixture); err != nil {
 		t.Fatalf("the container's own listing: %v", err)
 	}
-	_, err := selected.ImportInventory(ctx, otherAccount.String(), apiv1.ImportInventoryRequest{Location: fixture})
+	_, err := selected.ImportListing(ctx, otherAccount.String(), swathtest.Import{Location: fixture})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "other_storage" || refusal.Details()["storage_id"] != otherAccount.String() {
 		t.Fatalf("another storage account's listing: import = %v, want INVALID_INVENTORY other_storage naming the Bucket", err)
@@ -57,9 +57,9 @@ func TestAzureContainerReadsFromItsInventory(t *testing.T) {
 		t.Fatalf("entries without an inventory = %v, want INVENTORY_REQUIRED", err)
 	}
 
-	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.Dataset(t, swathtest.AzureObjects)})
+	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.Dataset(t, swathtest.AzureObjects)})
 	if err != nil || !imported.Inventory.InUse {
-		t.Fatalf("importInventory = (%+v, %v), want it in use", imported.Inventory, err)
+		t.Fatalf("commitInventory = (%+v, %v), want it in use", imported.Inventory, err)
 	}
 	inventoryID := imported.Inventory.ID
 	for _, use := range []wire.Field[string]{wire.Null[string](), wire.Of(inventoryID)} {

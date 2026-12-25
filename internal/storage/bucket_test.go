@@ -372,3 +372,50 @@ func TestBucketLocationIsLookedUpByTheServicesReader(t *testing.T) {
 	}
 	assertNothingCreated(t, refused)
 }
+
+// TestRepeatedAddLooksUpNoBucketItsClientsRead adds a recorded Bucket again,
+// asking for its location. A server whose clients read their Buckets
+// themselves asks the provider nothing when the recorded reader is client,
+// whatever reader the request gives
+// (api/v1/spec/api/schemas/CreateStorageRequest.md#lookup_location).
+func TestRepeatedAddLooksUpNoBucketItsClientsRead(t *testing.T) {
+	client, server := storage.ReaderClient, storage.ReaderServer
+	for _, test := range []struct {
+		name     string
+		recorded storage.BucketReader
+		asked    *storage.BucketReader
+		lookups  int
+	}{
+		{"recorded client, no reader asked", client, nil, 0},
+		{"recorded client, server asked", client, &server, 0},
+		{"recorded server, no reader asked", server, nil, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lookups := 0
+			service := testServiceWith(t, storage.Machine{}, storage.Readers{Locations: func(_ context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
+				lookups++
+				return storage.BucketLocation{Region: bucket.Region}, nil
+			}})
+			service.SetPlacement(storage.Placement{DefaultBucketReader: server, ClientsRead: true})
+			bucket := s3Bucket("example-archive", "us-east-1")
+			bucket.Reader = &test.recorded
+			addBucket(t, service, bucket)
+
+			bucket.Reader, bucket.LookupLocation = test.asked, true
+			_, created, err := service.AddBucket(t.Context(), bucket)
+			if lookups != test.lookups {
+				t.Errorf("the repeated add looked the location up %d times, want %d", lookups, test.lookups)
+			}
+			if test.lookups > 0 {
+				if err != nil || created {
+					t.Errorf("the repeated add = (created %t, %v), want the recorded Bucket", created, err)
+				}
+				return
+			}
+			var refusal *apierr.Error
+			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidRequest || refusal.Details()["field"] != "lookup_location" {
+				t.Errorf("the repeated add = %v, want INVALID_REQUEST of lookup_location", err)
+			}
+		})
+	}
+}

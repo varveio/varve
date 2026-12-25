@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type Machine, recordMachine, recordQuery } from "../api/v1/machines";
+import { clientsRead } from "../api/clientsRead";
 import { type Storage, storageSettings } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 
@@ -49,9 +50,10 @@ export function useRecordMachine() {
 const legacyProviders: Record<string, BucketProvider> = { azure_blob: "azblob", gcs: "gcs", s3: "s3" };
 
 /**
- * storageResource is a storage as the location pages read it: a Filesystem names its machine when
- * that is not the record's own, and where it is mounted; a Bucket its provider, its cloud account,
- * and the AWS profile or Azure storage account of its own.
+ * storageResource is a storage as the location pages read it. A Filesystem names its machine when
+ * that is not the record's own, and where it is mounted. A Bucket names its provider, its cloud
+ * account and its own AWS profile or Azure storage account. clientOnly says that only the client
+ * that runs a command reads it (clientsRead).
  */
 export function storageResource(storage: Storage, machines: Machine[], own: Machine | null | undefined, features?: string[]): StorageResource {
   const settings = storageSettings(storage, "filesystem");
@@ -74,6 +76,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
   const protocol = storage.protocol;
   return {
     aws_profile: storageSettings(storage, "s3")?.profile ?? null,
+    clientOnly: storage.reader === "client" && clientsRead(),
     cloud_account_id: storage.cloud_account_id,
     id: storage.id,
     inventory_retention: storage.inventory_retention,

@@ -24,8 +24,7 @@ func TestInventoryNextPageRefusesMovedListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := swathtest.StorageIDOf(t, created.Storage)
-	location := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
-	imported, err := record.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.Dataset(t, swathtest.GCSObjects)})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import = (%+v, %v), want an inventory in use", imported.Inventory, err)
 	}
@@ -35,6 +34,7 @@ func TestInventoryNextPageRefusesMovedListing(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.NextCursor == nil {
 		t.Fatalf("first page has %d rows, cursor %v, error %v", len(page.Items), page.NextCursor, err)
 	}
+	location := *imported.Inventory.Location
 	if err := os.Rename(location, location+".moved"); err != nil {
 		testtemp.SkipOpenFolderRename(t, err)
 		t.Fatal(err)

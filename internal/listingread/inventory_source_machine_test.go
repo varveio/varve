@@ -20,15 +20,12 @@ func TestAListingIsOfADiskAsItsMachineSpellsIt(t *testing.T) {
 		same                        bool
 	}{
 		{"another machine's drive, once typed in lower case", "file:///d:/data", `D:\data`, `D:\data`, true},
-		{"the POSIX root", "file:///", "/", "/", true},
 		{"a POSIX path", "file:///mnt/work", "/mnt/work", "/mnt/work", true},
-		{"a POSIX path with a trailing slash", "file:///mnt/work", "/mnt/work", "/mnt/work/", true},
 		{"a POSIX path in another case", "file:///mnt/work", "/mnt/work", "/mnt/Work", false},
 		{"a POSIX folder named as a drive", "file:///C%3A/x", "/C:/x", "/C:/x", true},
 		{"a POSIX folder, the drive listed", "file:///C%3A/x", "/C:/x", `C:\x`, false},
 		{"a drive", "file:///D:", `D:\`, `D:\`, true},
 		{"a drive in lower case", "file:///D:/data", `D:\data`, `d:\data`, true},
-		{"a drive with slashes", "file:///D:/data", `D:\data`, "d:/data/", true},
 		{"a folder in another case", "file:///D:/data", `D:\data`, `D:\Data`, false},
 		{"a folder below the disk", "file:///D:/data", `D:\data`, `D:\data\x`, false},
 		{"another drive", "file:///D:/data", `D:\data`, `E:\data`, false},

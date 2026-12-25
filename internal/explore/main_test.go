@@ -19,10 +19,17 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// newTestService is New over store and readers with a fresh cursor secret.
+// readsEveryBucket is the placement of a server in the command's own process.
+func readsEveryBucket() storage.Placement {
+	return storage.Placement{DefaultBucketReader: storage.DefaultBucketReader}
+}
+
+// newTestService is New over store and readers, which read every Bucket,
+// with a fresh cursor secret.
 func newTestService(store Store, readers Readers, now func() time.Time) *Service {
 	secret := make([]byte, storage.MinCursorSecret)
 	rand.Read(secret)
+	readers.Placement = readsEveryBucket
 	service, err := New(store, readers, secret, now)
 	if err != nil {
 		panic(err)

@@ -97,7 +97,10 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 	}
 	var slug *string
 	if value, ok := nullableString(row.Slug); ok {
-		slug = &value
+		// An empty slug was stored for one removed, and reads as none.
+		if value != "" {
+			slug = &value
+		}
 	} else if row.Slug != nil {
 		return storage.FilesystemRecord{}, errors.New("database contains invalid filesystem slug")
 	}

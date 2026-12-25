@@ -68,7 +68,7 @@ varve inventory list work -o json
 cp stdout list2.json
 
 # Newest first: the new one is in use, and the first is kept, not in use.
-exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json '$two[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["managed", "completed", false]] and .items[1].id == $one[0].items[0].id and .items[0].id != .items[1].id'
+exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json '$two[0] | .total == 2 and (.items | map([.origin, .status, .in_use])) == [["server", "completed", true], ["server", "completed", false]] and .items[1].id == $one[0].items[0].id and .items[0].id != .items[1].id'
 
 # It has times of its own, after the first ended, and the first is as it
 # was but for being in use and for the new version the live refreshes above
@@ -112,7 +112,7 @@ exec sleep 2
 varve refresh work:
 varve inventory list work -o json
 cp stdout list3.json
-exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json --slurpfile three list3.json '$three[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["managed", "completed", false]] and .items[1].id == $two[0].items[0].id and ([.items[].id] | index($one[0].items[0].id)) == null'
+exec jq -n -e --slurpfile one list1.json --slurpfile two list2.json --slurpfile three list3.json '$three[0] | .total == 2 and (.items | map([.origin, .status, .in_use])) == [["server", "completed", true], ["server", "completed", false]] and .items[1].id == $two[0].items[0].id and ([.items[].id] | index($one[0].items[0].id)) == null'
 exec sh folders.sh list3.json
 stdout '\Apresent\npresent\n\z'
 exec sh folders.sh list1.json

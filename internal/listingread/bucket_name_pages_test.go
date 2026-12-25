@@ -284,6 +284,7 @@ func TestReadOnlyKeepsNoPageItsTimeCutShort(t *testing.T) {
 		t.Fatalf("open store = (%t, %v)", found, err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	store.SetListingHome(string(harness.record.home))
 	handler := apiHandler(server.Backend{ReadOnly: true, Service: harness.record.backend.Service, Explore: harness.inventories, Store: store})
 	sized := func() bool {
 		t.Helper()

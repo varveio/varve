@@ -169,6 +169,10 @@ func (reader *firstReader) fromLiveWhereAllowed(ctx context.Context) (Observatio
 	if !target.readableHere || !target.liveListing {
 		return ObservationRecord{}, false, nil
 	}
+	if target.id.Type == extid.Bucket && reader.service.paths.Placement().OnlyClientsRead(target.bucket) {
+		// The client that registered the path measures it itself.
+		return ObservationRecord{}, false, nil
+	}
 	return reader.fromLive(ctx, target)
 }
 

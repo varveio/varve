@@ -118,7 +118,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		return usageListing{}, explore.ErrInventoryMoved
 	}
 	opened := lease.openInventory.listing
-	lister, err := source.openInventory(opened.dataset)
+	lister, err := source.listingInventory(opened)
 	if err != nil {
 		lease.release()
 		return usageListing{}, err

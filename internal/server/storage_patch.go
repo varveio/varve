@@ -32,6 +32,9 @@ func (ops *operations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 	if err != nil {
 		return nil, err
 	}
+	if err := ops.checkReaderChange(ctx, request.Storage, update.Reader); err != nil {
+		return nil, err
+	}
 	update.AllContainers = request.Params.AllContainers != nil && *request.Params.AllContainers
 	resource, err := ops.updateStorage(ctx, request.Storage, update, request.Body.InventoryID, false)
 	if errors.Is(err, storage.ErrSelectionChanged) {
@@ -40,12 +43,44 @@ func (ops *operations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 	if err != nil {
 		return nil, err
 	}
-	result, err := storageFromResource(resource)
+	result, err := ops.backend.storageFromResource(resource)
 	if err != nil {
 		return nil, err
 	}
 
 	return apiv1.UpdateStorage200JSONResponse(result), nil
+}
+
+// checkReaderChange refuses to make the client the reader of the Bucket
+// param names while the server lists it
+// (api/v1/spec/api/updateStorage.md#a-new-reader). It settles a stopped
+// listing first, and answers before the rules of the patch's other members.
+// The update's transaction checks again, for a listing that starts in
+// between. A param that names no Bucket is left for the update to answer.
+func (ops *operations) checkReaderChange(ctx context.Context, param string, reader *storage.BucketReader) error {
+	if reader == nil || *reader != storage.ReaderClient {
+		return nil
+	}
+	id, err := ops.resolveStorage(ctx, param)
+	if err != nil || id.Type != extid.Bucket {
+		return nil
+	}
+	bucket, err := ops.backend.Store.GetBucketByID(ctx, id.Payload)
+	if errors.Is(err, storage.ErrBucketNotFound) || err == nil && bucket.Reader == storage.ReaderClient {
+		return nil
+	}
+	if err != nil {
+		return domainError(err, param)
+	}
+
+	if err := ops.settleStoppedOf(ctx, param); err != nil {
+		return err
+	}
+	active, found, err := ops.backend.Store.ActiveInventory(ctx, id)
+	if err != nil || !found {
+		return domainError(err, param)
+	}
+	return storage.StorageBeingListed(active)
 }
 
 // updateStorage prepares the patch's inventory_id, member, and applies

@@ -5,58 +5,11 @@ package service
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"reflect"
 	"testing"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/swathtest"
 )
-
-// TestImportLeavesListingsInTheManagedStoreAlone checks both storages'
-// folders. A refused import leaves every path in the store in place.
-func TestImportLeavesListingsInTheManagedStoreAlone(t *testing.T) {
-	ctx := t.Context()
-	selected := openV1Record(t)
-	bucket := selected.SwathTestBucket(t, "fixture-bucket")
-	other := selected.SwathTestBucket(t, "other-bucket")
-	store := selected.home.InventoriesDirectory()
-	for _, owner := range []string{bucket.ID, other.ID} {
-		folder := filepath.Join(store, owner, "copied-run")
-		if err := os.MkdirAll(filepath.Dir(folder), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.CopyFS(folder, os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
-			t.Fatal(err)
-		}
-		before := storeFiles(t, store)
-		_, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: folder + "/"})
-		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "in_varve_store" || refusal.Details()["location"] != folder {
-			t.Fatalf("import from %s = %v", folder, err)
-		}
-		if after := storeFiles(t, store); !reflect.DeepEqual(after, before) {
-			t.Fatalf("refused import changed the store: %q, want %q", after, before)
-		}
-	}
-}
-
-// storeFiles lists every path under store.
-func storeFiles(t *testing.T, store string) []string {
-	t.Helper()
-	var paths []string
-	if err := filepath.WalkDir(store, func(path string, _ fs.DirEntry, err error) error {
-		paths = append(paths, path)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return paths
-}
 
 // TestPuttingAnInventoryInUseRefreshesTheRegisteredPaths covers the step a
 // person expects of a listing: once its inventory is in use, the record's
@@ -73,7 +26,7 @@ func TestPuttingAnInventoryInUseRefreshesTheRegisteredPaths(t *testing.T) {
 	}
 
 	dataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
-	if _, err := selected.ImportInventory(ctx, id.ID, apiv1.ImportInventoryRequest{Location: dataset}); err != nil {
+	if _, err := selected.ImportListing(ctx, id.ID, swathtest.Import{Location: dataset}); err != nil {
 		t.Fatal(err)
 	}
 	root, err := selected.Path(ctx, id.ID, "")
@@ -91,7 +44,7 @@ func TestPuttingAnInventoryInUseRefreshesTheRegisteredPaths(t *testing.T) {
 	}
 	swathtest.SetSourceBucket(t, dataset, "other-bucket")
 
-	if _, err := selected.ImportInventory(ctx, other.Storage.ID, apiv1.ImportInventoryRequest{Location: dataset, Use: new(false)}); err != nil {
+	if _, err := selected.ImportListing(ctx, other.Storage.ID, swathtest.Import{Location: dataset, Use: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	if unrefreshed, err := selected.Path(ctx, other.Storage.ID, ""); err != nil || unrefreshed.Observation != nil {
@@ -107,7 +60,7 @@ func TestRegisteringAPathOnABucketWithAnInventoryFillsItsFigures(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
 	id := selected.gcsTestBucket(t, false)
-	if _, err := selected.ImportInventory(ctx, id.ID, apiv1.ImportInventoryRequest{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))}); err != nil {
+	if _, err := selected.ImportListing(ctx, id.ID, swathtest.Import{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))}); err != nil {
 		t.Fatal(err)
 	}
 

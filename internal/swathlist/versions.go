@@ -24,7 +24,7 @@ var beforeLockWait = func(how int) {}
 // prune is refresh.PruneIn. Tests replace it to inject a failure or pause pruning.
 var prune = refresh.PruneIn
 
-func init() { pruneRunVersions = pruneVersions }
+func init() { pruneRunVersions, lockInventoryOwner = pruneVersions, lockOwner }
 
 // pruneVersions removes, from the run folder of the inventory files names
 // in its storage's folder, swath's snapshot pointer (CURRENT), which only

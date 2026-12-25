@@ -20,8 +20,8 @@ import (
 
 var (
 	// errNotVersioned declines an inventory in use that takes no version
-	// written here: one no browser serves, or whose files are remote or not
-	// Varve's own.
+	// written here: one no browser serves, or whose files are remote or
+	// neither Varve's own nor received.
 	errNotVersioned = errors.New("the inventory in use takes no version written here")
 
 	// errReadNotWhole declines a read that is not the complete read of the
@@ -66,11 +66,10 @@ type versionRanges interface {
 	// (storage.InventoryVersionUpdate.KeepsOthers).
 	keepsOthers(ctx context.Context, measure versionMeasure) (bool, error)
 
-	// measured measures each of paths, registered paths above one
-	// another, from the new version's rows, as a refresh from the
-	// inventory measures them. A path the listing does not hold keeps the
-	// observation it has.
-	measured(ctx context.Context, measure versionMeasure, paths []string) ([]storage.AncestorObservation, error)
+	// measured measures each of paths from the new version's rows, as a refresh
+	// from the inventory does. The first path is at or above every other. A path
+	// the listing does not hold is not meaningful.
+	measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error)
 }
 
 // rangeCapture is one armed read's capture of its range.
@@ -130,6 +129,10 @@ type versionCapture struct {
 	source     inventorySource
 	lease      *inventoryLease
 
+	// elsewhere is whether the storage is a Filesystem of another machine: its
+	// root is never opened here.
+	elsewhere bool
+
 	// versions is the inventory's owner lock, held shared while swath
 	// writes the version and its figures are measured, so that a removal of
 	// the inventory's files waits for it (swathlist.LockVersions); nil once
@@ -160,10 +163,10 @@ type versionCapture struct {
 // feed a refresh (versionRanges.refusal), a path whose read walks no
 // range, and one that cannot be opened as recorded. A recorded version
 // that is gone while the record names a later one is
-// storage.ErrInventoryVersionChanged. The capture takes the inventory's
-// versions lock first and is then admitted (Options.Admit), before
-// anything of the listing is read, so that it never holds an admission
-// while it waits for the lock.
+// storage.ErrInventoryVersionChanged. The capture
+// takes the inventory's versions lock before it is admitted (Options.Admit),
+// so that it never holds an admission while it waits for the lock. Nothing of
+// the listing is read before that.
 func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
 	observer.disarm()
 	observer.declined = nil
@@ -219,7 +222,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 			}
 		}
 	}()
-	if observer.inventories == nil || inventory.Handle == nil || !inventory.Handle.Managed || RemoteLocation(inventory.Handle.Location) {
+	if observer.inventories == nil || inventory.Handle == nil || !(inventory.Handle.Managed || inventory.Handle.Received) || RemoteLocation(inventory.Handle.Location) {
 		return nil, errNotVersioned
 	}
 	handle := *inventory.Handle
@@ -239,7 +242,8 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 	if err != nil {
 		return nil, err
 	}
-	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions, limits: observer.limits, admission: release, beforeWalk: observer.beforeWalk}
+	elsewhere := observer.binding.Kind() == storage.RefreshBindingFilesystem && !observer.binding.OnThisMachine()
+	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, elsewhere: elsewhere, versions: versions, limits: observer.limits, admission: release, beforeWalk: observer.beforeWalk}
 	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
 		return nil, err
 	}
@@ -262,7 +266,7 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, m
 		return err
 	}
 
-	listed, err := swathsource.OpenInventory(capture.lease.listing.dataset)
+	listed, err := capture.lease.listing.inventory()
 	if err != nil {
 		return err
 	}
@@ -271,6 +275,7 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, m
 	capture.version = &rangePrepare{
 		location:   capture.handle.Location,
 		base:       strings.ToLower(capture.handle.ManifestSHA256),
+		limits:     capture.limits,
 		volumeID:   capture.handle.VolumeID,
 		unlock:     capture.unlockVersions,
 		required:   mode != storage.CaptureWhole,
@@ -362,13 +367,12 @@ func (capture *versionCapture) prepare(ctx context.Context, read storage.PathRea
 	if err != nil {
 		return nil, err
 	}
-	if read.LeftOut && !capture.version.recordsLeftOut(read, version) {
-		return nil, errReadNotWhole
-	}
-
 	figures, err := capture.figures(ctx, read, ancestors, version, ranges)
 	if err != nil {
 		return nil, err
+	}
+	if figures.read.LeftOut && !capture.version.recordsLeftOut(figures.read, version) {
+		return nil, errReadNotWhole
 	}
 	capture.totalsSummed = figures.totalsSummed
 	return &storage.InventoryVersionUpdate{

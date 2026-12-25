@@ -116,7 +116,7 @@ func TestInventoryReportsStoredBytes(t *testing.T) {
 	second := record.CompletedInventory(t)
 	want := inventoryManifestBytes(t, first) + inventoryManifestBytes(t, second)
 
-	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
+	status, imported := record.Importing(t, map[string]any{"location": swathtest.OneFilesystemListing(t, record.work), "use": false})
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
@@ -238,7 +238,7 @@ func inventoryManifestBytes(t *testing.T, item map[string]any) int64 {
 
 func TestInventoryReportsArtifactAvailability(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
+	status, answer := record.Importing(t, map[string]any{"location": swathtest.OneFilesystemListing(t, record.work), "use": false})
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
@@ -274,7 +274,7 @@ func TestInventoryReportsArtifactAvailability(t *testing.T) {
 
 func TestDeleteInventoryPreservesArtifactAvailability(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
+	status, answer := record.Importing(t, map[string]any{"location": swathtest.OneFilesystemListing(t, record.work), "use": false})
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
@@ -292,15 +292,6 @@ func TestDeleteInventoryPreservesArtifactAvailability(t *testing.T) {
 	if result["artifact_state"] != "available" {
 		t.Errorf("delete artifact_state = %v, want available", result["artifact_state"])
 	}
-}
-
-func importInventoryBody(t *testing.T, location string) string {
-	t.Helper()
-	data, err := json.Marshal(map[string]any{"location": location, "use": false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 // listingPart is the path of the one part of the listing at location.

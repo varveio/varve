@@ -1,0 +1,34 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+put:
+  operationId: uploadDropOffFile
+  tags: [inventories]
+  summary: Send one file of a listing to a drop-off
+  description: |
+    The body is the bytes of one file of a listing: its `manifest.json`,
+    or one of the parts the manifest names. Only for a drop-off whose
+    `kind` is `upload`. Send each file in a request of its own, then call
+    `commitInventory`. A file is created once: other bytes under the same
+    name are refused.
+
+    The body is not JSON and has its own size limit. The full rules are in
+    spec/api/uploadDropOffFile.md, beside this file.
+  parameters:
+    - $ref: '../components/parameters.yaml#/DropOffHandleParam'
+    - $ref: '../components/parameters.yaml#/DropOffFileNameParam'
+  requestBody:
+    required: true
+    content:
+      application/octet-stream:
+        schema:
+          type: string
+          format: binary
+  responses:
+    '200':
+      description: The file, as the server keeps it at the drop-off.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/DropOffFile.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

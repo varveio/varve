@@ -62,6 +62,7 @@ exec jq -e '.settings.region == "cn-north-1" and .settings.endpoint_url == "http
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,

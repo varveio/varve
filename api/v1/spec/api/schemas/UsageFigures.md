@@ -46,8 +46,8 @@ another coverage than their inventory. One is that of a path above
 the prefix of an imported listing of one prefix, which is
 `truncated` without `unread_entries_only` whatever that
 listing's own coverage, since the listing has only a part
-of what is under the path (`importInventory`, *Read usage above the
-prefix* in spec/api/importInventory-reads.md). The other is
+of what is under the path (`commitInventory`, *Read usage above the
+prefix* in spec/api/commitInventory-prefix.md). The other is
 an answer that leaves out an entry at or under the path
 because the listing cannot identify it: an entry whose kind
 the listing did not read, or a file without the link count,
@@ -65,8 +65,8 @@ coverage is of them all: `truncated` when the listing of any
 one of them is, and also when one of them is an imported
 listing of one prefix, which has only a part of its
 Filesystem, though that listing's own coverage is `full`
-(`importInventory`, *Count one folder of a machine* in
-spec/api/importInventory-reads.md).
+(`commitInventory`, *Count one folder of a machine* in
+spec/api/commitInventory-prefix.md).
 It says nothing of a Filesystem that is not
 among the inputs: one the usage could not count at all is
 named in `uncounted_filesystems`, adds no figure, and leaves
@@ -102,7 +102,7 @@ space on disk is unknown is no item. That part is above 0
 only above the prefix of an imported listing of one prefix,
 where a set that holds no file of the listing has a null
 `allocated_bytes` whatever its folders take
-([*Read usage above the prefix*](../importInventory-reads.md#read-usage-above-the-prefix)).
+([*Read usage above the prefix*](../commitInventory-prefix.md#read-usage-above-the-prefix)).
 A folder or key
 prefix holds no less than what is inside it, so the one that
 an item is directly inside is an item too: every item but
@@ -139,5 +139,5 @@ bound it.
 ## Related rules
 
 - [Storage.inventory_id](Storage.md#inventory_id)
-- [Read usage above the prefix](../importInventory-reads.md#read-usage-above-the-prefix)
-- [Count one folder of a machine](../importInventory-reads.md#count-one-folder-of-a-machine)
+- [Read usage above the prefix](../commitInventory-prefix.md#read-usage-above-the-prefix)
+- [Count one folder of a machine](../commitInventory-prefix.md#count-one-folder-of-a-machine)

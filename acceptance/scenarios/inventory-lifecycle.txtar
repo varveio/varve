@@ -76,7 +76,7 @@ stdin stdout
 exec jq -e --arg id $ID '.inventory_id == $id'
 
 varve inventory list work
-stdout '\AID +STORAGE +PREFIX +STATUS +OWNERSHIP +IN-USE +FILES +ON DISK +ENDED\n'$ID' +work +completed +managed +yes +'
+stdout '\AID +STORAGE +PREFIX +STATUS +ORIGIN +IN-USE +FILES +ON DISK +ENDED\n'$ID' +work +completed +server +yes +'
 
 # lab/data has the figures of its three files, read from the inventory, at
 # the time the listing ended. A listing counts the entries it could not
@@ -208,12 +208,15 @@ def need($names):
       "cancel_requested_at": null,
       "created_at": "TIME",
       "error": null,
+      "files_kept": "in_record",
       "finished_at": "TIME",
       "id": "INV",
+      "imported_from": null,
       "in_use": true,
       "location": "MANAGED",
-      "ownership": "managed",
+      "origin": "server",
       "progress": null,
+      "refreshable": true,
       "result": {
         "allocated_bytes": "ALLOCATED",
         "artifact_state": "available",

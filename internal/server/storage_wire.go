@@ -19,7 +19,11 @@ import (
 // storageFromResource is the one mapping of a Filesystem or Bucket to the
 // wire; a Filesystem without a slug has a null one. A record the contract
 // cannot show is INTERNAL rather than a response that breaks the schema.
-func storageFromResource(resource storage.Resource) (apiv1.Storage, error) {
+// The location of a managed or received inventory in use is shown as
+// showInventory shows it. With NoHome, one in use whose handle lacks its ID
+// is INTERNAL, so that the real folder it records is never shown. An
+// external one is shown where it records.
+func (backend Backend) storageFromResource(resource storage.Resource) (apiv1.Storage, error) {
 	id := resource.ID()
 	var slug *apiv1.Slug
 	if name, ok := resource.Slug(); ok {
@@ -45,6 +49,13 @@ func storageFromResource(resource storage.Resource) (apiv1.Storage, error) {
 	if handle := resource.InventoryHandle; handle != nil {
 		result.InventoryID = inventoryID(handle.InventoryID)
 		result.InventoryUse = inventoryUseWire(*handle)
+		if (handle.Managed || handle.Received) && backend.NoHome {
+			if handle.InventoryID == nil {
+				return apiv1.Storage{}, apierr.New(apierr.CodeInternal, fmt.Sprintf("the record holds a managed or received inventory in use by %s without its ID", result.ID), nil)
+			}
+			shown := shownFolder(id, *handle.InventoryID)
+			result.InventoryUse.Location = &shown
+		}
 	}
 
 	return result, nil
@@ -107,6 +118,7 @@ func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.Stora
 			Description:        setting(patch.Description),
 			LiveListing:        fieldValue(patch.LiveListing),
 			Anonymous:          fieldValue(patch.Anonymous),
+			Reader:             (*storage.BucketReader)(fieldValue(patch.Reader)),
 			InventoryRetention: (*storage.InventoryRetention)(fieldValue(patch.InventoryRetention)),
 		}
 		if patch.Tags.Set {
@@ -160,6 +172,9 @@ func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.Stora
 		}
 		if body.Anonymous != nil && *body.Anonymous {
 			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
+		}
+		if body.Reader != nil {
+			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("reader", "is not taken by a Filesystem, which is read on its own machine")
 		}
 		request := storage.NewFilesystem{
 			Folder:             filesystem.Path,
@@ -238,6 +253,8 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 	result.URI = storage.BucketURI(record)
 	result.LiveListing = record.LiveListing
 	result.Anonymous = record.Anonymous
+	reader := apiv1.BucketReader(record.Reader)
+	result.Reader = &reader
 	result.InventoryID = inventoryID(record.InventoryID)
 	result.Protocol = &protocol
 	if record.CloudAccount != nil {

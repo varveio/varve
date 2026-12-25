@@ -1,6 +1,6 @@
 type: string
 description: >-
-  Which of its managed inventories a storage keeps;
+  Which inventories a storage keeps, of those the server or a client listed;
   `Storage.inventory_retention` says what each value keeps and
   when an inventory is deleted by it.
 enum: [latest, two, all]

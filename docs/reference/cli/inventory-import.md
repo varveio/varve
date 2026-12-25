@@ -4,10 +4,16 @@
 
 Import a Swath listing into the record.
 
-Give a Swath listing folder on the server's machine or an s3://,
-gs:// or az:// prefix. Varve reads the listing in place, records the
-inventory, and leaves the files untouched. Reads of a remote listing
-can incur charges for the account that hosts it.
+Give a Swath listing folder on this machine or an s3://, gs:// or
+az:// prefix. The folder's listing is sent to the server, which
+checks it and keeps its own copy. A listing at a prefix is read by
+the server where it is, and has to stay there: a server started
+with varve serve reads only under its --allow-import-from. Reads of
+a remote listing can incur charges for the account that hosts it.
+
+The server keeps at most 8 copies of imported listings of a storage
+that are not in use, and deletes the older ones. The listing you
+name stays as it is.
 
 Varve tries to put the listing in use unless you pass --no-use.
 An import of one folder or key prefix keeps an existing whole-storage
@@ -48,9 +54,11 @@ varve inventory import STORAGE LOCATION
 
 ## Operation
 
-It calls [`importInventory`](../api.md#importinventory).
+- for a folder: [`reserveDropOff`](../api.md#reservedropoff), then [`uploadDropOffFile`](../api.md#uploaddropofffile) for each file when the files travel in requests, then [`commitInventory`](../api.md#commitinventory) (*The calls, in order* in spec/cli/sending-a-listing.md)
+- for an address in an object store: [`commitInventory`](../api.md#commitinventory) alone
 
-- `LOCATION`: Supply the listing’s cloud address or its path on the server machine.
+- `LOCATION`: `location` for an address in an object store. For a folder, the files, and its path as `imported_from`.
+- `--expected-digest`: manifest_digest for an address. For a folder the command compares it itself.
 
 ## Output
 
@@ -60,6 +68,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - The imported inventory’s details follow the receipt and precede any error putting the listing in use.
 - When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix.
 - For a Bucket matched by name alone, print the name-match note.
+- If the listing is refused, print the refusal alone.
 
 Columns of `row`: the row of `inventory list` for the inventory the operation answered
 

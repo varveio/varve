@@ -120,6 +120,34 @@ func (record versionRecord) update(expected, manifest string, files int64) stora
 	}
 }
 
+// unregistered is a refresh of the folder x, which is not registered,
+// published as manifest against expected.
+func (record versionRecord) unregistered(expected, manifest string) storage.InventoryVersionUpdate {
+	update := record.update(expected, manifest, 1)
+	update.Read.Path, update.Read.UnregisteredTarget, update.Read.KeepUncaptured = "x", true, true
+	update.Read.Captured = map[string]bool{}
+	update.Read.Found = map[string]storage.ObservationRecord{"x": update.Read.Found["a/b"]}
+	update.Ancestors = []storage.AncestorObservation{{Path: "", Record: update.Ancestors[1].Record}}
+	return update
+}
+
+// TestPublishInventoryVersionRefusesAFolderRegisteredSince publishes a read of
+// the folder x, registered since it was read: it is refused and writes nothing.
+func TestPublishInventoryVersionRefusesAFolderRegisteredSince(t *testing.T) {
+	record := newVersionRecord(t)
+	update := record.unregistered(firstManifest, secondManifest)
+	registerTestPath(t, record.store, record.id, "x", storage.RegisterPathInput{}, record.walked)
+	before := record.state(t)
+
+	_, err := record.store.PublishInventoryVersion(t.Context(), record.id, update)
+	if err == nil || errors.Is(err, storage.ErrInventoryVersionChanged) || !strings.Contains(err.Error(), "registered") {
+		t.Fatalf("publish = %v, want a refusal for a path registered while it was read", err)
+	}
+	if after := record.state(t); after != before {
+		t.Fatalf("record after a refused publication:\n%s\nwant as before:\n%s", after, before)
+	}
+}
+
 // state is every row a publication of a version may change, as text.
 func (record versionRecord) state(t *testing.T) string {
 	t.Helper()
@@ -193,11 +221,11 @@ WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &dataset
 }
 
 // TestPublishInventoryVersionWritesUnreadEntriesWithCoverage: a version
-// writes, with the inventory's coverage, how many entries its listing
-// could not read when they alone truncate it, which the storage's handle
-// reads from the inventory; a version that is full, or truncated for more,
-// clears it. A count beside a full coverage is refused by the record, and
-// nothing is written.
+// writes, with the inventory's coverage, how many entries its listing could
+// not read when they alone truncate it. The storage's handle reads both from
+// the inventory. A version that is full, or truncated for more, clears the
+// count. A count beside a full coverage is refused by the record, and nothing
+// is written.
 func TestPublishInventoryVersionWritesUnreadEntriesWithCoverage(t *testing.T) {
 	ctx := t.Context()
 	record := newVersionRecord(t)
@@ -210,6 +238,9 @@ func TestPublishInventoryVersionWritesUnreadEntriesWithCoverage(t *testing.T) {
 		handle, attached, err := record.store.GetInventoryHandle(ctx, record.id)
 		if err != nil || !attached {
 			t.Fatalf("handle = (%v, %v)", attached, err)
+		}
+		if handle.Coverage != inventory.Result.Coverage {
+			t.Fatalf("coverage = %q on the handle, want the inventory's, %q", handle.Coverage, inventory.Result.Coverage)
 		}
 		return inventory.Result.Coverage, inventory.Result.UnreadEntriesOnly, handle.UnreadEntriesOnly
 	}
@@ -286,6 +317,16 @@ func TestPublishInventoryVersionRefusesWithoutWriting(t *testing.T) {
 			prepare: func(t *testing.T, record versionRecord) storage.InventoryVersionUpdate {
 				putExternalInUse(t, record.store, record.id, extid.Payload{0xb2}, thirdManifest, record.listed)
 				return record.update(firstManifest, secondManifest, 3)
+			},
+			want: storage.ErrInventoryVersionChanged,
+		},
+		{
+			name: "stale manifest of a read of a folder not registered",
+			prepare: func(t *testing.T, record versionRecord) storage.InventoryVersionUpdate {
+				if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, record.update(firstManifest, secondManifest, 3)); err != nil {
+					t.Fatal(err)
+				}
+				return record.unregistered(firstManifest, thirdManifest)
 			},
 			want: storage.ErrInventoryVersionChanged,
 		},

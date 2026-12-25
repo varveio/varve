@@ -321,5 +321,5 @@ func (s *session) waitRefreshedRoot(ctx context.Context, writer io.Writer, at re
 		return err
 	}
 
-	return s.reportListingEnd(ended, label)
+	return s.reportListingEnd(ctx, ended, label)
 }

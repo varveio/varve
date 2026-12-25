@@ -48,6 +48,16 @@ func (source dirSource) Open(_ context.Context, name string) (seekparquet.Source
 	return sizedFile{File: file, size: info.Size()}, nil
 }
 
+// openFolderImport opens the listing in folder by its manifest, as a commit
+// opens a received one.
+func openFolderImport(ctx context.Context, folder string, limits seekparquet.Limits) (*swathListing, func(), error) {
+	opened, err := OpenImportFolder(ctx, folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	return openFolderManifest(ctx, opened, importOptions(limits))
+}
+
 // checkInventory prepares a fixture handle without putting an inventory in
 // use, through the admission of a listing opened for browsing
 // (openSwathListing), whose refusals this package's admission tests

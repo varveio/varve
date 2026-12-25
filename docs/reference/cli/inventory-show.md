@@ -56,7 +56,10 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 | ID | `id` |
 | Storage | the slug of `storage_id` |
 | Prefix | For a one-prefix listing, show the folder or key prefix as a TARGET. |
-| Ownership | `ownership` |
+| Origin | `origin` |
+| Files kept | `in record` or `in place`, from `files_kept` |
+| Imported from | For an imported listing, show where it was. |
+| Refreshable | `yes` or `no`, from `refreshable` |
 | Status | `status` |
 | In use | `yes` or `no` |
 | Location | `location` |

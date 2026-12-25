@@ -228,7 +228,7 @@ func TestFrameFigure(t *testing.T) {
 // the Bucket's row, with no note; tsv keeps result.size_bytes alone.
 func TestInventoryListFigureColumns(t *testing.T) {
 	inventory := func(id, storage, allocated string) string {
-		return `{"id": "` + id + `", "storage_id": "` + storage + `", "ownership": "managed", "status": "completed", "in_use": true, ` +
+		return `{"id": "` + id + `", "storage_id": "` + storage + `", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": true, ` +
 			`"location": "/l", "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:10:04.000000000Z", ` +
 			`"result": {"coverage": "full", "file_count": 2, "size_bytes": 5, "allocated_bytes": ` + allocated + `}, "error": null, "use_error": null}`
 	}

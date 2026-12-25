@@ -100,22 +100,24 @@ def commas: tostring | if length > 3 then (.[:-3] | commas) + "," + .[-3:] else 
 -- want/cancel.txt --
 @ID@ is not active; nothing changed
 @ID@ completed (@HOLDS@), in use
-ID:         @ID@
-Storage:    work
-Ownership:  managed
-Status:     completed
-In use:     yes
-Location:   @WORK@@SEP@.varve-home@SEP@inventories@SEP@@FS@@SEP@@ID@
-Attempt:    1
-Created:    @CREATED@
-Ended:      @ENDED@
-Coverage:   @COVERAGE@
-Files:      @FILES@
-On disk:    @ONDISK@
-Size:       @SIZE@
-Listed:     @LISTED@
-Artifact:   available
-Stored:     @STORED@
+ID:           @ID@
+Storage:      work
+Origin:       server
+Files kept:   in record
+Refreshable:  yes
+Status:       completed
+In use:       yes
+Location:     @WORK@@SEP@.varve-home@SEP@inventories@SEP@@FS@@SEP@@ID@
+Attempt:      1
+Created:      @CREATED@
+Ended:        @ENDED@
+Coverage:     @COVERAGE@
+Files:        @FILES@
+On disk:      @ONDISK@
+Size:         @SIZE@
+Listed:       @LISTED@
+Artifact:     available
+Stored:       @STORED@
 -- want/not-resumable.txt --
 error: @ID@ cannot be resumed: it is completed
   to list the storage anew: varve inventory create work

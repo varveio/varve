@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -25,7 +24,7 @@ func TestInventoryInUseRefusesUnreadableManifest(t *testing.T) {
 	record := openV1Record(t)
 	disk, root := record.InventoryFilesystem(t)
 	location := swathtest.OneFilesystemListing(t, root)
-	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: location})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,12 @@ func TestInventoryInUseRefusesUnreadableManifest(t *testing.T) {
 		}
 	}
 
-	testtemp.Unreadable(t, filepath.Join(location, "manifest.json"))
+	// The server reads its copy, and no more the folder it came from.
+	kept := *imported.Inventory.Location
+	if kept == location {
+		t.Fatalf("the inventory is at %s, want a copy of it", kept)
+	}
+	testtemp.Unreadable(t, filepath.Join(kept, "manifest.json"))
 
 	want := map[string]any{
 		"storage_id":   disk.ID,

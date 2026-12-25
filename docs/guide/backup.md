@@ -8,13 +8,13 @@ Have `jq` ready to check the copy. Find the home of the record you want to copy.
 `~/.varveio` by default. See [The record](../concepts/record.md).
 
 Copy the whole folder. It holds `db/varve.db`, the `inventories/` folder
-for listings Varve made, and `serve-token` if the server created it. The
+for the listings Varve keeps, and `serve-token` if the server created it. The
 database alone leaves out the listings. While Varve writes, a copy of the
 database file alone can also miss changes still in SQLite's write-ahead log.
 
-The copy leaves out any imported listings kept outside the home. Back
-them up separately so you can restore them at their recorded locations.
-[Import a listing](import-a-listing.md).
+The copy leaves out each listing whose `Files kept` line in
+`varve inventory show ID` says `in place`. Keep those files at the address
+on the `Location` line. See [Inventories](../concepts/inventories.md#where-the-files-are).
 
 Use a small disk for the example. Allow several minutes to save names
 from the whole disk, including outside `lab`.
@@ -69,11 +69,11 @@ Check it with the release that wrote it: a newer release upgrades the copy, and 
 <!-- example: continue -->
 ```console
 $ result=$( (unset VARVE_ENDPOINT; VARVE_HOME="$HOME/varve-backup" varve inventory list work --all -o json) ) && \
-  printf '%s\n' "$result" | jq -r '.items[] | [.status, .ownership] | @tsv'
-completed	managed
+  printf '%s\n' "$result" | jq -r '.items[] | [.status, .files_kept] | @tsv'
+completed	in_record
 ```
 
-Here the copy has the completed listing of `work`.
+Here the copy has the completed listing of `work`, with its files.
 
 Before putting the backup away, check that Varve can still read a folder
 from its copied listing. The inventory date in this output identifies

@@ -4,21 +4,23 @@ An inventory row identifies listing files. Selection identifies the listing a st
 uses to answer reads. Completion, selection and deletion have different commit points.
 
 An accepted import can remain completed even if it cannot be selected. Start with the
-[importer](../../internal/storage/inventory_import.go),
+[importer](../../internal/storage/inventory_import.go), the
+[commit](../../internal/storage/inventory_commit.go),
 [selection transaction](../../internal/sqlite/inventory_use.go) and
 [retention tests](../../internal/service/inventory_retention_test.go).
 
 ## Import identifies one listing
 
-Import reads the manifest and parts in place. Refuse the managed inventory store as an
-external location because Varve controls the lifetime of those files. Check
-readability, expected digest when supplied, storage identity, scope and listing times
-before accepting a repeat.
+An import of a folder is a copy, checked where the copy is. An import of an address reads
+the manifest and parts in place, at the object versions it records. Check readability, the
+expected digest when supplied, storage identity, scope and listing times before a repeat of an
+address is accepted. A repeat of a drop-off's handle is answered before anything is read.
+[Listings a client commits](inventories.md#listings-a-client-commits)
 
 An S3 listing may establish its Bucket by name alone. Keep that qualification on the
-row. [Import checks](../../api/v1/spec/api/importInventory-checks.md) ·
-[TestImportLeavesListingsInTheManagedStoreAlone](../../internal/service/inventory_import_test.go)
-·
+row. [Import checks](../../api/v1/spec/api/commitInventory.md#check-the-listing) ·
+[TestImportRecordsACopy](../../internal/service/backend_inventories_test.go) ·
+[TestCommitOfALocationAgain](../../internal/service/inventory_commit_location_test.go) ·
 [TestImportMatchesAnS3ListingByName](../../internal/service/inventory_import_absence_test.go)
 
 A reader uses the recorded location and manifest SHA-256. Even a cached open listing
@@ -50,25 +52,28 @@ checked it.
 | Explicit use of an imported prefix | Settle registered paths within its scope. An ancestor query may have only partial evidence. |
 | Automatic use refused | Record the use error. Keep the completed inventory and the prior selection. |
 
-The [prefix read rules](../../api/v1/spec/api/importInventory-reads.md) specify what
+The [prefix read rules](../../api/v1/spec/api/commitInventory-prefix.md#what-is-read-while-it-is-in-use) specify what
 each reader can answer above or outside the imported prefix. For the writes and late
 registrations see [refresh publication](refresh-publication.md).
-[TestImportInventoryPutsItInUse](../../internal/service/inventory_use_test.go)
+[TestImportPutsItInUse](../../internal/service/inventory_use_test.go)
 
 ## Retention follows commit
 
-Apply retention only when a write settles and successfully puts a new managed
-whole-storage listing in use. Consider only ended managed whole-storage listings for
-removal.
+Apply retention only when a write successfully puts a new whole-storage listing of the
+server's or a client's in use. After one of the server's, consider the ended whole-storage
+listings of origin `server` and `client` for removal. After a client's, consider those of
+origin `client` alone.
 
 | Setting | Listings kept from that set |
 |---|---|
 | `latest` | The newly selected listing. |
-| `two` (default) | That listing and the managed listing it displaced, if any. |
+| `two` (default) | That listing and the one it displaced, if any. |
 | `all` | Every listing. |
 
-A manual selection, a retention-setting edit and an external import do not themselves
-discard inventories. Recovery during a read deletes nothing.
+A manual selection and a retention-setting edit do not themselves discard inventories. An
+import applies no retention, but
+[the cap on unused copies](inventories.md#what-a-commit-keeps) can delete older ones.
+Recovery during a read deletes nothing.
 [Retention policy](../../internal/sqlite/inventory_retention.go) ·
 [TestAReadThatSettlesAListingDropsNothing](../../internal/service/inventory_retention_test.go)
 · [Settlement and retention contract](../../api/v1/spec/api/createInventory.md#one-transaction-settles-it)

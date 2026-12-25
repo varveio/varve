@@ -20,8 +20,7 @@ import (
 type snapshot map[string]any
 
 // everything reads all that the record holds, through the reads of Store. A
-// write that must write nothing leaves it the same. TestEveryStoreMethodHasAClass
-// says of each method of Store whether it is one of these reads.
+// write that must write nothing leaves it the same.
 //
 // A refusal case states what the record holds, literally, and that the refusal
 // changed nothing, by wantHeld. The second never replaces the first: a record

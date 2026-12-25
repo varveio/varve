@@ -33,6 +33,9 @@ type Options struct {
 	// that passes the path through: empty for the root, or /PREFIX. A value
 	// is given as the flag takes it; one trailing slash is dropped.
 	BasePath string
+	// ClientsRead says that the API handler refuses to list a Bucket whose
+	// reader is the client. The page then offers no listing of one.
+	ClientsRead bool
 	// Site is the content of the site file (LoadSite), or nil without one.
 	// Its read_only block is accepted only with ReadOnly, so a server meant
 	// to be read-only is never started writable by leaving a flag out.

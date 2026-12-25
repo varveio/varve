@@ -65,12 +65,20 @@ const (
 // InventoryOwnership says whose an inventory's files are.
 type InventoryOwnership string
 
-// The two ownerships: Varve listed the storage into its own record, or a
-// listing made elsewhere was imported where it is.
+// The three ownerships. A managed listing is one Varve's lister made, and the
+// only one it vouches for. An external one was made elsewhere and stays where
+// it is. A received one was sent, and Varve keeps it in the record.
 const (
 	InventoryManaged  InventoryOwnership = "managed"
 	InventoryExternal InventoryOwnership = "external"
+	InventoryReceived InventoryOwnership = "received"
 )
+
+// InRecord reports whether the inventory's files are Varve's, kept under its
+// home and deleted with the inventory.
+func (ownership InventoryOwnership) InRecord() bool {
+	return ownership == InventoryManaged || ownership == InventoryReceived
+}
 
 // InventoryCoverage is whether a listing left anything of its storage out.
 type InventoryCoverage string
@@ -89,7 +97,7 @@ type InventoryStorageMatch string
 
 // InventoryMatchedByName is a listing of an S3 bucket that records no
 // partition and no endpoint, matched to the Bucket by its provider and
-// bucket name (*A listing of an S3 bucket* in api/v1/spec/api/importInventory-checks.md).
+// bucket name (*A listing of an S3 bucket* in api/v1/spec/api/commitInventory-checks.md).
 const InventoryMatchedByName InventoryStorageMatch = "name_only"
 
 // ErrInventoryNotFound reports an inventory ID the record has no row for.
@@ -108,6 +116,7 @@ type InventoryRecord struct {
 	ID                 extid.Payload
 	StorageID          extid.StorageID
 	Ownership          InventoryOwnership
+	Origin             InventoryOrigin
 	Status             InventoryStatus
 	Stage              InventoryStage
 	InterruptionReason InterruptionReason
@@ -121,6 +130,15 @@ type InventoryRecord struct {
 	Location    *string
 	ScopePrefix *string
 	Anonymous   bool
+
+	// ImportedFrom is where an imported listing was before Varve copied it, nil
+	// when the client did not say.
+	ImportedFrom *string
+
+	// CommittedManifestSHA256 is the hex SHA-256 of the manifest as it was
+	// committed, empty for a listing the server made. A refresh changes Result's,
+	// and not this one.
+	CommittedManifestSHA256 string
 
 	// StorageMatch is how the imported listing was found to be of the
 	// storage, recorded at import; empty for every other inventory.
@@ -202,8 +220,8 @@ type InventoryError struct {
 	Details map[string]any
 }
 
-// storedError is the JSON a record stores an InventoryError as.
-type storedError struct {
+// storedInventoryError is the JSON a record stores an InventoryError as.
+type storedInventoryError struct {
 	Code    string         `json:"code"`
 	Details map[string]any `json:"details"`
 }
@@ -219,7 +237,7 @@ func (settlement ListingSettlement) StoredListingError() ([]byte, error) {
 	if failure == nil || failure.Code == "" {
 		return nil, errors.New("a failed inventory settlement needs a listing error with a code")
 	}
-	return json.Marshal(storedError{Code: failure.Code, Details: failure.Details})
+	return json.Marshal(storedInventoryError{Code: failure.Code, Details: failure.Details})
 }
 
 // ListingErrorOf is why the listing of an inventory of status failed, read
@@ -232,7 +250,7 @@ func ListingErrorOf(status InventoryStatus, stored []byte) (*InventoryError, err
 		}
 		return nil, nil
 	}
-	var failure storedError
+	var failure storedInventoryError
 	if err := json.Unmarshal(stored, &failure); err != nil || failure.Code == "" {
 		return nil, fmt.Errorf("database contains an invalid inventory listing error: %v", err)
 	}

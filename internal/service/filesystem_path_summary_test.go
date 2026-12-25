@@ -38,7 +38,7 @@ func TestFilesystemSummaryUsesFolderRelativeScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import folder for summary = (%+v, %v), want in use", imported, err)
 	}

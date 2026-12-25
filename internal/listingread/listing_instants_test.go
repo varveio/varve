@@ -27,7 +27,7 @@ var (
 // no measurement.
 func TestFilesystemSpaceIsMeasuredToTheMicrosecond(t *testing.T) {
 	measure := func(at time.Time) *usage.FilesystemSpace {
-		return filesystemSpace(reader.Metadata{Filesystem: &reader.FilesystemSpace{TotalBytes: new(int64(10)), FreeBytes: new(int64(5)), AvailableBytes: new(int64(4)), MeasuredAt: &at}})
+		return filesystemSpace(reader.Metadata{Filesystem: &reader.FilesystemSpace{TotalBytes: new(int64(10)), FreeBytes: new(int64(5)), AvailableBytes: new(int64(4)), MeasuredAt: &at}}, nanosecondTime)
 	}
 
 	if space := measure(nanosecondTime); space == nil || !space.MeasuredAt.Equal(microsecondTime) {

@@ -7,12 +7,11 @@ description: >-
   that an observation of the path the inventory lists has when
   it is read from this inventory, so the two never differ. That
   path is the storage's root, or for a listing of one prefix
-  the path at `scope_prefix`. An import of a listing of a whole
-  Bucket in an object store is the exception: it does not sum
-  the listing's rows, so its `size_bytes` and `unsized_files`
-  are null unless it lists no object
-  (`importInventory`, *What is recorded* in
-  spec/api/importInventory-record.md), until an inventory analysis
+  the path at `scope_prefix`. An inventory of a whole Bucket kept in
+  place in an object store (`Inventory.files_kept`) is the exception: its rows are not
+  summed, so its `size_bytes` and `unsized_files` are null unless it
+  lists no object (`commitInventory`, *What is recorded* in
+  spec/api/commitInventory.md), until an inventory analysis
   sums them (`analyzeInventory`).
 required:
   - coverage
@@ -32,7 +31,7 @@ properties:
       `truncated` when the listing left out anything of what
       it lists: an entry it could not read, an entry whose device
       or kind it could not establish on a Filesystem, or, for an
-      external inventory, what its maker filtered.
+      inventory a client committed, what the listing's maker filtered.
 
       The full rules are in spec/api/schemas/InventoryResult.md#coverage, beside this file.
   unread_entries_only:
@@ -42,8 +41,8 @@ properties:
       The entries the listing counted and could not read, of
       everything it lists, when they are the only known reason
       `coverage` is `truncated` (`UnreadEntriesOnly`); absent
-      otherwise, and always for an external listing whose maker
-      filtered what it lists.
+      otherwise, and always for a listing a client committed
+      whose maker filtered what it lists.
   file_count:
     type: integer
     format: int64

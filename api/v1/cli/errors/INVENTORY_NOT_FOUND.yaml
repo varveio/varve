@@ -1,4 +1,4 @@
   - code: INVENTORY_NOT_FOUND
-    sentence: '`no inventory has the ID INVENTORY`'
+    sentence: '`no inventory has the ID INVENTORY`. For a command that sent a listing, the message. [Rules](spec/cli/sending-a-listing.md#refusals).'
     steps:
       - '`to see what is recorded: varve inventory list`'

@@ -52,6 +52,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               eu-west-1
 Added:                @ADDED@
 Updated:              @ADDED@
@@ -66,6 +67,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               eu-west-1
 Added:                @ADDED@
 Updated:              @ADDED@
@@ -90,6 +92,7 @@ Updated:              @ADDED@
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,
@@ -114,6 +117,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Added:                @ADDED@
 Updated:              @ADDED@
 -- want/results.json --
@@ -130,6 +134,7 @@ Updated:              @ADDED@
   "live_listing": true,
   "pricing": null,
   "protocol": "gcs",
+  "reader": "server",
   "settings": {
     "bucket": "example-results",
     "data_locations": null,
@@ -155,6 +160,7 @@ Updated:              @ADDED@
   "live_listing": true,
   "pricing": null,
   "protocol": "azure_blob",
+  "reader": "server",
   "settings": {
     "account_kind": null,
     "container": "images",

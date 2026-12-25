@@ -26,6 +26,7 @@ WriteMarkerResultWritten:
       protocol: null
       cloud_account_id: null
       anonymous: false
+      reader: null
       pricing: null
     marker:
       path: /mnt/work/.varveio-fs

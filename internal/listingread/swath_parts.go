@@ -5,14 +5,20 @@ package listingread
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"sync"
 	"sync/atomic"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/du"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathremote"
 )
 
@@ -28,7 +34,7 @@ const partChecks = 64
 const importFooterWindow = 64 << 10
 
 // checkRemoteParts checks every part of dataset, a listing read through
-// objects, several at once (checkPart), after the manifest's key against
+// objects, several at once (partCheck), and then the manifest's key against
 // the dataset's schema, as reader.Dataset.CheckSchema does. Unlike
 // CheckSchema it does not verify the parts in dataset
 // (seekparquet.Dataset.Verify, CHECK-3), which would keep the key page
@@ -37,16 +43,14 @@ const importFooterWindow = 64 << 10
 // check ends, read with limits, but for limits.IndexMemory, which is
 // divided among partChecks of them, so that the checks under way keep at
 // most that together.
-// Opening each part through objects pins it. Once a part fails, no other
-// is started, and the parts under way end; the error is the first in
-// manifest order, as Verify reports one.
+// Opening each part through objects pins it. The error is partFault's of the
+// part that the contract's checks meet first (firstPartFault). So a part that
+// is not the file named stops those not started. One whose rows are at fault
+// does not: a later one may not be there.
 func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swathremote.ObjectSource, limits seekparquet.Limits) error {
 	metadata := dataset.Metadata()
 	// reader.Open refused a schema id it has no spec of.
 	spec, _ := reader.Schema(metadata.SchemaID)
-	if key := metadata.Manifest.Key; key.Column != spec.Key.Name || key.Unique != spec.UniqueKeys {
-		return &reader.SemanticError{Kind: reader.KindSchema, Column: key.Column, Err: fmt.Errorf("the manifest's key; %s's is %s, unique %t", spec.ID, spec.Key.Name, spec.UniqueKeys)}
-	}
 
 	limits.IndexMemory = max(limits.IndexMemory/partChecks, 1)
 	check := partCheck{shared: dataset.SeekParquet(), objects: objects, spec: spec, limits: limits}
@@ -67,18 +71,125 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			if errs[i] = check.part(ctx, i); errs[i] != nil {
-				failed.Store(true)
+			if err := check.part(ctx, i); err != nil {
+				errs[i] = partFault(ctx, err, objects, []seekparquet.PartFile{check.manifest.Parts[i].File})
+				if _, refused := errors.AsType[*storage.ListingRefusal](errs[i]); refused {
+					failed.Store(true)
+				}
 			}
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := firstPartFault(errs); err != nil {
+		return err
+	}
+	if key := metadata.Manifest.Key; key.Column != spec.Key.Name || key.Unique != spec.UniqueKeys {
+		return storage.ErrNotAListing
+	}
+	return nil
+}
+
+// firstPartFault is the error of errs, partFault's in manifest order, that
+// refuses the listing, or nil. A part that is not the file named comes before
+// any other fault.
+func firstPartFault(errs []error) error {
+	var fault error
 	for _, err := range errs {
-		if err != nil {
+		if _, refused := errors.AsType[*storage.ListingRefusal](err); refused {
+			return err
+		}
+		fault = cmp.Or(fault, err)
+	}
+	return fault
+}
+
+// partFault is the refusal of a listing whose read failed with err, met in one
+// of files. storage.ErrIndexLimit is for key indexes past the limit, and
+// storage.ErrNotAListing for a fault in what the files hold. Any other failure
+// is that of a file missing or not the one named (checkPartFiles), or else of a
+// place that cannot be read.
+func partFault(ctx context.Context, err error, source seekparquet.Source, files []seekparquet.PartFile) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if refusal, refused := errors.AsType[*storage.ListingRefusal](err); refused {
+		return refusal
+	}
+	if indexLimit(err) || errors.Is(err, storage.ErrIndexLimit) {
+		return storage.ErrIndexLimit
+	}
+
+	// The reader gives a part of another count of rows the code of one of
+	// another size.
+	code := seekparquet.RefusalCodeOf(err)
+	otherFile := code == seekparquet.CodeMissingPart || code == seekparquet.CodePartMismatch
+	if faultInListing(err) && !otherFile {
+		return storage.ErrNotAListing
+	}
+	if refusal := checkPartFiles(ctx, source, files); refusal != nil {
+		return refusal
+	}
+	if otherFile {
+		return storage.ErrNotAListing
+	}
+	return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
+}
+
+// faultInListing reports whether err is a fault in what a listing's files hold,
+// or more than a read takes. A failure to read them is neither.
+func faultInListing(err error) bool {
+	if errors.Is(err, objfile.ErrObjectChanged) {
+		return false
+	}
+	_, unsupported := unsupportedFeature(err)
+	return unsupported || invalidInventory(err) || readerLimit(err) ||
+		errors.Is(err, storage.ErrNotAListing) || errors.Is(err, errFigureInconsistent) ||
+		errors.Is(err, du.ErrOverflow) || errors.Is(err, listing.ErrInvalidRequest)
+}
+
+// checkPartFiles checks that each of files is in source, a regular file of the
+// size given. It reads none.
+func checkPartFiles(ctx context.Context, source seekparquet.Source, files []seekparquet.PartFile) error {
+	for _, file := range files {
+		if err := checkPartFile(ctx, source, file); err != nil {
 			return err
 		}
 	}
-	return ctx.Err()
+	return nil
+}
+
+func checkPartFile(ctx context.Context, source seekparquet.Source, file seekparquet.PartFile) error {
+	refuse := func(reason storage.InvalidInventoryReason) error {
+		return &storage.ListingRefusal{Reason: reason, Part: file.Path}
+	}
+	opened, err := source.Open(ctx, file.Path)
+	switch {
+	case ctx.Err() != nil:
+		if err == nil {
+			_ = opened.Close()
+		}
+		return ctx.Err()
+	case errors.Is(err, errNotRegular):
+		return refuse(storage.InventoryNotRegularFile)
+	case errors.Is(err, objfile.ErrObjectChanged):
+		return refuse(storage.InventoryPartMismatch)
+	case errors.Is(err, fs.ErrNotExist), isNotDirOrNameTooLong(err):
+		return refuse(storage.InventoryPartMissing)
+	case err != nil:
+		return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
+	}
+
+	size := opened.Size()
+	if err := opened.Close(); err != nil {
+		return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
+	}
+	if size != file.Bytes {
+		return refuse(storage.InventoryPartMismatch)
+	}
+	return nil
 }
 
 // partCheck is what checkRemoteParts checks each part with: the listing's
@@ -92,7 +203,8 @@ type partCheck struct {
 	limits   seekparquet.Limits
 }
 
-// part checks part i of the listing. In the listing's dataset, it checks
+// part checks part i of the listing: its keys first, and so its footer and
+// then its key indexes. In the listing's dataset, it checks
 // its footer as the first read to touch it would
 // (seekparquet.Dataset.Columns, CHECK-1: its size, footer, stamps, key
 // column, row groups, row count against the manifest's, and columns
@@ -110,15 +222,18 @@ type partCheck struct {
 // decodes them.
 func (check partCheck) part(ctx context.Context, i int) error {
 	part := check.manifest.Parts[i]
-	if err := checkPartColumns(ctx, check.shared, i, part.File.Path, check.spec); err != nil {
+	if err := check.keys(ctx, part); err != nil {
 		return err
 	}
+	return checkPartColumns(ctx, check.shared, i, part.File.Path, check.spec)
+}
 
+func (check partCheck) keys(ctx context.Context, part seekparquet.PartEntry) error {
 	raw, err := seekparquet.MarshalManifest(seekparquet.Manifest{Key: check.manifest.Key, Version: check.manifest.Version, SchemaID: check.manifest.SchemaID, Parts: []seekparquet.PartEntry{part}})
 	if err != nil {
 		return err
 	}
-	dataset, err := seekparquet.OpenDataset(ctx, onePart{ObjectSource: check.objects, manifest: raw}, seekparquet.OpenOptions{
+	dataset, err := seekparquet.OpenDataset(ctx, objectsOfManifest{ObjectSource: check.objects, manifest: raw}, seekparquet.OpenOptions{
 		ManifestPath: seekparquet.ManifestName,
 		Limits:       check.limits,
 		Read:         seekparquet.ReadPolicy{MetadataPrefetchBytes: importFooterWindow},
@@ -145,14 +260,13 @@ func (check partCheck) part(ctx context.Context, i int) error {
 	return nil
 }
 
-// onePart is a listing's objects, whose manifest names one part of it.
-type onePart struct {
+type objectsOfManifest struct {
 	*swathremote.ObjectSource
 	manifest []byte
 }
 
-// ReadManifest is the one part's manifest.
-func (source onePart) ReadManifest(context.Context, int64) ([]byte, string, error) {
+// ReadManifest is the manifest given.
+func (source objectsOfManifest) ReadManifest(context.Context, int64) ([]byte, string, error) {
 	return bytes.Clone(source.manifest), "", nil
 }
 

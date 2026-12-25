@@ -688,3 +688,38 @@ func TestMoveFilesystemOffTheBootDataVolume(t *testing.T) {
 	_, moved := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
 	wantJSON(t, moved["settings"].(map[string]any)["boot_volume_group"], `null`)
 }
+
+// TestUpdateReaderWhileTheServerLists refuses to make the client the reader
+// of a Bucket the server is listing, writes any other patch of it, and makes
+// the change once the listing has ended
+// (api/v1/spec/api/updateStorage.md#a-new-reader).
+func TestUpdateReaderWhileTheServerLists(t *testing.T) {
+	record := newDeleteRecord(t)
+	id, err := extid.ParseStorageID(record.get(t, "archive")["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{
+		ID: extid.Payload{0xa0, 1}, StorageID: id, RequestedAt: time.Now().UTC(),
+	})
+	if err != nil || !created {
+		t.Fatalf("insert pending inventory = (%t, %v)", created, err)
+	}
+
+	record.wantRefused(t, "archive", `{"reader": "client", "description": "kept"}`, http.StatusConflict, "INVENTORY_ACTIVE",
+		`{"storage_id": "`+id.String()+`", "inventory_id": "`+extid.NewInventoryID(listing.ID).String()+`"}`)
+	if patched := record.patch(t, "archive", `{"reader": "server", "description": "kept"}`); patched["description"] != "kept" {
+		t.Errorf("a patch that keeps the reader = %v, want it written", patched)
+	}
+
+	settled, _, err := record.store.SettleListing(t.Context(), storage.ListingSettlement{
+		ID: listing.ID, StorageID: id, Attempt: *listing.Attempt, Status: storage.InventoryFailed, FinishedAt: time.Now().UTC(),
+		ListingError: &storage.InventoryError{Code: "LISTING_FAILED"}, By: storage.SettledByWrite,
+	}, "", func(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolderRow { return nil })
+	if err != nil || !settled {
+		t.Fatalf("settle the listing = (%t, %v)", settled, err)
+	}
+	if patched := record.patch(t, "archive", `{"reader": "client"}`); patched["reader"] != "client" {
+		t.Errorf("the reader after the listing ended = %v, want client", patched["reader"])
+	}
+}

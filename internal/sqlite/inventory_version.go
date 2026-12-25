@@ -27,7 +27,9 @@ import (
 // every one, as update.FiguresAction decides;
 // and sets the new manifest, coverage, with the unread entries that alone
 // truncate it, and totals on the inventory and the new manifest, with its
-// publication time, on its handle. A refusal writes nothing. The result is the read's
+// publication time, on its handle. A client's read publishes only while a
+// client reads the storage (storage.PathRead.ClientRead).
+// A refusal writes nothing. The result is the read's
 // settlement, a live read's; the paths above it are not counted.
 func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (storage.PathRefreshResult, error) {
 	if err := update.Check(id); err != nil {
@@ -56,11 +58,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 		return storage.PathRefreshResult{}, err
 	}
 	if read.UnregisteredTarget {
-		err := requireInventoryVersion(ctx, queries, storagePK, update.Expected)
-		if errors.Is(err, storage.ErrInventoryVersionChanged) {
-			return storage.PathRefreshResult{}, versionConflict(ctx, queries, storagePK, id, update.Expected.InventoryID)
-		}
-		if err != nil {
+		if err := requireInventoryVersion(ctx, queries, storagePK, update.Expected); err != nil {
 			return storage.PathRefreshResult{}, err
 		}
 	}
@@ -106,15 +104,6 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 	result.Source = storage.EntrySourceLive
 	result.InventoryID = &update.Expected.InventoryID
 	return result, nil
-}
-
-// versionConflict reads the ID for the conflict from the publication snapshot.
-func versionConflict(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, id extid.StorageID, expected extid.Payload) error {
-	current, err := storageSelection(ctx, queries, storagePK)
-	if err != nil {
-		return err
-	}
-	return storage.InventoryConflict(id, expected, current)
 }
 
 // requireInventoryVersion reports storage.ErrInventoryVersionChanged

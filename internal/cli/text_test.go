@@ -138,7 +138,7 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 		labID = "GET /api/v1/storage/" + id
 		// archive is a Bucket with an inventory in use, whose cost show reads.
 		bucket  = "bk_d6jc2u0fctc5g3p2m7hg"
-		archive = `{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "inventory_id": "` + standInInventoryID + `"}`
+		archive = `{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "reader": "server", "inventory_id": "` + standInInventoryID + `"}`
 		at      = "2026-11-24T03:10:00.000000000Z"
 	)
 	usage := func(path string) string {
@@ -286,7 +286,7 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 			if c.local {
 				got = runLocal(t, posixHost(), server, c.args...)
 			} else {
-				got = runAgainstOn(t, posixHost(), server, c.args...)
+				got = runAgainst(t, server, c.args...)
 			}
 			want := c.want
 			want.stdout = withInventoryAge(want.stdout, got.stdout)

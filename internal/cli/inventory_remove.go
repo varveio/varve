@@ -51,14 +51,14 @@ func (a *app) newInventoryRemove() *cobra.Command {
 	return command
 }
 
-// writeInventoryRemoved writes "Removed inventory ID of SLUG", and for an
-// external inventory, whose listing Varve never deletes, where it was left.
+// writeInventoryRemoved names the inventory removed and, for one kept in
+// place, where its files were left. Varve never deletes those.
 func writeInventoryRemoved(ctx context.Context, s *session, removed apiv1.Inventory) error {
 	stdout := s.command.OutOrStdout()
 	if _, err := fmt.Fprintf(stdout, "Removed inventory %s of %s\n", removed.ID, printable(s.storageLabel(ctx, removed.StorageID))); err != nil {
 		return err
 	}
-	if removed.Ownership != apiv1.InventoryOwnershipExternal || removed.Location == nil {
+	if removed.FilesKept != apiv1.InventoryFilesKeptInPlace || removed.Location == nil {
 		return nil
 	}
 

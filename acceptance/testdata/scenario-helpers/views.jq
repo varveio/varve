@@ -182,7 +182,7 @@ def a_result:
 # the inventory's ID, under Varve's home. A listing that failed may or may
 # not have begun to list, so its attempt_started_at is a time or null.
 def an_inventory:
-  need(["id", "storage_id", "ownership", "status", "in_use", "location", "scope_prefix", "anonymous", "created_at",
+  need(["id", "storage_id", "origin", "files_kept", "refreshable", "imported_from", "status", "in_use", "location", "scope_prefix", "anonymous", "created_at",
         "attempt", "attempt_started_at", "finished_at", "cancel_requested_at", "resumable", "progress", "result",
         "error", "use_error"])
   | . as $it
@@ -192,6 +192,7 @@ def an_inventory:
             | spelled(place.home + "/" + $folder; ".varve-home/" + $folder)) then "MANAGED"
       elif spelled(place.ext; "ext") then "EXT"
       else . end)
+  | .imported_from |= or_null(never("EXT") | if spelled(place.ext; "ext") then "EXT" else . end)
   | .attempt_started_at |= (
       never("TIME-OR-NULL")
       | if $it.status == "failed" and (. == null or (a_time == "TIME")) then "TIME-OR-NULL"
@@ -217,11 +218,18 @@ def a_found:
     };
 
 if $view == "removal" then
-  need(["storage", "path_count", "inventory_count", "external_inventory_locations", "marker_path"])
+  need(["storage", "path_count", "inventory_count", "in_place_inventory_locations", "marker_path"])
+  | (.storage.id | tostring) as $storage
+  | .storage.inventory_id as $inventory
   | .storage |= (a_storage | .inventory_id |= an_id("inv"; "INV"))
   | .storage.inventory_use |= or_null(
       need(["location", "manifest_digest", "published_at", "put_in_use_at"])
-      | .location |= (never("EXT") | if spelled(place.ext; "ext") then "EXT" else . end)
+      | .location |= (
+          if . == "MANAGED" or . == "EXT" then error("varve returned \(.) itself as a location")
+          elif (("inventories/" + $storage + "/" + ($inventory | tostring)) as $folder
+                | spelled(place.home + "/" + $folder; ".varve-home/" + $folder)) then "MANAGED"
+          elif spelled(place.ext; "ext") then "EXT"
+          else . end)
       | .manifest_digest |= (never("DIGEST")
           | if type == "string" and test("\\Asha256:[0-9a-f]{64}\\z") then "DIGEST" else . end)
       | .published_at |= a_time
@@ -234,7 +242,7 @@ if $view == "removal" then
             | .measured_at |= a_time
             | .total_bytes |= (never("TOTAL") | if type == "number" and . == floor and . >= 0 then "TOTAL" else . end))
         else . end)
-  | .external_inventory_locations |= map(never("EXT") | if spelled(place.ext; "ext") then "EXT" else . end)
+  | .in_place_inventory_locations |= map(never("EXT") | if spelled(place.ext; "ext") then "EXT" else . end)
 elif $view == "refresh" then
   need(["target", "registration", "source", "inventory_id", "observed_at", "updated_count", "unchanged_count", "unchanged"])
   | .target |= (need(["storage_id", "path"]) | .storage_id |= a_storage_id | .path |= a_path)

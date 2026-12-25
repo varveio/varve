@@ -84,15 +84,13 @@ func TestAnalyzeInventoryKeepsTheObservationOfAnObjectOfNoLength(t *testing.T) {
 	}
 }
 
-// A change of the Bucket's region while an inventory analysis reads does
-// not refuse its publication: the figures are stored complete, with the
-// class minimums of the region the analysis began with, until the next
-// analysis stores them with those of the region now, which has none.
-//
-// "Complete" is the record's own stamp on the figures, not what a report
-// shows: usage.FromStored refuses, with an UnansweredError, figures that
-// hold a class counted at a minimum other than its request's.
-func TestAnalyzeInventoryStoresTheClassMinimumsItBeganWith(t *testing.T) {
+// The record's stamp of complete figures does not cover their class minimums.
+// A count during which the Bucket's region changes is stamped complete, with
+// the minimums of the region it began with, until the next count.
+// The readers' guard covers them: usage.FromStored refuses figures counted at
+// other minimums than its request's (TestStoredLeavesOutWhatItDoesNotHold,
+// the rows of other class minimums).
+func TestTheCompleteStampDoesNotCoverClassMinimums(t *testing.T) {
 	record := newLakeRecord(t, focusLake())
 	// us-nowhere-1 is in no price list, so its classes have no minimum.
 	region := "us-nowhere-1"
@@ -143,12 +141,12 @@ func (record lostReceipts) ApplyRegistrations(ctx context.Context, id extid.Stor
 	return nil, apierr.Wrap(apierr.CodeUnavailable, "the record is busy", nil, apierr.RecordFailure(errors.New("database is locked")))
 }
 
-// A batch whose receipts the record fails to read once it is written fails
-// as a whole and keeps its registrations: k has the figures read for it
-// before the batch, while a/x.dat and top.bin, whose figures are read once
-// a batch is written, have none, under figures still complete. The next
-// analysis counts them.
-func TestABatchWhoseReceiptsFailKeepsItsPathsAndReadsNoMoreFigures(t *testing.T) {
+// A batch whose receipts the record fails to read is UNAVAILABLE, as the
+// record answered, and reads no figures after it: not those of a/x.dat and
+// top.bin, which are read once a batch is written.
+// What the record keeps of such a batch is the store's rule
+// (TestABatchWhoseReceiptsCannotBeReadKeepsItsRegistrations).
+func TestABatchWhoseReceiptsFailReadsNoMoreFigures(t *testing.T) {
 	lake := focusLake()
 	record := newLakeRecord(t, lake)
 	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
@@ -163,16 +161,5 @@ func TestABatchWhoseReceiptsFailKeepsItsPathsAndReadsNoMoreFigures(t *testing.T)
 	assertCode(t, err, apierr.CodeUnavailable)
 	if read := lake.keysRead(); !slices.Equal(read, []string{"k"}) {
 		t.Errorf("the batch read %q, want k alone", read)
-	}
-	paths := []string{"", "a/x.dat", "k", "top.bin"}
-	got := record.figures(t)
-	if !got.complete || !slices.Equal(got.paths, paths) || !slices.Equal(got.counted(), []string{"", "k"}) {
-		t.Errorf("complete %t, registered %q, with own totals %q; want complete, %q, the root and k", got.complete, got.paths, got.counted(), paths)
-	}
-	wantOwn(t, "the batch", lake.objects, got)
-
-	record.count(t)
-	if counted := record.figures(t).counted(); !slices.Equal(counted, paths) {
-		t.Errorf("paths with own totals after a count = %q, want %q", counted, paths)
 	}
 }

@@ -46,7 +46,7 @@ A folder, and a path that an incomplete listing does not have, are summarized, a
 ## Check an imported listing of one prefix
 
 Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
-See `importInventory`, [*Refresh a path or summarize its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarize-its-files).
+See `commitInventory`, [*Refresh a path or summarize its files*](../../api/commitInventory-prefix.md#refresh-a-path-or-summarize-its-files).
 
 1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getPathPatterns`, [*The checks*](../../api/getPathPatterns.md), check 3).
 2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.

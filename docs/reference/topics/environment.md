@@ -18,6 +18,9 @@ Varve keeps its record in one folder, ~/.varveio.
   VARVE_PATH_MAP           Folders of this machine that the record
                            knows under another address:
                            LOCAL=TARGET, separated by commas.
+  VARVE_DROP_OFF_KIND      How inventory import of a folder sends a
+                           listing it holds: upload or server_folder.
+                           When unset, Varve picks one.
   NO_COLOR                 Set to anything: never use color.
 
 A flag wins over its variable.

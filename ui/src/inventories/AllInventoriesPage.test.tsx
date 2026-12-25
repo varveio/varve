@@ -57,7 +57,7 @@ it("lists every storage's inventories with their storage, state, sizes and count
   expect(rows[1].textContent).toContain("In use");
   expect(rows[1].textContent).toContain("48,210");
   expect(rows[1].textContent).toContain("1.2 TiB");
-  expect(rows[2].textContent).toContain("external");
+  expect(rows[2].textContent).toContain("imported");
   expect(rows[2].textContent).toContain("Complete");
   expect(within(rows[2]).getByText(archiveExternal.id).tagName).toBe("CODE");
   expect(within(rows[3]).queryByRole("link")).toBeNull();
@@ -100,7 +100,7 @@ it("loads another page only when asked, by the cursor of the one before", async 
 
 it("shows how much disk each inventory itself takes, and adds up those that say", async () => {
   const kept = { ...archiveInUse, stored_bytes: 3 * 1024 * 1024 };
-  // An external inventory's files stay where they were imported from, yet it may say what they take.
+  // An imported inventory's files stay where they were imported from, yet it may say what they take.
   const imported = { ...archiveExternal, stored_bytes: 1024 * 1024 };
   const unmeasured = { ...workInUse, stored_bytes: null, result: { ...workInUse.result, size_bytes: 8192, allocated_bytes: 4096 } };
   serve([inventoryPage([archiveRunning, kept, imported, unmeasured])]);

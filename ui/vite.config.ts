@@ -74,7 +74,7 @@ function varveDev(): Plugin {
         if (request.method !== "GET") return next();
 
         response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({ auth_required: false }));
+        response.end(JSON.stringify({ auth_required: false, clients_read: true }));
       });
     },
   };

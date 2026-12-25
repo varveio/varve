@@ -21,6 +21,17 @@ for a bucket of the two regions `us-central1` and `us-east1`
 is 201 with `location` `us`, `location_type` `dual-region`
 and `data_locations` `["us-central1","us-east1"]`.
 
+The lookup reads the provider from the server, so it is made only for
+a Bucket the server reads for the client that adds it
+([`Storage.reader`](Storage.md#reader)). A server whose clients read a
+Bucket read by the client themselves (`varve serve`) refuses `lookup_location:
+true` for a Bucket that would be read by the client, by its `reader` or by
+the server's default, and for one the record already has whose `reader`
+is `client`, whatever `reader` the request gives. The refusal is
+`INVALID_REQUEST` with the field `lookup_location`, before the provider is
+asked anything: the client states the location. A server in the client's
+own process, and `varve ui`'s, makes the lookup.
+
 S3 and GCS location lookups use the credential mode of the add request.
 With `anonymous: true` the lookup and its retries send no credentials.
 GCS requires public access to the bucket metadata for this lookup.
@@ -30,9 +41,11 @@ read, as `addStorage` checks it before a repeat is compared,
 and nothing is read for a request it refuses: with
 `lookup_location: true`, a `cloud_account_id` that names no
 cloud account and a bucket that cannot be reached, the
-answer is `CLOUD_ACCOUNT_NOT_FOUND`. The location is then
-read before a repeat is compared, and so for a Bucket the
-record already has too: that request is a repeat
+answer is `CLOUD_ACCOUNT_NOT_FOUND`. The recorded Bucket's
+`reader` is checked before the location is read, as above.
+The location is then read before the rest of a repeat is
+compared, and so for a Bucket the record already has and the
+server reads too: that request is a repeat
 (`addStorage`), and what was read is compared with what is
 recorded as the members of a request are, and is never
 applied. A read that fails adds nothing and is

@@ -245,7 +245,7 @@ func TestCreateInventoryListsAFilesystemAndRegistersItsFolder(t *testing.T) {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	started := answer["inventory"].(map[string]any)
-	if started["status"] != "pending" || started["attempt_started_at"] != nil || started["finished_at"] != nil || started["ownership"] != "managed" || started["attempt"] != 1.0 {
+	if started["status"] != "pending" || started["attempt_started_at"] != nil || started["finished_at"] != nil || started["origin"] != "server" || started["files_kept"] != "in_record" || started["refreshable"] != false || started["attempt"] != 1.0 {
 		t.Fatalf("started = %v", started)
 	}
 	id := started["id"].(string)

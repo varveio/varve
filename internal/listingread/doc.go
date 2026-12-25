@@ -6,6 +6,7 @@
 // versions, imports, usage, grouped figures, file patterns and range
 // updates. A composition builds its reads once (New) over the record's
 // inventory handles; they serve storage.Readers and the refresher's
-// resolver. It links neither the SQLite adapter nor the server, so a
+// resolver. Its inbox (Reads.Inbox) keeps the listings and patches clients
+// send. It links neither the SQLite adapter nor the server, so a
 // composition over another store can read listings with it.
 package listingread

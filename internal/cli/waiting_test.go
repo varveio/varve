@@ -372,7 +372,7 @@ func TestFrameLine(t *testing.T) {
 
 // standInBigFailed is a listing that failed, with a number in its error's
 // details that a float64 cannot hold.
-const standInBigFailed = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "failed", "in_use": false, "result": null, ` +
+const standInBigFailed = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "failed", "in_use": false, "result": null, ` +
 	`"error": {"code": "STORAGE_UNREACHABLE", "message": "the disk went away", "details": {"bytes_seen": 9007199254740993}, "request_id": null}, "use_error": null}`
 
 // TestWaitedJSONKeepsNumbers checks that -o json prints a waited listing

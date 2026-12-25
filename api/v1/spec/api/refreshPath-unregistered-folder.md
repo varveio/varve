@@ -5,7 +5,7 @@ A live read can update the inventory and registered paths under an unregistered 
 ## A folder that is not registered.
 
 A refresh hides an automatic registration (`Path.registration_method`) and reads its folder as one with no row, as here ([*Automatic registrations*](wire-rules.md#automatic-registrations)).
-For an unregistered non-root path, the storage must have a managed inventory in use that [can take the live read](refreshPath-publication.md#update-a-managed-inventory-in-use).
+For an unregistered non-root path, the storage must have a [`refreshable`](schemas/Inventory.md#refreshable) inventory in use that [can take the live read](refreshPath-publication.md#update-the-inventory-in-use).
 With that inventory, refresh a Filesystem folder or a Bucket key prefix (a path that ends in `/`).
 This applies even to a folder made after the inventory was listed or one with no registered path under it.
 
@@ -25,7 +25,7 @@ With either limit, no read is written into an inventory, even one that does not 
 Take `require_full` and `anonymous` as for any live read.
 
 After checking the request members, check the read as [*Live or the inventory* in the Storage schema](schemas/Storage.md#live_listing) checks `live`.
-A Filesystem of another machine is refused with `ON_OTHER_MACHINE`, and a storage whose `live_listing` is off with `INVENTORY_REQUIRED` and the reason `live_listing_off`.
+A Filesystem of another machine is refused with `ON_OTHER_MACHINE`, a Bucket whose `reader` is `client` with `INVALID_REQUEST` and the reason `client_reader`, and a storage whose `live_listing` is off with `INVENTORY_REQUIRED` and the reason `live_listing_off`.
 
 ## Decide which unregistered paths to refuse
 
@@ -34,13 +34,13 @@ Refuse every other unregistered path with `PATH_NOT_REGISTERED`.
 | Condition for an unregistered non-root path | When the refusal applies |
 |---|---|
 | No inventory in use | At any path of that storage. |
-| Imported inventory in use | For a whole-storage import, or for a one-prefix import both inside and outside its prefix. |
+| Inventory in use not `refreshable`: one kept in place, or an imported listing of one prefix | At any path of that storage, inside the prefix or outside it. |
 | Inventory in use cannot take a live read | At any path of that storage. |
 | Bucket key | When the key does not end in `/`. |
 | Filesystem path where the read finds no folder | A file, a symbolic link or nothing, even where the inventory lists a folder. The read does not follow the link. |
 | Filesystem path in the inventory's own folder | At or under [the inventory's own folder](#the-inventorys-own-folder). |
 
-When the managed inventory in use can take the live read, an empty unregistered non-root Bucket prefix qualifies too.
+When the inventory in use can take the live read, an empty unregistered non-root Bucket prefix qualifies too.
 If the read lists that prefix to its end and finds no key under it, it replaces that range of the inventory with nothing.
 
 ## The inventory's own folder
@@ -61,7 +61,7 @@ As for a registered folder, publish the following changes in one transaction.
 
 | What the transaction updates | Result |
 |---|---|
-| The managed inventory in use that the read was made for | The inventory takes its new version. |
+| The inventory in use that the read was made for | The inventory takes its new version. |
 | Each registered path under the named folder or prefix | Settle the path by [the five publication rules](refreshPath-publication.md#publication-rules). |
 | Each registered path above the named folder or prefix | Give the path the new version's figure. |
 
@@ -108,3 +108,4 @@ For a live read of an eligible unregistered folder or key prefix, apply the foll
    Otherwise a read that left something out goes on to step 3 and publishes as [*Publish a read that left something out*](#publish-a-read-that-left-something-out) says.
 
 3. Publish nothing unless the new version is published with the read. When it would publish and the inventory in use is not the one it was made for, or has taken another version since the read began, it is refused with `INVENTORY_CONFLICT` and is not made again.
+   A folder registered since the read began publishes nothing either: the refresh is refused with `UNAVAILABLE`, and refreshing it again reads it as a registered path.

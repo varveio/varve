@@ -1,0 +1,55 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: commitInventory
+  tags: [inventories]
+  summary: Record a listing as an inventory
+  description: |
+    The listing is at a drop-off (`reserveDropOff`), named by its
+    `handle`, or sits already at a `location` the server is set up to
+    read. Varve checks it and records a completed inventory. It copies a
+    listing at a drop-off into its record. It keeps one named by its
+    `location`, in an object store, in place at the versions it read.
+
+    Varve normally tries to put the inventory in use, and for a listing
+    the client made then applies the storage's `inventory_retention`. Set
+    `use: false` to skip both. A failed switch leaves the inventory
+    recorded and returns `use_error`.
+
+    The full rules are in spec/api/commitInventory.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CommitInventoryRequest.yaml'
+        examples:
+          made_by_the_client:
+            $ref: '../components/examples/inventories.yaml#/CommitInventoryRequestClient'
+          import:
+            $ref: '../components/examples/inventories.yaml#/CommitInventoryRequestImport'
+          import_in_place:
+            $ref: '../components/examples/inventories.yaml#/CommitInventoryRequestLocation'
+  responses:
+    '200':
+      description: The inventory this handle, or this location with the same manifest, recorded before.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/inventories.yaml#/CommitInventoryResultRepeat'
+    '201':
+      description: The listing was recorded by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateInventoryResult.yaml'
+          examples:
+            made_by_the_client:
+              $ref: '../components/examples/inventories.yaml#/CommitInventoryResultClient'
+            imported:
+              $ref: '../components/examples/inventories.yaml#/CommitInventoryResultImported'
+    default:
+      $ref: '../components/responses.yaml#/Error'

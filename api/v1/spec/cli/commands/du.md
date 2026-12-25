@@ -30,11 +30,11 @@ With an unrecorded Bucket URI, either flag is refused: `getPublicBucketUsage` ta
 
 ## Refresh before reading
 
-`--refresh` refreshes the target and reads from the updated managed
+`--refresh` refreshes the target and reads from the updated
 inventory in use. See [Refresh before an inventory read](../one-command-one-operation.md#refresh-before-an-inventory-read).
 
 At the root, offer `varve inventory create STORAGE`. With
-`--live`, `--max-duration`, no inventory in use, an imported inventory
+`--live`, `--max-duration`, no inventory in use, an inventory that is not `refreshable`
 or a refresh that leaves something out or cannot update the inventory,
 refuse and offer the same read with `--live` where that read is supported.
 With live listing off, offer `varve storage edit STORAGE --live-listing`.
@@ -42,7 +42,7 @@ For a disk on another machine, direct the live read to that machine.
 
 ## Read an imported prefix
 
-Without `--live`, the position of TARGET determines coverage when the selected inventory is an imported listing of one prefix. See [`importInventory`, *What is read while it is in use*](../../api/importInventory-reads.md#what-is-read-while-it-is-in-use).
+Without `--live`, the position of TARGET determines coverage when the selected inventory is an imported listing of one prefix. See [`commitInventory`, *What is read while it is in use*](../../api/commitInventory-prefix.md#what-is-read-while-it-is-in-use).
 
 A TARGET at or under its prefix is added up as from any inventory.
 

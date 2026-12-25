@@ -46,7 +46,7 @@ The first check that fails decides the answer.
    | Without `read_large=true`, a path of a Bucket with no stored answer that the inventory in use covers and that the record or the inventory's key index counts more than 1,000,000 objects under | `PATH_PATTERNS_READ_LIMIT` with a `reason`, having read no object. See [A large path](#a-large-path). |
    | The listing cannot be read as recorded | `INVENTORY_NOT_USABLE` with reason `unreadable`. |
    | A Filesystem listing of names alone | `NOT_IMPLEMENTED`. |
-   | A single-prefix import with the requested path outside its prefix, including above it | `INVENTORY_NOT_USABLE` with reason `outside_prefix` and that reason's `details`. See [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use). |
+   | A single-prefix import with the requested path outside its prefix, including above it | `INVENTORY_NOT_USABLE` with reason `outside_prefix` and that reason's `details`. See [What is read while it is in use](commitInventory-prefix.md#what-is-read-while-it-is-in-use). |
 
 4. **During the read.** Whichever limit the read meets first decides the answer.
 
@@ -62,7 +62,7 @@ For a key prefix or the Bucket root, this is the set `getUsage` counts in `subtr
 A path under which the inventory lists nothing is no failure: its counts and sizes are 0, it has no row, and `abstained` is true.
 That holds for every path when the inventory in use lists the whole Bucket.
 For an imported listing of one prefix, it holds for a path at or under the prefix and for no other.
-See `importInventory`, [Refresh a path or summarize its files](importInventory-reads.md#refresh-a-path-or-summarize-its-files).
+See `commitInventory`, [Refresh a path or summarize its files](commitInventory-prefix.md#refresh-a-path-or-summarize-its-files).
 
 Outside the imported prefix, including above it and at the root, the listing has part of the requested path or nothing.
 [Check 3](#the-checks) refuses the request.

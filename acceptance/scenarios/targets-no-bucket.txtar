@@ -75,6 +75,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               eu-west-1
 Added:                @ADDED@
 Updated:              @ADDED@

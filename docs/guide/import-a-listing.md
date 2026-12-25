@@ -4,9 +4,10 @@ Use a Swath listing to browse a whole disk or Bucket, or a single folder or key 
 
 ## Before you begin
 
-Find your storage's slug and the listing's location. Keep `manifest.json` and
-all its parts together where the server can read them. A remote listing
-can stay at its cloud address. [Listing location rules](../../api/v1/spec/cli/commands/inventory-import.md).
+Find your storage's slug and the listing's location. That is a folder on the
+machine where you run the command, or an address in S3, Google Cloud Storage
+or Azure. Keep `manifest.json` and all its parts together there.
+[Listing location rules](../../api/v1/spec/cli/commands/inventory-import.md).
 
 How you list one folder of a local disk depends on your system:
 
@@ -51,31 +52,39 @@ For a Bucket, match the bucket name and provider to the address on the
 ## 2. Record the listing
 
 Import with `--no-use` to inspect the new inventory before changing reports.
-Varve reads the listing where it lives. For a remote listing, those
-reads can incur charges for the account that hosts it. For a whole
-Bucket listing at a cloud address, Varve checks each file but does not
-read every object: the inventory counts the objects and shows their
-size as unknown until `varve inventory analyze` sums them. Putting it in
-use reads the sizes of the registered paths, and of none when the
-listing holds more than 1,000,000 objects: the analysis reads those.
+The listing's location decides what Varve keeps.
+
+| Location | What Varve does | Afterwards |
+| --- | --- | --- |
+| A folder | Copies the listing into the record | You can delete the folder |
+| A cloud address, such as `s3://example-inventories/archive` | Leaves the listing there and reads it there each time | Leave the listing there unchanged. The account that hosts it can be charged for each read |
+
+- Importing the same folder twice makes two inventories.
+- `varve serve` accepts imports by address only under the prefix its operator
+  allows with `varve serve --allow-import-from s3://example-inventories`.
+  Without a server, any address that your credentials can read works.
+- For a whole Bucket listing at a cloud address, Varve counts the objects and
+  shows their size as unknown. To sum the sizes, run `varve inventory analyze`.
+  Putting the listing in use reads the sizes of the registered paths, unless it
+  holds more than 1,000,000 objects.
 
 <!-- example: continue -->
 ```console
 $ receipt=$(varve inventory import work ./listing --no-use -o json)
 $ id=$(printf '%s\n' "$receipt" | jq -er '.inventory.id')
-$ printf '%s\n' "$receipt" | jq -c '.inventory | {scope_prefix, ownership, in_use}'
-{"scope_prefix":"…/lab/runs/42","ownership":"external","in_use":false}
+$ printf '%s\n' "$receipt" | jq -c '.inventory | {scope_prefix, origin, files_kept, in_use}'
+{"scope_prefix":"…/lab/runs/42","origin":"imported","files_kept":"in_record","in_use":false}
 ```
 
 Without `--no-use`, a usable whole-storage import goes into use. A
 one-folder import leaves an existing whole-storage selection in place.
+For what `origin` and `files_kept` mean, see [Inventories](../concepts/inventories.md#who-made-the-listing).
 
 ## 3. Put the imported listing in use
 
 This replaces the listing other readers see and updates measurements for
 registered paths it covers. When reading a one-folder inventory, browsing a sibling
-fails and totals above the folder can be incomplete. Reads of a remote
-listing can incur charges.
+fails and totals above the folder can be incomplete.
 
 <!-- example: continue -->
 ```console
@@ -87,12 +96,14 @@ Using inv_dc8rijcrqvjisid5h7h0 for work
 ## Check it worked
 
 Check the selected ID before browsing a folder in the listing. The example
-matches the ID from the import, then reads run 42.
+matches the ID from the import. It then deletes the imported folder and reads
+run 42 from Varve's copy.
 
 <!-- example: continue -->
 ```console
 $ varve storage show work -o json | jq --arg id "$id" '.inventory_id == $id'
 true
+$ rm -r listing
 $ varve ls ./lab/runs/42 --fields display_name,kind
 Inventory as of 2026-12-03 18:47 UTC · 0s ago
 NAME     KIND
@@ -101,5 +112,6 @@ out.dat  file
 
 ## Next
 
+- [Listings sent to a server](../concepts/sent-listings.md)
 - [Switch the inventory in use](switch-inventories.md)
 - [Troubleshoot an unusable import](troubleshooting.md#not-in-use-because)

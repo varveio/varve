@@ -26,9 +26,9 @@ func TestStorageListWide(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage": {ok(`{"total":4,"next_cursor":null,"items":[
 			{"id":"fs_d6jc2s8fctc5g3p2m7g0","slug":"work","kind":"filesystem","uri":` + strconv.Quote(locator) + `,"settings":{"marker_required":true},"created_at":"2026-08-18T10:00:00Z","updated_at":"2026-08-19T10:00:00Z"},
-			{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","inventory_retention":"two","protocol":"s3","uri":"s3://archive","settings":{"region":"us-east-1","endpoint_url":"https://user:SECRET@example.invalid/bucket?sig=SECRET","profile":"archive\u202eread"}},
-			{"id":"bk_01000000000000000000","slug":"backup-images","kind":"bucket","inventory_retention":"two","protocol":"azure_blob","uri":"az://backupstore/images","settings":{"storage_account":"backupstore"}},
-			{"id":"bk_03000000000000000000","slug":"images","kind":"bucket","inventory_retention":"two","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"storage_account":"mediastore"}}
+			{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"s3","uri":"s3://archive","settings":{"region":"us-east-1","endpoint_url":"https://user:SECRET@example.invalid/bucket?sig=SECRET","profile":"archive\u202eread"}},
+			{"id":"bk_01000000000000000000","slug":"backup-images","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"azure_blob","uri":"az://backupstore/images","settings":{"storage_account":"backupstore"}},
+			{"id":"bk_03000000000000000000","slug":"images","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"storage_account":"mediastore"}}
 		]}`)},
 	})
 	got := runAgainst(t, server, "storage", "list", "-o", "wide", "--no-truncate")
@@ -43,7 +43,7 @@ func TestStorageListWide(t *testing.T) {
 	wantHeadings := []string{
 		"ADDRESS", "KIND", "URI", "DESCRIPTION", "ID", "MACHINE", "PROTOCOL", "LIVE", "INVENTORY", "TAGS",
 		"REGION", "ENDPOINT", "PROFILE", "CLOUD-ACCOUNT", "MARKER", "CREATED", "UPDATED",
-		"STORAGE ACCOUNT", "PATH STYLE", "REDUNDANCY", "ACCOUNT KIND", "INVENTORY RETENTION",
+		"STORAGE ACCOUNT", "PATH STYLE", "REDUNDANCY", "ACCOUNT KIND", "INVENTORY RETENTION", "READER",
 	}
 	headings := regexp.MustCompile(` {2,}`).Split(strings.TrimSpace(lines[0]), -1)
 	if !slices.Equal(headings, wantHeadings) {
@@ -78,22 +78,24 @@ func TestStorageListWide(t *testing.T) {
 	}
 }
 
-// TestStorageListTSV checks the exact columns and rows, including an Azure
+// TestStorageListTSV checks the exact columns and rows. They include an Azure
 // container's region, storage account, redundancy and account kind, an S3
-// Bucket's path style, and a redacted S3 endpoint.
+// Bucket's path style, a redacted S3 endpoint, and each Bucket's reader.
 func TestStorageListTSV(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage": {ok(`{"total":3,"next_cursor":null,"items":[
-			{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","inventory_retention":"two","protocol":"s3","uri":"s3://archive","settings":{"region":"us-east-1","endpoint_url":"https://user:SECRET@example.invalid/bucket?sig=SECRET#SECRET","profile":"archive-read"},"created_at":"2026-08-18T10:00:01.000000000Z","updated_at":"2026-08-19T10:00:02.000000000Z"},
-			{"id":"bk_03000000000000000000","slug":"images","kind":"bucket","inventory_retention":"two","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"region":"eastus","storage_account":"mediastore","account_kind":"StorageV2","redundancy":"LRS"},"created_at":"2026-08-18T10:00:03.000000000Z","updated_at":"2026-08-19T10:00:04.000000000Z"},
-			{"id":"bk_04000000000000000000","slug":"styled","kind":"bucket","inventory_retention":"two","protocol":"s3","uri":"s3://example-styled","settings":{"region":"us-east-1","path_style":true},"created_at":"2026-08-18T10:00:05.000000000Z","updated_at":"2026-08-19T10:00:06.000000000Z"}
+		"GET /api/v1/storage": {ok(`{"total":4,"next_cursor":null,"items":[
+			{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"s3","uri":"s3://archive","settings":{"region":"us-east-1","endpoint_url":"https://user:SECRET@example.invalid/bucket?sig=SECRET#SECRET","profile":"archive-read"},"created_at":"2026-08-18T10:00:01.000000000Z","updated_at":"2026-08-19T10:00:02.000000000Z"},
+			{"id":"bk_03000000000000000000","slug":"images","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"region":"eastus","storage_account":"mediastore","account_kind":"StorageV2","redundancy":"LRS"},"created_at":"2026-08-18T10:00:03.000000000Z","updated_at":"2026-08-19T10:00:04.000000000Z"},
+			{"id":"bk_04000000000000000000","slug":"styled","kind":"bucket","reader":"server","inventory_retention":"two","protocol":"s3","uri":"s3://example-styled","settings":{"region":"us-east-1","path_style":true},"created_at":"2026-08-18T10:00:05.000000000Z","updated_at":"2026-08-19T10:00:06.000000000Z"},
+			{"id":"bk_05000000000000000000","slug":"results","kind":"bucket","reader":"client","inventory_retention":"two","protocol":"gcs","uri":"gs://example-results","settings":{"bucket":"example-results"},"created_at":"2026-08-18T10:00:07.000000000Z","updated_at":"2026-08-19T10:00:08.000000000Z"}
 		]}`)},
 	})
 	runAgainst(t, server, "storage", "list", "-o", "tsv").check(t, commandRun{
-		stdout: "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\tregion\tendpoint_url\ts3.profile\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tstorage_account\tpath_style\tredundancy\taccount_kind\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\n" +
-			"archive\tbucket\ts3://archive\t\\N\tbk_d6jc2u0fctc5g3p2m7hg\t\\N\ts3\tfalse\t\\N\t\\N\tus-east-1\thttps://[redacted]@example.invalid/bucket[redacted]\tarchive-read\t\\N\t\\N\t2026-08-18T10:00:01.000000000Z\t2026-08-19T10:00:02.000000000Z\t\\N\tfalse\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\n" +
-			"images\tbucket\taz://mediastore/images\t\\N\tbk_03000000000000000000\t\\N\tazure_blob\tfalse\t\\N\t\\N\teastus\t\\N\t\\N\t\\N\t\\N\t2026-08-18T10:00:03.000000000Z\t2026-08-19T10:00:04.000000000Z\tmediastore\t\\N\tLRS\tStorageV2\ttwo\t\\N\t\\N\t\\N\n" +
-			"styled\tbucket\ts3://example-styled\t\\N\tbk_04000000000000000000\t\\N\ts3\tfalse\t\\N\t\\N\tus-east-1\t\\N\t\\N\t\\N\t\\N\t2026-08-18T10:00:05.000000000Z\t2026-08-19T10:00:06.000000000Z\t\\N\ttrue\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\n",
+		stdout: "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\tregion\tendpoint_url\ts3.profile\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tstorage_account\tpath_style\tredundancy\taccount_kind\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\treader\n" +
+			"archive\tbucket\ts3://archive\t\\N\tbk_d6jc2u0fctc5g3p2m7hg\t\\N\ts3\tfalse\t\\N\t\\N\tus-east-1\thttps://[redacted]@example.invalid/bucket[redacted]\tarchive-read\t\\N\t\\N\t2026-08-18T10:00:01.000000000Z\t2026-08-19T10:00:02.000000000Z\t\\N\tfalse\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\tclient\n" +
+			"images\tbucket\taz://mediastore/images\t\\N\tbk_03000000000000000000\t\\N\tazure_blob\tfalse\t\\N\t\\N\teastus\t\\N\t\\N\t\\N\t\\N\t2026-08-18T10:00:03.000000000Z\t2026-08-19T10:00:04.000000000Z\tmediastore\t\\N\tLRS\tStorageV2\ttwo\t\\N\t\\N\t\\N\tclient\n" +
+			"styled\tbucket\ts3://example-styled\t\\N\tbk_04000000000000000000\t\\N\ts3\tfalse\t\\N\t\\N\tus-east-1\t\\N\t\\N\t\\N\t\\N\t2026-08-18T10:00:05.000000000Z\t2026-08-19T10:00:06.000000000Z\t\\N\ttrue\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\tserver\n" +
+			"results\tbucket\tgs://example-results\t\\N\tbk_05000000000000000000\t\\N\tgcs\tfalse\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t2026-08-18T10:00:07.000000000Z\t2026-08-19T10:00:08.000000000Z\t\\N\t\\N\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\tclient\n",
 	})
 }
 
@@ -104,7 +106,7 @@ func TestStorageListTSV(t *testing.T) {
 func TestEmptyListNotes(t *testing.T) {
 	const filesystemStep = "  to add a folder of this machine: varve storage add PATH\n"
 	const bucketStep = "  to add a Bucket: varve storage add s3://BUCKET\n"
-	const storageHeader = "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\tregion\tendpoint_url\ts3.profile\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tstorage_account\tpath_style\tredundancy\taccount_kind\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\n"
+	const storageHeader = "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\tregion\tendpoint_url\ts3.profile\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tstorage_account\tpath_style\tredundancy\taccount_kind\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\treader\n"
 	const empty = `{"items":[],"next_cursor":null,"total":0}`
 	const emptyJSON = "{\n  \"items\": [],\n  \"next_cursor\": null,\n  \"total\": 0\n}\n"
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -174,7 +176,7 @@ func TestStorageShowNamesPriceList(t *testing.T) {
 	}
 }
 
-const parityBucket = `{"slug":"images","inventory_retention":"two","kind":"bucket","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"storage_account":"mediastore","region":"eastus","account_kind":"StorageV2","redundancy":"LRS"}}`
+const parityBucket = `{"slug":"images","inventory_retention":"two","kind":"bucket","reader":"client","protocol":"azure_blob","uri":"az://mediastore/images","settings":{"storage_account":"mediastore","region":"eastus","account_kind":"StorageV2","redundancy":"LRS"}}`
 
 // TestStorageListFields checks that --fields replaces the default columns
 // and --add-field adds to them, in -o wide and -o tsv alike, and the
@@ -216,11 +218,11 @@ func TestStorageListWideBucket(t *testing.T) {
 	got := runAgainst(t, server, "storage", "list", "-o", "wide", "--kind", "bucket")
 	header, row, _ := strings.Cut(got.stdout, "\n")
 	cells := regexp.MustCompile(` {2,}`)
-	wantHeader := "ADDRESS|KIND|URI|DESCRIPTION|ID|MACHINE|PROTOCOL|LIVE|INVENTORY|TAGS|REGION|ENDPOINT|PROFILE|CLOUD-ACCOUNT|MARKER|CREATED|UPDATED|STORAGE ACCOUNT|PATH STYLE|REDUNDANCY|ACCOUNT KIND|INVENTORY RETENTION"
+	wantHeader := "ADDRESS|KIND|URI|DESCRIPTION|ID|MACHINE|PROTOCOL|LIVE|INVENTORY|TAGS|REGION|ENDPOINT|PROFILE|CLOUD-ACCOUNT|MARKER|CREATED|UPDATED|STORAGE ACCOUNT|PATH STYLE|REDUNDANCY|ACCOUNT KIND|INVENTORY RETENTION|READER"
 	if gotHeader := strings.Join(cells.Split(header, -1), "|"); got.exit != 0 || got.stderr != "" || gotHeader != wantHeader {
 		t.Errorf("default wide header = %q, want %q (exit %d, stderr %q)", gotHeader, wantHeader, got.exit, got.stderr)
 	}
-	const wantSuffix = "LRS         StorageV2     two"
+	const wantSuffix = "LRS         StorageV2     two                  client"
 	if !strings.HasSuffix(strings.TrimRight(row, " \n"), wantSuffix) {
 		t.Errorf("priced row = %q, want suffix %q", row, wantSuffix)
 	}
@@ -281,7 +283,7 @@ func TestStorageShowInventoryUseReceipt(t *testing.T) {
 // The receipt of an add is its first line, then the details show prints.
 func TestPlainHTTPEndpointNote(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const archive = `{"id":"` + id + `","slug":"archive","kind":"bucket","protocol":"s3","live_listing":false,"inventory_retention":"two","inventory_id":null,"uri":"s3://example-archive",` +
+	const archive = `{"id":"` + id + `","slug":"archive","kind":"bucket","reader":"client","protocol":"s3","live_listing":false,"inventory_retention":"two","inventory_id":null,"uri":"s3://example-archive",` +
 		`"pricing":{"currency":"USD","dimensions":{},"price_basis":"assumed","rates_as_of":"2026-11-24","region":"us-east-1","service":"aws-s3"},` +
 		`"settings":{"bucket":"example-archive","region":"us-east-1","endpoint_url":"http://minio.lab.example:9000","path_style":true,"profile":null},` +
 		`"created_at":"2026-11-24T03:10:00.000000000Z","updated_at":"2026-11-24T03:12:00.000000000Z"}`
@@ -295,6 +297,7 @@ func TestPlainHTTPEndpointNote(t *testing.T) {
 		"Inventory retention:  two\n" +
 		"Inventory:            none\n" +
 		"Cloud account:        none\n" +
+		"Reader:               client\n" +
 		"Region:               us-east-1\n" +
 		"Endpoint:             http://minio.lab.example:9000\n" +
 		"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
@@ -359,10 +362,10 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 		inventory = "inv_d6jf8q0fctc5g3p2m7k0"
 		note      = "note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n" +
 			"  endpoint: http://minio.lab.example:9000\n"
-		archive = `{"id":"` + id + `","slug":"archive","kind":"bucket","protocol":"s3","anonymous":false,"live_listing":true,"inventory_retention":"two","inventory_id":null,"uri":"s3://example-archive",` +
+		archive = `{"id":"` + id + `","slug":"archive","kind":"bucket","reader":"server","protocol":"s3","anonymous":false,"live_listing":true,"inventory_retention":"two","inventory_id":null,"uri":"s3://example-archive",` +
 			`"settings":{"bucket":"example-archive","region":"us-east-1","endpoint_url":"http://minio.lab.example:9000","path_style":true,"profile":null}}`
 		unreachable = `{"code":"STORAGE_UNREACHABLE","details":{"reason":"access_denied","storage_id":"` + id + `"},"message":"the Bucket cannot be reached","request_id":null}`
-		listing     = `{"id":"` + inventory + `","storage_id":"` + id + `","ownership":"managed","anonymous":false,"in_use":false,"progress":null,"result":null,"use_error":null,`
+		listing     = `{"id":"` + inventory + `","storage_id":"` + id + `","origin":"server","files_kept":"in_record","refreshable":false,"anonymous":false,"in_use":false,"progress":null,"result":null,"use_error":null,`
 		pending     = listing + `"status":"pending","error":null}`
 		failed      = listing + `"status":"failed","error":{"code":"LISTING_FAILED","details":{"reason":"access_denied"},"message":"access was denied or credentials were unavailable","request_id":null}}`
 		paths       = "POST /api/v1/storage/" + id + "/paths"
@@ -494,7 +497,7 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 // endpoint must be shaped like an AWS region; and settings flags of two
 // kinds or protocols, or the two path-style switches, cannot be combined.
 func TestRefusedBeforeAnyRequest(t *testing.T) {
-	const atAWS = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "archive", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
+	const atAWS = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "reader": "client", "protocol": "s3", "settings": {"bucket": "archive", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
 	readArchive := map[string][]standInAnswer{"GET /api/v1/storage/archive": {ok(atAWS)}}
 	noAccounts := map[string][]standInAnswer{"GET /api/v1/cloud-accounts": {ok(`{"items": [], "total": 0, "next_cursor": null}`)}}
 	see := func(command string) string { return "\n  see: varve " + command + " --help\n" }

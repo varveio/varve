@@ -43,6 +43,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               us-east-1
 Endpoint:             http://minio.lab.example:9000
 Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
@@ -60,6 +61,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               us-east-1
 Endpoint:             http://minio.lab.example:9000
 Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ

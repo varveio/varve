@@ -13,9 +13,10 @@ Apply these checks in order. The first failure decides the answer.
 2. Look up the storage. If it does not exist, return `STORAGE_NOT_FOUND`.
 3. If the caller gives `anonymous` for a Filesystem, return `INVALID_REQUEST` with `anonymous` as `details.field`.
 4. Refuse a Filesystem on a machine other than the server's with `ON_OTHER_MACHINE`.
+   Refuse a Bucket whose [`reader`](schemas/Storage.md#reader) is `client` with `INVALID_REQUEST` and the reason `client_reader`: the client lists it and commits the listing ([`commitInventory`](commitInventory.md)).
    Refuse a Bucket whose protocol or any stored setting this server does not know with `STORAGE_NOT_LISTABLE`.
    See `refreshPath`, [*What the lister does not read*](refreshPath-buckets.md#what-the-lister-does-not-read).
-   On either refusal, record nothing and start no listing.
+   On any of these refusals, record nothing and start no listing.
 5. If this check would return an inventory whose listing process has ended, [settle it first](#who-carries-the-listing).
    If the storage has an inventory `pending`, `running` or `canceling`, return 200 with that inventory and `created: false`.
    Do not apply the request's settings to it.
@@ -83,16 +84,16 @@ No reader or other request ever sees a partial settlement. A reader never sees t
 3. If step 2 put the completed inventory in use and this settlement is not a read, apply retention.
    Read the storage's setting ([`Storage.inventory_retention`](schemas/Storage.md#inventory_retention)) from the record inside the transaction. The default is `two`.
 
-Step 3 considers the listings of the whole storage that Varve made itself. Delete each selected inventory as `deleteInventory` deletes one.
+Step 3 considers the listings of the whole storage whose [`origin`](schemas/Inventory.md#origin) is `server` or `client`: those the server made and those a client made ([`commitInventory`](commitInventory.md)). Delete each selected inventory as `deleteInventory` deletes one.
 
-| Setting at step 3 | Which of this storage's ended, managed whole-storage listings does step 3 delete? |
+| Setting at step 3 | Which of this storage's ended whole-storage listings of those two origins does step 3 delete? |
 |---|---|
-| `two` | Keep the one in use. Delete every other listing in this set except the inventory step 2 took out of use if that inventory is managed. |
-| `latest` | Keep the one in use alone. Delete every other listing in the set, including the one step 2 took out of use when it is managed. |
+| `two` | Keep the one in use. Delete every other listing in this set except the inventory step 2 took out of use if that inventory is not imported. |
+| `latest` | Keep the one in use alone. Delete every other listing in the set, including the one step 2 took out of use when it is not imported. |
 | `all` | Delete nothing. |
 
-Retention never deletes an external inventory, whatever the setting.
-Nothing else triggers retention. Neither `updateStorage` nor an import triggers it.
+Retention never deletes an imported inventory, whatever the setting.
+Only `commitInventory` for a listing of `origin` `client` also triggers it, for the inventories of that origin, when it puts a listing in use. Neither `updateStorage` nor a commit of `origin` `imported` triggers it.
 A change of setting deletes nothing. The new setting applies from the next settlement on.
 
 After the transaction commits, delete the files of inventories that retention deleted, as `deleteInventory` specifies.

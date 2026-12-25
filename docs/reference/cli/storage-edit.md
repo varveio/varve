@@ -43,6 +43,7 @@ varve storage edit STORAGE
 | `--no-inventory` | Stop using the current inventory. |
 | `--no-live-listing` | Require inventory reads for browsing and non-root refreshes. |
 | `--path PATH` | Record the new mount point of the same Filesystem. |
+| `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. |
 | `--remove-azure-pricing` | Clear the container's recorded region, account kind and redundancy. |
 | `--remove-cloud-account` | Unlink the Bucket from its cloud account. |
 | `--remove-description` | Remove the description. |
@@ -109,6 +110,7 @@ varve storage edit work --path /mnt/work2
 varve storage edit archive --no-live-listing
 varve storage edit archive --inventory-retention latest
 varve storage edit open-data --anonymous --remove-cloud-account
+varve storage edit archive --reader server
 varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers
 ```
 

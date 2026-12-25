@@ -1,0 +1,8 @@
+type: string
+description: >-
+  Where an inventory's files are. `in_record`: in Varve's record. Varve
+  wrote them and deletes them with the inventory. `in_place`: at a
+  location Varve does not own. Varve only reads them there, and never
+  writes or deletes them.
+enum: [in_record, in_place]
+example: in_record

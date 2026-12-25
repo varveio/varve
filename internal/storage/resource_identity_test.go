@@ -32,6 +32,7 @@ func TestCheckStorageIdentity(t *testing.T) {
 		{"another machine", folder, filesystem(func(r *FilesystemRecord) { r.Machine.ID = extid.Payload{3} }), false},
 		{"the marker no longer required", folder, filesystem(func(r *FilesystemRecord) { r.MarkerExpected = false }), false},
 		{"a first slug", folder, filesystem(func(r *FilesystemRecord) { r.Slug = new("a") }), true},
+		{"a bucket without its slug", objects, bucket(func(r *BucketRecord) { r.Slug = "" }), false},
 		{"an equal endpoint", objects, bucket(func(*BucketRecord) {}), true},
 		{"another endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = new("https://b") }), false},
 		{"no endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = nil }), false},

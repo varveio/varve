@@ -59,6 +59,9 @@ type StorageUpdate struct {
 	// Anonymous records a Bucket as public or private; a Filesystem
 	// refuses true.
 	Anonymous *bool
+	// Reader sets a Bucket's reader (BucketReader); a Filesystem refuses
+	// it.
+	Reader *BucketReader
 
 	Filesystem *FilesystemUpdate
 	S3         *S3Update
@@ -320,6 +323,8 @@ func (update StorageUpdate) checkMembers(current Resource) error {
 			return invalidBucketMember("cloud_account_id", "is not taken by a Filesystem, null included")
 		case update.Anonymous != nil && *update.Anonymous:
 			return invalidBucketMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
+		case update.Reader != nil:
+			return invalidBucketMember("reader", "is not taken by a Filesystem, which is read on its own machine")
 		}
 		return update.checkProtocolObject("")
 	}
@@ -423,6 +428,12 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 	}
 	changed.CloudAccount = merged.CloudAccount
 	changed.Anonymous = binding.Anonymous
+	if update.Reader != nil {
+		if !update.Reader.Valid() {
+			return BucketRecord{}, invalidBucketMember("reader", "is client or server")
+		}
+		changed.Reader = *update.Reader
+	}
 	if update.protocolObjects()[stored.Provider] {
 		changed.Region, changed.AWSProfile = binding.Region, binding.AWSProfile
 		changed.LocationType, changed.DualRegions = binding.LocationType, binding.DualRegions

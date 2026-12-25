@@ -1,0 +1,50 @@
+type: object
+description: |
+  A temporary place where a client puts the files of one listing, for the
+  server to record: its handle, and where and how to put
+  the files.
+
+  The full rules are in spec/api/reserveDropOff.md, beside this file.
+required: [handle, storage_id, origin, kind, put_at, max_bytes, expires_at]
+properties:
+  handle:
+    $ref: 'DropOffHandle.yaml'
+  storage_id:
+    allOf:
+      - $ref: 'StorageID.yaml'
+    description: The one storage whose listing this drop-off takes.
+  kind:
+    $ref: 'DropOffKind.yaml'
+  origin:
+    allOf:
+      - $ref: 'DropOffOrigin.yaml'
+    description: Who made the listing, as the request gave it.
+  put_at:
+    type: string
+    nullable: true
+    description: >-
+      Where to put the files: an absolute path on the server's machine.
+      Null for `upload`, whose files are sent with `uploadDropOffFile`.
+  max_bytes:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      The most bytes that all the files put there may hold
+      together. The server holds an `upload` to it as files arrive, and
+      a `server_folder` at the commit.
+  expires_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the handle ends, 24 hours after the reservation by the server's
+      clock. What was not committed by then has to be put at another
+      drop-off.
+example:
+  handle: d1.b3BhcXVl.c2lnbmF0dXJl
+  storage_id: fs_d6jc2vgfctc5g3p2m7jg
+  origin: client
+  kind: upload
+  put_at: null
+  max_bytes: 1073741824
+  expires_at: '2026-11-28T10:21:34.120044000Z'

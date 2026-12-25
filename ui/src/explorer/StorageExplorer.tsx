@@ -52,13 +52,14 @@ import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, 
 
 /**
  * StorageResource is one configured storage. A Filesystem's slug is null when it has none, and
- * its machine and locator then name it; its machine is set to that machine's name when it lives
- * on another, mountedAt says where it is on its own machine, and filesystems are the loaded
+ * its machine and locator then name it. machine is the name of the machine it is on when that is
+ * another, and mountedAt says where it is on its own machine. filesystems are the loaded
  * Filesystems a machine address is checked against. An Azure container names its storage account.
- * live_listing is false where Varve may not list the storage live.
- * byID marks a page reached by the storage's ID, whose links keep that ID.
+ * live_listing is false where Varve may not list the storage live. clientOnly marks a Bucket this
+ * server leaves to the client that runs a command. byID marks a page reached by the storage's ID,
+ * whose links keep that ID.
  */
-export type StorageResource = { aws_profile?: string | null; byID?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
+export type StorageResource = { aws_profile?: string | null; byID?: boolean; clientOnly?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
 
 /** locationSegments renders the one breadcrumb of a location page; `search` is the current view's state, kept while walking up. */
 export function locationSegments(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, search: RecordSearch = {}): LocationSegment[] {
@@ -130,7 +131,7 @@ function storageReadNote(kind: "bucket" | "filesystem") {
  * itself is read again. A press that reads the inventory promises no result, since the server
  * may refuse to refresh from that inventory.
  */
-function refreshNote(kind: "filesystem" | "bucket", reads: RefreshSource, relativePath: string, resource: Pick<StorageResource, "machine" | "provider">) {
+function refreshNote(kind: "filesystem" | "bucket", reads: RefreshSource, relativePath: string, resource: Pick<StorageResource, "clientOnly" | "machine" | "provider">) {
   const storage = storageNoun(kind, resource);
   if (relativePath === "") return `${rootRefreshNote(kind, resource)} It never runs on page load.`;
   if (reads === "live") return `Reads storage live at ${relativePath} and refreshes the observation of that path and the registered paths under it. It never runs on page load.`;
@@ -145,9 +146,10 @@ function rootRefreshNote(kind: "filesystem" | "bucket", resource: Pick<StorageRe
   return kind === "bucket" ? `${again} Provider requests may be charged.` : again;
 }
 
-/** readAgainNote says how the storage itself is read again: listed from its inventories, or a newer listing imported. */
-function readAgainNote(kind: "filesystem" | "bucket", { machine, provider }: Pick<StorageResource, "machine" | "provider">) {
-  if (kind === "filesystem" && machine) return `This Filesystem is on ${machine}, so it cannot be read from here. A newer inventory made there can be imported.`;
+/** readAgainNote says how the storage itself is read again: listed from its inventories, by a command, or by varve run on its machine. */
+function readAgainNote(kind: "filesystem" | "bucket", { clientOnly, machine, provider }: Pick<StorageResource, "clientOnly" | "machine" | "provider">) {
+  if (kind === "filesystem" && machine) return `This Filesystem is on ${machine}, so it cannot be read from here. Run varve refresh or varve inventory create on that machine to read it there.`;
+  if (kind === "bucket" && clientOnly) return `This ${storageNoun(kind, { provider })} is read by the client that runs a command, so it cannot be read from here. Run varve refresh or varve inventory create to read it.`;
 
   return `To read the ${storageNoun(kind, { provider })} again, list it again from its inventories.`;
 }
@@ -1478,7 +1480,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
       {read.isError && !read.isFetchNextPageError && <Button onClick={() => void read.refetch()} size="sm" variant="outline">Try again</Button>}</>
     : canLive && <Hint title={note}><Button onClick={() => openLive(true)} size="sm" title={note} variant="outline">List this folder live</Button></Hint>;
   const inventoryHref = inventoriesHref(storageRef(resource));
-  const recordLine = <><p><span>No inventory in use.</span>{" "}Showing registered paths and connecting folders{resource.machine && ` · this Filesystem is on ${resource.machine}, so it cannot be listed from here`}</p>
+  const recordLine = <><p><span>No inventory in use.</span>{" "}Showing registered paths and connecting folders{resource.machine && ` · this Filesystem is on ${resource.machine}, so it cannot be listed from here`}{!canList && kind === "bucket" && ` · this ${storageNoun(kind, resource)} is read by the client that runs a command, so it cannot be listed from here`}</p>
     <div className="contents-source-end">{canList && canWrite && <LocationLink href={inventoryHref}>Take inventory</LocationLink>}{canWrite && <Link to={inventoryHref} hash="inventory-import-title">Import inventory</Link>}{controls}</div></>;
   // Without a listing, the level is the record's: its rows, and those of them registered here.
   const layer = collection.data && browseLayer(kind, relativePath, collection.data.items, startsBelow(starts, relativePath));

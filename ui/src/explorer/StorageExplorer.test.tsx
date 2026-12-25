@@ -1769,7 +1769,7 @@ it("offers a Filesystem on another machine Refresh from its inventory only, and 
 
   renderExplorer({ relativePath: "runs", resource, run });
   const below = await screen.findByRole("button", { name: "Refresh" });
-  expect(below.getAttribute("title")).toBe("Reads the inventory in use, not the disk, for this path and the registered paths under it. This Filesystem is on workstation, so it cannot be read from here. A newer inventory made there can be imported.");
+  expect(below.getAttribute("title")).toBe("Reads the inventory in use, not the disk, for this path and the registered paths under it. This Filesystem is on workstation, so it cannot be read from here. Run varve refresh or varve inventory create on that machine to read it there.");
   expect(screen.getByText("Not refreshed yet. Refresh reads the inventory in use.")).toBeTruthy();
   // The machine is named where About says where the path is stored.
   expect(factValue("Storage")).toBe("work · Filesystem on workstation");

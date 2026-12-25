@@ -17,7 +17,7 @@ capture IMPORTED stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
 varve inventory use $IMPORTED
 varve inventory show $IMPORTED -o json
 stdin stdout
-exec jq -e '.in_use and .ownership == "external" and .scope_prefix == "reg/mid/f/"'
+exec jq -e '.in_use and .origin == "imported" and .scope_prefix == "reg/mid/f/"'
 
 exec python3 lake.py put reg/mid/f/sub/new.txt 10 STANDARD
 varve inventory show $IMPORTED -o json

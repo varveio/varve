@@ -128,7 +128,7 @@ and never the usage itself:
 | on `relink`, SRC and DST in different storages | `SRC and DST are in different storages: relink keeps a path in its storage` |
 | a plain `http://` endpoint that names a host which is neither loopback nor allowed | `ENDPOINT is plain http to another machine; --allow-http-host HOST allows it` |
 | `--no-wait` without an endpoint | `--no-wait needs a server (--endpoint)` |
-| a setting from the environment that cannot be read (`VARVE_PATH_MAP`; never `VARVE_OUTPUT`) | `VARVE_NAME: ` and what is wrong |
+| a setting from the environment that cannot be read (`VARVE_PATH_MAP`, `VARVE_DROP_OFF_KIND`; never `VARVE_OUTPUT`) | `VARVE_NAME: ` and what is wrong |
 
 ## Apply the file checks in order
 
@@ -219,6 +219,16 @@ If the account belongs to another provider, print advice without a command: `to 
 
 For `register -f`, `details.limit_bytes` in the refusal means the request built from FILE exceeds the [body size limit](../api/request-checks.md#the-size-of-a-body) in `spec/api/request-checks.md`.
 Print advice without a command: `to register them all: give the paths in several files, each under 1 MiB`.
+
+## The client reader step
+
+`details.reason` is `client_reader` when the server refused to read a Bucket whose [`reader`](../api/schemas/Storage.md#reader) is `client`.
+Print the first step that applies.
+
+| Command | Step |
+|---|---|
+| `refresh` of a target below the root | `to refresh it on this client: ` and the command again |
+| Any other, such as `ls`, `du`, `summary` or `inventory resume` | `to list it on this client: varve inventory create SLUG` |
 
 ## The server base address step
 

@@ -3,7 +3,7 @@ description: >-
   The server that answers: what it can do (`features`), whether it
   is read-only (`read_only`) and, as `varve version` prints it,
   which build it is.
-required: [features, read_only]
+required: [features, read_only, default_bucket_reader, drop_offs]
 properties:
   features:
     type: array
@@ -31,6 +31,29 @@ properties:
 
       The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
     example: false
+  default_bucket_reader:
+    allOf:
+      - $ref: 'BucketReader.yaml'
+    description: |
+      The reader a Bucket added without one takes
+      (`CreateStorageRequest.reader`): `server`, unless the server
+      was started with `varve serve --default-bucket-reader client`.
+      Always sent by this server; a client of an earlier one, which
+      does not send it, takes `server`.
+
+      The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+    example: server
+  drop_offs:
+    type: array
+    items:
+      $ref: 'DropOffOffer.yaml'
+    description: |
+      The kinds of drop-off a client may reserve (`reserveDropOff`), each
+      at most once, in no order. Empty when a client can put a listing
+      nowhere, as with a read-only server.
+
+      The full rules are in spec/api/schemas/Server.md#drop_offs, beside this file.
+    example: [{kind: upload, max_bytes: 1073741824}, {kind: server_folder, max_bytes: 68719476736}]
   name:
     type: string
     example: varve

@@ -34,10 +34,10 @@ delete:
     to end first.
     Switch away from an inventory in use before deleting it.
 
-    Varve removes the inventory record. For a managed inventory, it also
-    removes the folder registration and deletes the listing files it
-    wrote. It leaves external files, source data and existing observations
-    in place.
+    Varve removes the inventory record and deletes the listing files it
+    keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+    the folder registration. It leaves source data, listing files
+    kept in place and existing observations as they are.
 
     The full rules are in spec/api/deleteInventory.md, beside this file.
   responses:
@@ -49,6 +49,6 @@ delete:
             $ref: '../components/schemas/Inventory.yaml'
           examples:
             deleted:
-              $ref: '../components/examples/inventories.yaml#/InventoryArchiveExternal'
+              $ref: '../components/examples/inventories.yaml#/InventoryArchiveImported'
     default:
       $ref: '../components/responses.yaml#/Error'

@@ -33,7 +33,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	}
 	switch failure.Code() {
 	case apierr.CodeInvalidRequest:
-		return s.describeInvalidRequest(details, message)
+		return s.describeInvalidRequest(ctx, details, message)
 	case apierr.CodeInvalidKey:
 		return describeKey(details, message)
 	case apierr.CodeUnauthorized:
@@ -156,10 +156,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.CodeCanceled:
 		return failureText{sentence: "canceled"}
 	case apierr.CodeInternal:
-		message.steps = []step{
-			{text: "this is a fault in " + programName + "; --verbose shows the request"},
-			{text: "report it with " + programName + " version output at https://github.com/varveio/varve/issues"},
-		}
+		message.steps = faultSteps()
 		return message
 	case apierr.CodeNotAMount:
 		text := failureText{sentence: fmt.Sprintf("%s is not the top of a mount; its disk is mounted at %s", details.text("path"), details.text("mount_path"))}
@@ -170,6 +167,31 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	default:
 		return message
 	}
+}
+
+// faultSteps are the steps of INTERNAL.
+func faultSteps() []step {
+	return []step{
+		{text: "this is a fault in " + programName + "; --verbose shows the request"},
+		{text: "report it with " + programName + " version output at https://github.com/varveio/varve/issues"},
+	}
+}
+
+// clientReaderStep is the step for a Bucket the server refused to read. See
+// api/v1/spec/cli/errors.md#the-client-reader-step.
+func (s *session) clientReaderStep(ctx context.Context, details failureDetails) step {
+	label := s.storageLabel(ctx, details.text("storage_id"))
+	if s.target != nil && s.target.public == nil && s.target.path != "" && commandName(s.command) == "refresh" {
+		target := s.target.address()
+		line := s.app.commandLine(programName+" refresh", target)
+		if operands := s.command.Flags().Args(); len(operands) > 0 {
+			if again, ok := retyped(s.app.host, s.command, operands[0], target); ok {
+				line = again
+			}
+		}
+		return step{"to refresh it on this client", line}
+	}
+	return step{"to list it on this client", s.app.commandLine(programName+" inventory create", label)}
 }
 
 // describeUsageReadLimit is USAGE_READ_LIMIT for people: why the stored
@@ -430,10 +452,14 @@ func (s *session) folderNoteSteps(ctx context.Context, at resolved, register ste
 	return []step{register}
 }
 
-// importAgainSteps are the steps of an INVALID_INVENTORY refusal: with
-// cause not_one_filesystem, how to list the folder again so that it is
-// imported; none otherwise.
+// importAgainSteps are the steps of an INVALID_INVENTORY refusal. With
+// cause not_one_filesystem they list the folder again so that it is
+// imported, and for a listing of versions they list the bucket again.
+// There are none otherwise.
 func importAgainSteps(h host, details failureDetails) []step {
+	if details.text("reason") == "versions_unsupported" {
+		return []step{{"to import it", "list the bucket again without --all-versions"}}
+	}
 	if details.text("cause") != "not_one_filesystem" {
 		return nil
 	}
@@ -460,6 +486,9 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 
 	slug := s.storageLabel(ctx, details.text("storage_id"))
 	id := details.text("inventory_id")
+	if details.text("cause") == storage.ReasonClientReader {
+		return s.describeClientListing(ctx, details, slug, id)
+	}
 
 	if s.command.CommandPath() == programName+" refresh" && s.command.Flags().Changed("inventory") {
 		return s.describeNamedNotUsable(ctx, details, slug, id)
@@ -508,6 +537,34 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 			{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"},
 			{"to read it again", "put its listing back where it was"},
 		},
+	}
+}
+
+// describeClientListing is INVENTORY_NOT_USABLE for a listing in a Bucket that
+// only the client reads. See
+// api/v1/spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads.
+func (s *session) describeClientListing(ctx context.Context, details failureDetails, slug, id string) failureText {
+	text := failureText{steps: s.clientListingSteps(ctx, details, slug)}
+	reason := "its listing is in " + s.storageLabel(ctx, details.text("bucket_storage_id")) + ", which only the client reads"
+	switch path := s.command.CommandPath(); {
+	case path == programName+" inventory use":
+		text.sentence = id + " cannot be put in use: " + reason
+	case path == programName+" refresh" && s.command.Flags().Changed("inventory"):
+		text.sentence = id + " cannot be read here: " + reason
+	default:
+		text.sentence = fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, reason)
+	}
+	return text
+}
+
+// clientListingSteps are the steps of such a listing of the storage slug.
+// details name its Bucket.
+func (s *session) clientListingSteps(ctx context.Context, details failureDetails, slug string) []step {
+	bucket := s.storageLabel(ctx, details.text("bucket_storage_id"))
+	return []step{
+		{"to let the server read it", s.app.commandLine(programName+" storage edit", bucket, "--reader", string(storage.ReaderServer))},
+		{"to import a copy", "download the listing, then " + s.app.commandLine(programName+" inventory import", slug, "FOLDER")},
+		{"to use another inventory", s.app.commandLine(programName+" inventory list", slug)},
 	}
 }
 
@@ -752,7 +809,7 @@ func (s *session) describeUnauthorized() failureText {
 // contract gives for a refusal the user can act on. A member the command
 // gives by a flag is named as that flag. A cloud account of another provider
 // is told in place of the message.
-func (s *session) describeInvalidRequest(details failureDetails, message failureText) failureText {
+func (s *session) describeInvalidRequest(ctx context.Context, details failureDetails, message failureText) failureText {
 	command := commandName(s.command)
 	field := details.text("field")
 	message.sentence = s.memberAsFlag(field, message.sentence)
@@ -772,6 +829,8 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 		}
 	case command == "register" && s.command.Flags().Changed("file") && !details.isNull("limit_bytes"):
 		message.steps = []step{{"to register them all", "give the paths in several files, each under 1 MiB"}}
+	case details.text("reason") == storage.ReasonClientReader:
+		message.steps = []step{s.clientReaderStep(ctx, details)}
 	}
 
 	return message
@@ -780,21 +839,21 @@ func (s *session) describeInvalidRequest(details failureDetails, message failure
 // memberFlags is the flag that gives a request member, for the members
 // whose refusals the text names by flag.
 var memberFlags = map[string]string{
-	"anonymous":                "anonymous",
-	"cloud_account_id":         "cloud-account",
-	"description":              "description",
-	"expected_manifest_digest": "expected-digest",
-	"settings.path":            "path",
-	"inventory_id":             "inventory",
-	"max_duration_seconds":     "max-duration",
-	"max_entry_count":          "max-entries",
-	"pattern_counts":           "pattern-counts",
-	"provider_account_id":      "account-id",
-	"refresh":                  "no-refresh",
-	"register_limit":           "register-limit",
-	"register_min_objects":     "register-min-objects",
-	"require_full":             "require-full",
-	"slug":                     "slug",
+	"anonymous":            "anonymous",
+	"cloud_account_id":     "cloud-account",
+	"description":          "description",
+	"manifest_digest":      "expected-digest",
+	"settings.path":        "path",
+	"inventory_id":         "inventory",
+	"pattern_counts":       "pattern-counts",
+	"max_duration_seconds": "max-duration",
+	"max_entry_count":      "max-entries",
+	"provider_account_id":  "account-id",
+	"refresh":              "no-refresh",
+	"register_limit":       "register-limit",
+	"register_min_objects": "register-min-objects",
+	"require_full":         "require-full",
+	"slug":                 "slug",
 }
 
 // bareRefusals lists the words this formatter recognizes after an
@@ -907,7 +966,10 @@ func (s *session) describeAccountInUse(ctx context.Context, details failureDetai
 	}
 
 	sentence := FormatCount(count) + " Buckets belong to " + slug
-	if count == 1 {
+	switch {
+	case details.isNull("bucket_count"):
+		sentence = "Buckets belong to " + slug
+	case count == 1:
 		sentence = "1 Bucket belongs to " + slug
 	}
 

@@ -62,7 +62,7 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 		return pathshape.Summary{}, 0, false, err
 	}
 
-	lister, err := source.openInventory(opened.dataset)
+	lister, err := source.listingInventory(opened)
 	if err != nil {
 		return pathshape.Summary{}, 0, false, usageCause(err)
 	}

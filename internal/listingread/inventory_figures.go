@@ -13,8 +13,9 @@ import (
 
 // ReadFigures counts the pinned listing of a Bucket's inventory in use,
 // as source names it, into stored totals (usage.AnalyzeInventory), in one
-// read of every object in request.Workers ranges of consecutive keys, each
-// in key order (orderedListing). It reads the listing as grouping does
+// read of every object in request.Workers ranges of consecutive keys, or
+// the listing's walkWorkers where fewer, each in key order
+// (orderedListing). It reads the listing as grouping does
 // (ReadGroupOwn): a remote one through the lease, whose pins refuse a part
 // replaced since admission, and a local one opened afresh, which checks
 // every part. A lease of a later version than source names is a
@@ -64,7 +65,7 @@ func (source *listingSource) countFigures(ctx context.Context, id extid.StorageI
 		}
 		defer opened.Close()
 	}
-	listing, err := newOrderedListing(opened.dataset)
+	listing, err := newOrderedListing(opened.dataset, opened.walkWorkers)
 	if err != nil {
 		return usage.Figures{}, err
 	}

@@ -49,7 +49,7 @@ func (service *Refresher) RefreshPath(ctx context.Context, id extid.StorageID, p
 		return PathRefreshResult{}, err
 	}
 	if inUse != nil {
-		if err := checkUnregisteredMembers(request); err != nil {
+		if err := CheckUnregisteredMembers(request); err != nil {
 			return PathRefreshResult{}, err
 		}
 		if err := checkRefreshMembers(target, EntrySourceLive, request); err != nil {
@@ -156,6 +156,15 @@ func onOtherMachine(target pathStorage) error {
 	})
 }
 
+// CheckEntryLimit refuses an entry limit of a refresh below 1, as 0 would be
+// none. nil is no limit.
+func CheckEntryLimit(count *int64) error {
+	if count == nil || *count >= 1 {
+		return nil
+	}
+	return apierr.New(apierr.CodeInvalidRequest, `"max_entry_count" must be at least 1`, map[string]any{"field": "max_entry_count"})
+}
+
 func refusedMember(field, why string) error {
 	return apierr.New(apierr.CodeInvalidRequest, field+": "+why, map[string]any{"field": field})
 }
@@ -206,11 +215,16 @@ func inventoryNotUsable(id extid.StorageID, inventory extid.Payload) error {
 }
 
 func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause error) error {
-	return apierr.Wrap(codeInventoryNotUsable, "the listing of the inventory in use cannot be read", map[string]any{
+	details := map[string]any{
 		"storage_id":   id.String(),
 		"inventory_id": extid.ID{Type: extid.Inventory, Payload: inventory}.String(),
-		"reason":       "unreadable",
-	}, cause)
+		"reason":       UseRefusedUnreadable,
+	}
+	if inside, ok := errors.AsType[*ClientBucketError](cause); ok {
+		_, more := readRefusal(inside)
+		maps.Copy(details, more)
+	}
+	return apierr.Wrap(codeInventoryNotUsable, "the listing of the inventory in use cannot be read", details, cause)
 }
 
 // InventoryUnreadable classifies err, why the listing of inventory, the
@@ -218,15 +232,19 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 // caller answers: an *apierr.Error with code INVENTORY_NOT_USABLE and the
 // details storage_id, inventory_id and reason. When errors.Is(err,
 // ErrIndexLimit), its key indexes need more memory than a read keeps: the
-// reason is UseRefusedIndexLimit and the refusal wraps ErrIndexLimit.
-// Otherwise, a nil err included, the reason is UseRefusedUnreadable and
+// reason is UseRefusedIndexLimit and the refusal wraps ErrIndexLimit. When err
+// is a *ClientBucketError, the refusal wraps it, and the details have the cause
+// ReasonClientReader and the Bucket's bucket_storage_id beside the reason
+// UseRefusedUnreadable. Otherwise, a nil err included, the reason is UseRefusedUnreadable and
 // err is dropped: the refusal wraps nothing, so neither err's identity
-// nor its message reaches the caller. An internal failure of the server (an
-// *apierr.Error with code INTERNAL, such as a read of the listing that could
-// not be admitted) says nothing of the listing, and is returned as it is.
+// nor its message reaches the caller. An internal failure (internalFailure)
+// says nothing of the listing, and is returned as it is.
 func InventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {
 	if internalFailure(err) {
 		return err
+	}
+	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
+		return inventoryReadRefusal(id, inventory, inside)
 	}
 	if !errors.Is(err, ErrIndexLimit) {
 		return inventoryNotUsable(id, inventory)
@@ -286,7 +304,8 @@ func (service *Refresher) readInventoryInUse(ctx context.Context, id extid.Stora
 // settles the read (PathRead.Settle) in the transaction that writes it. A
 // listing that cannot be opened or read as recorded, or a handle that does
 // not name inventory, is INVENTORY_NOT_USABLE; a version the record
-// replaced before it could be opened is ErrInventoryVersionChanged;
+// replaced before it could be opened is ErrInventoryVersionChanged. An
+// internal failure is returned as it is, and
 // cancellation is the context's error.
 func (service *Refresher) ReadInventory(ctx context.Context, id extid.StorageID, path string, inventory InventoryInUse, handle InventoryHandleRecord) (PathRead, error) {
 	return service.readInventory(ctx, id, path, inventory, handle, readUnder)
@@ -344,7 +363,7 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return PathRead{}, ctxErr
 			}
-			return PathRead{}, inventoryNotUsable(id, inventory.ID)
+			return PathRead{}, InventoryUnreadable(id, inventory.ID, err)
 		}
 		applyInventoryCoverage(read, ownership)
 	}
@@ -378,8 +397,8 @@ func (service *Refresher) openInventory(ctx context.Context, id extid.StorageID,
 
 // refreshLive reads path and the registered paths under it from the
 // storage itself, after the checks of *Live or the inventory*
-// (api/v1/spec/api/schemas/Storage.md#live_listing): the
-// server's machine, live_listing, and a Filesystem that can be reached.
+// (api/v1/spec/api/schemas/Storage.md#live_listing): a storage the server
+// reads, live_listing, and a Filesystem that can be reached.
 // The read began before the paths it reads were captured and ended when
 // the walk or the listing did; it left something out when the path named
 // was not reached or is truncated.
@@ -387,6 +406,9 @@ func (service *Refresher) refreshLive(ctx context.Context, target pathStorage, p
 	id := target.id
 	if id.Type == extid.Filesystem && !target.filesystem.OnRecordMachine {
 		return PathRefreshResult{}, onOtherMachine(target)
+	}
+	if err := service.paths.Placement().CheckServerRead(target.bucket); err != nil {
+		return PathRefreshResult{}, err
 	}
 	if !target.liveListing {
 		return PathRefreshResult{}, InventoryRequired(id.Owner(), ReasonLiveListingOff, "a live read needs live_listing on")
@@ -453,6 +475,9 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 		Path:        path,
 		Source:      ObservationSourceLive,
 		RequireFull: request.RequireFull != nil && *request.RequireFull,
+		// The server reads a folder that is not registered once, and keeps
+		// a path registered under it since the read began.
+		KeepUncaptured: scope == readForUnregisteredRefresh,
 	}
 	limits := observation.Limits{}
 	if !deadline.IsZero() {
@@ -484,16 +509,24 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 	}
 
 	read.BeganAt, read.EndedAt = readWindow(results, began, ended)
+	return read.WithResults(results, scope == readForUnregisteredRefresh)
+}
+
+// WithResults is read with results in place of what it found before: a live
+// read's of the path named, then of each path it serves. unregistered says that
+// the path named is not registered (forUnregisteredTarget).
+func (read PathRead) WithResults(results []observation.TargetResult, unregistered bool) (PathRead, error) {
+	read.Blocked, read.Unwalked, read.LeftOutByDesign = nil, nil, nil
 	read.captureResults(results)
-	if scope == readForUnregisteredRefresh {
-		read.UnregisteredTarget, read.KeepUncaptured = true, true
-		if len(results) > 0 && results[0].Meaningful && id.Type == extid.Filesystem &&
-			results[0].Result.Kind != observation.KindDirectory {
-			return PathRead{}, ErrPathRecordNotFound
-		}
-	}
 	read.LeftOut = len(results) == 0 || !results[0].Meaningful || results[0].Result.Coverage != observation.CoverageFull
-	return read, nil
+	if !unregistered {
+		return read, nil
+	}
+	var named observation.Kind
+	if len(results) > 0 && results[0].Meaningful {
+		named = results[0].Result.Kind
+	}
+	return read.forUnregisteredTarget(named)
 }
 
 // readWindow is when a live read began and ended, as Instants: as its
@@ -701,25 +734,51 @@ func (service *Refresher) observe(ctx context.Context, read *PathRead, observer 
 func (read *PathRead) captureResults(results []observation.TargetResult) {
 	read.Found = foundAt(results)
 	for _, result := range results {
-		if result.Blocked {
-			if read.Blocked == nil {
-				read.Blocked = make(map[string]bool)
-			}
-			read.Blocked[result.Path] = true
-		}
-		if result.LeftOutByDesign {
-			if read.LeftOutByDesign == nil {
-				read.LeftOutByDesign = make(map[string]bool)
-			}
-			read.LeftOutByDesign[result.Path] = true
-		}
-		if result.Unwalked && result.Path != read.Path {
-			if read.Unwalked == nil {
-				read.Unwalked = make(map[string]bool)
-			}
-			read.Unwalked[result.Path] = true
-		}
+		read.note(result.Path, nil, result.Blocked, result.LeftOutByDesign, result.Unwalked)
 	}
+}
+
+// note records what the read found at path, nil for nothing. blocked says that
+// it cannot determine absence there, and unwalked that its lookup alone found
+// it, which is never so of the path named.
+func (read *PathRead) note(path string, found *ObservationRecord, blocked, leftOutByDesign, unwalked bool) {
+	if found != nil {
+		if read.Found == nil {
+			read.Found = make(map[string]ObservationRecord)
+		}
+		read.Found[path] = *found
+	}
+	if blocked {
+		if read.Blocked == nil {
+			read.Blocked = make(map[string]bool)
+		}
+		read.Blocked[path] = true
+	}
+	if leftOutByDesign {
+		if read.LeftOutByDesign == nil {
+			read.LeftOutByDesign = make(map[string]bool)
+		}
+		read.LeftOutByDesign[path] = true
+	}
+	if unwalked && path != read.Path {
+		if read.Unwalked == nil {
+			read.Unwalked = make(map[string]bool)
+		}
+		read.Unwalked[path] = true
+	}
+}
+
+// forUnregisteredTarget is read, of a folder or prefix that is not registered,
+// as it publishes: with no row for its path, and only what its walk reached
+// (walkedOnly). named is the kind found at the path, "" when it was not
+// reached. A Filesystem path found to be no folder is ErrPathRecordNotFound.
+func (read PathRead) forUnregisteredTarget(named observation.Kind) (PathRead, error) {
+	if named != "" && read.StorageID.Type == extid.Filesystem && named != observation.KindDirectory {
+		return PathRead{}, ErrPathRecordNotFound
+	}
+	read.UnregisteredTarget = true
+	delete(read.Captured, read.Path)
+	return read.walkedOnly(), nil
 }
 
 // walkedOnly is read with each path its walk never handed on

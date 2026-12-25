@@ -8,7 +8,7 @@ wrote about them and what Varve last measured.
 
 Varve keeps the record in one home folder on the machine that holds it.
 The default is `~/.varveio`, or `%USERPROFILE%\.varveio` on Windows.
-That folder holds the database and listings Varve made.
+That folder holds the database and the listings Varve keeps.
 
 Each home has its own entries. Local commands in different terminals see
 the same changes when they use the same home. If you share the record
@@ -51,8 +51,8 @@ To see this machine's disks, run varve machine mounts.
 Run the example in that shell. When you finish, stop any Varve process
 using the practice record and close the shell to return to your usual settings.
 
-Discarding the `varve-record` folder deletes all entries and managed
-listings in that practice record. If you used your usual record for an
+Discarding the `varve-record` folder deletes all entries and all listings
+kept in that practice record. If you used your usual record for an
 example, remove individual entries instead. See
 [Remove something from the record](../guide/remove-from-the-record.md).
 

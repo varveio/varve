@@ -450,7 +450,7 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 			t.Fatalf("refresh without an inventory = %v", err)
 		}
 	}
-	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
+	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
 	if err != nil || !imported.Inventory.InUse || imported.Inventory.Result == nil {
 		t.Fatalf("import = (%+v, %v)", imported, err)
 	}

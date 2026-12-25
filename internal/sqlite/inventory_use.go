@@ -97,8 +97,14 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 			return err
 		}
 		kept, err := keepWholeInventory(ctx, queries, previous)
-		if err != nil || kept {
+		if err != nil {
 			return err
+		}
+		if kept {
+			if err := clearUseNotFinished(ctx, queries, item.Record); err != nil {
+				return err
+			}
+			return classify(tx.Commit())
 		}
 	}
 	if err := recordUseRefusal(ctx, queries, inventory, refusal); err != nil {
@@ -175,8 +181,11 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 	// at publication, including one selected after the read was prepared.
 	if automatic && inventory.Record.ScopePrefix != nil {
 		kept, err := keepWholeInventory(ctx, queries, previous)
-		if kept || err != nil {
+		if err != nil {
 			return storage.InventoryUseResult{}, err
+		}
+		if kept {
+			return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
 		}
 	}
 
@@ -192,7 +201,7 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 	handle := use.Handle
 	handle.InventoryID = &use.InventoryID
 	handle.AttachedAt = now
-	if inventory.Record.Ownership == storage.InventoryManaged {
+	if inventory.Record.Ownership.InRecord() {
 		handle.Location = storage.ManagedListingLocation(use.StorageID, use.InventoryID)
 	}
 	if err := writeInventoryHandle(ctx, queries, storagePK, handle); err != nil {
@@ -207,6 +216,15 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 
 	refresh.Source = storage.EntrySourceInventory
 	return storage.InventoryUseResult{Changed: true, Previous: previous, Refresh: refresh}, nil
+}
+
+// clearUseNotFinished clears a use_error of storage.UseRefusedNotFinished, for
+// a use that was not tried. Any other refusal stays.
+func clearUseNotFinished(ctx context.Context, queries *sqlcgen.Queries, inventory storage.InventoryRecord) error {
+	if !inventory.UseError.UseNotFinished() {
+		return nil
+	}
+	return classify(queries.ClearInventoryUseRefusal(ctx, inventory.ID[:]))
 }
 
 func keepWholeInventory(ctx context.Context, queries *sqlcgen.Queries, selected *extid.Payload) (bool, error) {
@@ -318,13 +336,23 @@ func markInventoryFolders(ctx context.Context, queries *sqlcgen.Queries, storage
 // recordUseRefusal writes refusal as the use_error of a completed
 // inventory.
 func recordUseRefusal(ctx context.Context, queries *sqlcgen.Queries, inventory extid.Payload, refusal storage.InventoryError) error {
-	details, err := json.Marshal(refusal.Details)
+	code, details, err := useErrorColumns(refusal)
 	if err != nil {
 		return err
 	}
 	return classify(queries.SetInventoryUseRefusal(ctx, sqlcgen.SetInventoryUseRefusalParams{
-		UseError:        sql.NullString{String: refusal.Code, Valid: true},
-		UseErrorDetails: sql.NullString{String: string(details), Valid: true},
+		UseError:        code,
+		UseErrorDetails: details,
 		ID:              inventory[:],
 	}))
+}
+
+// useErrorColumns are the use_error and use_error_details that store
+// refusal, as useErrorOf reads them.
+func useErrorColumns(refusal storage.InventoryError) (code, details sql.NullString, err error) {
+	encoded, err := json.Marshal(refusal.Details)
+	if err != nil {
+		return code, details, err
+	}
+	return sql.NullString{String: refusal.Code, Valid: true}, sql.NullString{String: string(encoded), Valid: true}, nil
 }

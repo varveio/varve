@@ -57,6 +57,7 @@ exec jq -e '.total == 0 and .items == []'
       "service": "aws-s3"
     },
     "protocol": "s3",
+    "reader": "server",
     "settings": {
       "bucket": "example-archive",
       "endpoint_url": "https://minio.lab.example:9000",
@@ -95,6 +96,7 @@ exec jq -e '.total == 0 and .items == []'
       "service": "aws-s3"
     },
     "protocol": "s3",
+    "reader": "server",
     "settings": {
       "bucket": "example-archive",
       "endpoint_url": "https://minio.lab.example:9000",

@@ -94,6 +94,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -116,6 +117,7 @@ type GetBucketByIDRow struct {
 	Namespace            string         `db:"namespace"`
 	BucketName           string         `db:"bucket_name"`
 	Settings             string         `db:"settings"`
+	Reader               string         `db:"reader"`
 	CloudAccountID       []byte         `db:"cloud_account_id"`
 	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
 	LiveListing          int64          `db:"live_listing"`
@@ -135,6 +137,7 @@ func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucke
 		&i.Namespace,
 		&i.BucketName,
 		&i.Settings,
+		&i.Reader,
 		&i.CloudAccountID,
 		&i.CloudAccountSettings,
 		&i.LiveListing,
@@ -154,6 +157,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -184,6 +188,7 @@ type GetBucketByIdentityRow struct {
 	Namespace            string         `db:"namespace"`
 	BucketName           string         `db:"bucket_name"`
 	Settings             string         `db:"settings"`
+	Reader               string         `db:"reader"`
 	CloudAccountID       []byte         `db:"cloud_account_id"`
 	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
 	LiveListing          int64          `db:"live_listing"`
@@ -203,6 +208,7 @@ func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdenti
 		&i.Namespace,
 		&i.BucketName,
 		&i.Settings,
+		&i.Reader,
 		&i.CloudAccountID,
 		&i.CloudAccountSettings,
 		&i.LiveListing,
@@ -222,6 +228,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -244,6 +251,7 @@ type GetBucketBySlugRow struct {
 	Namespace            string         `db:"namespace"`
 	BucketName           string         `db:"bucket_name"`
 	Settings             string         `db:"settings"`
+	Reader               string         `db:"reader"`
 	CloudAccountID       []byte         `db:"cloud_account_id"`
 	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
 	LiveListing          int64          `db:"live_listing"`
@@ -263,6 +271,7 @@ func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBuc
 		&i.Namespace,
 		&i.BucketName,
 		&i.Settings,
+		&i.Reader,
 		&i.CloudAccountID,
 		&i.CloudAccountSettings,
 		&i.LiveListing,
@@ -629,14 +638,16 @@ INSERT INTO bucket_bindings (
   namespace,
   bucket_name,
   cloud_account_pk,
-  settings
+  settings,
+  reader
 ) VALUES (
   ?1,
   ?2,
   ?3,
   ?4,
   ?5,
-  ?6
+  ?6,
+  ?7
 )
 `
 
@@ -647,6 +658,7 @@ type InsertBucketBindingParams struct {
 	BucketName     string      `db:"bucket_name"`
 	CloudAccountPk interface{} `db:"cloud_account_pk"`
 	Settings       string      `db:"settings"`
+	Reader         string      `db:"reader"`
 }
 
 func (q *Queries) InsertBucketBinding(ctx context.Context, arg InsertBucketBindingParams) error {
@@ -657,6 +669,7 @@ func (q *Queries) InsertBucketBinding(ctx context.Context, arg InsertBucketBindi
 		arg.BucketName,
 		arg.CloudAccountPk,
 		arg.Settings,
+		arg.Reader,
 	)
 	return err
 }
@@ -807,6 +820,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -829,6 +843,7 @@ type ListBucketsRow struct {
 	Namespace            string         `db:"namespace"`
 	BucketName           string         `db:"bucket_name"`
 	Settings             string         `db:"settings"`
+	Reader               string         `db:"reader"`
 	CloudAccountID       []byte         `db:"cloud_account_id"`
 	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
 	LiveListing          int64          `db:"live_listing"`
@@ -854,6 +869,7 @@ func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
 			&i.Namespace,
 			&i.BucketName,
 			&i.Settings,
+			&i.Reader,
 			&i.CloudAccountID,
 			&i.CloudAccountSettings,
 			&i.LiveListing,
@@ -1523,23 +1539,30 @@ const setBucketBinding = `-- name: SetBucketBinding :execrows
 UPDATE bucket_bindings
 SET
   cloud_account_pk = ?1,
-  settings = ?2
+  settings = ?2,
+  reader = ?3
 WHERE storage_pk = (
   SELECT storage_pk
   FROM storage_resources
   WHERE resource_kind = 'bucket'
-    AND storage_id = ?3
+    AND storage_id = ?4
 )
 `
 
 type SetBucketBindingParams struct {
 	CloudAccountPk interface{} `db:"cloud_account_pk"`
 	Settings       string      `db:"settings"`
+	Reader         string      `db:"reader"`
 	StorageID      []byte      `db:"storage_id"`
 }
 
 func (q *Queries) SetBucketBinding(ctx context.Context, arg SetBucketBindingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setBucketBinding, arg.CloudAccountPk, arg.Settings, arg.StorageID)
+	result, err := q.db.ExecContext(ctx, setBucketBinding,
+		arg.CloudAccountPk,
+		arg.Settings,
+		arg.Reader,
+		arg.StorageID,
+	)
 	if err != nil {
 		return 0, err
 	}

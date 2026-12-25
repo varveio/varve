@@ -35,16 +35,6 @@ func (record Wired) Call(t *testing.T, method, target, body string) (int, map[st
 	return response.Code, answer
 }
 
-// Importing posts an import of location into storage.
-func (record Wired) Importing(t *testing.T, storage string, members map[string]any) (int, map[string]any) {
-	t.Helper()
-	body, err := json.Marshal(members)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return record.Call(t, http.MethodPost, "/api/v1/storage/"+storage+"/inventories/import", string(body))
-}
-
 // Inventories lists the inventories query selects.
 func (record Wired) Inventories(t *testing.T, query string) map[string]any {
 	t.Helper()

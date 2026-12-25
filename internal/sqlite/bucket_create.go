@@ -125,6 +125,7 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		BucketName:     record.Name,
 		CloudAccountPk: account.pk,
 		Settings:       string(settings),
+		Reader:         string(record.Reader.OrServer()),
 	}); err != nil {
 		return classify(err)
 	}

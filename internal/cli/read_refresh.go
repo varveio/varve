@@ -19,7 +19,7 @@ import (
 	"github.com/varveio/varve/internal/storagepath"
 )
 
-const refreshReadHelp = "Refresh TARGET in the managed inventory in use, then read it"
+const refreshReadHelp = "Refresh TARGET in the inventory in use, then read it"
 
 func (a *app) refreshReadTarget(word string, refresh bool) (typedTarget, error) {
 	if refresh {
@@ -164,7 +164,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if response.JSON200 == nil {
 		return unexpected(response.Status())
 	}
-	if response.JSON200.Ownership != apiv1.InventoryOwnershipManaged {
+	if !response.JSON200.Refreshable {
 		return newFailure(apierr.CodeInvalidRequest, nil, "the inventory in use was imported", s.liveReadStep(at, word))
 	}
 	if !response.JSON200.InUse {

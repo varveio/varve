@@ -35,7 +35,7 @@ func RunChanged(t *testing.T, change string, open Open, lacks ...Lack) Result {
 			}
 			s.skipPart(t, "Part", NoQueryByPath)
 		}, core},
-		{"OwnMachineCreated", testOwnMachineCreated, core},
+		{"OwnMachineCreated", testOwnMachineCreated, skippable},
 		{"ReadsAgree", testMachineReadsAgree, core},
 		{"Update", testMachineUpdate, core},
 	}

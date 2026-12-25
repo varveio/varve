@@ -36,16 +36,14 @@ func retainSettledListing(ctx context.Context, queries *sqlcgen.Queries, home st
 	return retainListings(ctx, queries, storagePK, holder, settled)
 }
 
-// retainListings applies retention for settled, a listing of the whole
-// storage that completed: it deletes the storage's other managed listings
-// of the whole storage that have ended, as deleteInventory deletes one,
-// the registration of each folder in holder included when it is Varve's
-// (deleteInventoryFolder), holder nil while no Filesystem holds the home.
-// The storage's retention setting determines which of these listings
-// stay. Imported inventories and listings of one prefix are kept. It
-// returns what the lister wrote for each inventory deleted.
+// retainListings applies the storage's retention for settled, a listing of the
+// whole storage that the server or a client made, and returns what Varve wrote
+// for each inventory deleted. Imported inventories and listings of one prefix
+// are kept, and so is every managed listing when a client made settled. The
+// registration of each folder in holder goes too when it is Varve's
+// (deleteInventoryFolder); holder is nil while no Filesystem holds the home.
 func retainListings(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, holder *storage.OwnFolderPlace, settled storage.SettledInventory) ([]storage.ListingFiles, error) {
-	params := sqlcgen.DeleteRetiredInventoriesParams{StoragePk: storagePK, CompletedID: settled.ID[:]}
+	params := sqlcgen.DeleteRetiredInventoriesParams{StoragePk: storagePK, CompletedID: settled.ID[:], ClientOnly: sqliteBool(settled.Received)}
 	if settled.Replaced != nil {
 		params.KeptID = settled.Replaced[:]
 	}
@@ -73,7 +71,7 @@ func retainListings(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 			}
 		}
 
-		deleted := storage.InventoryRecord{ID: id, StorageID: settled.StorageID, Ownership: storage.InventoryManaged, Attempt: int64Pointer(row.Attempt)}
+		deleted := storage.InventoryRecord{ID: id, StorageID: settled.StorageID, Ownership: storage.InventoryOwnership(row.Ownership), Attempt: int64Pointer(row.Attempt)}
 		listing, _ := storage.ListingFilesOf(deleted)
 		dropped = append(dropped, listing)
 	}

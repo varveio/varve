@@ -10,30 +10,6 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// UnmarshalJSON requires a non-null location, refuses a null use or
-// expected_manifest_digest, and rejects unknown request members.
-func (request *ImportInventoryRequest) UnmarshalJSON(data []byte) error {
-	type closed ImportInventoryRequest
-	body := struct {
-		*closed
-		Location               wire.Field[string] `json:"location"`
-		Use                    optionalMember     `json:"use"`
-		ExpectedManifestDigest optionalMember     `json:"expected_manifest_digest"`
-	}{
-		closed:                 (*closed)(request),
-		Use:                    optionalMember{"use", &request.Use},
-		ExpectedManifestDigest: optionalMember{"expected_manifest_digest", &request.ExpectedManifestDigest},
-	}
-	if err := refuseNullRoot(data, "location"); err != nil {
-		return err
-	}
-	if err := wire.UnmarshalClosed(data, &body); err != nil {
-		return err
-	}
-
-	return assignRequired("location", body.Location, &request.Location)
-}
-
 // UnmarshalJSON refuses a body of null, a null member, and unknown request
 // members. An omitted body never reaches it.
 func (request *CreateInventoryRequest) UnmarshalJSON(data []byte) error {

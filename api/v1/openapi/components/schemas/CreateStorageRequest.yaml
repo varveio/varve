@@ -43,7 +43,7 @@ properties:
     allOf:
       - $ref: 'InventoryRetention.yaml'
     description: >-
-      Which of its managed inventories Varve keeps
+      Which of its inventories Varve keeps
       (`Storage.inventory_retention`). Absent, a new storage has
       `two`.
   cloud_account_id:
@@ -59,6 +59,15 @@ properties:
       Whether the Bucket is public and read without credentials;
       `Storage.anonymous` says what it does and when it is
       refused. Absent, a new Bucket has it false.
+  reader:
+    allOf:
+      - $ref: 'BucketReader.yaml'
+    description: >-
+      Who reads the Bucket (`Storage.reader`). Absent, a new
+      Bucket takes the server's default
+      (`Server.default_bucket_reader`), which is `server` unless the
+      server was started with another. Refused for a Filesystem with
+      `INVALID_REQUEST`.
   lookup_location:
     type: boolean
     description: |
@@ -73,9 +82,10 @@ properties:
       first observation, as `CreatePathRequest.refresh` says. False
       takes none, and the folder is registered unmeasured; the look
       at the folder that `registerPath` describes is not skipped.
-      Adding a Bucket
-      registers nothing, so the member is refused there with
-      `INVALID_REQUEST`, whichever value it has.
+      Adding a Bucket, or a Filesystem of another machine
+      (`NewFilesystem.machine_id`), registers nothing, so the member
+      is refused there with `INVALID_REQUEST`, whichever value it
+      has.
 example:
   slug: work
   kind: filesystem

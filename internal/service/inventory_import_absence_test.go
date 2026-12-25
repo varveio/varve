@@ -20,9 +20,9 @@ import (
 // TestImportMatchesAnS3ListingByName imports a valid listing of an S3
 // bucket, which records the bucket's name and not its partition or
 // endpoint, into the S3 Bucket of that name. The contract takes it, matched
-// by name (see *A listing of an S3 bucket* in api/v1/spec/api/importInventory-checks.md), and the inventory
-// says so in storage_match wherever it is returned: the import, a repeat
-// of it, getInventory and listInventories. An inventory of a Cloud Storage
+// by name (see *A listing of an S3 bucket* in api/v1/spec/api/commitInventory-checks.md), and the inventory
+// says so in storage_match wherever it is returned: the import,
+// getInventory and listInventories. An inventory of a Cloud Storage
 // Bucket, whose listing settles the whole identity, has no storage_match.
 func TestImportMatchesAnS3ListingByName(t *testing.T) {
 	ctx := context.Background()
@@ -31,16 +31,12 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 	dataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 	swathtest.SetSourceBucket(t, dataset, "test-bucket")
 
-	imported, err := selected.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := selected.ImportListing(ctx, id, swathtest.Import{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !imported.Created || !imported.Inventory.InUse {
 		t.Fatalf("import = %+v, want a new inventory in use", imported)
-	}
-	repeated, err := selected.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
-	if err != nil {
-		t.Fatal(err)
 	}
 	shown, err := selected.Inventory(ctx, imported.Inventory.ID)
 	if err != nil {
@@ -53,7 +49,6 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 
 	for name, inventory := range map[string]apiv1.Inventory{
 		"import":          imported.Inventory,
-		"repeated import": repeated.Inventory,
 		"getInventory":    shown,
 		"listInventories": listed[0],
 	} {
@@ -65,7 +60,7 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
 	gcsDataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
 	swathtest.SetSourceBucket(t, gcsDataset, "test-bucket")
-	whole, err := selected.ImportInventory(ctx, gcs, apiv1.ImportInventoryRequest{Location: gcsDataset})
+	whole, err := selected.ImportListing(ctx, gcs, swathtest.Import{Location: gcsDataset})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +95,7 @@ func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 		{"an S3 listing into a Cloud Storage Bucket", gcs, s3Listing},
 		{"a Cloud Storage listing into an S3 Bucket", s3, gcsListing},
 	} {
-		_, err := selected.ImportInventory(ctx, refused.storage, apiv1.ImportInventoryRequest{Location: refused.location})
+		_, err := selected.ImportListing(ctx, refused.storage, swathtest.Import{Location: refused.location})
 		var portable *apierr.Error
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidInventory || portable.Details()["reason"] != "other_storage" {
 			t.Errorf("%s: import = %v, want INVALID_INVENTORY other_storage", refused.name, err)

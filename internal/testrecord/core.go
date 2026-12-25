@@ -27,6 +27,8 @@ func coreOf(groups []group) []string {
 
 // leftOut are the parts of core rules a lack leaves out.
 var leftOut = []string{
+	"Filesystems/ReadsAgree/Locators",
+	"Filesystems/Order/Locators",
 	"Metadata/TagPages/ListTagKeyPage/LeaveOutOwn",
 	"Metadata/TagPages/ListTagValuePage/LeaveOutOwn",
 	"Queries/Groups/Filtered",

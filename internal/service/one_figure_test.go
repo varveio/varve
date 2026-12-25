@@ -95,7 +95,7 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 			t.Fatal(err)
 		}
 	}
-	imported, err := p.ImportInventory(t.Context(), p.storage, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := p.ImportListing(t.Context(), p.storage, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import = %+v, %v, want it in use", swathtest.AsJSON(t, imported.Inventory.UseError), err)
 	}
@@ -278,7 +278,7 @@ var figureReaders = []figureReader{
 		}
 		return nil
 	}},
-	{"importInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+	{"commitInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		r := p.receipt
 		return &swathtest.Figures{Files: &r.FileCount, Size: r.SizeBytes, Allocated: r.AllocatedBytes, Unsized: *r.UnsizedFiles, Unmeasured: r.UnmeasuredEntries}
 	}},
@@ -304,7 +304,7 @@ var figureExemptions = []struct {
 }{
 	{[]string{"getMachineUsage", "getMachineUsage of the machine"}, func(f figureFixture, _ string) bool { return f.bucket }, "a Bucket is on no machine"},
 	{[]string{"getMachineUsage of the machine"}, func(_ figureFixture, path string) bool { return path != "" }, "the machine holds more than the folder"},
-	{[]string{"importInventory result"}, func(f figureFixture, path string) bool { return path != f.scope },
+	{[]string{"commitInventory result"}, func(f figureFixture, path string) bool { return path != f.scope },
 		"InventoryResult: the figures of the path the inventory lists, the root or scope_prefix"},
 	{[]string{"getUsage child of parent", "listEntries of parent"}, isRoot, "the root has no parent"},
 	{[]string{"refreshPath"}, isRoot, "refreshPath-checks, check 4: source inventory is refused for the root"},
@@ -314,12 +314,12 @@ var figureExemptions = []struct {
 	{[]string{"queryPaths group"}, func(f figureFixture, _ string) bool { return f.bucket && f.scope != "" },
 		"analyzeInventory: a listing of one prefix counts no stored totals, so a group has none to add"},
 	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
-	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
-	{[]string{"refreshPath", "getPathPatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
-	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
+	{[]string{"getPath"}, above, "commitInventory-reads, *Observe registered paths*: no observation above the prefix"},
+	{[]string{"refreshPath", "getPathPatterns"}, above, "commitInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
+	{[]string{"listEntries of parent"}, above, "commitInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
 	{[]string{"getUsage child of parent"}, func(f figureFixture, path string) bool {
 		return above(f, swathtest.ParentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })
-	}, "importInventory-prefix: above the folder, a Measure that counts no file has null figures and counts of 0"},
+	}, "commitInventory-prefix: above the folder, a Measure that counts no file has null figures and counts of 0"},
 	{[]string{"getPath", "refreshPath", "listEntries of parent", "getUsage child of parent"}, keyAlone,
 		"refreshPath-buckets, *A Bucket's path*: a prefix whose only key is itself is an object, with no subtree and no child row"},
 }
@@ -353,7 +353,7 @@ func init() {
 
 // zeroGapReaders store, receive or list as null an allocated_bytes of 0
 // known bytes beside an unmeasured entry, where getUsage gives 0.
-var zeroGapReaders = []string{"getPath", "importInventory result", "refreshPath", "listEntries of parent"}
+var zeroGapReaders = []string{"getPath", "commitInventory result", "refreshPath", "listEntries of parent"}
 
 const zeroGapReason = "known, no issue yet: 0 known bytes beside an unmeasured entry is stored, received and listed as null"
 

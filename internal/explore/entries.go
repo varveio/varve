@@ -270,8 +270,10 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 		if err != nil {
 			return EntryPage{}, err
 		}
-		if source == storage.EntrySourceLive && !record.LiveListing {
-			return EntryPage{}, storage.LiveListingOff(id)
+		if source == storage.EntrySourceLive {
+			if err := s.checkLiveBucket(id, record); err != nil {
+				return EntryPage{}, err
+			}
 		}
 		bucket = &record
 		cost, err = bucketContentsCost(record)
@@ -456,7 +458,7 @@ func (s *Service) bucketObjectEntriesError(ctx context.Context, id extid.Storage
 	}
 
 	bucket, err := s.entriesBucket(ctx, id)
-	if err != nil || (source == storage.EntrySourceLive && !bucket.LiveListing) || ctx.Err() != nil {
+	if err != nil || (source == storage.EntrySourceLive && s.checkLiveBucket(id, bucket) != nil) || ctx.Err() != nil {
 		return refusal
 	}
 	if source == storage.EntrySourceLive {

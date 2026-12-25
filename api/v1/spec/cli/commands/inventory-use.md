@@ -3,7 +3,7 @@
 - `-o json` prints the `Storage`, which is what `updateStorage` answers.
 
 - An imported listing of one prefix is put in use as a listing of the whole storage is
-  (`importInventory`, [*Its use*](../../api/importInventory-record.md#its-use)),
+  (`commitInventory`, [*Its use*](../../api/commitInventory.md#its-use)),
   and takes its place: `ls`, `du` and
   the browser then read the one folder or key prefix it lists, and
   `varve inventory use` of the listing of the whole storage switches back.

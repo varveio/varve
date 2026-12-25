@@ -26,6 +26,7 @@ func TestCheckRefusesWhatTheContractDoesNotDescribe(t *testing.T) {
 		{"a sound page", "GET", "/api/v1/tag-keys", "application/json", page, 200, false},
 		{"a sound failure", "GET", "/api/v1/storage/x", "application/json; charset=utf-8", failure, 404, false},
 		{"a failure of no operation", "GET", "/api/v1/nowhere", "application/json", failure, 404, false},
+		{"a failure outside the base path", "POST", "/storage/x/inventories/commit", "application/json", failure, 200, false},
 		{"HEAD with no body", "HEAD", "/api/v1/record", "application/json", "", 405, false},
 		{"an undeclared member", "GET", "/api/v1/tag-keys", "application/json", page[:len(page)-1] + `, "extra": 1}`, 200, true},
 		{"an undeclared member in an array", "GET", "/api/v1/tag-keys", "application/json", `{"items": [{"key": "k", "path_count": 1, "value_count": 1, "extra": 1}], "total": 1, "next_cursor": null}`, 200, true},

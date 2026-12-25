@@ -83,7 +83,7 @@ func TestCreateBucketOfEachProvider(t *testing.T) {
 	storageS3 := s3["storage"].(map[string]any)
 	wantJSON(t, s3, `{"created": true, "registration_result": null, "marker": null, "storage": {
 		"id": "`+storageS3["id"].(string)+`", "slug": "archive", "kind": "bucket", "uri": "s3://example-archive",
-		"description": "Results kept", "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+		"description": "Results kept", "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 		"created_at": "`+storageS3["created_at"].(string)+`", "updated_at": "`+storageS3["created_at"].(string)+`",
 		"protocol": "s3", "cloud_account_id": "`+record.aws+`",
 		"settings": {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": null},

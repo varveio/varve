@@ -14,6 +14,7 @@ Use the first rule that applies, in this order.
 | Registered non-root path, no explicit source or named listing | Source |
 |---|---|
 | Filesystem of the server's machine or a Bucket, with `live_listing` on | `live` |
+| Bucket whose [`reader`](schemas/Storage.md#reader) is `client`, with `live_listing` on, on a server that refuses to read it | `live`, which the server refuses: `INVALID_REQUEST` with the reason `client_reader`. |
 | Filesystem of another machine, or storage with live listing off | `inventory` |
 
 ## Check the selected source

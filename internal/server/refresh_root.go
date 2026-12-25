@@ -36,7 +36,7 @@ func (ops *operations) refreshRoot(ctx context.Context, request apiv1.RefreshPat
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	inventory, err := inventoryWire(ops.withProgress(record), ops.backend.managedHome(), !ops.backend.ReadOnly)
+	inventory, err := ops.backend.showInventory(ops.withProgress(record))
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (ops *operations) machineRefreshItem(result storage.FilesystemRefresh) apiv
 		item.Error = &failure
 		return item
 	}
-	inventory, err := inventoryWire(ops.withProgress(result.Inventory), ops.backend.managedHome(), !ops.backend.ReadOnly)
+	inventory, err := ops.backend.showInventory(ops.withProgress(result.Inventory))
 	if err != nil {
 		failure := errorBody(err)
 		item.Error = &failure

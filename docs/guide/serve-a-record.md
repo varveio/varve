@@ -21,7 +21,7 @@ Use `varve serve` for a local socket. The example also opens a free
 loopback port and runs in the background.
 
 - Anyone with the TCP token can read and change the whole record.
-- Bucket reads use the server's cloud credentials. On your own Bucket, you pay for their LIST requests.
+- A Bucket added through this server is read by the server, with the server's credentials. Start the server with `--default-bucket-reader client` to have each command read new Buckets with its own instead. On your own Bucket, you pay for the LIST requests. See [Readers](../concepts/storage.md#readers).
 - The token survives restarts and goes into whole-home backups. To revoke it, stop the server, delete its `serve-token` and restart.
 
 <!-- example: continue -->
@@ -71,4 +71,5 @@ $ kill -INT "$server" && wait "$server"
 
 ## Next
 
-[Connect to a server](connect-to-a-server.md)
+- [Connect to a server](connect-to-a-server.md)
+- [Import a listing](import-a-listing.md#2-record-the-listing) by its cloud address through this server

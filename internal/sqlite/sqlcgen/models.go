@@ -15,6 +15,7 @@ type BucketBinding struct {
 	BucketName     string      `db:"bucket_name"`
 	CloudAccountPk interface{} `db:"cloud_account_pk"`
 	Settings       string      `db:"settings"`
+	Reader         string      `db:"reader"`
 }
 
 type CloudAccount struct {
@@ -83,6 +84,10 @@ type Inventory struct {
 	ArtifactState             sql.NullString `db:"artifact_state"`
 	UseError                  sql.NullString `db:"use_error"`
 	UseErrorDetails           sql.NullString `db:"use_error_details"`
+	Origin                    string         `db:"origin"`
+	CommitKey                 sql.NullString `db:"commit_key"`
+	CommittedManifestSha256   sql.NullString `db:"committed_manifest_sha256"`
+	ImportedFrom              sql.NullString `db:"imported_from"`
 }
 
 type InventoryHandle struct {

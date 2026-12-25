@@ -86,9 +86,8 @@ func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 	if result.Class != "incomplete" {
 		t.Fatalf("save unreadable fixture: %v, %v; want an incomplete saved inventory", result, err)
 	}
-	imported, err := record.Client.ImportInventoryWithResponse(ctx, disk.ID, apiv1.ImportInventoryJSONRequestBody{Location: dataset, Use: new(true)})
-	if err != nil || imported.JSON201 == nil {
-		t.Fatalf("import inventory = %v, %v", imported, err)
+	if _, err := record.ImportListing(ctx, disk.ID, swathtest.Import{Location: dataset}); err != nil {
+		t.Fatal(err)
 	}
 	saved, err := record.Client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{})
 	if err != nil || saved.JSON200 == nil || saved.JSON200.InventoryID == nil {

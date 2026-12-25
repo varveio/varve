@@ -14,8 +14,13 @@ import (
 )
 
 // FindExternalInventory reads the inventory of the storage id recorded from
-// location with the manifest manifestSHA256, and whether there is one.
+// location with the manifest manifestSHA256, and whether there is one. It
+// first refuses a digest that storage.CheckManifestSHA256 refuses.
 func (store *Store) FindExternalInventory(ctx context.Context, id extid.StorageID, location, manifestSHA256 string) (storage.InventoryRecord, bool, error) {
+	if err := storage.CheckManifestSHA256(manifestSHA256); err != nil {
+		return storage.InventoryRecord{}, false, err
+	}
+
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return storage.InventoryRecord{}, false, classify(err)
@@ -29,8 +34,13 @@ func (store *Store) FindExternalInventory(ctx context.Context, id extid.StorageI
 // external inventory, in one transaction that writes that row alone: no
 // handle, no selection and no path. When the storage records the same
 // location and manifest already, the unique index refuses the row; nothing
-// is written, and the recorded inventory is returned with false.
+// is written, and the recorded inventory is returned with false. A row that
+// its Check refuses is refused first.
 func (store *Store) InsertExternalInventory(ctx context.Context, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
+	if err := row.Check(); err != nil {
+		return storage.InventoryRecord{}, false, err
+	}
+
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return storage.InventoryRecord{}, false, classify(err)
@@ -42,7 +52,11 @@ func (store *Store) InsertExternalInventory(ctx context.Context, row storage.Ext
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
-	inserted, err := queries.InsertImportedInventory(ctx, externalInventoryParams(storagePK, row))
+	params, err := externalInventoryParams(storagePK, row)
+	if err != nil {
+		return storage.InventoryRecord{}, false, err
+	}
+	inserted, err := queries.InsertImportedInventory(ctx, params)
 	if isUniqueViolation(err) {
 		recorded, found, findErr := findExternalInventory(ctx, queries, row.StorageID, row.Location, row.Result.ManifestSHA256)
 		if findErr != nil || !found {
@@ -90,16 +104,23 @@ func findExternalInventory(ctx context.Context, queries *sqlcgen.Queries, id ext
 	return record, err == nil, err
 }
 
-// externalInventoryParams is the row of an import: completed and settled
-// when it was imported, with its result, its pins, and no request,
-// attempt, access mode or use error.
-func externalInventoryParams(storagePK int64, row storage.ExternalInventory) sqlcgen.InsertImportedInventoryParams {
+// externalInventoryParams is the row of an import, completed and settled when
+// it was imported.
+func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sqlcgen.InsertImportedInventoryParams, error) {
+	var useError, useErrorDetails sql.NullString
+	if row.UseError != nil {
+		var err error
+		if useError, useErrorDetails, err = useErrorColumns(*row.UseError); err != nil {
+			return sqlcgen.InsertImportedInventoryParams{}, err
+		}
+	}
 	result := row.Result
 	return sqlcgen.InsertImportedInventoryParams{
 		ID:                row.ID[:],
 		StoragePk:         storagePK,
 		ImportedAt:        nullTime(&row.ImportedAt),
 		Ownership:         string(storage.InventoryExternal),
+		Origin:            string(storage.OriginImported),
 		Location:          nullString(row.Location),
 		ScopePrefix:       nullString(row.ScopePrefix),
 		Snapshot:          append([]byte{}, row.Snapshot...),
@@ -116,5 +137,7 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) sql
 		ObservedThrough:   nullTime(&result.ListingFinishedAt),
 		ManifestSha256:    nullString(result.ManifestSHA256),
 		ArtifactState:     nullString("available"),
-	}
+		UseError:          useError,
+		UseErrorDetails:   useErrorDetails,
+	}, nil
 }

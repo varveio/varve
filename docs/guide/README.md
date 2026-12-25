@@ -101,6 +101,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 - [Registered paths](../concepts/registered-paths.md)
 - [Tags](../concepts/tags.md)
 - [Inventories](../concepts/inventories.md)
+- [Listings sent to a server](../concepts/sent-listings.md)
 - [The source of a figure](../concepts/source-of-a-figure.md)
 - [Refresh](../concepts/refresh.md)
 - [Size and space on disk](../concepts/sizes.md)

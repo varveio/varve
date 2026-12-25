@@ -167,6 +167,7 @@ func namedHandle(named NamedListing) InventoryHandleRecord {
 		UnreadEntriesOnly: record.Result.UnreadEntriesOnly,
 		Snapshot:          append([]byte(nil), named.Inventory.Snapshot...),
 		Managed:           record.Ownership == InventoryManaged,
+		Received:          record.Ownership == InventoryReceived,
 	}
 }
 
@@ -267,5 +268,6 @@ func namedUnreadable(ctx context.Context, id extid.StorageID, inventory extid.Pa
 	if errors.Is(err, ErrStorageNotFound) || internalFailure(err) {
 		return err
 	}
-	return namedNotUsable(id, inventory, readRefusal(err), nil)
+	reason, more := readRefusal(err)
+	return namedNotUsable(id, inventory, reason, more)
 }

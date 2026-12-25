@@ -13,11 +13,15 @@ import (
 const deleteRetiredInventories = `-- name: DeleteRetiredInventories :many
 DELETE FROM inventories
 WHERE inventories.storage_pk = ?1
-  AND inventories.ownership = 'managed'
+  AND inventories.origin IN ('server', 'client')
+  AND (
+    inventories.origin = 'client'
+    OR CAST(?2 AS INTEGER) = 0
+  )
   AND inventories.location IS NULL
   AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
-  AND inventories.scope_prefix IS ?2
-  AND inventories.id <> ?3
+  AND inventories.scope_prefix IS ?3
+  AND inventories.id <> ?4
   AND NOT EXISTS (
     SELECT 1
     FROM storage_resources
@@ -27,37 +31,45 @@ WHERE inventories.storage_pk = ?1
         OR storage_resources.inventory_retention = 'all'
         OR (
           storage_resources.inventory_retention = 'two'
-          AND inventories.id IS ?4
+          AND inventories.id IS ?5
         )
       )
   )
 RETURNING
   inventories.id,
+  inventories.ownership,
   inventories.attempt
 `
 
 type DeleteRetiredInventoriesParams struct {
 	StoragePk   int64          `db:"storage_pk"`
+	ClientOnly  int64          `db:"client_only"`
 	ScopePrefix sql.NullString `db:"scope_prefix"`
 	CompletedID []byte         `db:"completed_id"`
 	KeptID      []byte         `db:"kept_id"`
 }
 
 type DeleteRetiredInventoriesRow struct {
-	ID      []byte        `db:"id"`
-	Attempt sql.NullInt64 `db:"attempt"`
+	ID        []byte        `db:"id"`
+	Ownership string        `db:"ownership"`
+	Attempt   sql.NullInt64 `db:"attempt"`
 }
 
-// Retention: every managed inventory of the storage that the lister made,
-// in its run folder, that lists the same scope as the one that completed
-// (the whole storage when scope_prefix is NULL) and has ended, except that
-// one and the one the storage has in use. The two policy also keeps the
-// replaced inventory. The all policy skips deletion. An adopted import
-// has a location and is never deleted here. Each deleted inventory returns
-// with its attempt, which names the files its lister wrote.
+// Retention: of the storage's listings of the scope of the one put in use (the
+// whole storage when scope_prefix is NULL), it deletes those that have ended.
+// They are the managed ones that the lister made, in their run folders, and
+// those a client listed, in their folders. The one put in use and the one the
+// storage has in use stay. A listing a client made, put in use, retires those
+// of clients alone (client_only), never one the server made. An imported one
+// is never deleted here. The two policy also keeps
+// the replaced inventory. The all policy skips deletion. An adopted import
+// has a location and is never deleted here. Each deleted inventory
+// returns with its ownership and attempt, which name the files Varve
+// wrote.
 func (q *Queries) DeleteRetiredInventories(ctx context.Context, arg DeleteRetiredInventoriesParams) ([]DeleteRetiredInventoriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, deleteRetiredInventories,
 		arg.StoragePk,
+		arg.ClientOnly,
 		arg.ScopePrefix,
 		arg.CompletedID,
 		arg.KeptID,
@@ -69,7 +81,75 @@ func (q *Queries) DeleteRetiredInventories(ctx context.Context, arg DeleteRetire
 	items := []DeleteRetiredInventoriesRow{}
 	for rows.Next() {
 		var i DeleteRetiredInventoriesRow
-		if err := rows.Scan(&i.ID, &i.Attempt); err != nil {
+		if err := rows.Scan(&i.ID, &i.Ownership, &i.Attempt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSurplusReceivedInventories = `-- name: DeleteSurplusReceivedInventories :many
+DELETE FROM inventories
+WHERE inventories.inventory_pk IN (
+  SELECT
+    unused.inventory_pk
+  FROM (
+    SELECT
+      copies.inventory_pk,
+      row_number() OVER (
+        PARTITION BY copies.origin
+        ORDER BY copies.inventory_pk DESC
+      ) AS age
+    FROM inventories AS copies
+    WHERE copies.storage_pk = ?1
+      AND copies.ownership = 'received'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM storage_resources
+        WHERE storage_resources.storage_pk = copies.storage_pk
+          AND storage_resources.inventory_id = copies.id
+      )
+  ) AS unused
+  WHERE unused.age > CAST(?2 AS INTEGER)
+)
+RETURNING
+  inventories.id,
+  inventories.ownership,
+  inventories.attempt
+`
+
+type DeleteSurplusReceivedInventoriesParams struct {
+	StoragePk int64 `db:"storage_pk"`
+	Kept      int64 `db:"kept"`
+}
+
+type DeleteSurplusReceivedInventoriesRow struct {
+	ID        []byte        `db:"id"`
+	Ownership string        `db:"ownership"`
+	Attempt   sql.NullInt64 `db:"attempt"`
+}
+
+// What a commit keeps of the received inventories of the storage that are not
+// in use. It is the newest sqlc.arg(kept) of each origin, by the order they
+// were recorded in. The others are deleted. Each deleted inventory returns
+// with its ownership and attempt, which name the files Varve wrote.
+func (q *Queries) DeleteSurplusReceivedInventories(ctx context.Context, arg DeleteSurplusReceivedInventoriesParams) ([]DeleteSurplusReceivedInventoriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteSurplusReceivedInventories, arg.StoragePk, arg.Kept)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteSurplusReceivedInventoriesRow{}
+	for rows.Next() {
+		var i DeleteSurplusReceivedInventoriesRow
+		if err := rows.Scan(&i.ID, &i.Ownership, &i.Attempt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -317,14 +317,14 @@ func TestSwathAdmissionRefusals(t *testing.T) {
 				manifest["schema_id"] = "swath/s3-versions/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 			})
-		}, "contains versions or generations", "not_a_listing", ""},
+		}, "contains versions or generations", "versions_unsupported", ""},
 		{"versions dataset", "fixture-bucket", func(t *testing.T, directory string) {
 			swathtest.EditManifest(t, directory, func(manifest map[string]any) {
 				manifest["schema_id"] = "swath/gcs-generations/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 				manifest["parts"] = []any{}
 			})
-		}, "contains versions or generations", "not_a_listing", ""},
+		}, "contains versions or generations", "versions_unsupported", ""},
 		{"no publication time", "fixture-bucket", func(t *testing.T, directory string) {
 			swathtest.EditManifest(t, directory, func(manifest map[string]any) { delete(swathtest.Extension(manifest), "published_at") })
 		}, "published_at", "", "unreadable"},
@@ -424,7 +424,7 @@ func TestInventoryAttachmentThroughALinkIsRefused(t *testing.T) {
 // INVENTORY_NOT_USABLE with reason.
 func (record *v1Record) assertImportNotUsed(t *testing.T, storage extid.StorageID, location, reason string) {
 	t.Helper()
-	imported, err := record.ImportInventory(t.Context(), storage.String(), apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(t.Context(), storage.String(), swathtest.Import{Location: location})
 	if err != nil {
 		t.Fatalf("import = %v, want an inventory not in use", err)
 	}

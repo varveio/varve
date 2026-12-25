@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathremote"
+	"github.com/varveio/varve/internal/swathsource"
 )
 
 // errInvalidBrowseInventory reports an inventory handle that cannot name the
@@ -36,13 +37,18 @@ var errInvalidBrowseInventory = errors.New("attached Swath inventory does not ma
 // folder, opened as an import opens it so that no link in its location is
 // followed, which must not change while it is attached. published and
 // manifest are the dataset's identity as the handle records it: its
-// publication time and the SHA-256 of its manifest bytes.
+// publication time and the SHA-256 of its manifest bytes. An import's dataset
+// is nil when its manifest is not one the reader takes (readManifest).
 type swathListing struct {
 	dataset   *reader.Dataset
 	objects   *swathremote.ObjectSource
 	folder    *ImportFolder
 	published time.Time
 	manifest  string
+
+	// walkWorkers is the most workers a walk or a summary of the listing uses, zero for the
+	// reader's default.
+	walkWorkers int
 
 	// partsLimits are the reader's limits of an import's checks of a
 	// remote listing's parts, whose IndexMemory they keep together
@@ -64,6 +70,11 @@ func (listing *swathListing) Metadata() reader.Metadata {
 		listing.metadata = listing.dataset.Metadata()
 	})
 	return listing.metadata
+}
+
+// inventory is the lister of the listing's dataset, within its walkWorkers.
+func (listing *swathListing) inventory() (swathsource.Inventory, error) {
+	return swathsource.OpenBoundedInventory(listing.dataset, listing.walkWorkers)
 }
 
 // openSwathListing admits the dataset at a local directory or remote location
@@ -189,17 +200,19 @@ func pinnedParts(handle storage.InventoryHandleRecord) bool {
 
 // writtenVersion reports whether metadata, of the dataset opened for
 // handle, is a version a refresh of a folder or prefix wrote into a
-// managed inventory on this machine. Its opening verified the manifest's
-// bytes against the digest the record holds and its lineage from the
-// listing's manifest.json (reader.OpenSnapshot), and that manifest names
-// only files proven before it was recorded: the listing's parts, each
-// checked against the schema when the listing was admitted
-// (checkSwathListing), and one file for each refresh, which swath wrote in
-// the listing's schema and whose footer, stamps and columns SeekParquet
-// checked against a part the version keeps before it named the file
-// (Dataset.ReplaceSpans).
+// managed or received inventory on this machine. Its opening verified the
+// manifest's bytes against the digest the record holds and its lineage from the
+// listing's manifest.json (reader.OpenSnapshot). That manifest names only files
+// proven before it was recorded:
+//
+//   - the listing's parts, checked against the schema when it was admitted
+//     (checkSwathListing) or received.
+//   - a file that swath wrote here for each refresh, checked against a part the
+//     version keeps (Dataset.ReplaceSpans).
+//   - a file that a client's patch carried, read in full and checked against the
+//     schema (refresh.ApplyPatch).
 func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metadata) bool {
-	return handle.Managed && !RemoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
+	return (handle.Managed || handle.Received) && !RemoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
 // DatasetReads say how a listing is read: with the reader's limits.
@@ -210,15 +223,32 @@ type DatasetReads struct {
 	// kept in an object store before anything of it is read
 	// (openDataset).
 	localOnly bool
+
+	// checkRemote is Options.CheckRemote.
+	checkRemote func(ctx context.Context, location string) error
 }
 
-// recordedReads are limits' DatasetReads of a recorded dataset opened
-// again: their datasetLimits, with IndexMemory at most recordedIndex.
-func (limits *settings) recordedReads() DatasetReads {
-	if limits == nil {
-		return DatasetReads{}
+func (reads DatasetReads) check(ctx context.Context, location string) error {
+	if reads.checkRemote == nil || !RemoteLocation(location) {
+		return nil
 	}
-	return DatasetReads{Limits: limits.datasetLimits(limits.recordedIndex), localOnly: limits.localOnly}
+	return reads.checkRemote(ctx, location)
+}
+
+// recordedIndexCeiling bounds the key indexes a read of a recorded dataset
+// keeps, unless a composition's settings say less. It is that of a listing kept
+// in place (api/v1/spec/api/commitInventory-checks.md#what-the-server-reads). A
+// received listing has a lower one (receivedLimits).
+const recordedIndexCeiling = 1 << 30
+
+// recordedReads are limits' DatasetReads of a recorded dataset opened
+// again.
+func (limits *settings) recordedReads() DatasetReads {
+	reads := DatasetReads{Limits: limits.datasetLimits(limits.recordedIndexLimit())}
+	if limits != nil {
+		reads.localOnly, reads.checkRemote = limits.localOnly, limits.checkRemote
+	}
+	return reads
 }
 
 // openDataset opens the dataset at location, reading only its manifest: a
@@ -329,6 +359,24 @@ func checkHandleShape(handle storage.InventoryHandleRecord) error {
 	return nil
 }
 
+func (listing *swathListing) source() seekparquet.Source {
+	if listing.objects != nil {
+		return listing.objects
+	}
+	return listing.folder
+}
+
+// readManifest sets the listing's dataset to the one of manifest, the bytes
+// that source gives for its manifest, and its digest to theirs. The digest is
+// set even when the reader does not take them.
+func (listing *swathListing) readManifest(ctx context.Context, source seekparquet.Source, manifest []byte, options seekparquet.OpenOptions) {
+	sum := sha256.Sum256(manifest)
+	listing.manifest = hex.EncodeToString(sum[:])
+	if dataset, err := reader.Open(ctx, source, options); err == nil {
+		listing.dataset = dataset
+	}
+}
+
 // snapshot returns a remote listing's recorded pins, or nil for a local one.
 func (listing *swathListing) snapshot() ([]byte, error) {
 	if listing.objects == nil {
@@ -343,7 +391,10 @@ func (listing *swathListing) Close() error {
 	if listing == nil {
 		return nil
 	}
-	err := listing.dataset.Close()
+	var err error
+	if listing.dataset != nil {
+		err = listing.dataset.Close()
+	}
 	if listing.objects != nil {
 		err = errors.Join(err, listing.objects.Close())
 	}

@@ -125,7 +125,7 @@ For an inventory of one prefix, see [which paths it can answer](#an-imported-lis
 
 ## An imported listing of one prefix in use
 
-The inventory that answers may list one folder or key prefix and not the whole storage. See the full rule in `importInventory`, [*What is read while it is in use*](importInventory-reads.md#what-is-read-while-it-is-in-use).
+The inventory that answers may list one folder or key prefix and not the whole storage. See the full rule in `commitInventory`, [*What is read while it is in use*](commitInventory-prefix.md#what-is-read-while-it-is-in-use).
 
 | Requested path, when the inventory that answers is an imported listing of one prefix | Answer |
 |---|---|

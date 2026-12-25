@@ -22,8 +22,8 @@ cp -R internal/swathtest/testdata/s3-classes "$scratch/listing"
 
 ## 2. Create the rows through the CLI
 
-Add the fixture's Bucket and import the copied listing. The copy gives this record its
-own manifest location. Registration reads the selected inventory for the prefix.
+Add the fixture's Bucket and import the listing's folder. The import keeps its own copy in the
+record. Registration reads the selected inventory for the prefix.
 
 A repeat against an existing registration exercises a different observation path.
 
@@ -64,7 +64,8 @@ PY
 
 ## Check it worked
 
-The row is `('sample', 'mixed/', 3, 'external', 'lab', '2')`. The final value is
+The row is `('sample', 'mixed/', 3, 'received', 'lab', '2')`. `received` says
+that the files are Varve's copy. The final value is
 serialized JSON text. A JSON number and a JSON string containing the same digits have
 different stored representations.
 

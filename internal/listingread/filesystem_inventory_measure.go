@@ -33,6 +33,8 @@ type settings struct {
 	// localOnly refuses an inventory kept in an object store before
 	// anything of it is read (Options.LocalOnly).
 	localOnly bool
+	// checkRemote is Options.CheckRemote.
+	checkRemote func(ctx context.Context, location string) error
 	// linkedFiles is how many hard-linked files a read holds back to
 	// count once (maxLinkedFiles).
 	linkedFiles int
@@ -43,7 +45,7 @@ type settings struct {
 	// (importIndexCeiling).
 	importIndex int64
 	// recordedIndex is the key indexes a read of a recorded dataset,
-	// opened again, keeps; zero is the reader's default (recordedReads).
+	// opened again, keeps (recordedIndexCeiling).
 	recordedIndex int64
 	// datasets are the reader's limits of the listings a read opens
 	// (Options.Datasets, datasetLimits).
@@ -91,6 +93,13 @@ func (limits *settings) importIndexLimit() int64 {
 		return importIndexCeiling
 	}
 	return limits.importIndex
+}
+
+func (limits *settings) recordedIndexLimit() int64 {
+	if limits == nil || limits.recordedIndex == 0 {
+		return recordedIndexCeiling
+	}
+	return limits.recordedIndex
 }
 
 // errTooManyLinkedFiles stops a page's totals past maxLinkedFiles.

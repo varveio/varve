@@ -4,7 +4,7 @@ When a read publishes, it settles observations for the paths it serves. The [pub
 
 ## What a read publishes.
 
-A non-root refresh changes observations. When its live read updates the managed inventory in use, the refresh changes that inventory too.
+A non-root refresh changes observations. When its live read updates the inventory in use, the refresh changes that inventory too.
 It preserves direct metadata and path `updated_at` timestamps. Names and keys encountered during the read are kept only in the inventory it updates.
 
 One read serves the path named and every registered path below it. Use the paths registered when the read publishes, each as its row is then.
@@ -25,9 +25,10 @@ With the source `live` the member is `INVALID_REQUEST`, and so it is beside `inv
 | Live | The walk starts, or the first request to the provider starts. | The walk or provider read finishes or stops. |
 | Inventory | Its `result.listing_started_at`. | Its `result.listing_finished_at`. |
 
-## Update a managed inventory in use
+## Update the inventory in use
 
-An unlimited live read of a Filesystem folder or Bucket key prefix also updates the managed inventory in use when the read can be written into it.
+An unlimited live read of a Filesystem folder or Bucket key prefix also updates the inventory in use.
+That inventory must be [`refreshable`](schemas/Inventory.md#refreshable), and the read one that can be written into it.
 In the same transaction, that inventory takes a new version holding what the read found.
 The paths the read serves keep `live` observations that name the inventory in `inventory_id`.
 Each registered path above the folder or prefix takes the new version's figure from the inventory, observed when the read ended.

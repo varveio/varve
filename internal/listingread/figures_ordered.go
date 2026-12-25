@@ -25,11 +25,13 @@ import (
 // rows of its schema, as swath's inventory view does: the length, the
 // modification time and the storage class, where the schema has them.
 //
-// span, where not empty, confines the read to its keys (keySpan).
+// span, where not empty, confines the read to its keys (keySpan). workers,
+// where not 0, is the most ranges it is read in at once.
 type orderedListing struct {
 	dataset *reader.Dataset
 	shape   bucketShape
 	span    seekparquet.Span
+	workers int
 }
 
 // bucketShape is how the rows of a Bucket listing's schema hold an object:
@@ -41,9 +43,10 @@ type bucketShape struct {
 	sizeRequired, modifiedRequired bool
 }
 
-// newOrderedListing reads dataset in order, or refuses a schema that is not
-// a Bucket's listing of current objects.
-func newOrderedListing(dataset *reader.Dataset) (orderedListing, error) {
+// newOrderedListing reads dataset in order, in at most workers ranges at once
+// where workers is not 0. It refuses a schema that is not a Bucket's listing of
+// current objects.
+func newOrderedListing(dataset *reader.Dataset, workers int) (orderedListing, error) {
 	metadata := dataset.Metadata()
 	spec, ok := reader.Schema(metadata.SchemaID)
 	if !ok || spec.ID == reader.LocalV1 || !spec.UniqueKeys {
@@ -62,12 +65,16 @@ func newOrderedListing(dataset *reader.Dataset) (orderedListing, error) {
 		shape.class = len(shape.columns)
 		shape.columns = append(shape.columns, "storage_class")
 	}
-	return orderedListing{dataset: dataset, shape: shape}, nil
+	return orderedListing{dataset: dataset, shape: shape, workers: workers}, nil
 }
 
 // Ranges plans every row of the listing and splits the plan into at most n
-// shards; a listing of fewer row groups has fewer.
+// shards, and at most the listing's workers; a listing of fewer row groups
+// has fewer.
 func (listing orderedListing) Ranges(ctx context.Context, n int) ([]usage.OrderedRange, error) {
+	if listing.workers > 0 {
+		n = min(n, listing.workers)
+	}
 	plan, err := listing.dataset.SeekParquet().Plan(ctx, []seekparquet.Selection{{Span: listing.span}}, listing.shape.columns, nil)
 	if err != nil {
 		return nil, err

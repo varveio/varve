@@ -1,0 +1,8 @@
+type: string
+description: >-
+  How a client puts the files of a listing at a drop-off. `upload`: it
+  sends them to the server in requests (`uploadDropOffFile`).
+  `server_folder`: it writes them into a folder under the record's home,
+  on the server's own machine.
+enum: [upload, server_folder]
+example: upload

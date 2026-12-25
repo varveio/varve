@@ -15,7 +15,9 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	reconcile "github.com/varveio/varve/internal/observation"
+	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestExternalInventoryThatLeftSomethingOutTruncatesWhatItFound puts in
@@ -126,6 +128,58 @@ func TestExternalInventoryThatLeftSomethingOutTruncatesPathsRegisteredLater(t *t
 	late, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "late")
 	if err != nil || late.Observation == nil || late.Observation.Coverage != reconcile.CoverageTruncated {
 		t.Fatalf("path registered after the preparation = (%+v, %v), want it truncated", late.Observation, err)
+	}
+}
+
+// recordFailingStore fails to read the record of any inventory with
+// failure.
+type recordFailingStore struct {
+	*storesqlite.Store
+	failure error
+}
+
+func (store recordFailingStore) GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error) {
+	return storage.InventoryRecord{}, store.failure
+}
+
+// TestAnInternalFailureToReadWhoOwnsAnInventoryIsNoRefusalOfIt reads an
+// inventory that left something out while the record, which says who owns
+// it, answers INTERNAL. The listing itself was read, so each read of it
+// answers that failure and not INVENTORY_NOT_USABLE, which an automatic
+// use would record as the inventory's use_error.
+func TestAnInternalFailureToReadWhoOwnsAnInventoryIsNoRefusalOfIt(t *testing.T) {
+	ctx := t.Context()
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "visible"}}, fixture.now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	listed := fixture.now.Add(-time.Hour)
+	inventoryID := extid.Payload{1}
+	putTruncatedInUse(t, fixture, inventoryID, listed)
+	record, err := fixture.store.GetInventoryRecord(ctx, inventoryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	internal := apierr.New(apierr.CodeInternal, "the record could not be read", nil)
+	failing := recordFailingStore{Store: fixture.store, failure: internal}
+	clock := func() time.Time { return fixture.now }
+	refresher := storage.NewRefresher(failing, fullInventory(listed), teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+
+	for name, read := range map[string]func() error{
+		"use": func() error {
+			_, err := refresher.PrepareInventoryUse(ctx, storage.UsableInventory{Record: record}, *record.Location)
+			return err
+		},
+		"refresh from the inventory in use": func() error {
+			_, err := refresher.RefreshPath(ctx, fixture.id, "visible", storage.PathRefreshRequest{Source: new(storage.EntrySourceInventory)})
+			return err
+		},
+	} {
+		err := read()
+		if _, refused := storage.UseRefusal(err); err != internal || refused {
+			t.Errorf("%s = %v, refused %t; want the failure itself", name, err, refused)
+		}
 	}
 }
 

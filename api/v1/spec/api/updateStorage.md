@@ -30,6 +30,11 @@ Every path in the storage inherits a tag set here.
 
 Varve checks `cloud_account_id` by the rule in [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) that [`addStorage`](addStorage.md) applies too.
 
+## A new reader
+
+Varve refuses to change a Bucket's `reader` from `server` to `client` with `INVENTORY_ACTIVE` while an inventory of the Bucket is `pending`, `running` or `canceling`: the server is still listing it with its own credentials. The change can be made once that listing has ended or was [canceled](../../openapi/paths/inventories-by-inventory-cancel.yaml).
+Varve checks this after the form of the body and before the rules of the patch's other members. A listing that has stopped is settled first ([*Who carries the listing*](createInventory.md#who-carries-the-listing)).
+
 ## Every container of a storage account
 
 The pricing settings of an Azure container are `settings.region`, `settings.account_kind` and `settings.redundancy`.
@@ -62,6 +67,8 @@ The checks come in this order, and the first that fails decides the answer:
    For `recorded_elsewhere` the details name the Filesystem the marker names, not the one being moved.
    With no marker, refuse a Filesystem that requires its marker with `MARKER_CONFLICT` and the reason `missing`.
    With no marker, move a Filesystem that requires none on the caller's word.
+
+A move also reads the boot volume group at the new mount, and records it as `boot_volume_group` in place of the one recorded before, or null when that mount has none.
 
 ## Varve's folders for inventories
 
@@ -99,7 +106,7 @@ The transaction that changes what each key says keeps the key current:
 - Varve updates `varve.inventory_status` wherever the status of an inventory with a registered folder changes, [`resumeInventory`](resumeInventory.md) included.
 
 Varve registers a folder with the first observation that [`registerPath`](registerPath.md) describes.
-An external inventory has no folder in the record and no such path.
+An inventory kept in place has no folder in the record and no such path. The folder of a copy of a listing a client committed ([`commitInventory`](commitInventory.md)) is not registered.
 An inventory folder's registration goes with the inventory ([`deleteInventory`](deleteInventory.md)).
 A storage's own folder registration goes with the storage ([`removeStorage`](removeStorage.md)).
 

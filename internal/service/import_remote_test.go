@@ -27,7 +27,7 @@ func TestRemoteBucketImportSizesWaitForAnAnalysis(t *testing.T) {
 
 	status, imported := record.Importing(t, bucket, map[string]any{"location": "s3://datasets/run/"})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	result := swathtest.At(imported, "inventory.result").(map[string]any)
 	if unsized, ok := result["unsized_files"]; result["file_count"] != float64(expected.Rows) || result["size_bytes"] != nil || !ok || unsized != nil {

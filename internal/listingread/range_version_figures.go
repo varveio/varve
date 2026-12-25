@@ -62,13 +62,13 @@ func (capture *versionCapture) figures(ctx context.Context, read storage.PathRea
 		return versionFigures{}, err
 	}
 	defer func() { _ = next.Close() }()
-	rows, err := swathsource.OpenInventory(next.dataset)
+	rows, err := next.inventory()
 	if err != nil {
 		return versionFigures{}, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	measure := versionMeasure{capture: capture, ranges: ranges, next: next.dataset, metadata: next.Metadata(), rows: rows, readAt: read.EndedAt, replaced: version.Replaced}
+	measure := versionMeasure{capture: capture, ranges: ranges, next: next.dataset, workers: next.walkWorkers, metadata: next.Metadata(), rows: rows, readAt: read.EndedAt, replaced: version.Replaced}
 	measure.gaps = gapsOf(capture.lease.listing.Metadata(), measure.metadata, handle.UnreadEntriesOnly)
 	if err := measure.sameEntries(ctx, read); err != nil {
 		return versionFigures{}, err
@@ -133,6 +133,9 @@ type versionMeasure struct {
 	metadata reader.Metadata
 	rows     swathsource.Inventory
 	readAt   time.Time
+
+	// workers bounds a walk of next's rows, zero for no bound.
+	workers int
 
 	// replaced are the key ranges the version replaced, as swath names
 	// them (refresh.Result.Replaced).
@@ -270,7 +273,7 @@ func (measure versionMeasure) ancestors(ctx context.Context, ancestors []storage
 	if err != nil {
 		return nil, err
 	}
-	return append(settled, measured...), nil
+	return append(settled, measuredAncestors(measured)...), nil
 }
 
 // measuredAncestors is the observation each of results, a measure of
@@ -335,8 +338,13 @@ func (measure versionMeasure) hasRootAllocation() bool {
 // could not read did, as when a listing is first read.
 func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFigures) error {
 	source := measure.capture.source
+	handle := measure.capture.handle
+	root, volumeID := source.root, handle.VolumeID
+	if measure.capture.elsewhere {
+		root, volumeID = "", nil
+	}
 	metadata := measure.metadata
-	walked, err := walkFigures(ctx, measure.next, source.kind == "local", nil, source.root, manifestRootAllocatedBytes(metadata), measure.capture.limits.linkedFileLimit())
+	walked, err := walkFigures(ctx, measure.next, measure.workers, source.kind == "local", nil, root, manifestRootAllocatedBytes(metadata), measure.capture.limits.linkedFileLimit())
 	if err != nil {
 		return err
 	}
@@ -349,11 +357,10 @@ func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFi
 		return nil
 	}
 
-	handle := measure.capture.handle
 	if handle.Managed && source.kind == "local" && wholeScope(metadata.Scope) {
 		metadata = managedRunCoverage(metadata, source.root, handle.Location)
 	}
-	full, unreadOnly, err := versionListingCoverage(ctx, metadata, walked, source, true, false, handle.VolumeID)
+	full, unreadOnly, err := versionListingCoverage(ctx, metadata, walked, source, true, false, volumeID)
 	if err != nil {
 		return err
 	}
@@ -401,7 +408,7 @@ func endedWithWalk(read storage.PathRead, walk listing.WalkSummary) storage.Path
 func (capture *versionCapture) countRange(ctx context.Context, next *reader.Dataset) (*storage.VersionCount, error) {
 	prefix := capture.captured.Prefix()
 	count := func(dataset *reader.Dataset, request usage.FiguresRequest) (usage.Figures, error) {
-		listing, err := newOrderedListing(dataset)
+		listing, err := newOrderedListing(dataset, capture.lease.listing.walkWorkers)
 		if err != nil {
 			return usage.Figures{}, err
 		}

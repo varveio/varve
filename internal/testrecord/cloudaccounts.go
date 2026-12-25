@@ -420,19 +420,26 @@ func testCloudAccountEdit(t *testing.T, s *suite) {
 
 // testCloudAccountRemove removes a cloud account: check is shown it, with
 // its Bucket count, and its refusal is returned as it is and removes
-// nothing; otherwise the account is answered as it was and is gone.
+// nothing; otherwise the account is answered as it was and is gone. An
+// account a Bucket belongs to stays, as storage.ErrCloudAccountInUse,
+// although check allows it.
 func testCloudAccountRemove(t *testing.T, s *suite) {
-	for _, refuse := range []bool{false, true} {
-		name := "Allowed"
-		if refuse {
-			name = "Refused"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		// inUse is whether a Bucket belongs to the account.
+		inUse bool
+		// answer is what check returns, and want the removal's error.
+		answer, want error
+	}{
+		{name: "Allowed"},
+		{name: "Refused", inUse: true, answer: errRefused, want: errRefused},
+		{name: "InUse", inUse: true, want: storage.ErrCloudAccountInUse},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			r := newRecord(t, s)
 			account := r.cloudAccount(storage.CloudProviderGCP, "project")
 			r.addCloudAccount(account)
-			if refuse {
-				// A Bucket belongs to the account the check refuses.
+			if test.inUse {
 				bucket := r.gcsBucket("lake", "lake")
 				bucket.CloudAccount = &account.ID
 				r.addBucket(bucket)
@@ -443,15 +450,12 @@ func testCloudAccountRemove(t *testing.T, s *suite) {
 			var shown storage.CloudAccountRecord
 			removed, err := r.store.RemoveCloudAccount(r.ctx(), storage.CloudAccountRef{Slug: "project"}, func(current storage.CloudAccountRecord) error {
 				shown = current
-				if refuse {
-					return errRefused
-				}
-				return nil
+				return test.answer
 			})
 			wantSame(t, "check shown", shown, account)
 			read, readErr := r.store.GetCloudAccountByID(r.ctx(), account.ID)
-			if refuse {
-				wantIs(t, "RemoveCloudAccount", err, errRefused)
+			if test.want != nil {
+				wantIs(t, "RemoveCloudAccount", err, test.want)
 				if readErr != nil || !same(read, account) {
 					t.Errorf("GetCloudAccountByID after a refusal = (%s, %v), want the account", format(read), readErr)
 				}

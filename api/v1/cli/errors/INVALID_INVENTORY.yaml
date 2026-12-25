@@ -1,5 +1,8 @@
   - code: INVALID_INVENTORY
     sentence: the message
-    message: 'Names the location and says what was found there, by the `reason`.'
+    message: 'Names the location when the listing has one, and says what was found there, by the `reason`.'
+    made_by_the_command_line: 'For `inventory import`, of a folder, when it holds no listing that can be read, or its manifest has another digest than `--expected-digest` (*Refusals* in spec/cli/commands/inventory-import.md).'
     steps:
+      - 'With `location_unreadable` of an address, ask for read access for the server’s account. [Rules](spec/cli/commands/inventory-import.md#refusals).'
       - 'With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'With `versions_unsupported`: `to import it: list the bucket again without --all-versions`'

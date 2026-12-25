@@ -20,7 +20,9 @@
 // A marker may also stand in for what the test cannot reach:
 //
 //	bucket=NAME     a typed s3://NAME is listed from a stand-in for that
-//	                public bucket on this machine (bucket_test.go)
+//	                public bucket on this machine (bucket_test.go). A read
+//	                of the URI runs in a record of its own that holds the
+//	                bucket, so it prints NAME: where the page shows s3://NAME/
 //	bucket-away     the stand-in is stopped before the fence runs, so a
 //	                command that would read the bucket fails
 //	disk=PATH       substitute the corresponding folder in the README fixture
@@ -582,6 +584,9 @@ func runExample(t *testing.T, sh *shell, page string, ex example, b *bindings, s
 		if stand != nil {
 			cmd = withStandInPrices(cmd)
 		}
+		if ex.readsBucketURI(cmd.text) {
+			cmd = withRecordedAddress(cmd, ex.bucket)
+		}
 		if page == readme {
 			compareTerminal(t, where, sh, cmd, got, b, ex.realRun)
 			continue
@@ -728,17 +733,36 @@ func compareReadmeDuHeader(t *testing.T, where, shown, header, firstRow string) 
 
 // standIns returns a command's text with the stand-ins of its example in
 // place, substituting the corresponding fixture folder for a disk
-// placeholder and adding a bucket stand-in endpoint after its s3:// URI.
+// placeholder and adding a bucket stand-in endpoint to its storage add.
+//
+// A read of an s3:// URI takes an endpoint only from a recorded bucket. It
+// runs in a new record that holds the stand-in, so the page's record does not
+// change. It runs only after the add succeeds, so it never reaches the real
+// bucket.
 func (ex example) standIns(text string, sh *shell, stand *bucketStandIn) string {
 	if ex.disk != "" {
 		dir := filepath.Join(sh.root, "work", "code")
 		text = strings.ReplaceAll(text, ex.disk, dir)
 	}
-	if ex.bucket != "" {
-		uri := "s3://" + ex.bucket
-		text = strings.ReplaceAll(text, uri, uri+" --endpoint-url "+stand.URL+" --s3-path-style")
+	if ex.bucket == "" {
+		return text
 	}
-	return text
+
+	add := storageAdd + ex.bucket
+	addStandIn := add + " --endpoint-url " + stand.URL + " --s3-path-style"
+	if ex.readsBucketURI(text) {
+		return `(export VARVE_HOME="$(mktemp -d)"; ` + addStandIn + " --s3-region us-east-1 --anonymous >/dev/null && " + text + ")"
+	}
+	return strings.ReplaceAll(text, add, addStandIn)
+}
+
+// storageAdd is the command that records an S3 bucket, up to the bucket's name.
+const storageAdd = "varve storage add s3://"
+
+// readsBucketURI reports whether a command names the example's bucket by its
+// URI other than to add it.
+func (ex example) readsBucketURI(text string) bool {
+	return ex.bucket != "" && strings.Contains(strings.ReplaceAll(text, storageAdd+ex.bucket, ""), "s3://"+ex.bucket)
 }
 
 // outputLines splits a command's output into its lines.
@@ -1043,6 +1067,16 @@ func withStandInPrices(cmd command) command {
 		note = "note: * includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ"
 	}
 	cmd.stderr = append(slices.Clone(cmd.stderr), note)
+	return cmd
+}
+
+// withRecordedAddress expects the address of a recorded bucket where the page
+// shows the bucket's URI. The path after it must still match exactly.
+func withRecordedAddress(cmd command, bucket string) command {
+	cmd.stdout = slices.Clone(cmd.stdout)
+	for i, line := range cmd.stdout {
+		cmd.stdout[i] = strings.ReplaceAll(line, "s3://"+bucket+"/", bucket+":")
+	}
 	return cmd
 }
 

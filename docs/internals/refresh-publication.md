@@ -116,3 +116,22 @@ The response's counts and `observed_at` describe settlement. The server reads th
 `registration` for the response after commit. A later read of the same row can
 therefore see another writer's observation.
 [Refresh response](../../internal/server/refresh.go)
+
+## Bucket readers and placement
+
+The server learns where it stands from `storage.Placement`: `varve serve`
+sets `ClientsRead`, and then refuses to read a Bucket read by the client. The
+server of the command's own process and `varve ui`'s are that client, and
+read it as any Bucket. Two checks bind the reader. `CheckClientRead`
+refuses a read or a listing that a client sends of a Bucket the server
+reads. `Placement.CheckServerRead` refuses a read the server would make of
+a Bucket read by the client: `Refresher.refreshLive`, the lister's
+`readPlace`, and every live read of `explore` (`checkLiveBucket`). The
+first measurement of `registerPath` is skipped instead, and `addStorage`
+refuses the location lookup, also for a Bucket already recorded so.
+`Service.CheckListingRead` refuses a listing kept in place inside such a
+Bucket, at its import and before each later read of it.
+`updateStorage` refuses to give the clients a Bucket the server is listing.
+[TestServerRefusesToReadABucketItsClientsRead](../../internal/storage/bucket_reader_test.go) ·
+[TestServedBucketReadByTheClientIsNotReadOnRequest](../../internal/server/bucket_reader_test.go) ·
+[TestBucketReaderGovernsClientReads](../../internal/server/bucket_reader_test.go)

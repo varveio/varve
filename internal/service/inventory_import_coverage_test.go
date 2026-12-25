@@ -38,7 +38,7 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 
 		status, imported := record.Importing(t, "work", map[string]any{"location": test.dataset(t, root), "use": false})
 		if status != http.StatusCreated {
-			t.Fatalf("%s: importInventory = %d %v", name, status, imported)
+			t.Fatalf("%s: commitInventory = %d %v", name, status, imported)
 		}
 		result, _ := imported["inventory"].(map[string]any)["result"].(map[string]any)
 		if result["coverage"] != test.coverage {
@@ -78,7 +78,7 @@ func TestImportOfARangeWithAnUnknownCountGivesNoExactCount(t *testing.T) {
 
 	status, imported := record.Importing(t, "work", map[string]any{"location": dataset, "use": false})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	result, _ := imported["inventory"].(map[string]any)["result"].(map[string]any)
 	if result["coverage"] != "truncated" || result["unread_entries_only"] != nil {

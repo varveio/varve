@@ -580,13 +580,13 @@ describe("states and actions", () => {
     expect(buttonNames()).toEqual(["List again", "Import"]);
   });
 
-  it("names an imported inventory's ownership, location, import time and when its listing ended", async () => {
+  it("names an imported inventory's origin, location, import time and when its listing ended", async () => {
     serve([archiveExternal, archiveInUse], {}, Promise.resolve(), archiveInUse.id);
     await renderPanel(`/?inventory=${archiveExternal.id}`);
 
     const facts = text(".inventory-facts") ?? "";
     expect(text('[data-slot="badge"]')).toBe("Complete");
-    expect(facts).toContain("external");
+    expect(facts).toContain("imported · kept in place");
     expect(facts).toContain("s3://example-inventories/archive/2026-11-20/");
     expect(facts).toContain("imported");
     expect(facts).not.toContain("requested");
@@ -598,14 +598,14 @@ describe("states and actions", () => {
 
   it("imports an existing dataset by its location alone and shows its inventory", async () => {
     const imported = { ...archiveExternal, in_use: true };
-    const { calls } = serve([], { [`POST ${create}/import`]: { status: 201, body: { inventory: imported, created: true } } });
+    const { calls } = serve([], { [`POST ${create}/commit`]: { status: 201, body: { inventory: imported, created: true } } });
     const router = await renderPanel();
 
     expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.type(screen.getByLabelText("Dataset location"), "s3://example-inventories/archive/2026-11-20/");
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
 
-    await waitFor(() => expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: `${create}/import`, body: JSON.stringify({ location: "s3://example-inventories/archive/2026-11-20/" }) }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")).toMatchObject({ url: `${create}/commit`, body: JSON.stringify({ location: "s3://example-inventories/archive/2026-11-20/" }) }));
     await waitFor(() => expect(router.state.location.search.inventory).toBe(imported.id));
     await waitFor(() => expect(text('[data-slot="badge"]')).toBe("In use"));
   });

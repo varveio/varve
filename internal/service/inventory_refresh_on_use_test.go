@@ -32,6 +32,7 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	store.SetListingHome(string(selected.home))
 	for _, path := range []string{"kept/", "superseded/"} {
 		if _, err := selected.Register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
@@ -113,7 +114,7 @@ func TestAttachByIDRefreshesOnADetachedServer(t *testing.T) {
 		swathtest.Extension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = laterFinished.Format(time.RFC3339)
 	})
 
-	first, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: earlier})
+	first, err := selected.ImportListing(ctx, bucket.ID, swathtest.Import{Location: earlier})
 	if err != nil || first.Inventory.Result == nil {
 		t.Fatalf("earlier import = (%+v, %v)", first, err)
 	}
@@ -123,7 +124,7 @@ func TestAttachByIDRefreshesOnADetachedServer(t *testing.T) {
 		t.Fatalf("root observation after the earlier import = (%+v, %v), want %s at %s before %s", root.Observation, err, first.Inventory.ID, earlierFinished, laterFinished)
 	}
 
-	second, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: later})
+	second, err := selected.ImportListing(ctx, bucket.ID, swathtest.Import{Location: later})
 	if err != nil || !second.Inventory.InUse || second.Inventory.Result == nil {
 		t.Fatalf("later import = (%+v, %v)", second, err)
 	}

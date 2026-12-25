@@ -2,9 +2,10 @@ description: >-
   The space of a disk as it was measured once and
   kept: a `Space`, whose three figures mean here what they mean
   there, with the time they were read. It is given only where a
-  complete, plausible measurement was recorded; where there is
-  none the member that would hold it is absent, and no figure
-  stands for one. `free_bytes` can exceed `total_bytes` where the
+  complete, plausible measurement was recorded, not one a listing
+  says was taken more than 5 minutes after the time on the server's
+  clock; where there is none the member that would hold it is
+  absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the
   total is within a user's quota.
 allOf:
   - $ref: 'Space.yaml'

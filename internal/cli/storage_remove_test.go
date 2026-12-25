@@ -6,10 +6,11 @@ package cli
 import "testing"
 
 // TestStorageRemove checks the request storage remove sends for each
-// spelling of --force, and the receipt of a marker left on the disk.
+// spelling of --force, and the receipt of a listing kept in place and a
+// marker left on the disk.
 func TestStorageRemove(t *testing.T) {
 	const deleteRoute = "DELETE /api/v1/storage/work"
-	const removed = `{"storage": ` + standInWork + `, "path_count": 2, "inventory_count": 1, "external_inventory_locations": [], "marker_path": "/mnt/work/.varve-marker"}`
+	const removed = `{"storage": ` + standInWork + `, "path_count": 2, "inventory_count": 1, "in_place_inventory_locations": ["s3://listings/work/"], "marker_path": "/mnt/work/.varve-marker"}`
 
 	cases := []struct {
 		name  string
@@ -29,6 +30,7 @@ func TestStorageRemove(t *testing.T) {
 				stdout: "Removed Filesystem work\n" +
 					"  2 registered paths\n" +
 					"  1 inventory\n" +
+					"  left where it is: s3://listings/work/\n" +
 					"  marker left at: /mnt/work/.varve-marker\n" +
 					"  remove that file before adding the disk again\n",
 			})

@@ -91,7 +91,7 @@ func (record *Record) GetStorage(ctx context.Context, storage string) (apiv1.Sto
 // ImportInUse imports the dataset at location as an inventory of storage
 // and fails unless its result was put in use.
 func (record *Record) ImportInUse(ctx context.Context, storage, location string) error {
-	imported, err := record.ImportInventory(ctx, storage, apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(ctx, storage, Import{Location: location})
 	if err != nil {
 		return err
 	}
@@ -99,16 +99,6 @@ func (record *Record) ImportInUse(ctx context.Context, storage, location string)
 		return fmt.Errorf("imported inventory %s is not in use: %+v", item.ID, item.UseError)
 	}
 	return nil
-}
-
-// ImportInventory asks importInventory of storage; an answer that is not
-// a success is an error.
-func (record *Record) ImportInventory(ctx context.Context, storage string, request apiv1.ImportInventoryRequest) (apiv1.CreateInventoryResult, error) {
-	response, err := record.Client.ImportInventoryWithResponse(ctx, storage, request)
-	if err != nil {
-		return apiv1.CreateInventoryResult{}, err
-	}
-	return FirstBody(response.StatusCode(), response.Body, response.JSON201, response.JSON200)
 }
 
 // Inventory asks getInventory of id; an answer that is not a success is

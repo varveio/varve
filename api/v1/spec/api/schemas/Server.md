@@ -34,7 +34,7 @@ The browser reads the list before offering live browsing, machine refresh or pat
 | `live.s3` | reads an S3 Bucket as it is now, in the same three ways | reads an S3 Bucket from its inventory in use, and expects no first size |
 | `live.gcs` | reads a GCS Bucket as it is now, in the same three ways | reads a GCS Bucket from its inventory in use, and expects no first size |
 | `live.azure_blob` | reads an Azure container as it is now, in the same three ways, within what its lister reads of one (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | reads an Azure container from its inventory in use, and expects no first size |
-| `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can import an inventory with `importInventory`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
+| `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can commit a listing with `commitInventory`: one it holds, where the server offers a drop-off (`drop_offs`), or one at a `location`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
 | `query.groups` | adds up grouped totals: `group_by` of `queryPaths` | sends the requested grouped query. The command line shows any server refusal. |
 | `path-patterns` | answers `getPathPatterns`: the repeating path patterns under one folder of a Filesystem or one path of a Bucket | does not offer path summaries |
 
@@ -42,6 +42,55 @@ A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
 This release's server always lists `query.groups`, and `live.s3`, `live.gcs`, `live.azure_blob` and `inventory.create` unless it is read-only.
 It lists `live.filesystem` when it has a lister for the system's disks and is not read-only.
 It lists `path-patterns` when its inventory reader supports path summaries.
+
+## default_bucket_reader
+
+The reader a Bucket added without one takes ([`Storage.reader`](Storage.md#reader)):
+`client` or `server`. It is `server`, unless
+`varve serve --default-bucket-reader client` makes it `client`, and it is
+the same for every request the server answers. The server of the command
+line's own process, and `varve ui`'s, always have `server`. It is always
+sent, by a read-only server too. It is a property of the running server, not of the
+record: a Bucket keeps the reader it was added with whatever server
+later reads the record. A client of an earlier server, which does not
+send it, takes `server`.
+
+## drop_offs
+
+The kinds of drop-off the server offers, for a client to choose from ([`reserveDropOff`](../reserveDropOff.md#the-kinds)).
+Each offer has a `kind` and `max_bytes`, the most bytes all the files of one drop-off hold together.
+A kind is given once, and always with its bound. [*How much a drop-off takes*](../reserveDropOff.md#how-much-a-drop-off-takes) says when the bound is held.
+A client ignores a kind it does not know.
+
+| Server | What it offers |
+|---|---|
+| The command line's own process, with no server, and `varve ui` | `upload`, at most 1 GiB (1,073,741,824 bytes), and `server_folder`, at most 64 GiB (68,719,476,736 bytes). |
+| `varve serve` | The same two. |
+| A read-only server | None: `drop_offs` is empty. |
+
+The server cannot tell which kinds a client can reach. A client on another machine cannot use `server_folder`, although it is offered.
+
+## Limits of drop-offs and commits
+
+A server enforces bounded capacities, concurrency limits, and timeouts on drop-offs and commits (the local server's exact defaults are documented in `docs/internals/inventories.md`).
+
+| Limit | Past it |
+|---|---|
+| Bytes in one drop-off (`max_bytes` from `Server.drop_offs`) | Status 413 for `upload`, `too_large` at commit |
+| Bytes of a listing named by `location` | `too_large` |
+| Open drop-offs per storage or server | `reserveDropOff` is `UNAVAILABLE` |
+| Total staging bytes across drop-offs and running copies, or disk full | `uploadDropOffFile` or `commitInventory` is `UNAVAILABLE` |
+| Files in one `upload` drop-off | `too_many_files` |
+| Parts or manifest bytes in `manifest.json` | `not_a_listing` |
+| Concurrent uploads or commits | `uploadDropOffFile` or `commitInventory` is `UNAVAILABLE` |
+| Time for one uploaded file to arrive (total or idle) | Status 408 |
+| Time for a commit to read, copy, check, record, and activate (2 hours) | Status 408 before recording, and [`use_not_finished`](../commitInventory.md#record-it-then-put-it-in-use) after |
+| Per-read key-index or decoder memory limits | `index_too_large` or `not_a_listing` |
+| Life of a handle (24 hours) | `handle_not_valid` |
+
+A drop-off is *open* from its reservation until it is committed or expires.
+The bytes of an expired drop-off or removed storage count until deleted.
+The limits do not reserve disk space, and files written directly to a `server_folder` are not counted against the server's upload byte total.
 
 ## A read-only server
 
@@ -172,8 +221,8 @@ reads the record.
 
 **Where it keeps its files.** A read-only server does not say
 where on its machine it keeps the record: `getRecord` reports
-`home_path` null, an inventory its `location` null
-(`listInventories`, `getInventory`), and a storage
+`home_path` null, an inventory its `location` and
+`imported_from` null (`listInventories`, `getInventory`), and a storage
 `inventory_use.location` null (`listStorage`, `getStorage`). It reads
 no host name: `default_machine_slug` is null.
 
@@ -201,4 +250,5 @@ so. A token its listener needs is not kept in the home
 
 ## Related rules
 
+- [`reserveDropOff`](../reserveDropOff.md)
 - [What the lister does not read](../refreshPath-buckets.md#what-the-lister-does-not-read)

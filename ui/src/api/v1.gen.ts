@@ -76,14 +76,14 @@ export interface paths {
          * @description For the root, Varve starts or joins a whole-storage inventory and
          *     returns without waiting for the listing. For other paths, Varve reads
          *     live storage or an inventory and updates observations before returning.
-         *     Eligible live reads also update the managed inventory in use.
+         *     Eligible live reads also update the inventory in use.
          *
          *     Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
          *     remote inventory can bill the account that hosts it. Limited or
          *     incomplete reads can produce truncated observations.
          *
          *     Register the path first unless the refresh can write a folder or key
-         *     prefix into the managed inventory in use. Such a refresh saves what it
+         *     prefix into the inventory in use. Such a refresh saves what it
          *     could read, as a lower bound, unless `require_full` is given.
          *
          *     The path is taken exactly as given. Where a Bucket path without its
@@ -309,7 +309,7 @@ export interface paths {
         };
         /**
          * Read live usage by public Bucket URI
-         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
          */
         get: operations["getPublicBucketUsage"];
         put?: never;
@@ -329,7 +329,7 @@ export interface paths {
         };
         /**
          * Read live patterns by public Bucket URI
-         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
          */
         get: operations["getPublicBucketPathPatterns"];
         put?: never;
@@ -349,7 +349,7 @@ export interface paths {
         };
         /**
          * Read live entries by public Bucket URI
-         * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
          */
         get: operations["listPublicBucketEntries"];
         put?: never;
@@ -524,7 +524,7 @@ export interface paths {
          * Remove a storage and its registrations from the record
          * @description Varve removes the storage, its path registrations and its inventories
          *     from the record. It deletes its own listing files and leaves source
-         *     data, external listings and the Filesystem marker in place.
+         *     data, listings kept in place and the Filesystem marker where they are.
          *
          *     Varve refuses while a listing is active: cancel it and wait for it
          *     to end first. If the storage has inventories or registered paths
@@ -878,7 +878,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/storage/{storage}/inventories/import": {
+    "/storage/{storage}/drop-offs": {
         parameters: {
             query?: never;
             header?: never;
@@ -894,19 +894,87 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import an existing listing as an external inventory
-         * @description Varve reads and validates a Swath listing where it is, then records a
-         *     completed external inventory. The import leaves the listing files in
-         *     place and unchanged. Reading a remote listing can bill the account that
-         *     hosts it.
+         * Reserve a place to put a listing's files
+         * @description A drop-off is a temporary place for the files of one listing. Varve
+         *     answers its handle, and says where and how to put the files. The
+         *     client puts them there, then calls `commitInventory` with the handle.
          *
-         *     Varve normally tries to put the inventory in use. Set `use: false` to
-         *     skip that step. A failed switch leaves the import recorded and returns
-         *     `use_error`.
+         *     Reserving writes nothing in the record. A drop-off that is never
+         *     committed expires after 24 hours.
          *
-         *     The full rules are in spec/api/importInventory.md, beside this file.
+         *     The full rules are in spec/api/reserveDropOff.md, beside this file.
          */
-        post: operations["importInventory"];
+        post: operations["reserveDropOff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/{storage}/drop-offs/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send one file of a listing to a drop-off
+         * @description The body is the bytes of one file of a listing: its `manifest.json`,
+         *     or one of the parts the manifest names. Only for a drop-off whose
+         *     `kind` is `upload`. Send each file in a request of its own, then call
+         *     `commitInventory`. A file is created once: other bytes under the same
+         *     name are refused.
+         *
+         *     The body is not JSON and has its own size limit. The full rules are in
+         *     spec/api/uploadDropOffFile.md, beside this file.
+         */
+        put: operations["uploadDropOffFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/{storage}/inventories/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a listing as an inventory
+         * @description The listing is at a drop-off (`reserveDropOff`), named by its
+         *     `handle`, or sits already at a `location` the server is set up to
+         *     read. Varve checks it and records a completed inventory. It copies a
+         *     listing at a drop-off into its record. It keeps one named by its
+         *     `location`, in an object store, in place at the versions it read.
+         *
+         *     Varve normally tries to put the inventory in use, and for a listing
+         *     the client made then applies the storage's `inventory_retention`. Set
+         *     `use: false` to skip both. A failed switch leaves the inventory
+         *     recorded and returns `use_error`.
+         *
+         *     The full rules are in spec/api/commitInventory.md, beside this file.
+         */
+        post: operations["commitInventory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1003,10 +1071,10 @@ export interface paths {
          *     to end first.
          *     Switch away from an inventory in use before deleting it.
          *
-         *     Varve removes the inventory record. For a managed inventory, it also
-         *     removes the folder registration and deletes the listing files it
-         *     wrote. It leaves external files, source data and existing observations
-         *     in place.
+         *     Varve removes the inventory record and deletes the listing files it
+         *     keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+         *     the folder registration. It leaves source data, listing files
+         *     kept in place and existing observations as they are.
          *
          *     The full rules are in spec/api/deleteInventory.md, beside this file.
          */
@@ -1155,12 +1223,12 @@ export interface components {
          *
          *     | Code | Status | When | Details |
          *     |---|---|---|---|
-         *     | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
+         *     | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
          *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
          *     | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-         *     | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason`; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+         *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
          *     | `UNAUTHORIZED` | 401 | No valid credential | |
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
          *     | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -1169,7 +1237,7 @@ export interface components {
          *     | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
          *     | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
          *     | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
-         *     | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
+         *     | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID; or the inventory that `commitInventory` recorded was deleted before it was put in use (*Record it, then put it in use* in spec/api/commitInventory.md) | `inventory` |
          *     | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
          *     | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
          *     | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
@@ -1185,12 +1253,12 @@ export interface components {
          *     | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-         *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+         *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
-         *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
+         *     | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `PATH_PATTERNS_READ_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_entries`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_entries`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `not_analyzed` (an inventory analysis stores the patterns of the root or the registered folder, whose stored patterns are not of the inventory in use and the paths registered now), both as for `USAGE_READ_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
@@ -1201,7 +1269,31 @@ export interface components {
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
          *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-         *     | `UNAVAILABLE` | 503 | The server cannot answer now | |
+         *     | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, a limit of drop-offs or concurrent requests is reached, or the drop-off is busy with another request (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). *The order of the checks* in spec/api/uploadDropOffFile.md and spec/api/commitInventory.md says when. | |
+         *
+         *     ### `INVALID_REQUEST` cases and details
+         *
+         *     **HTTP status.** 400 by default, and:
+         *
+         *     - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
+         *     - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
+         *     - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+         *
+         *     **When returned:**
+         *
+         *     - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
+         *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+         *     - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
+         *     - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
+         *
+         *     **Details:**
+         *
+         *     - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
+         *     - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+         *     - `reason` (only in these cases):
+         *       - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+         *       - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
+         *     - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
@@ -1250,7 +1342,7 @@ export interface components {
          */
         InventoryID: string;
         /**
-         * @description The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
+         * @description The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
          * @example sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
          */
         ManifestDigest: string;
@@ -1411,12 +1503,12 @@ export interface components {
         Measure: {
             /**
              * Format: int64
-             * @description How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+             * @description How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
              */
             file_count: number | null;
             /**
              * Format: int64
-             * @description The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+             * @description The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
              */
             size_bytes: number | null;
             /**
@@ -2732,7 +2824,7 @@ export interface components {
             kind: components["schemas"]["EntryKind"];
             /** @description The file or object itself. Set for a `file`, an `object` and an `object_and_prefix`; null for every other kind. */
             entry: (components["schemas"]["EntryFacts"] | components["schemas"]["NullValue"]) | null;
-            /** @description Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_summed`). */
+            /** @description Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`commitInventory`, *List entries above the prefix* in spec/api/commitInventory-prefix.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_summed`). */
             subtree: (components["schemas"]["SubtreeFacts"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the listing could not read this entry or go below it; null when it could. */
             issue: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
@@ -3557,7 +3649,7 @@ export interface components {
             entry_count: number;
         };
         /**
-         * @description The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
+         * @description The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded, not one a listing says was taken more than 5 minutes after the time on the server's clock; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
          * @example {
          *       "total_bytes": 1000204886016,
          *       "free_bytes": 400000000000,
@@ -4426,11 +4518,17 @@ export interface components {
          */
         StorageKind: "filesystem" | "bucket";
         /**
-         * @description Which of its managed inventories a storage keeps; `Storage.inventory_retention` says what each value keeps and when an inventory is deleted by it.
+         * @description Which inventories a storage keeps, of those the server or a client listed; `Storage.inventory_retention` says what each value keeps and when an inventory is deleted by it.
          * @example two
          * @enum {string}
          */
         InventoryRetention: "latest" | "two" | "all";
+        /**
+         * @description Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+         * @example client
+         * @enum {string}
+         */
+        BucketReader: "client" | "server";
         /**
          * @description The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
          * @example s3
@@ -4465,6 +4563,7 @@ export interface components {
          *       "protocol": null,
          *       "cloud_account_id": null,
          *       "anonymous": false,
+         *       "reader": null,
          *       "pricing": null
          *     }
          */
@@ -4487,9 +4586,12 @@ export interface components {
              */
             live_listing: boolean;
             /**
-             * @description Which of the storage's managed inventories Varve keeps.
-             *     When a managed listing completes and is put in use, Varve
-             *     deletes older managed listings according to this setting.
+             * @description Which of the storage's inventories Varve keeps, of those whose
+             *     `origin` is `server` or `client`. When a listing of the server's
+             *     completes and is put in use, Varve deletes older ones of both
+             *     according to this setting. When a commit with `origin` `client`
+             *     (`commitInventory`) is put in use, it deletes older ones of that
+             *     origin alone. An imported inventory is never deleted by it.
              *     No other operation applies retention, including settlement
              *     by `getInventory` or `listInventories` (*What a read settles*
              *     in spec/api/createInventory.md). The table says which listings
@@ -4497,11 +4599,15 @@ export interface components {
              *     (`createInventory`, *One transaction settles it* in
              *     spec/api/createInventory.md, step 3).
              *
-             *     | `inventory_retention` | What the storage keeps of the listings of the whole of it that Varve made |
+             *     | `inventory_retention` | What the storage keeps of the listings of the whole of it that the server or a client made |
              *     |---|---|
              *     | `latest` | Only the inventory in use |
              *     | `two` | The inventory in use and the one it replaced |
-             *     | `all` | Every managed inventory |
+             *     | `all` | Every one of them |
+             *
+             *     Apart from this setting, a storage keeps at most 8 copies of
+             *     listings clients committed, for each `origin`, that are not in
+             *     use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
              *
              *     The full rules are in spec/api/schemas/Storage.md#inventory_retention, beside this file.
              */
@@ -4540,6 +4646,15 @@ export interface components {
              *     The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
              */
             anonymous: boolean;
+            /**
+             * @description Who reads a Bucket: who makes its live reads, its listings and
+             *     the first measurement of a path registered in it. Null for a
+             *     Filesystem, which its own machine reads
+             *     (`FilesystemSettings.machine_id`).
+             *
+             *     The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
+             */
+            reader: (components["schemas"]["BucketReader"] | components["schemas"]["NullValue"]) | null;
             /** @description The receipt of the inventory in use, beside `inventory_id`; null when none is in use. Every answer that has a `Storage` has it, and in the `storage` of `removeStorage`'s answer it is the receipt as it was just before the storage was removed (`StorageRemoval`). */
             inventory_use?: (components["schemas"]["InventoryUse"] | components["schemas"]["NullValue"]) | null;
             /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from the Bucket's settings. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. */
@@ -4634,7 +4749,7 @@ export interface components {
             profile: (components["schemas"]["AWSProfile"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description The name of a profile in the AWS shared configuration on the server's machine. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+         * @description The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
          * @example lab-readonly
          */
         AWSProfile: string;
@@ -4699,13 +4814,13 @@ export interface components {
         AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
         /** @description The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it. */
         InventoryUse: {
-            /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. Null from a read-only server, as that member is. */
+            /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states. Null from a read-only server, as that member is. */
             location: string | null;
             /** @description The digest of the listing's manifest, its `InventoryResult.manifest_digest`. */
             manifest_digest: components["schemas"]["ManifestDigest"];
-            /** @description When the maker of the listing published it, by the maker's clock, as the listing's manifest records it: for a managed inventory the server's own lister, when it published the result (`InventoryProgress.phase`, `publishing`); for an external one whoever made the listing, on their machine. Null when the manifest records no such time. It is not `Inventory.finished_at`, which is the record's clock when the inventory was completed or imported, and it is not `put_in_use_at`. A live read of a folder or prefix written into a managed inventory in use (`refreshPath`) moves it to when the inventory's new version was published. */
+            /** @description When the maker of the listing published it, by the maker's clock, as the listing's manifest records it: for a listing the server made, the server's own lister, when it published the result (`InventoryProgress.phase`, `publishing`); for any other, whoever made the listing, on their machine. Null when the manifest records no such time. It is not `Inventory.finished_at`, which is the record's clock when the inventory was completed or committed, and it is not `put_in_use_at`. A live read of a folder or prefix written into the inventory in use (`refreshPath`) moves it to when the inventory's new version was published. */
             published_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the record attached the inventory to the storage: the server's clock at the commit that made it `Storage.inventory_id`. A listing imported, or put in use, long after it was published has the later time here. */
+            /** @description When the record attached the inventory to the storage: the server's clock at the commit that made it `Storage.inventory_id`. A listing committed, or put in use, long after it was published has the later time here. */
             put_in_use_at: components["schemas"]["Timestamp"];
             /** @description The space of the filesystem that holds the root of a Filesystem's listing, as the lister measured it while it made the listing: its `measured_at` is in that listing and is not now. Absent for a Bucket, and where the listing recorded no complete, plausible measurement. */
             space?: components["schemas"]["MeasuredSpace"];
@@ -4756,12 +4871,14 @@ export interface components {
             tags?: components["schemas"]["Tags"];
             /** @description Whether Varve may read it directly. New storage has it on by default. */
             live_listing?: boolean;
-            /** @description Which of its managed inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`. */
+            /** @description Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
             /** @description The cloud account a Bucket belongs to, by its ID. `Storage.cloud_account_id` says which may be stated and how a wrong one is refused. */
             cloud_account_id?: components["schemas"]["CloudAccountID"];
             /** @description Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false. */
             anonymous?: boolean;
+            /** @description Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`. */
+            reader?: components["schemas"]["BucketReader"];
             /**
              * @description Ask the provider for a Bucket's location when adding it.
              *
@@ -4769,7 +4886,7 @@ export interface components {
              */
             lookup_location?: boolean;
             /**
-             * @description Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
+             * @description Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
              * @default true
              */
             refresh?: boolean;
@@ -4874,6 +4991,7 @@ export interface components {
          *         "protocol": "s3",
          *         "cloud_account_id": "ca_d6jc2tgfctc5g3p2m7h0",
          *         "anonymous": false,
+         *         "reader": "server",
          *         "settings": {
          *           "bucket": "example-archive",
          *           "region": "eu-west-1",
@@ -4936,6 +5054,8 @@ export interface components {
             inventory_retention?: components["schemas"]["InventoryRetention"];
             /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with S3 `settings.profile: null`, is taken for a Bucket that has them. */
             anonymous?: boolean;
+            /** @description Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`. */
+            reader?: components["schemas"]["BucketReader"];
             /**
              * @description Puts an inventory of the storage in use, by its ID; null
              *     takes the one in use out of use. A storage has at most one
@@ -5029,11 +5149,12 @@ export interface components {
          *         "protocol": null,
          *         "cloud_account_id": null,
          *         "anonymous": false,
+         *         "reader": null,
          *         "pricing": null
          *       },
          *       "path_count": 2,
          *       "inventory_count": 0,
-         *       "external_inventory_locations": [],
+         *       "in_place_inventory_locations": [],
          *       "marker_path": null
          *     }
          */
@@ -5050,8 +5171,8 @@ export interface components {
              * @description The inventories whose rows were removed with it.
              */
             inventory_count: number;
-            /** @description Where the imported inventories among them are kept. Varve did not write those and has not touched them; empty when there are none. */
-            external_inventory_locations: string[];
+            /** @description Where the files are of the inventories among them that were kept in place (`Inventory.files_kept`). Varve has not touched them; empty when there are none. */
+            in_place_inventory_locations: string[];
             /** @description The absolute path of the Filesystem's marker, which is left on the disk and has to be removed by hand before the disk is added again. Null for a Bucket and for a Filesystem that required no marker. */
             marker_path: string | null;
         };
@@ -5095,6 +5216,7 @@ export interface components {
          *         "protocol": null,
          *         "cloud_account_id": null,
          *         "anonymous": false,
+         *         "reader": null,
          *         "pricing": null
          *       },
          *       "marker": {
@@ -5351,7 +5473,18 @@ export interface components {
          *           "query.groups",
          *           "path-patterns"
          *         ],
-         *         "read_only": false
+         *         "read_only": false,
+         *         "default_bucket_reader": "server",
+         *         "drop_offs": [
+         *           {
+         *             "kind": "upload",
+         *             "max_bytes": 1073741824
+         *           },
+         *           {
+         *             "kind": "server_folder",
+         *             "max_bytes": 68719476736
+         *           }
+         *         ]
          *       }
          *     }
          */
@@ -5398,6 +5531,35 @@ export interface components {
              * @example false
              */
             read_only: boolean;
+            /**
+             * @description The reader a Bucket added without one takes
+             *     (`CreateStorageRequest.reader`): `server`, unless the server
+             *     was started with `varve serve --default-bucket-reader client`.
+             *     Always sent by this server; a client of an earlier one, which
+             *     does not send it, takes `server`.
+             *
+             *     The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+             * @example server
+             */
+            default_bucket_reader: components["schemas"]["BucketReader"];
+            /**
+             * @description The kinds of drop-off a client may reserve (`reserveDropOff`), each
+             *     at most once, in no order. Empty when a client can put a listing
+             *     nowhere, as with a read-only server.
+             *
+             *     The full rules are in spec/api/schemas/Server.md#drop_offs, beside this file.
+             * @example [
+             *       {
+             *         "kind": "upload",
+             *         "max_bytes": 1073741824
+             *       },
+             *       {
+             *         "kind": "server_folder",
+             *         "max_bytes": 68719476736
+             *       }
+             *     ]
+             */
+            drop_offs: components["schemas"]["DropOffOffer"][];
             /** @example varve */
             name?: string;
             version?: string;
@@ -5439,6 +5601,23 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
         };
         /**
+         * @description A JSON Merge Patch (RFC 7386) of a machine. An absent member is unchanged, null removes, a value sets; in `tags` the same holds for each key. A machine always has a slug, so null is refused for it. Applied in one transaction or not at all.
+         * @example {
+         *       "description": "The lab's shared dev box",
+         *       "tags": {
+         *         "owner": "dana"
+         *       }
+         *     }
+         */
+        MachinePatch: {
+            /** @description A new slug, in the form of `Slug`. One in use is `SLUG_IN_USE`. */
+            slug?: string;
+            description?: string | null;
+            tags?: {
+                [key: string]: string | null;
+            } | null;
+        };
+        /**
          * @description A machine to add, known by its slug.
          * @example {
          *       "slug": "sandbox",
@@ -5472,23 +5651,6 @@ export interface components {
             machine: components["schemas"]["Machine"];
             /** @description True when this call added the machine; false when it was already recorded. */
             created: boolean;
-        };
-        /**
-         * @description A JSON Merge Patch (RFC 7386) of a machine. An absent member is unchanged, null removes, a value sets; in `tags` the same holds for each key. A machine always has a slug, so null is refused for it. Applied in one transaction or not at all.
-         * @example {
-         *       "description": "The lab's shared dev box",
-         *       "tags": {
-         *         "owner": "dana"
-         *       }
-         *     }
-         */
-        MachinePatch: {
-            /** @description A new slug, in the form of `Slug`. One in use is `SLUG_IN_USE`. */
-            slug?: string;
-            description?: string | null;
-            tags?: {
-                [key: string]: string | null;
-            } | null;
         };
         /**
          * @description One page of machines.
@@ -5842,10 +6004,10 @@ export interface components {
         };
         /**
          * @description One listing of what a storage holds, kept as files. It covers
-         *     the whole storage or, for an import with `scope_prefix` set,
+         *     the whole storage or, for an imported one with `scope_prefix` set,
          *     one Filesystem folder and all under it or one Bucket key prefix
-         *     and every key under it (`importInventory`, *A listing of one
-         *     prefix, imported* in spec/api/importInventory-prefix.md). A storage
+         *     and every key under it (`commitInventory`, *A listing of one
+         *     prefix, imported* in spec/api/commitInventory-prefix.md). A storage
          *     has any number of inventories and at most one in use
          *     (`Storage.inventory_id`), which every read
          *     from the source `inventory` takes unless a refresh names
@@ -5856,7 +6018,10 @@ export interface components {
          * @example {
          *       "id": "inv_d6jd41gfctc5g3p2m7j0",
          *       "storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
-         *       "ownership": "managed",
+         *       "origin": "server",
+         *       "refreshable": true,
+         *       "files_kept": "in_record",
+         *       "imported_from": null,
          *       "status": "completed",
          *       "in_use": true,
          *       "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0",
@@ -5888,15 +6053,40 @@ export interface components {
             id: components["schemas"]["InventoryID"];
             /** @description The Filesystem or Bucket it lists. It never changes. */
             storage_id: components["schemas"]["StorageID"];
-            ownership: components["schemas"]["InventoryOwnership"];
+            /**
+             * @description Who made the listing, and whether for this inventory: `server`,
+             *     `client` or `imported`. It is
+             *     set when the inventory is recorded and never changes.
+             *
+             *     The full rules are in spec/api/schemas/Inventory.md#origin, beside this file.
+             */
+            origin: components["schemas"]["InventoryOrigin"];
+            /**
+             * @description Whether a live refresh of a folder or prefix may write what it read
+             *     into this inventory, as a new version. True for a `completed`
+             *     listing of the whole storage whose files are `in_record`,
+             *     whatever its `origin`, and false otherwise.
+             *
+             *     The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
+             */
+            refreshable: boolean;
+            /**
+             * @description Whether the files are Varve's own, `in_record`, or stay where they
+             *     are, `in_place`. It never changes.
+             *
+             *     The full rules are in spec/api/schemas/Inventory.md#files_kept, beside this file.
+             */
+            files_kept: components["schemas"]["InventoryFilesKept"];
+            /** @description Where the listing of an imported inventory was before Varve had it: as the client that committed it said (`commitInventory`). For people to read: no operation opens it. Null when the client said nothing, for one kept in place, for every other `origin`, and from a read-only server. */
+            imported_from: string | null;
             status: components["schemas"]["InventoryStatus"];
             /** @description True when this is the inventory its storage names in `Storage.inventory_id`, and false otherwise. The two are written together and never disagree. */
             in_use: boolean;
-            /** @description Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
+            /** @description Where the listing's files are, or the name a server with no home shows them by. With `files_kept` `in_record`, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. A server that keeps the record on no machine's disk (`Record.home_path` null) may instead show that folder, named the same way and joined with `/`, under a root of its own that starts with `/`: a name for display, the same on every OS, which need not be a path on any machine, the server's included. With `in_place`, the URI of the key prefix in the one form `commitInventory` stores (*Store the location* in spec/api/commitInventory.md), or for some older inventories an absolute path on the server's machine (*files_kept* in spec/api/schemas/Inventory.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
             location: string | null;
-            /** @description For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at import. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`importInventory`, *A listing of one prefix, imported* in spec/api/importInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other. */
+            /** @description For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at the commit. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`commitInventory`, *A listing of one prefix, imported* in spec/api/commitInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other. */
             scope_prefix?: string | null;
-            /** @description True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an external inventory. */
+            /** @description True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`. */
             anonymous: boolean;
             /**
              * @description How the listing was found to be of its storage, when that
@@ -5905,13 +6095,13 @@ export interface components {
              *     The full rules are in spec/api/schemas/Inventory.md#storage_match, beside this file.
              */
             storage_match?: components["schemas"]["StorageMatch"];
-            /** @description When the inventory was recorded: when its listing was asked for, or when it was imported. */
+            /** @description When the inventory was recorded: when its listing was asked for, or when a client committed it. */
             created_at: components["schemas"]["Timestamp"];
-            /** @description The number of the current attempt of a managed inventory: 1 at first, and one more for each `resumeInventory`. Null for an external one. */
+            /** @description The number of the current attempt of an inventory whose `origin` is `server`: 1 at first, and one more for each `resumeInventory`. Null for any other. */
             attempt: number | null;
-            /** @description When the current attempt began to list, which is when the inventory became `running`. Null while it is `pending`, and for an external inventory. */
+            /** @description When the current attempt began to list, which is when the inventory became `running`. Null while it is `pending`, and for an inventory whose `origin` is not `server`. */
             attempt_started_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the inventory entered the status it ended in; for an external one, when it was imported. Null while it is active, and null again once `resumeInventory` has made it `pending`. */
+            /** @description When the inventory entered the status it ended in; for one a client committed, when it was recorded. Null while it is active, and null again once `resumeInventory` has made it `pending`. */
             finished_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description When `cancelInventory` first asked the listing to stop; null when it never did. */
             cancel_requested_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
@@ -5923,7 +6113,7 @@ export interface components {
             result: (components["schemas"]["InventoryResult"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`. */
             error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
-            /** @description Why this inventory was not put in use when it completed or was imported: the refusal that `updateStorage` would have answered, or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use. */
+            /** @description Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use. */
             use_error: (components["schemas"]["ErrorBody"] | components["schemas"]["NullValue"]) | null;
             /**
              * @description A step of an active inventory that its `status` does not
@@ -5960,19 +6150,25 @@ export interface components {
          */
         InventoryInterruptionReason: "stopped" | "folder_in_use" | "network" | "timeout" | "disk" | "configuration" | "process_lost" | "unknown";
         /**
-         * @description Whose an inventory's files are: `managed` when Varve listed the storage and wrote them into its own record, `external` when a listing made elsewhere was imported and stays where it is.
-         * @example managed
+         * @description Where an inventory's files are. `in_record`: in Varve's record. Varve wrote them and deletes them with the inventory. `in_place`: at a location Varve does not own. Varve only reads them there, and never writes or deletes them.
+         * @example in_record
          * @enum {string}
          */
-        InventoryOwnership: "managed" | "external";
+        InventoryFilesKept: "in_record" | "in_place";
         /**
-         * @description Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+         * @description Who made an inventory's listing, and whether for this inventory. `server`: the server listed the storage. `client`: a client that reads the storage listed it to make this inventory, and committed the listing (`commitInventory`). `imported`: the listing existed already, whoever made it, and a client committed it. The three say nothing of where the files are (`Inventory.files_kept`), nor of whether a refresh may change the inventory (`Inventory.refreshable`).
+         * @example server
+         * @enum {string}
+         */
+        InventoryOrigin: "server" | "client" | "imported";
+        /**
+         * @description Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on an inventory's registered folder holds one of these words.
          * @example completed
          * @enum {string}
          */
         InventoryStatus: "pending" | "running" | "canceling" | "completed" | "failed" | "canceled" | "interrupted";
         /**
-         * @description How an imported listing was found to be of its storage, where that was by less than the identity `addStorage` states (*Which storage it is* in spec/api/addStorage.md). It has one value. `name_only`: the listing records no S3 partition or endpoint, and was matched to the Bucket by its protocol and its bucket name (`importInventory`, *A listing of an S3 bucket* in spec/api/importInventory-checks.md). An inventory whose listing was matched by the whole identity, or that Varve listed itself, has no such member (`Inventory.storage_match`).
+         * @description How a listing a client committed was found to be of its storage, where that was by less than the identity `addStorage` states (*Which storage it is* in spec/api/addStorage.md). It has one value. `name_only`: the listing records no S3 partition or endpoint, and was matched to the Bucket by its protocol and its bucket name (`commitInventory`, *A listing of an S3 bucket* in spec/api/commitInventory.md). An inventory whose listing was matched by the whole identity, or that Varve listed itself, has no such member (`Inventory.storage_match`).
          * @example name_only
          * @enum {string}
          */
@@ -6016,7 +6212,7 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
-         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An inventory of a whole Bucket kept in place in an object store (`Inventory.files_kept`) is the exception: its rows are not summed, so its `size_bytes` and `unsized_files` are null unless it lists no object (`commitInventory`, *What is recorded* in spec/api/commitInventory.md), until an inventory analysis sums them (`analyzeInventory`).
          * @example {
          *       "coverage": "full",
          *       "file_count": 48210,
@@ -6034,12 +6230,12 @@ export interface components {
              * @description `truncated` when the listing left out anything of what
              *     it lists: an entry it could not read, an entry whose device
              *     or kind it could not establish on a Filesystem, or, for an
-             *     external inventory, what its maker filtered.
+             *     inventory a client committed, what the listing's maker filtered.
              *
              *     The full rules are in spec/api/schemas/InventoryResult.md#coverage, beside this file.
              */
             coverage: components["schemas"]["Coverage"];
-            /** @description The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for an external listing whose maker filtered what it lists. */
+            /** @description The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for a listing a client committed whose maker filtered what it lists. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
             /**
              * Format: int64
@@ -6103,12 +6299,15 @@ export interface components {
             anonymous?: boolean;
         };
         /**
-         * @description An inventory, and whether this call recorded it. It is the answer of every call that starts or attaches a listing.
+         * @description An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
          * @example {
          *       "inventory": {
          *         "id": "inv_d6jf8q0fctc5g3p2m7k0",
          *         "storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
-         *         "ownership": "managed",
+         *         "origin": "server",
+         *         "refreshable": false,
+         *         "files_kept": "in_record",
+         *         "imported_from": null,
          *         "status": "pending",
          *         "in_use": false,
          *         "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
@@ -6130,7 +6329,7 @@ export interface components {
          */
         CreateInventoryResult: {
             inventory: components["schemas"]["Inventory"];
-            /** @description True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing imported before. */
+            /** @description True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing committed before. */
             created: boolean;
         };
         /**
@@ -6139,7 +6338,10 @@ export interface components {
          *       "inventory": {
          *         "id": "inv_d6jf8q0fctc5g3p2m7k0",
          *         "storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
-         *         "ownership": "managed",
+         *         "origin": "server",
+         *         "refreshable": false,
+         *         "files_kept": "in_record",
+         *         "imported_from": null,
          *         "status": "canceling",
          *         "in_use": false,
          *         "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
@@ -6165,22 +6367,121 @@ export interface components {
             changed: boolean;
         };
         /**
-         * @description A listing made elsewhere, to attach to a storage.
+         * @description How a client puts the files of a listing at a drop-off. `upload`: it sends them to the server in requests (`uploadDropOffFile`). `server_folder`: it writes them into a folder under the record's home, on the server's own machine.
+         * @example upload
+         * @enum {string}
+         */
+        DropOffKind: "upload" | "server_folder";
+        /**
+         * @description One kind of drop-off a server offers, and the most it takes.
+         * @example {
+         *       "kind": "upload",
+         *       "max_bytes": 1073741824
+         *     }
+         */
+        DropOffOffer: {
+            kind: components["schemas"]["DropOffKind"];
+            /**
+             * Format: int64
+             * @description The most bytes that all the files of one drop-off of this kind may hold together.
+             */
+            max_bytes: number;
+        };
+        /**
+         * @description Who made the listing a client puts at a drop-off, and whether for this inventory (`Inventory.origin`). `client`: this client lists the storage to make the inventory. Only for a storage the client reads, and only for the whole of it. `imported`: the listing existed already. For any storage, and for the whole of it or for one folder or key prefix (*Who may send a listing* in spec/api/reserveDropOff.md).
+         * @example client
+         * @enum {string}
+         */
+        DropOffOrigin: "client" | "imported";
+        /**
+         * @description Names one drop-off to the server that issued it. It is opaque: send it back unchanged. It belongs to one storage and ends at `DropOff.expires_at` (*The handle* in spec/api/reserveDropOff.md).
+         * @example d1.b3BhcXVl.c2lnbmF0dXJl
+         */
+        DropOffHandle: string;
+        /**
+         * @description The kind of drop-off a client asks for, and what it puts there.
+         * @example {
+         *       "kind": "upload",
+         *       "origin": "client"
+         *     }
+         */
+        ReserveDropOffRequest: {
+            /** @description One of the kinds the server lists in `Server.drop_offs`. */
+            kind: components["schemas"]["DropOffKind"];
+            origin: components["schemas"]["DropOffOrigin"];
+        };
+        /**
+         * @description A temporary place where a client puts the files of one listing, for the
+         *     server to record: its handle, and where and how to put
+         *     the files.
+         *
+         *     The full rules are in spec/api/reserveDropOff.md, beside this file.
+         * @example {
+         *       "handle": "d1.b3BhcXVl.c2lnbmF0dXJl",
+         *       "storage_id": "fs_d6jc2vgfctc5g3p2m7jg",
+         *       "origin": "client",
+         *       "kind": "upload",
+         *       "put_at": null,
+         *       "max_bytes": 1073741824,
+         *       "expires_at": "2026-11-28T10:21:34.120044000Z"
+         *     }
+         */
+        DropOff: {
+            handle: components["schemas"]["DropOffHandle"];
+            /** @description The one storage whose listing this drop-off takes. */
+            storage_id: components["schemas"]["StorageID"];
+            kind: components["schemas"]["DropOffKind"];
+            /** @description Who made the listing, as the request gave it. */
+            origin: components["schemas"]["DropOffOrigin"];
+            /** @description Where to put the files: an absolute path on the server's machine. Null for `upload`, whose files are sent with `uploadDropOffFile`. */
+            put_at: string | null;
+            /**
+             * Format: int64
+             * @description The most bytes that all the files put there may hold together. The server holds an `upload` to it as files arrive, and a `server_folder` at the commit.
+             */
+            max_bytes: number;
+            /** @description When the handle ends, 24 hours after the reservation by the server's clock. What was not committed by then has to be put at another drop-off. */
+            expires_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description One file the server keeps at a drop-off, as it received it.
+         * @example {
+         *       "name": "data/part-00000.parquet",
+         *       "size_bytes": 482113,
+         *       "sha256": "5b1e0c7d8a92f3466b7c1d20e9f8a35b4c6d7e8f901a2b3c4d5e6f708192a3b4"
+         *     }
+         */
+        DropOffFile: {
+            /** @description The file's path in the drop-off, as the request gave it. */
+            name: string;
+            /**
+             * Format: int64
+             * @description The bytes received.
+             */
+            size_bytes: number;
+            /** @description The SHA-256 of the bytes received. */
+            sha256: string;
+        };
+        /**
+         * @description A listing to record: the handle of the drop-off a client put it at, or the location where it sits already. Exactly one of `handle` and `location` is given (*What a client may name* in spec/api/commitInventory.md).
          * @example {
          *       "location": "s3://example-inventories/archive/2026-11-20/",
          *       "use": false
          *     }
          */
-        ImportInventoryRequest: {
-            /** @description Where the listing is: an absolute path on the server's machine, or the URI of a key prefix (`s3://`, `gs://` or `az://ACCOUNT/CONTAINER/PREFIX`). */
-            location: string;
+        CommitInventoryRequest: {
+            handle?: components["schemas"]["DropOffHandle"];
+            /** @description Where a listing sits already in an object store: the URI of a key prefix (`s3://`, `gs://` or `az://ACCOUNT/CONTAINER/PREFIX`). The server is set up to read there, and refuses any other (*What a client may name* in spec/api/commitInventory.md). */
+            location?: string;
+            /** @description The digest the listing's `manifest.json` must have. Required with `handle`, and taken from the client's own copy. With `location` it is optional, and without it any manifest there is taken. */
+            manifest_digest?: components["schemas"]["ManifestDigest"];
+            /** @description Where the listing was, for people to read: a path on the client's machine or a URI. It contains no U+0000. Only with a `handle` reserved for `origin` `imported`. The server records it as given and never opens it. */
+            imported_from?: string;
             /**
-             * @description Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by an import only into a storage that has no listing of the whole storage in use (`importInventory`, *Its use* in spec/api/importInventory-record.md).
+             * @description Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by a commit only into a storage that has no listing of the whole storage in use (`commitInventory`, *Its use* in spec/api/commitInventory.md).
              * @default true
              */
             use?: boolean;
-            /** @description The digest the listing's manifest must have. Without it any manifest at the location is taken. */
-            expected_manifest_digest?: components["schemas"]["ManifestDigest"];
         };
         /**
          * @description What an analysis registers on its own, and which patterns it counts exactly (`pattern_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts patterns from samples of names (`sampled`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
@@ -6834,6 +7135,16 @@ export interface components {
          *     ]
          */
         InventoryStatusParam: components["schemas"]["InventoryStatus"][];
+        /**
+         * @description The handle `reserveDropOff` answered.
+         * @example d1.b3BhcXVl.c2lnbmF0dXJl
+         */
+        DropOffHandleParam: string;
+        /**
+         * @description The file's path in the drop-off: `manifest.json`, or the path the manifest gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+         * @example data/part-00000.parquet
+         */
+        DropOffFileNameParam: string;
         /**
          * @description `PathFilter.storage_ids`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
          * @example [
@@ -8600,7 +8911,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    importInventory: {
+    reserveDropOff: {
         parameters: {
             query?: never;
             header?: never;
@@ -8615,11 +8926,84 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ImportInventoryRequest"];
+                "application/json": components["schemas"]["ReserveDropOffRequest"];
             };
         };
         responses: {
-            /** @description The listing was already an inventory of the storage. */
+            /** @description The drop-off, reserved by this call. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DropOff"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    uploadDropOffFile: {
+        parameters: {
+            query: {
+                /**
+                 * @description The handle `reserveDropOff` answered.
+                 * @example d1.b3BhcXVl.c2lnbmF0dXJl
+                 */
+                handle: components["parameters"]["DropOffHandleParam"];
+                /**
+                 * @description The file's path in the drop-off: `manifest.json`, or the path the manifest gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+                 * @example data/part-00000.parquet
+                 */
+                name: components["parameters"]["DropOffFileNameParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The file, as the server keeps it at the drop-off. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DropOffFile"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    commitInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitInventoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The inventory this handle, or this location with the same manifest, recorded before. */
             200: {
                 headers: {
                     [name: string]: unknown;

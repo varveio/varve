@@ -1,11 +1,54 @@
 # Inventory: rules
 
-`ownership` says whose the files are:
+Three members say three separate things.
 
-| `ownership` | How it came | Its files |
+| Member | The question it answers |
+|---|---|
+| [`origin`](#origin) | Who made the listing, and was it made for this inventory? |
+| [`files_kept`](#files_kept) | Where are its files, and whose are they? |
+| [`refreshable`](#refreshable) | May a live refresh change it? |
+
+## origin
+
+| `origin` | Where the listing came from | What it covers |
 |---|---|---|
-| `managed` | Varve listed the storage itself (`createInventory`, a refresh of the root, `refreshMachine`) | In Varve's record, at `location`. Varve wrote them and deletes them with the inventory or with its storage |
-| `external` | A listing made elsewhere was attached (`importInventory`) | Where they were, at `location`. Varve reads them and never writes or deletes them |
+| `server` | The server listed the storage itself (`createInventory`, a refresh of the root, `refreshMachine`). | The whole storage |
+| `client` | A client that reads the storage listed it to make this inventory, and committed the listing (`commitInventory`). The storage is a Filesystem of another machine than the server's, or a Bucket whose `reader` is `client`. | The whole storage |
+| `imported` | The listing existed already, whoever made it and whenever. A client committed it (`commitInventory`). | The whole storage, or one folder or key prefix |
+
+These pages call an inventory *managed* when its `origin` is `server`, and *imported* when it is `imported`.
+`origin` never changes. For an imported inventory, `imported_from` can say where the listing was before Varve had it.
+[`Storage.inventory_retention`](Storage.md#inventory_retention) never deletes an imported inventory. A [cap on copies](../commitInventory.md#what-is-kept) can.
+
+## files_kept
+
+| `files_kept` | Where the files are | Who deletes them |
+|---|---|---|
+| `in_record` | In Varve's record, at `location`, or, from a server with no home, under a folder `location` only names (`Inventory.location`). Varve wrote them. | Varve, with the inventory or with its storage. |
+| `in_place` | At `location`, which Varve does not own: the URI of a key prefix in an object store. Varve only reads them. | Whoever keeps them. Varve never writes or deletes them. |
+
+It never changes. A managed inventory is always `in_record`.
+A record can hold inventories kept in place in a folder of the server's machine, whose `location` is an absolute path. They stay readable, their figures are summed like a copy's, and no operation records another.
+[`commitInventory`](../commitInventory.md#copied-or-kept-in-place) says which a committed listing is.
+Each operation that reads an inventory opens its files at `location`, whichever it is.
+`removeStorage` lists the locations it leaves behind.
+
+## refreshable
+
+`refreshable` is true when a live refresh of a folder or prefix may write what it read into this inventory, as a new version ([`refreshPath`](../refreshPath-publication.md#update-the-inventory-in-use)).
+
+| Inventory | `refreshable` |
+|---|---|
+| `completed`, of the whole storage, with `files_kept` `in_record`, whatever its `origin` | true |
+| `completed`, with `files_kept` `in_place` | false |
+| `completed`, of one folder or key prefix | false |
+| Any other `status` | false |
+
+A client reads this member. It never works it out from `origin`.
+A refresh writes only into the inventory in use. Where that inventory is not `refreshable`, a refresh of a registered path records its measurement alone.
+One read can still be impossible to write into an inventory that is `refreshable`; it then records its measurement alone too.
+
+## status
 
 `status` says where a listing is. Three statuses are active
 (the storage is being listed) and four have ended:
@@ -21,8 +64,8 @@
 | `interrupted` | Stopped without a result, in a way another attempt can carry on from; `interruption_reason` says why | `pending`, by `resumeInventory` |
 
 `createInventory` says which of the four a listing ends in. An
-external inventory is `completed` from the call that imports
-it. Only a `completed` inventory can be in use.
+inventory a client committed is `completed` from the call that
+records it. Only a `completed` inventory can be in use.
 
 What is set follows the status. `result` is set for
 `completed` and null otherwise; `error` is set for `failed` and
@@ -41,23 +84,24 @@ one of the two but `stored_bytes`, and a managed inventory's
 folder is also a registered path (`updateStorage`, [*Varve's
 folders for inventories*](../updateStorage.md)), measured as any path is.
 
-Only an imported listing of an S3 bucket that was matched to
-its Bucket by name has `storage_match`.
+Only a listing of an S3 bucket that a client committed and that was
+matched to its Bucket by name has `storage_match`.
 
 ## storage_match
 
 `name_only`: the listing records no S3 partition or
 endpoint, and was matched to the Bucket by name
-(`importInventory`, *A listing of an S3 bucket* in
-spec/api/importInventory-checks.md). It is
-recorded when the listing is imported and never changes.
+(`commitInventory`, *A listing of an S3 bucket* in
+spec/api/commitInventory.md). It is
+recorded when the listing is committed and never changes.
 The member is left out of every other inventory, and is
 never null. Those are a managed inventory, which Varve
-listed from the storage itself; an external one of a
-Filesystem, of a GCS bucket or of an Azure container,
-whose listing settles the whole identity or is refused;
-and an external one of an S3 Bucket whose listing records
-a partition or an endpoint, which is then the Bucket's.
+listed from the storage itself; one a client committed,
+of a Filesystem, of a GCS bucket or of an Azure
+container, whose listing settles the whole identity or is
+refused; and one a client committed of an S3 Bucket
+whose listing records a partition or an endpoint, which is
+then the Bucket's.
 
 ## stage
 
@@ -76,7 +120,7 @@ and before the listing is read into the record.
 `running` or `canceling` inventory alone, while the
 listing its lister published is being read into the
 record: a `pending` inventory is never `importing`. A
-listing made elsewhere (`importInventory`) is recorded
+listing a client commits (`commitInventory`) is recorded
 `completed` at once and has no stage. The member is left
 out of an inventory that has no step to tell, a `running`
 or `canceling` one that is not `importing` and one of
@@ -84,4 +128,4 @@ every other status: the server never sends it null.
 
 ## Related rules
 
-- [A listing of an S3 bucket](../importInventory-checks.md#a-listing-of-an-s3-bucket)
+- [A listing of an S3 bucket](../commitInventory.md#a-listing-of-an-s3-bucket)

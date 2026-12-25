@@ -6,7 +6,6 @@
 package service
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -122,8 +121,7 @@ func TestUnreadEntriesOnlyAbsentForFilteredAndNamesListings(t *testing.T) {
 			if code := swath.Main(t.Context(), "test", args, io.Discard, os.Stderr); code != 0 {
 				t.Fatalf("list = %d", code)
 			}
-			body := fmt.Sprintf(`{"location":%q,"use":false}`, location)
-			status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", body)
+			status, imported := record.Importing(t, map[string]any{"location": location, "use": false})
 			if status != http.StatusCreated {
 				t.Fatalf("import: %d %v", status, imported)
 			}

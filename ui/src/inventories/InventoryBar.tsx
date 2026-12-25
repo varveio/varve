@@ -24,6 +24,19 @@ type MeasuredSpace = components["schemas"]["MeasuredSpace"];
 
 type UsageKind = components["schemas"]["UsageKind"];
 
+/** What each origin says of who made an inventory's listing. */
+const originFacts: Record<Inventory["origin"], string> = {
+  server: "Server: listed by the server",
+  client: "Client: listed and sent by a client",
+  imported: "Imported: a listing that existed already",
+};
+
+/** What each files_kept says of whose an inventory's files are. */
+const filesKeptFacts: Record<Inventory["files_kept"], string> = {
+  in_record: "In record: Varve's own files",
+  in_place: "In place: Varve only reads them",
+};
+
 /** INVENTORY_DETAILS_ID names the inventory's details, which the header line's words control. */
 export const INVENTORY_DETAILS_ID = "inventory-chip-details";
 
@@ -61,14 +74,15 @@ export function InventoryChipDetails({ kind, resource }: BarProps) {
   return <section aria-label="Inventory in use" className="inventory-chip-details" id={INVENTORY_DETAILS_ID}>
     <dl className="inventory-chip-facts">
       <Fact label="Inventory"><code className="inventory-id">{inventoryID}</code></Fact>
-      {inventory && <Fact label="Ownership">{inventory.ownership === "managed" ? "Managed: Varve's own files" : "External: Varve only reads it"}</Fact>}
+      {inventory && <Fact label="Origin">{originFacts[inventory.origin]}</Fact>}
+      {inventory && <Fact label="Files kept">{filesKeptFacts[inventory.files_kept]}</Fact>}
       {inventory?.location && canWrite && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
       {published && <Fact label={vocabulary["published"].term}><RelativeTime value={published} /></Fact>}
       {result && <Fact label="Observed through"><RelativeTime value={result.listing_finished_at} /></Fact>}
       {result && <Fact label={kind === "filesystem" ? "Files" : "Objects"}>{result.file_count.toLocaleString()}</Fact>}
       {result && kind === "bucket" && <Fact label="Size">{formatBytes(result.size_bytes)}</Fact>}
       {result && kind === "filesystem" && <Fact label={ON_DISK}><span title={filesystemSize(result.size_bytes, result.allocated_bytes).title}>{formatBytes(result.allocated_bytes ?? null)}</span></Fact>}
-      {kind === "bucket" && inventory?.ownership === "managed" && <Fact label="Access">{inventory.anonymous ? "Listed without credentials" : "Listed with the credentials found on the server"}</Fact>}
+      {kind === "bucket" && inventory?.origin === "server" && <Fact label="Access">{inventory.anonymous ? "Listed without credentials" : "Listed with the credentials found on the server"}</Fact>}
       {use?.space && <Fact label="Volume space"><VolumeSpace mount={mountPath(resource)} space={use.space} /></Fact>}
       {kinds && kinds.length > 0 && <Fact label="Entries">{kindSummary(kinds)}</Fact>}
       {kind === "bucket" && <Fact label="Overview counts">Current files only{unclassified && " · no storage class in this run"}</Fact>}

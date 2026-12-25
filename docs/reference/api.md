@@ -634,15 +634,45 @@ Body: `CreateInventoryRequest`
 | 201 | `CreateInventoryResult` |
 | default | `Error` |
 
-### importInventory
+### reserveDropOff
 
-[`POST /storage/{storage}/inventories/import`](../../api/v1/openapi/paths/storage-by-storage-inventories-import.yaml): Import an existing listing as an external inventory
+[`POST /storage/{storage}/drop-offs`](../../api/v1/openapi/paths/storage-by-storage-drop-offs.yaml): Reserve a place to put a listing's files
 
 | Parameter | In | Required |
 |---|---|---|
 | `storage` | path | yes |
 
-Body: `ImportInventoryRequest`
+Body: `ReserveDropOffRequest`
+
+| Status | Answer |
+|---|---|
+| 201 | `DropOff` |
+| default | `Error` |
+
+### uploadDropOffFile
+
+[`PUT /storage/{storage}/drop-offs/files`](../../api/v1/openapi/paths/storage-by-storage-drop-offs-files.yaml): Send one file of a listing to a drop-off
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+| `handle` | query | yes |
+| `name` | query | yes |
+
+| Status | Answer |
+|---|---|
+| 200 | `DropOffFile` |
+| default | `Error` |
+
+### commitInventory
+
+[`POST /storage/{storage}/inventories/commit`](../../api/v1/openapi/paths/storage-by-storage-inventories-commit.yaml): Record a listing as an inventory
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+
+Body: `CommitInventoryRequest`
 
 | Status | Answer |
 |---|---|
@@ -753,7 +783,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 
 | Code | HTTP status |
 |---|---|
-| `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB |
+| `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) |
 | `INVALID_PATH` | 400 |
 | `INVALID_KEY` | 400 |
 | `INVALID_CURSOR` | 400 |

@@ -26,7 +26,7 @@ import (
 // leaving is an admission (Options.Admit) that admits each read until it is
 // armed, and then ends its caller's context at the at-th read from then on,
 // as a client that leaves while its read waits, and fails that read with
-// the context's cause, as an admission does.
+// the context's cause, as a host's admission does.
 type leaving struct {
 	mu    sync.Mutex
 	at    int

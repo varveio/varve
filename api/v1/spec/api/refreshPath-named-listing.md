@@ -5,7 +5,7 @@
 ## A listing named.
 
 To refresh a registered Filesystem path from an imported folder listing that is not in use, the request must name that listing.
-See [*A listing of one prefix, imported* in `importInventory`](importInventory-prefix.md) and [*Its use*](importInventory-record.md#its-use).
+See [*A listing of one prefix, imported* in `commitInventory`](commitInventory-prefix.md) and [*Its use*](commitInventory.md#its-use).
 A request can also name a whole-storage listing, in use or not.
 
 The member is for a non-root Filesystem path and the source `inventory`.
