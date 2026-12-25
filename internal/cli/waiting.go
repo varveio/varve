@@ -43,7 +43,7 @@ func (s *session) waitInventory(ctx context.Context, inventory apiv1.Inventory, 
 // a time, and shows the progress at the line's, from the last answer,
 // while a request is on its way too.
 func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, slug string) (apiv1.Inventory, []byte, error) {
-	progress := s.listingProgress(slug, time.Now())
+	progress := s.listingProgress(slug, s.app.now())
 	defer progress.clear()
 
 	var body []byte
@@ -66,7 +66,7 @@ func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, sl
 			if asking != nil {
 				<-asking.sent
 			}
-			progress.show(inventory, time.Now())
+			progress.show(inventory, s.app.now())
 			frame.Reset(redrawEvery)
 		case <-poll.C:
 			// The --verbose line of the request begins a line of its own.
@@ -179,7 +179,7 @@ func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error
 	case inventory.Status == apiv1.InventoryStatusFailed && inventory.Error != nil:
 		text := failureText{sentence: "the listing of " + slug + " failed: " + inventory.Error.Message}
 		if inventory.Error.Details["reason"] == "region_redirect" {
-			text.steps = s.app.connected(s.command, []step{regionRepair(slug, inventory.Error.Details)})
+			text.steps = s.app.connected(s.command, []step{regionRepair(s.app.host, slug, inventory.Error.Details)})
 		}
 		s.app.writeDiagnostic(stderr, "error", false, "", text, nil, nil)
 	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:
@@ -336,7 +336,7 @@ func (a *app) progressWriter() (io.Writer, bool) {
 		return nil, false
 	}
 
-	return a.screen.progress, !a.flags.noColor && a.env.get("NO_COLOR") == "" && a.env.get("TERM") != "dumb"
+	return a.screen.progress, !a.flags.noColor && a.env("NO_COLOR") == "" && a.env("TERM") != "dumb"
 }
 
 // drawFrame draws fields as one frame over the last on writer, a

@@ -60,7 +60,7 @@ func TestTypedWord(t *testing.T) {
 		}
 	}
 
-	if got := commandLine("varve unregister", "work:nul\x00here", "--force"); got != untypable {
+	if got := thisHost().commandLine("varve unregister", "work:nul\x00here", "--force"); got != untypable {
 		t.Errorf("commandLine of a word with U+0000 = %q, want %q", got, untypable)
 	}
 }
@@ -71,7 +71,6 @@ func TestTypedWord(t *testing.T) {
 // documents, never a URL with a password or a token in it, and never the
 // token the token file holds.
 func TestStepsKeepTheConnection(t *testing.T) {
-	usePOSIXTargetGrammar(t)
 	t.Setenv("VARVE_ENDPOINT", "")
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive": {ok(standInArchive)},
@@ -95,7 +94,7 @@ func TestStepsKeepTheConnection(t *testing.T) {
 			"--allow-http-host example.test:8080 --allow-http-host fe80::1%eth0.2"},
 	} {
 		args := append([]string{"show", "archive:two-record", "--endpoint", server.URL}, c.flags...)
-		got := runConnected(t, "", nil, nil, args...)
+		got := runConnectedOn(t, posixHost(), "", nil, nil, args...)
 		got.check(t, commandRun{exit: 1, stderr: "error: archive:two-record is not registered\n" +
 			"  to register it: varve --endpoint " + server.URL + " " + c.step + " register archive:two-record\n"})
 		if strings.Contains(got.stderr, "a-secret-token") {
@@ -109,7 +108,7 @@ func TestStepsKeepTheConnection(t *testing.T) {
 // the step connects again, and still leaves out an unrelated one.
 func TestStepsKeepTheMatchedHTTPHost(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	a := &app{}
+	a := &app{host: thisHost()}
 	command := &cobra.Command{Use: "show"}
 	a.flags.add(command)
 	args := []string{"--endpoint", "http://bücher.test",

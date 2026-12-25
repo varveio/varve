@@ -439,7 +439,6 @@ func TestInventoryImport(t *testing.T) {
 // "@" is named; and a listing of a folder not kept to one filesystem gets
 // the step of how to list it again.
 func TestInventoryImportRefusal(t *testing.T) {
-	usePOSIXTargetGrammar(t)
 	dir, err := physicalWorkingDir()
 	if err != nil {
 		t.Fatal(err)
@@ -474,12 +473,12 @@ func TestInventoryImportRefusal(t *testing.T) {
 			refused := standInAnswer{400, `{"error": {"code": "INVALID_INVENTORY", "message": ` + string(text) + `, "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": ` + string(location) + `, ` + test.details + `}, "request_id": null}}`}
 			server, stand := serveRoutes(t, map[string][]standInAnswer{importInventoryRoute: {refused}})
 
-			runAgainst(t, server, "inventory", "import", "work", test.typed).check(t, commandRun{
+			runAgainstOn(t, posixHost(), server, "inventory", "import", "work", test.typed).check(t, commandRun{
 				stderr: strings.ReplaceAll(test.stderr, "@@", test.named),
 				exit:   1,
 			})
 
-			asJSON := runAgainst(t, server, "inventory", "import", "work", test.typed, "-o", "json")
+			asJSON := runAgainstOn(t, posixHost(), server, "inventory", "import", "work", test.typed, "-o", "json")
 			var refusal struct {
 				Error struct {
 					Message string         `json:"message"`

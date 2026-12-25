@@ -29,7 +29,7 @@ func TestReadingLiveAsksWhetherTheServerIsReadOnly(t *testing.T) {
 		}
 		command := &cobra.Command{}
 		command.SetContext(t.Context())
-		s := &session{command: command, client: client, endpoint: endpoint.URL, machines: map[string]apiv1.Machine{}, target: &resolved{}}
+		s := &session{app: &app{host: thisHost()}, command: command, client: client, endpoint: endpoint.URL, machines: map[string]apiv1.Machine{}, target: &resolved{}}
 
 		if live := s.readingLive(); live == readOnly {
 			t.Errorf("read-only %t: readingLive = %t before the record was read", readOnly, live)

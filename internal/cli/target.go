@@ -73,11 +73,6 @@ type grammar struct {
 	workingDir func() (string, error)
 }
 
-// hostGrammar reads targets as this platform does.
-func hostGrammar() grammar {
-	return grammar{windows: windowsTargetGrammar, workingDir: physicalWorkingDir}
-}
-
 // read reads word by its form. A word that can be no target is a mistake
 // of the command line.
 func (g grammar) read(word string) (typedTarget, error) {

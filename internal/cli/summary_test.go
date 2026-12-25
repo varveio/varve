@@ -48,7 +48,7 @@ func TestSummaryFolderCommand(t *testing.T) {
 		{"-data", "data", "raw", "varve summary -- -data/raw/", true},
 		{"lab/data", "data", "raw", "varve summary lab/data/raw/", true},
 	} {
-		if got := summaryFolderCommand(tc.target, tc.prefix, tc.child, tc.filesystem); got != tc.want {
+		if got := summaryFolderCommand(thisHost(), tc.target, tc.prefix, tc.child, tc.filesystem); got != tc.want {
 			t.Errorf("command = %q, want %q", got, tc.want)
 		}
 	}
@@ -60,7 +60,7 @@ func TestSummaryFolderCommandControlByte(t *testing.T) {
 		t.Skip("requires a POSIX shell")
 	}
 	const child = "a\n$'`b"
-	command := summaryFolderCommand("archive:", "", child, false)
+	command := summaryFolderCommand(thisHost(), "archive:", "", child, false)
 	if strings.Contains(command, "\n") {
 		t.Fatalf("multiline command: %q", command)
 	}
@@ -130,7 +130,7 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 // platform, here for a prefix with a control byte.
 func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false, nil)
+	text := summaryLimitText(thisHost(), apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false, nil)
 
 	want := `varve summary $'archive:la\001ke/FOLDER/'`
 	if windowsTargetGrammar {
@@ -146,7 +146,7 @@ func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 // read as flags when pasted.
 func TestSummaryTimeLimitStepsOfADashTarget(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true, nil)
+	text := summaryLimitText(thisHost(), apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true, nil)
 
 	for index, want := range []string{"varve du --depth 1 -- -data", "varve summary -- -data/FOLDER/"} {
 		if got := text.steps[index].text; got != want {
@@ -766,7 +766,7 @@ func TestWriteSummary(t *testing.T) {
 			command := &cobra.Command{}
 			command.SetOut(&stdout)
 			command.SetErr(&stderr)
-			a := &app{}
+			a := &app{host: thisHost()}
 			a.screen.width = tc.width
 			for _, flag := range []string{"patterns", "all", "fields", "folders"} {
 				command.Flags().Bool(flag, slices.Contains(tc.flags, flag), "")
@@ -1023,12 +1023,12 @@ func TestSummaryLargePathSteps(t *testing.T) {
 		sentence string
 		steps    []string
 	}{
-		{summaryLargeText(details, "archive:lake/", "archive:lake/", "archive", true),
+		{summaryLargeText(thisHost(), details, "archive:lake/", "archive:lake/", "archive", true),
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			[]string{"varve summary archive:lake/ --read-large"}},
-		{summaryLargeText(details, "s3://[redacted]@bucket/lake/", "s3://key:secret@bucket/lake/", "archive", false),
+		{summaryLargeText(thisHost(), details, "s3://[redacted]@bucket/lake/", "s3://key:secret@bucket/lake/", "archive", false),
 			"summary does not read s3://[redacted]@bucket/lake/ on request: it holds 2,345,678 objects, more than 1,000,000", nil},
-		{summaryLargeText(details, "-lake/", "-lake/", "archive", false),
+		{summaryLargeText(thisHost(), details, "-lake/", "-lake/", "archive", false),
 			"summary does not read -lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			[]string{"varve summary --read-large -- -lake/", "varve inventory analyze archive", "varve register -- -lake/"}},
 	} {
@@ -1103,7 +1103,7 @@ func TestSummaryOutside(t *testing.T) {
 		cmd.Flags().Bool("folders", o.folders, "")
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
-		a := &app{}
+		a := &app{host: thisHost()}
 		a.screen.width = o.width
 		if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &r, Body: []byte(`{}`)}, o.live); err != nil {
 			t.Fatal(err)
@@ -1299,7 +1299,7 @@ func TestSummaryOutsideHostileEscaping(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("outside", true, "")
 	cmd.SetOut(&stdout)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{host: thisHost()}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 	got := stdout.String()

@@ -405,7 +405,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 					tsv:      func(r pathRow) []string { return []string{tsvValue(matchFields(r.match))} },
 				})
 			}
-			return projectLsColumns(append(columns, typeAsColumn(target)), view.projection)
+			return projectLsColumns(append(columns, typeAsColumn(a.host, target)), view.projection)
 		}
 		columns := columnsFor(listFigures{})
 		// A list the command line groups is one answer and has no pages.

@@ -130,7 +130,7 @@ func (a *app) newDu() *cobra.Command {
 			if err := s.checkRefreshedInventory(at, usage.InventoryID, word); err != nil {
 				return err
 			}
-			refusal := duRefusal(at, usage, a.format == formatTSV)
+			refusal := s.duRefusal(at, usage, a.format == formatTSV)
 			if a.format == formatJSON {
 				if err := writeJSON(command.OutOrStdout(), response.Body); err != nil || refusal == nil {
 					return err
@@ -275,12 +275,12 @@ func (s *session) folderLimitRefusal(ctx context.Context, word string, params ap
 		source = append(source, "--s3-region", region)
 	}
 	if s.app.format == formatTSV {
-		text.steps = append(text.steps, step{"to list every folder by name", targetLine(programName+" ls --all -o tsv", word, source...)})
+		text.steps = append(text.steps, step{"to list every folder by name", s.app.targetLine(programName+" ls --all -o tsv", word, source...)})
 		return explained(failure, text)
 	}
-	text.steps = append(text.steps, step{"to list its folders by name", targetLine(programName+" ls", word, source...)})
+	text.steps = append(text.steps, step{"to list its folders by name", s.app.targetLine(programName+" ls", word, source...)})
 	if params.Query == nil && depth > 0 {
-		text.steps = append(text.steps, step{"to see its totals alone", targetLine(programName+" du", word, append([]string{"--depth", "0"}, source...)...)})
+		text.steps = append(text.steps, step{"to see its totals alone", s.app.targetLine(programName+" du", word, append([]string{"--depth", "0"}, source...)...)})
 	}
 	return explained(failure, text)
 }
@@ -326,7 +326,7 @@ func (s *session) duUsage(ctx context.Context, at resolved, params apiv1.GetUsag
 // that an incomplete listing does not have, which du adds up with a
 // warning. With wire, for -o tsv, it spells a path as every command does;
 // otherwise as du's table does (shown). (-o json prints no message.)
-func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
+func (s *session) duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 	spell := at.shown
 	if wire {
 		spell = at.at
@@ -340,7 +340,7 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 			path = joinMachinePath(settings.Path, path)
 		}
 		return newFailure(apierr.CodeInvalidPath, nil, target+" is on another disk",
-			step{"to add that disk", commandLine(programName+" storage add", path)})
+			step{"to add that disk", s.app.commandLine(programName+" storage add", path)})
 	}
 
 	if usage.Kind == nil {
@@ -354,11 +354,11 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 		if at.public != nil {
 			source = "in this Bucket"
 		}
-		text := missingPathText(source, target, above)
+		text := missingPathText(s.app.host, source, target, above)
 		return newFailure(apierr.CodeInvalidPath, nil, text.sentence, text.steps...)
 	}
 
-	inFolder := step{"to see it in its folder", commandLine(programName+" ls", above)}
+	inFolder := step{"to see it in its folder", s.app.commandLine(programName+" ls", above)}
 	switch *usage.Kind {
 	case apiv1.EntryKindFile, apiv1.EntryKindObject:
 		var size, allocated *int64
@@ -379,9 +379,9 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 	return nil
 }
 
-func missingPathText(source, target, parent string) failureText {
+func missingPathText(h host, source, target, parent string) failureText {
 	return failureText{sentence: "no such path " + source + ": " + target,
-		steps: []step{{"to see what is there", commandLine(programName+" ls", parent)}}}
+		steps: []step{{"to see what is there", h.commandLine(programName+" ls", parent)}}}
 }
 
 // shown is another path of the same storage as du's table and wide and
@@ -578,7 +578,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 	}
 	target := func(row duRow) string { return at.at(row.path) }
 	if !byClass {
-		columns = append(columns, typeAsColumn(target))
+		columns = append(columns, typeAsColumn(s.app.host, target))
 	}
 	options := s.app.listOptions()
 	options.counts = nil
@@ -595,7 +595,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 			}
 			return newFailure(apierr.CodeUsageReadLimit, nil,
 				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored totals name the largest",
-				step{"to list every folder by name", commandLine(programName+" ls --all -o tsv", path)})
+				step{"to list every folder by name", s.app.commandLine(programName+" ls --all -o tsv", path)})
 		}
 	} else {
 		err = writeList(s.command.OutOrStdout(), s.app.format, options, columns, rows)
@@ -633,9 +633,9 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		// the step there.
 		var steps []step
 		if !s.serverReadOnly(ctx) {
-			list := commandLine(programName+" register", at.at(usage.Path))
+			list := s.app.commandLine(programName+" register", at.at(usage.Path))
 			if usage.Coverage == apiv1.CoverageFull {
-				list = commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
+				list = s.app.commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
 			}
 			steps = append(steps, step{"to list them", list})
 		}

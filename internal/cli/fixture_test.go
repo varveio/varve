@@ -209,6 +209,13 @@ func runAgainst(t *testing.T, server *httptest.Server, args ...string) commandRu
 	return runAgainstInput(t, server, "", args...)
 }
 
+// runAgainstOn is runAgainst on the machine h.
+func runAgainstOn(t *testing.T, h host, server *httptest.Server, args ...string) commandRun {
+	t.Helper()
+	t.Setenv("VARVE_ENDPOINT", server.URL)
+	return runConnectedOn(t, h, "", nil, nil, args...)
+}
+
 // runAgainstInput is runAgainst with stdin as standard input.
 func runAgainstInput(t *testing.T, server *httptest.Server, stdin string, args ...string) commandRun {
 	t.Helper()
@@ -265,8 +272,14 @@ func runCommand(t *testing.T, args []string) (string, string, int) {
 // connect to the endpoint the flags and the environment name.
 func runConnected(t testing.TB, stdin string, read, write Connect, args ...string) commandRun {
 	t.Helper()
+	return runConnectedOn(t, thisHost(), stdin, read, write, args...)
+}
+
+// runConnectedOn is runConnected on the machine h.
+func runConnectedOn(t testing.TB, h host, stdin string, read, write Connect, args ...string) commandRun {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
-	root := New(read, write, &stdout, &stderr, BuildInfo{}, Runners{})
+	root := newRoot(h, read, write, &stdout, &stderr, BuildInfo{}, Runners{})
 	root.SetIn(strings.NewReader(stdin))
 	exit := Run(t.Context(), root, args)
 
@@ -411,22 +424,14 @@ func recordStore(t testing.TB, backend server.Backend) *sqlite.Store {
 	return store
 }
 
-// useSpellPath makes spell stand for the disk that spells a path inside a
-// Filesystem (localfs.SpellPath) until restore is called.
-func useSpellPath(spell func(ctx context.Context, root, filesystemID, path string) string) (restore func()) {
-	previous := spellPath
-	spellPath = spell
-	return func() { spellPath = previous }
-}
-
-// useTerminal makes the command line take standard output for a terminal
-// of width columns and height lines until restore is called.
-func useTerminal(width, height int) (restore func()) {
-	previous := readScreen
-	readScreen = func(io.Writer, io.Writer) screen {
+// terminalHost is thisHost with standard output a terminal of width columns
+// and height lines.
+func terminalHost(width, height int) host {
+	h := thisHost()
+	h.readScreen = func(io.Writer, io.Writer) screen {
 		return screen{width: width, height: height, outTerminal: true}
 	}
-	return func() { readScreen = previous }
+	return h
 }
 
 const (
@@ -503,9 +508,14 @@ func unnamedRoutes(t testing.TB, mount string, rows ...string) map[string][]stan
 // that runs one command after another, as a session does, and returns
 // each one's stdout, stderr and exit status.
 func recordSession(t *testing.T, home service.Home) func(args ...string) (string, string, int) {
+	return recordSessionOn(t, thisHost(), home)
+}
+
+// recordSessionOn is recordSession on the machine h.
+func recordSessionOn(t *testing.T, h host, home service.Home) func(args ...string) (string, string, int) {
 	connect := (&testRecord{home: home}).connect
 	var stdout, stderr bytes.Buffer
-	root := New(connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, Runners{})
+	root := newRoot(h, connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, Runners{})
 
 	return func(args ...string) (string, string, int) {
 		stdout.Reset()
@@ -609,14 +619,11 @@ func skipUnixEndpoint(t *testing.T) {
 	}
 }
 
-// These command tests simulate a POSIX machine and shell on any test host.
-func usePOSIXTargetGrammar(t *testing.T) {
-	t.Helper()
-	windows, typedForms := windowsTargetGrammar, formsToType
-	windowsTargetGrammar, formsToType = false, true
-	t.Cleanup(func() {
-		windowsTargetGrammar, formsToType = windows, typedForms
-	})
+// posixHost is thisHost with a POSIX machine and shell, on any test host.
+func posixHost() host {
+	h := thisHost()
+	h.windows = false
+	return h
 }
 
 // lsRedactBucket is the Bucket a stand-in for ls answers in the tests of
@@ -698,15 +705,15 @@ func standInSession(t *testing.T, server *httptest.Server) func(args ...string) 
 	}
 }
 
-// runLocal runs the command line as it runs with no endpoint, reading a
-// path on this machine as the local client does, while the stand-in
+// runLocal runs the command line on the machine h as it runs with no endpoint,
+// reading a path on this machine as the local client does, while the stand-in
 // server answers in place of the record.
-func runLocal(t *testing.T, server *httptest.Server, args ...string) commandRun {
+func runLocal(t *testing.T, h host, server *httptest.Server, args ...string) commandRun {
 	t.Helper()
 	t.Setenv("VARVE_ENDPOINT", "")
 	connect := connectHandler(t, server.Config.Handler)
 
-	return runConnected(t, "", connect, connect, args...)
+	return runConnectedOn(t, h, "", connect, connect, args...)
 }
 
 // TestMain makes this test binary a listing child when it is started as

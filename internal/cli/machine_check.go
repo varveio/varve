@@ -23,7 +23,7 @@ func (a *app) newMachineCheck() *cobra.Command {
 	setFormats(command, oneThingFormats)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		machine, err := machineOperand(args)
+		machine, err := machineOperand(a.host, args)
 		if err != nil {
 			return err
 		}

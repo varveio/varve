@@ -41,7 +41,7 @@ func (a *app) newInventoryCreate() *cobra.Command {
 		if noWait && a.endpointValue(command) == "" {
 			return mistake("--no-wait needs a server (--endpoint)")
 		}
-		storage, err := inventoryStorageOperand(args[0])
+		storage, err := inventoryStorageOperand(a.host, args[0])
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.In
 	}
 
 	name := cmp.Or(slugText(*storage), storage.ID)
-	edit := commandLine(programName+" storage edit", name, "--inventory-retention", "all")
+	edit := s.app.commandLine(programName+" storage edit", name, "--inventory-retention", "all")
 	edit = s.app.connected(s.command, []step{{text: edit}})[0].text
 	if edit == untypable {
 		return
@@ -169,7 +169,7 @@ func (s *session) noteFiguresToCount(inventory apiv1.Inventory, label string) {
 		return
 	}
 	s.app.note(s.command, "grouped totals of "+printable(label)+" need an inventory analysis of the inventory now in use",
-		step{"to store its totals", commandLine(programName+" inventory analyze", label)})
+		step{"to store its totals", s.app.commandLine(programName+" inventory analyze", label)})
 }
 
 func (a *app) newInventoryImport() *cobra.Command {
@@ -188,11 +188,11 @@ func (a *app) newInventoryImport() *cobra.Command {
 	stringFlag(command, &digest, "expected-digest", "", "DIGEST", "Refuse a listing whose manifest is not sha256:…")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		storage, err := inventoryStorageOperand(args[0])
+		storage, err := inventoryStorageOperand(a.host, args[0])
 		if err != nil {
 			return err
 		}
-		location, err := importLocation(args[1])
+		location, err := importLocation(a.host, args[1])
 		if err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 			}
 			response, err := s.client.ImportInventoryWithResponse(ctx, storage, body)
 			if err != nil {
-				return hideTypedLocation(err, args[1], location)
+				return hideTypedLocation(a.host, err, args[1], location)
 			}
 			imported := response.JSON201
 			if imported == nil {
@@ -248,14 +248,14 @@ func (a *app) newInventoryImport() *cobra.Command {
 				if !noUse && inventory.ScopePrefix != nil && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {
 					slug := s.displayInventoryStorage(ctx, inventory.StorageID)
 					a.note(command, inventory.ID+" was not put in use: "+slug+" has a listing of the whole storage in use",
-						step{"to browse it", commandLine("varve inventory use", inventory.ID)})
+						step{"to browse it", s.app.commandLine("varve inventory use", inventory.ID)})
 				}
 				return nil
 			}
 			if a.format != formatJSON && a.format != formatTSV {
 				failure := failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}
 				if inventory.UseError.Code == "INVENTORY_NOT_USABLE" && inventory.UseError.Details["reason"] == "not_one_filesystem" {
-					failure.steps = oneFilesystemStep(s.storageLabel(ctx, inventory.StorageID))
+					failure.steps = oneFilesystemStep(s.app.host, s.storageLabel(ctx, inventory.StorageID))
 				}
 				a.writeDiagnostic(command.ErrOrStderr(), "error", false, "", failure, nil, nil)
 			}
@@ -268,7 +268,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 
 // hideTypedLocation applies import's privacy rule when path cleaning can
 // erase the delimiters that identify user information in the typed location.
-func hideTypedLocation(err error, typed, sent string) error {
+func hideTypedLocation(h host, err error, typed, sent string) error {
 	_, kept := redacted(typed)
 	if kept == len(typed) && !importNetworkPathWithPassword(typed) {
 		return err
@@ -294,7 +294,7 @@ func hideTypedLocation(err error, typed, sent string) error {
 		hidden = hidden.WithRequestID(*id)
 	}
 
-	return explained(hidden, failureText{sentence: sentence, steps: importAgainSteps(details)})
+	return explained(hidden, failureText{sentence: sentence, steps: importAgainSteps(h, details)})
 }
 
 // importNetworkPathWithPassword recognizes the scheme-less location
@@ -306,8 +306,8 @@ func importNetworkPathWithPassword(word string) bool {
 // importLocation is LOCATION as importInventory takes it: a word that
 // begins s3://, gs:// or az:// exactly as typed; any other word as a path
 // on the server's machine, made absolute as a PATH is.
-func importLocation(word string) (string, error) {
-	if err := hostGrammar().refuseSignature(word); err != nil {
+func importLocation(h host, word string) (string, error) {
+	if err := h.grammar().refuseSignature(word); err != nil {
 		return "", err
 	}
 
@@ -317,7 +317,7 @@ func importLocation(word string) (string, error) {
 		}
 	}
 
-	return serverPath("LOCATION", word)
+	return serverPath(h, "LOCATION", word)
 }
 
 func (a *app) newInventoryResume() *cobra.Command {
@@ -423,6 +423,6 @@ func (s *session) explainNotResumable(ctx context.Context, err error, id string)
 
 	return explained(failure, failureText{
 		sentence: id + " cannot be resumed: " + reason,
-		steps:    []step{{"to list the storage anew", commandLine(programName+" inventory create", slug)}},
+		steps:    []step{{"to list the storage anew", s.app.commandLine(programName+" inventory create", slug)}},
 	})
 }

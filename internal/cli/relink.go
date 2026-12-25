@@ -23,7 +23,7 @@ func (a *app) newRelink() *cobra.Command {
 	setFormats(command, oneThingFormats)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := hostGrammar().refuseSignature(args[1]); err != nil {
+		if err := a.grammar().refuseSignature(args[1]); err != nil {
 			return err
 		}
 

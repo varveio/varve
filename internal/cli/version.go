@@ -5,7 +5,6 @@ package cli
 
 import (
 	"fmt"
-	"runtime/debug"
 
 	"github.com/spf13/cobra"
 
@@ -14,8 +13,6 @@ import (
 
 // BuildInfo identifies the executable built by the release target.
 type BuildInfo = buildinfo.Stamp
-
-var readBuildInfo = debug.ReadBuildInfo
 
 const developmentVersion = buildinfo.DevelopmentVersion
 
@@ -44,7 +41,7 @@ func (a *app) newVersionCommand(build BuildInfo) *cobra.Command {
 		Short: "Print the version of this varve",
 		Args:  operands(nil, 0, false),
 		RunE: func(command *cobra.Command, _ []string) error {
-			info, _ := readBuildInfo()
+			info, _ := a.readBuildInfo()
 			build := build.Settled(info)
 			out := command.OutOrStdout()
 			item := versionJSON{Version: build.Version, Commit: build.Commit, BuiltAt: build.Date}
@@ -66,8 +63,8 @@ func (a *app) newVersionCommand(build BuildInfo) *cobra.Command {
 
 // shownVersion is the version varve --version prints: the module version
 // Go recorded for an unstamped build, and the stamped one otherwise.
-func shownVersion(build BuildInfo) string {
-	if info, ok := readBuildInfo(); ok {
+func shownVersion(h host, build BuildInfo) string {
+	if info, ok := h.readBuildInfo(); ok {
 		return build.ModuleVersion(info)
 	}
 

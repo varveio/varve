@@ -298,7 +298,7 @@ func (a *app) newStorageShow() *cobra.Command {
 	setSingleRecordTSV(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		storage, err := parseOperand(operandStorage, args[0])
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}

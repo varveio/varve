@@ -16,6 +16,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/storage"
 )
@@ -134,12 +135,11 @@ func TestListingRoundTripsThroughTheDocument(t *testing.T) {
 
 	s3.Output, s3.Report = "inv_one", "inv_one.1.report.json"
 	options := s3.options(nil, nil)
-	off := false
-	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", S3Region: region, S3Profile: "prod-read", S3PathStyle: &pathStyle, S3FIPS: &off, S3DualStack: &off}
+	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", Connection: &source.Options{S3: source.S3Options{Region: region, Profile: "prod-read", PathStyle: pathStyle}}}
 	if !reflect.DeepEqual(options, want) {
 		t.Fatalf("options() = %+v, want %+v", options, want)
 	}
-	if options := FilesystemListing("/data/work").options(nil, nil); options.Source != "/data/work" || !options.OneFileSystem {
+	if options := FilesystemListing("/data/work").options(nil, nil); options.Source != "/data/work" || !options.OneFileSystem || options.Connection != nil {
 		t.Fatalf("Filesystem options() = %+v", options)
 	}
 }

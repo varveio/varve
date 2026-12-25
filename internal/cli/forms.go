@@ -79,14 +79,14 @@ func joinOr(words []string) string {
 // checkForms refuses a flag whose value is not of its form, as `--NAME
 // needs FORM, got "VALUE"`, VALUE as displayWord prints it. It checks the
 // form and nothing more.
-func checkForms(command *cobra.Command) error {
+func checkForms(now func() time.Time, command *cobra.Command) error {
 	var refused error
 	command.Flags().Visit(func(flag *pflag.Flag) {
 		if refused != nil {
 			return
 		}
 		for _, value := range flagValues(flag) {
-			if !validForm(flag, value) {
+			if !validForm(now, flag, value) {
 				refused = mistakef("--%s needs %s, got %q", flag.Name, flagForm(flag), displayWord(value))
 				if flagForm(flag) == formDuration {
 					refused = durationMistake(flag.Name, value)
@@ -113,7 +113,7 @@ func flagValues(flag *pflag.Flag) []string {
 // --endpoint or --token-file names no server and no file, and is not read
 // as one not given, nor hidden by a later occurrence (emptySticks), so the
 // record on this machine is never used in place of the server meant.
-func validForm(flag *pflag.Flag, value string) bool {
+func validForm(now func() time.Time, flag *pflag.Flag, value string) bool {
 	if value == "" && (flag.Name == "endpoint" || flag.Name == "token-file") {
 		return false
 	}
@@ -145,7 +145,7 @@ func validForm(flag *pflag.Flag, value string) bool {
 	case formDuration:
 		_, err = parseDuration(value)
 	case formTime:
-		_, err = parseTime(time.Now(), value)
+		_, err = parseTime(now(), value)
 	case formKeyValue:
 		_, _, err = parseKeyValue(value)
 	case formKeyJSON:

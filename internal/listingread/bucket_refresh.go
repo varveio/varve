@@ -341,32 +341,11 @@ func AzureNotFlat(message string) bool {
 	return azureNotFlat.MatchString(message)
 }
 
-// azureNotListableWords are the words of pinned swath's refusals of a
-// level for its order (a page).
-var azureNotListableWords = []string{
-	"which is not in byte order",
-	"in an order that is not byte order",
-	"holds a hierarchical namespace's directories",
-	"the account's namespace cannot be read",
-}
-
 // azureNotListable reports whether err is swath's refusal of an Azure
-// container's namespace (azureNotFlat) or level order
-// (azureNotListableWords).
+// container's namespace (listing.ErrNotFlat) or of a level for its order
+// (listing.ErrUnorderedLevel).
 func azureNotListable(err error) bool {
-	if !errors.Is(err, listing.ErrUnsupported) {
-		return false
-	}
-	message := err.Error()
-	if azureNotFlat.MatchString(message) {
-		return true
-	}
-	for _, words := range azureNotListableWords {
-		if strings.Contains(message, words) {
-			return true
-		}
-	}
-	return false
+	return errors.Is(err, listing.ErrNotFlat) || errors.Is(err, listing.ErrUnorderedLevel)
 }
 
 // unloadableCredentials is err of a live lister that did not open. Varve

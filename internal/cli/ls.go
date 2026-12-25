@@ -142,7 +142,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	target := entryTarget(at)
 	// The stream writes only tsv, whose cells are the values bare; table
 	// and wide take their columns below, once the coverage is known.
-	typeColumn := typeAsColumn(target)
+	typeColumn := typeAsColumn(s.app.host, target)
 	list := storageFigures(string(at.storage.ID))
 	columns := append(s.entryColumns(list, false), typeColumn)
 	liveTSV := params.Source != nil && s.app.format == formatTSV
@@ -224,7 +224,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		return writeTSV(out, options, columns, result.items)
 	}
 	if s.app.format != formatTSV {
-		if _, err := fmt.Fprintln(out, entrySourceText(now, listing, result.items, at.storage, word, flags.anonymous)); err != nil {
+		if _, err := fmt.Fprintln(out, entrySourceText(s.app.host, now, listing, result.items, at.storage, word, flags.anonymous)); err != nil {
 			return err
 		}
 	}
@@ -254,7 +254,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	// it does not have, so an empty one holds the object at its own key.
 	if len(result.items) == 0 && at.storage.Kind == apiv1.StorageKindBucket && path != "" && listing.Source == apiv1.SourceInventory && !truncated {
 		s.app.note(s.command, printableTarget(at.address())+" is an object with no key under it",
-			step{"to see it in its folder", commandLine(programName+" ls", at.at(duParent(at.storage.Kind, path)))})
+			step{"to see it in its folder", s.app.commandLine(programName+" ls", at.at(duParent(at.storage.Kind, path)))})
 	}
 	noteUntyped(s.app, s.command, result.items, target)
 	if listing.NestedMountCount != nil {
@@ -317,7 +317,7 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 		if strings.HasPrefix(word, "-") {
 			dash = " --"
 		}
-		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
+		text.steps = []step{{"to list it by name", s.app.commandLine(programName+" ls"+dash, word)}}
 		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "files" && (field == "size" || field == "file_size" || field == "files") {
 			text.steps = append(text.steps, s.sortedFoldersSteps(ctx, at, word, dash, field)...)
 		}
@@ -334,20 +334,20 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, dash, field string) []step {
 	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
 	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
-		return []step{{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}}
+		return []step{{"to see its folders in that order", s.app.commandLine(programName+" du --sort "+field+dash, word)}}
 	}
 	_, uncounted := usageLimit(err, "not_analyzed")
 	_, unregistered := usageLimit(err, "not_registered")
 	if !uncounted && !unregistered || s.serverReadOnly(ctx) {
 		return nil
 	}
-	count := commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
+	count := s.app.commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
 	if uncounted {
 		return []step{{"to store its totals", count}}
 	}
 	// An analysis registers every folder this large, but not from a
 	// truncated inventory: registering the level gives it stored totals there.
-	return []step{{"to store its totals", count}, {"if it still has none", commandLine(programName+" register", at.at(at.path))}}
+	return []step{{"to store its totals", count}, {"if it still has none", s.app.commandLine(programName+" register", at.at(at.path))}}
 }
 
 // notePrefixesNotSummed says how many key prefixes of the listing have no totals,
@@ -359,7 +359,7 @@ func (s *session) notePrefixesNotSummed(at resolved, count int64, items []apiv1.
 	}
 	for _, entry := range items {
 		if entry.Subtree == nil && entry.Path != nil && (entry.Kind == apiv1.EntryKindPrefix || entry.Kind == apiv1.EntryKindObjectAndPrefix) {
-			s.app.note(s.command, sentence, step{"to sum one", commandLine(programName+" du", at.at(*entry.Path))})
+			s.app.note(s.command, sentence, step{"to sum one", s.app.commandLine(programName+" du", at.at(*entry.Path))})
 			return
 		}
 	}
@@ -382,7 +382,7 @@ func (s *session) explainNotInInventory(ctx context.Context, at resolved, err er
 			if recovery.label == listFolderLiveLabel {
 				command := recovery.text
 				if strings.HasPrefix(word, "-") {
-					command = commandLine(programName+" ls --live --", word)
+					command = s.app.commandLine(programName+" ls --live --", word)
 				}
 				text.steps = []step{{"to read it live", command}}
 				break
@@ -392,7 +392,7 @@ func (s *session) explainNotInInventory(ctx context.Context, at resolved, err er
 	return explained(failure, text)
 }
 
-func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, st apiv1.Storage, word string, anonymous bool) string {
+func entrySourceText(h host, now time.Time, listing apiv1.EntryListing, items []apiv1.Entry, st apiv1.Storage, word string, anonymous bool) string {
 	if listing.Source != apiv1.SourceLive {
 		return inventorySourceLine(now, listing.ObservedAt, false)
 	}
@@ -406,13 +406,13 @@ func entrySourceText(now time.Time, listing apiv1.EntryListing, items []apiv1.En
 			if strings.HasPrefix(st.URI, "az://") {
 				label += " in a flat namespace"
 			}
-			line += "\n" + label + ": " + commandLine(programName+" du --anonymous", word)
+			line += "\n" + label + ": " + h.commandLine(programName+" du --anonymous", word)
 		} else if suggestDuAfterLs(st, anonymous) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {
 				prefix += " --"
 			}
-			line += "\nFor folder totals: " + commandLine(prefix, word)
+			line += "\nFor folder totals: " + h.commandLine(prefix, word)
 		} else {
 			line += "\nFolder totals in ls come from a saved listing."
 		}

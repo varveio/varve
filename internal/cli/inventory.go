@@ -200,7 +200,7 @@ func (a *app) newInventoryList() *cobra.Command {
 		}
 		params := apiv1.ListInventoriesParams{Limit: paging.limitValue()}
 		if len(args) == 1 {
-			storage, err := inventoryStorageOperand(args[0])
+			storage, err := inventoryStorageOperand(a.host, args[0])
 			if err != nil {
 				return err
 			}
@@ -223,7 +223,7 @@ func (a *app) newInventoryList() *cobra.Command {
 				}
 				params.Storage = &storage
 				if shown, kept := redacted(storage); kept == len(storage) {
-					if word, ok := typedWord(shown, hostGrammar().windows); ok {
+					if word, ok := typedWord(shown, a.windows); ok {
 						hintStorage = word
 					}
 				}

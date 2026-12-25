@@ -75,9 +75,9 @@ const (
 // typed ownMachine, which only a MACHINE left out stands for. A STORAGE may
 // also be a machine's slug or ID, ":" and an absolute path, the address of
 // a Filesystem's root, which it returns as it is (session.storageName).
-func parseOperand(kind operandKind, word string) (string, error) {
+func parseOperand(h host, kind operandKind, word string) (string, error) {
 	if kind == operandStorage {
-		if err := hostGrammar().refuseSignature(word); err != nil {
+		if err := h.grammar().refuseSignature(word); err != nil {
 			return "", err
 		}
 	}
@@ -101,12 +101,12 @@ func parseOperand(kind operandKind, word string) (string, error) {
 
 // machineOperand is the optional MACHINE operand, ownMachine when it is
 // left out.
-func machineOperand(args []string) (string, error) {
+func machineOperand(h host, args []string) (string, error) {
 	if len(args) == 0 {
 		return ownMachine, nil
 	}
 
-	return parseOperand(operandMachine, args[0])
+	return parseOperand(h, operandMachine, args[0])
 }
 
 // typedFlags reports, for a flag of flags, whether it was given something

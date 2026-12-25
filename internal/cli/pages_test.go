@@ -371,14 +371,10 @@ func (c *testClock) advance(wait time.Duration) {
 // suppress progress.
 func TestRowsProgressOnAClock(t *testing.T) {
 	columns := []column[string]{valueColumn("NAME", "name", func(s string) any { return s })}
-	t.Cleanup(func() { progressAfter = time.After })
-	newClock := func() *testClock {
-		clock := &testClock{}
-		progressAfter = clock.after
-		return clock
-	}
 	terminalApp := func(stderr *bytes.Buffer, clock *testClock) *app {
-		return &app{format: formatTable, now: clock.now, flags: globals{noColor: true}, screen: screen{progress: stderr}}
+		h := thisHost()
+		h.now, h.after = clock.now, clock.after
+		return &app{host: h, format: formatTable, flags: globals{noColor: true}, screen: screen{progress: stderr}}
 	}
 
 	// list reads a list of one page answered at once, moves the clock on
@@ -401,7 +397,7 @@ func TestRowsProgressOnAClock(t *testing.T) {
 		"ended within a second": func(*app) {},
 	} {
 		var stderr bytes.Buffer
-		clock := newClock()
+		clock := &testClock{}
 		a := terminalApp(&stderr, clock)
 		configure(a)
 		wait := 2 * time.Second
@@ -416,7 +412,7 @@ func TestRowsProgressOnAClock(t *testing.T) {
 
 	for _, format := range []outputFormat{formatTable, formatTSV} {
 		var stderr bytes.Buffer
-		clock := newClock()
+		clock := &testClock{}
 		a := terminalApp(&stderr, clock)
 		a.format = format
 		list(a, clock, 1500*time.Millisecond)
@@ -428,7 +424,7 @@ func TestRowsProgressOnAClock(t *testing.T) {
 	// Two seconds go by before the first page answers: nothing is drawn
 	// until it does, and then at once.
 	var stderr bytes.Buffer
-	clock := newClock()
+	clock := &testClock{}
 	stream := newRowStream(terminalApp(&stderr, clock), &cobra.Command{Use: "list"}, true, columns)
 	clock.advance(2 * time.Second)
 	if stderr.String() != "" {
@@ -445,7 +441,7 @@ func TestRowsProgressOnAClock(t *testing.T) {
 
 	// ls draws from the first request, before any page answers.
 	stderr.Reset()
-	clock = newClock()
+	clock = &testClock{}
 	stream = newRowStream(terminalApp(&stderr, clock), &cobra.Command{Use: "list"}, false, columns)
 	stream.progress.start("work:x live", true)
 	clock.advance(time.Second)
@@ -475,7 +471,7 @@ func TestStreamedWalkJoinsNoBody(t *testing.T) {
 		var stdout bytes.Buffer
 		command := &cobra.Command{}
 		command.SetOut(&stdout)
-		stream := newRowStream(&app{format: format}, command, true, columns)
+		stream := newRowStream(&app{host: thisHost(), format: format}, command, true, columns)
 		result, err := readEachPage(true, fetch, stream.page)
 		if err != nil {
 			t.Fatal(err)
@@ -584,7 +580,7 @@ func TestDeadlineIsCanceled(t *testing.T) {
 	} {
 		var stderr bytes.Buffer
 		root := New(nil, nil, io.Discard, &stderr, BuildInfo{}, Runners{})
-		s := &session{app: &app{format: format}, command: root, client: client}
+		s := &session{app: &app{host: thisHost(), format: format}, command: root, client: client}
 		if err := s.report(ctx, callErr); err != errReported {
 			t.Fatalf("report returned %v", err)
 		}

@@ -113,14 +113,14 @@ func (a *app) newSummary() *cobra.Command {
 					sentence := fmt.Sprintf("summary reached its %s-entry limit after counting %s files and %s on disk",
 						FormatCount(details.count("limit_entries")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
 					return explained(failure, failureText{sentence: sentence, steps: []step{
-						{"to take an inventory", commandLine(programName+" inventory create", at.label())},
+						{"to take an inventory", a.commandLine(programName+" inventory create", at.label())},
 					}})
 				}
 				if errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit && failure.Details()["reason"] != nil {
-					return explained(failure, summaryLargeText(failureDetails(failure.Details()), at.address(), target.word, at.label(), s.serverReadOnly(ctx)))
+					return explained(failure, summaryLargeText(a.host, failureDetails(failure.Details()), at.address(), target.word, at.label(), s.serverReadOnly(ctx)))
 				}
 				if errors.As(err, &failure) && (failure.Code() == apierr.CodePathPatternsTimeLimit || failure.Code() == apierr.CodePathPatternsReadLimit) {
-					text := summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem, summaryReadFlags(command, source != nil))
+					text := summaryLimitText(a.host, failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem, summaryReadFlags(command, source != nil))
 					return explained(failure, text)
 				}
 				return s.liveReadRefusal(at, target.word, err)
@@ -151,7 +151,7 @@ func (a *app) newSummary() *cobra.Command {
 				// public Bucket, which the record does not hold.
 				count := ""
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
-					count = a.connected(command, []step{{text: commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
+					count = a.connected(command, []step{{text: a.commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
 				}
 				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, source != nil); err != nil {
 					return err
@@ -191,7 +191,7 @@ func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, invento
 	if inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory {
 		return nil
 	}
-	return duRefusal(at, usage, wire)
+	return s.duRefusal(at, usage, wire)
 }
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
@@ -199,23 +199,23 @@ func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, invento
 // how to read it anyway and, by the reason, what stores its patterns, which
 // a read-only server does not, or how to list it. address is the target as
 // it is printed, typed as it was typed, and storage the storage's slug.
-func summaryLargeText(details failureDetails, address, typed, storage string, readOnly bool) failureText {
+func summaryLargeText(h host, details failureDetails, address, typed, storage string, readOnly bool) failureText {
 	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
 	if _, kept := redacted(typed); kept < len(typed) {
 		return failureText{sentence: sentence}
 	}
 
-	steps := []step{{"to read it anyway, within 30 seconds", targetLine(programName+" summary", typed, "--read-large")}}
-	count := commandLine(programName+" inventory analyze", storage)
+	steps := []step{{"to read it anyway, within 30 seconds", h.targetLine(programName+" summary", typed, "--read-large")}}
+	count := h.commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {
 	case reason == "not_registered" && !readOnly:
 		// An analysis registers every folder this large, but not from a
 		// truncated inventory: registering the path is the step there.
-		steps = append(steps, step{"to store its patterns", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
+		steps = append(steps, step{"to store its patterns", count}, step{"if they are still not stored", h.targetLine(programName+" register", typed)})
 	case reason == "not_analyzed" && !readOnly:
 		steps = append(steps, step{"to store its patterns", count})
 	case reason == "prefix_listing":
-		steps = append(steps, step{"to list what it holds, a page at a time", targetLine(programName+" ls", typed)})
+		steps = append(steps, step{"to list what it holds, a page at a time", h.targetLine(programName+" ls", typed)})
 	}
 	return failureText{sentence: sentence, steps: steps}
 }
@@ -225,7 +225,7 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 // read flags source. address is the target as it is printed, typed as it
 // was typed, and word its Bucket address, under which the folder step
 // names FOLDER/.
-func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool, source []string) failureText {
+func summaryLimitText(h host, code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool, source []string) failureText {
 	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
 	if code == apierr.CodePathPatternsReadLimit {
 		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
@@ -236,8 +236,8 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}
 
 	return failureText{sentence: sentence, steps: []step{
-		{"to see its folders by size", targetLine(commandLine(programName+" du", source...), typed, "--depth", "1")},
-		{"to summarize one folder of it", targetLine(commandLine(programName+" summary", source...), summaryFolderWord(word, prefix, "FOLDER", filesystem))},
+		{"to see its folders by size", h.targetLine(h.commandLine(programName+" du", source...), typed, "--depth", "1")},
+		{"to summarize one folder of it", h.targetLine(h.commandLine(programName+" summary", source...), summaryFolderWord(word, prefix, "FOLDER", filesystem))},
 	}}
 }
 
@@ -299,10 +299,10 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
 	source := summaryReadFlags(command, live)
 	options.FolderCommand = func(name string) string {
-		folder := step{text: summaryFolderCommand(target, r.Path, name, filesystem, source...)}
+		folder := step{text: summaryFolderCommand(a.host, target, r.Path, name, filesystem, source...)}
 		return a.connected(command, []step{folder})[0].text
 	}
-	sizes := step{text: targetLine(commandLine(programName+" du", source...), target)}
+	sizes := step{text: a.targetLine(a.commandLine(programName+" du", source...), target)}
 	options.FolderSizes = a.connected(command, []step{sizes})[0].text
 	switch {
 	case r.ReadStopped != nil:
@@ -456,12 +456,12 @@ func summaryFolderWord(target, prefix, child string, filesystem bool) string {
 
 // summaryFolderCommand is the step that summarizes the folder child under
 // target, printed as POSIX shell source.
-func summaryFolderCommand(target, prefix, child string, filesystem bool, flags ...string) string {
+func summaryFolderCommand(h host, target, prefix, child string, filesystem bool, flags ...string) string {
 	word := summaryFolderWord(target, prefix, child, filesystem)
 	if strings.IndexByte(word, 0) >= 0 {
 		return "This folder contains NUL and cannot be passed as a command-line argument."
 	}
-	line := commandLine(programName+" summary", flags...)
+	line := h.commandLine(programName+" summary", flags...)
 	if strings.HasPrefix(word, "-") {
 		line += " --"
 	}

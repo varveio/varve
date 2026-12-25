@@ -95,25 +95,42 @@ jobs:
         uses: ./.github/actions/save-go-cache
 
   # The race detector needs cgo; the released binaries stay cgo-free. The
-  # whole suite takes about 14 minutes, so it runs on main, and Release
-  # requires main's run. A pull request runs the packages that walk listings
-  # and count their batches, and the live walks' tests, in a few minutes.
+  # whole suite takes over an hour in one job, so on main it runs as shards
+  # by package, at once: each of the three longest alone, the rest together.
+  # Release requires main's run. A pull request runs, in the shard of the
+  # rest alone, the packages that walk listings and count their batches, and
+  # the live walks' tests, in a few minutes.
   race:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [server, service, sqlite, rest]
+    name: race (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
       - if: github.event_name != 'pull_request'
-        run: make race
-      - if: github.event_name == 'pull_request'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # sqlite runs with the store suite, whose rules are most of its time.
+          long='/internal/(server|service|sqlite|testrecord)(/|$)'
+          case "$SHARD" in
+            sqlite) packages='./internal/sqlite/... ./internal/testrecord/...' ;;
+            rest) packages=$(go list ./... | grep -v -E "$long" | tr '\n' ' ') ;;
+            *) packages="./internal/$SHARD/..." ;;
+          esac
+          make race RACE_PACKAGES="$packages"
+      - if: github.event_name == 'pull_request' && matrix.shard == 'rest'
         env:
           CGO_ENABLED: '1'
         run: |
           go test -race -count=1 -timeout=10m ./internal/testwalk ./internal/usage/... ./internal/swathsource/... ./internal/swathlist/... ./internal/localfs/...
-          go test -race -count=1 -timeout=10m -run '^TestLive' ./internal/service
+          go test -race -count=1 -timeout=10m -run '^TestLive' ./internal/service ./internal/listingread
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
 

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/testtemp"
@@ -78,7 +77,7 @@ func TestFindFigureColumns(t *testing.T) {
 // TestRegisteredPathFiguresWithUnreadEntries checks the count and disk
 // cells of a registered folder whose only shortfall is counted unread entries.
 func TestRegisteredPathFiguresWithUnreadEntries(t *testing.T) {
-	s := session{app: &app{now: time.Now}}
+	s := session{app: &app{host: thisHost()}}
 	row := pathRow{
 		storageID: "fs_d6jc2s8fctc5g3p2m7g0",
 		observation: &apiv1.Observation{

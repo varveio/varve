@@ -12,7 +12,7 @@ import (
 
 // reportDataWord handles a word with no command or help page before Cobra
 // can interpret its trailing arguments as flags.
-func reportDataWord(root *cobra.Command, args []string) bool {
+func reportDataWord(h host, root *cobra.Command, args []string) bool {
 	words := args
 	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		// Inspect only the global flags before the command. ParseAll leaves
@@ -43,11 +43,11 @@ func reportDataWord(root *cobra.Command, args []string) bool {
 	if err := root.ParseFlags(prefix); err != nil {
 		return false
 	}
-	asJSON := asksJSON(root, nil)
+	asJSON := asksJSON(h.env, root, nil)
 	if format, given := findOutputFlag(words[1:]); given && root.Flags().ArgsLenAtDash() < 0 {
 		asJSON = format == formatJSON
 	}
-	var a app
+	a := app{host: h}
 	a.writeDiagnostic(root.ErrOrStderr(), "error", asJSON, "NOT_A_DATA_TOOL",
 		failureText{sentence: sentence, steps: []step{{text: hint}}}, map[string]any{"word": word}, nil)
 	return true

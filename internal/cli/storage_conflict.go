@@ -108,7 +108,7 @@ func (s *session) explainConflict(ctx context.Context, err error, typed addTyped
 		recorded = s.recordedDataLocations(ctx, details.text("storage_id"))
 	}
 
-	text, known := conflictText(s.detailsLabel(ctx, details), s.storageProvider, field, typed, recorded)
+	text, known := conflictText(s.app.host, s.detailsLabel(ctx, details), s.storageProvider, field, typed, recorded)
 	if !known {
 		return err
 	}
@@ -169,7 +169,7 @@ func lookupConflict(provider apiv1.StorageProtocol, field string, typed addTyped
 // on field, for the storage slug recorded, given what was typed and what
 // is known of the Bucket's data locations. known is false for a field
 // storage add has no flag for.
-func conflictText(slug string, provider apiv1.StorageProtocol, field string, typed addTyped, recorded dataLocations) (text failureText, known bool) {
+func conflictText(h host, slug string, provider apiv1.StorageProtocol, field string, typed addTyped, recorded dataLocations) (text failureText, known bool) {
 	flag, tagKey, known := conflictFlag(provider, field, typed)
 	if !known {
 		return failureText{}, false
@@ -183,7 +183,7 @@ func conflictText(slug string, provider apiv1.StorageProtocol, field string, typ
 	switch {
 	case lookupConflict(provider, field, typed):
 		text.sentence = slug + " is recorded already, and its " + named + " is not the one this add would record"
-		text.steps = []step{{"to compare", commandLine(programName+" storage show", slug)}}
+		text.steps = []step{{"to compare", h.commandLine(programName+" storage show", slug)}}
 	case field == "settings.path_style":
 		text.steps = []step{{
 			"path style is fixed when a Bucket is added",
@@ -200,11 +200,11 @@ func conflictText(slug string, provider apiv1.StorageProtocol, field string, typ
 			"if it is recorded with two data locations, forget its location first (--remove-gcs-location), then state the new one",
 		}}
 	case provider == apiv1.StorageProtocolGcs && strings.HasPrefix(field, "settings."):
-		text.steps = changeStep(slug, groupWords(gcsGroup, typed))
+		text.steps = changeStep(h, slug, groupWords(gcsGroup, typed))
 	case provider == apiv1.StorageProtocolAzureBlob && strings.HasPrefix(field, "settings."):
-		text.steps = changeStep(slug, groupWords(azureGroup, typed))
+		text.steps = changeStep(h, slug, groupWords(azureGroup, typed))
 	default:
-		text.steps = changeStep(slug, flagWords(flag, tagKey, typed))
+		text.steps = changeStep(h, slug, flagWords(flag, tagKey, typed))
 	}
 
 	return text, true
@@ -277,12 +277,12 @@ func groupWords(group []string, typed addTyped) []string {
 
 // changeStep is the step that runs storage edit with words, or none when
 // nothing of the field was typed.
-func changeStep(slug string, words []string) []step {
+func changeStep(h host, slug string, words []string) []step {
 	if len(words) == 0 {
 		return nil
 	}
 
-	return []step{{"to change it", commandLine(programName+" storage edit", append([]string{slug}, words...)...)}}
+	return []step{{"to change it", h.commandLine(programName+" storage edit", append([]string{slug}, words...)...)}}
 }
 
 // explainMove prints storage edit's STORAGE_CONFLICT, a move to where

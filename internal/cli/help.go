@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/varveio/varve/internal/storagepath"
 )
 
 //go:generate go run ./helpgen ../../api/v1/cli.yaml help.gen.go
@@ -26,35 +24,35 @@ import (
 // installHelp makes --help, -h, a group alone and varve help print the
 // contract's pages. Cobra's help callback returns nothing, so Run wraps it
 // and carries writeHelp's error to the exit status.
-func installHelp(root *cobra.Command) {
+func installHelp(h host, root *cobra.Command) {
 	root.SetHelpFunc(func(command *cobra.Command, _ []string) {
-		_ = writeHelp(command)
+		_ = writeHelp(h, command)
 	})
-	root.SetHelpCommand(newHelpCommand())
+	root.SetHelpCommand(newHelpCommand(h))
 }
 
 // writeHelp writes the page of command to its output.
-func writeHelp(command *cobra.Command) error {
-	_, err := fmt.Fprint(command.OutOrStdout(), helpPage(commandName(command)))
+func writeHelp(h host, command *cobra.Command) error {
+	_, err := fmt.Fprint(command.OutOrStdout(), helpPage(h, commandName(command)))
 	return err
 }
 
 // helpPage is the page of a command by its path after varve, the root's
 // for none.
-func helpPage(name string) string {
+func helpPage(h host, name string) string {
 	if name == "" {
 		return rootHelp
 	}
-	if page, ok := commandHelp(name); ok {
+	if page, ok := commandHelp(h, name); ok {
 		return page
 	}
 
 	return rootHelp
 }
 
-// commandHelp is the page of the command at name on this platform.
-func commandHelp(name string) (string, bool) {
-	if page, ok := helpPagesWindows[name]; ok && storagepath.NativeWindows {
+// commandHelp is the page of the command at name on h's platform.
+func commandHelp(h host, name string) (string, bool) {
+	if page, ok := helpPagesWindows[name]; ok && h.windows {
 		return page, true
 	}
 	page, ok := helpPages[name]
@@ -75,18 +73,18 @@ func refuseEarly(command *cobra.Command, word string) bool {
 	return displayWord(word) != word
 }
 
-func newHelpCommand() *cobra.Command {
+func newHelpCommand(h host) *cobra.Command {
 	return &cobra.Command{
 		Use:   "help [COMMAND...|TOPIC]",
 		Short: "Show help for a command or a topic",
 		Args: func(command *cobra.Command, args []string) error {
-			if _, err := helpOrTopic(args); err != nil && refuseEarly(command, lastWord(args)) {
+			if _, err := helpOrTopic(h, args); err != nil && refuseEarly(command, lastWord(args)) {
 				return err
 			}
 			return nil
 		},
 		RunE: func(command *cobra.Command, args []string) error {
-			page, err := helpOrTopic(args)
+			page, err := helpOrTopic(h, args)
 			if err != nil {
 				return err
 			}
@@ -100,12 +98,12 @@ func newHelpCommand() *cobra.Command {
 // helpOrTopic is the page help prints for its operands: the root's for
 // none, else the command's or the topic's they name. It refuses operands
 // that name neither.
-func helpOrTopic(args []string) (string, error) {
+func helpOrTopic(h host, args []string) (string, error) {
 	name := strings.Join(args, " ")
 	if name == "" {
 		return rootHelp, nil
 	}
-	if page, ok := commandHelp(name); ok {
+	if page, ok := commandHelp(h, name); ok {
 		return page, nil
 	}
 	if page, ok := helpTopics[name]; ok {

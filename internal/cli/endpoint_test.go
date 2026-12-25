@@ -438,28 +438,19 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-// localhostEndpoint replaces the localhost lookup with addresses and
-// guards dials (guardDials).
-func localhostEndpoint(t *testing.T, allow string, addresses ...netip.Addr) func() []string {
+// localhostEndpoint is thisHost with localhost at addresses, and guards
+// dials (guardDials).
+func localhostEndpoint(t *testing.T, allow string, addresses ...netip.Addr) (host, func() []string) {
 	t.Helper()
-	stubLocalhost(t, func(_ context.Context, _, host string) ([]netip.Addr, error) {
+	h := thisHost()
+	h.lookupLocalhost = func(_ context.Context, _, host string) ([]netip.Addr, error) {
 		if host != "localhost" {
 			t.Errorf("lookup of %q, want localhost", host)
 		}
 		return addresses, nil
-	})
+	}
 
-	return guardDials(t, allow)
-}
-
-// stubLocalhost replaces the localhost lookup for the test.
-func stubLocalhost(t *testing.T, lookup func(context.Context, string, string) ([]netip.Addr, error)) {
-	t.Helper()
-	original := lookupLocalhost
-	lookupLocalhost = lookup
-	t.Cleanup(func() {
-		lookupLocalhost = original
-	})
+	return h, guardDials(t, allow)
 }
 
 // guardDials replaces the default transport's dial with one that records
@@ -524,8 +515,8 @@ func TestPlainHTTPLocalhostDialsOnlyVerifiedLoopback(t *testing.T) {
 
 			port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 			want := net.JoinHostPort(address, port)
-			dialed := localhostEndpoint(t, want, netip.MustParseAddr(address))
-			runCommand(t, []string{"show", "--endpoint", "http://localhost:" + port, "work:atlas"})
+			h, dialed := localhostEndpoint(t, want, netip.MustParseAddr(address))
+			runConnectedOn(t, h, "", nil, nil, "show", "--endpoint", "http://localhost:"+port, "work:atlas")
 
 			if got := dialed(); len(got) != 1 || got[0] != want {
 				t.Errorf("dialed %q, want only %q", got, want)
@@ -545,14 +536,14 @@ func TestPlainHTTPLocalhostDialsOnlyVerifiedLoopback(t *testing.T) {
 		{"no address", nil},
 	} {
 		t.Run("refuses "+test.name, func(t *testing.T) {
-			dialed := localhostEndpoint(t, "", test.addresses...)
-			_, stderr, exit := runCommand(t, []string{"show", "--endpoint", "http://localhost:7410", "work:atlas"})
+			h, dialed := localhostEndpoint(t, "", test.addresses...)
+			got := runConnectedOn(t, h, "", nil, nil, "show", "--endpoint", "http://localhost:7410", "work:atlas")
 
 			if got := dialed(); len(got) != 0 {
 				t.Errorf("dialed %q, want no dial", got)
 			}
-			if exit != exitUsage || !strings.Contains(stderr, "http://localhost:7410 is plain http to another machine; --allow-http-host HOST allows it") {
-				t.Errorf("exit = %d, stderr %q; want %d and the remote-HTTP mistake", exit, stderr, exitUsage)
+			if got.exit != exitUsage || !strings.Contains(got.stderr, "http://localhost:7410 is plain http to another machine; --allow-http-host HOST allows it") {
+				t.Errorf("exit = %d, stderr %q; want %d and the remote-HTTP mistake", got.exit, got.stderr, exitUsage)
 			}
 		})
 	}
@@ -568,11 +559,12 @@ func TestPlainHTTPLocalhostLookupEndsWithTheCommand(t *testing.T) {
 	t.Setenv("VARVE_ALLOW_HTTP_HOSTS", "")
 
 	looking := make(chan context.Context, 1)
-	stubLocalhost(t, func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
+	h := thisHost()
+	h.lookupLocalhost = func(ctx context.Context, _, _ string) ([]netip.Addr, error) {
 		looking <- ctx
 		<-ctx.Done()
 		return nil, ctx.Err()
-	})
+	}
 	dialed := guardDials(t, "")
 
 	parent, cancel := context.WithCancel(context.Background())
@@ -580,7 +572,7 @@ func TestPlainHTTPLocalhostLookupEndsWithTheCommand(t *testing.T) {
 	exited := make(chan int, 1)
 	go func() {
 		var stdout, stderr bytes.Buffer
-		root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
+		root := newRoot(h, nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
 		exited <- Run(parent, root, []string{"show", "--endpoint", "http://localhost:7410", "work:atlas"})
 	}()
 

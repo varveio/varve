@@ -100,11 +100,11 @@ func (a *app) newStorageEdit() *cobra.Command {
 		if err := storageEditRules.check(command); err != nil {
 			return err
 		}
-		storage, err := parseOperand(operandStorage, args[0])
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}
-		patch, cloudAccount, err := storageEditPatch(command, given, &metadata)
+		patch, cloudAccount, err := storageEditPatch(a.host, command, given, &metadata)
 		if err != nil {
 			return err
 		}
@@ -166,7 +166,7 @@ func (a *app) newStorageEdit() *cobra.Command {
 // storageEditPatch builds every member of the updateStorage patch that the
 // flags alone decide, and returns the cloud account to resolve:
 // --cloud-account waits for the reads of resolveStorageEdit.
-func storageEditPatch(command *cobra.Command, given storageEditFlags, metadata *editFlags) (apiv1.StoragePatch, string, error) {
+func storageEditPatch(h host, command *cobra.Command, given storageEditFlags, metadata *editFlags) (apiv1.StoragePatch, string, error) {
 	typed := typedFlags(command.Flags())
 	patch := apiv1.StoragePatch{}
 	var err error
@@ -189,7 +189,7 @@ func storageEditPatch(command *cobra.Command, given storageEditFlags, metadata *
 	if typed("no-inventory") {
 		patch.InventoryID = wire.Null[string]()
 	}
-	if err := writeStorageSettings(storageUpdate{patch: &patch, flags: given}, command.Flags()); err != nil {
+	if err := writeStorageSettings(h, storageUpdate{patch: &patch, flags: given}, command.Flags()); err != nil {
 		return patch, "", err
 	}
 
@@ -204,7 +204,7 @@ func storageEditPatch(command *cobra.Command, given storageEditFlags, metadata *
 	case typed("remove-cloud-account"):
 		patch.CloudAccountID = wire.Null[string]()
 	case typed("cloud-account"):
-		name, err := parseOperand(operandCloudAccount, given.cloudAccount)
+		name, err := parseOperand(h, operandCloudAccount, given.cloudAccount)
 		if err != nil {
 			return patch, "", err
 		}

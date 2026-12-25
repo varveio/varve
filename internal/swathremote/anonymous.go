@@ -63,7 +63,9 @@ func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte,
 		}
 		store, closeStore = gcs.New(sdk, loc.Container), sdk.Close
 	case "az":
-		sdk, err := azsdk.NewClientWithNoCredential("https://"+loc.Account+".blob.core.windows.net", nil)
+		options := &azsdk.ClientOptions{}
+		options.Transport = client
+		sdk, err := azsdk.NewClientWithNoCredential("https://"+loc.Account+".blob.core.windows.net", options)
 		if err != nil {
 			return nil, err
 		}

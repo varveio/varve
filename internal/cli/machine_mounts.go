@@ -144,7 +144,7 @@ func (a *app) noteDiskToAdd(command *cobra.Command, listed []apiv1.Mount) {
 	if len(points) > 1 {
 		sentence = FormatCount(int64(len(points))) + " disks marked add are not in the record yet"
 	}
-	a.note(command, sentence, step{"to add a disk", commandLine(programName+" storage add", points[0])})
+	a.note(command, sentence, step{"to add a disk", a.commandLine(programName+" storage add", points[0])})
 }
 
 func (a *app) newMachineMounts() *cobra.Command {
@@ -159,7 +159,7 @@ func (a *app) newMachineMounts() *cobra.Command {
 	command.Flags().BoolVar(&all, "all", false, "Also the mounts that are hidden, such as system and memory mounts")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		machine, err := machineOperand(args)
+		machine, err := machineOperand(a.host, args)
 		if err != nil {
 			return err
 		}

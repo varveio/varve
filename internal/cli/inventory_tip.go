@@ -27,7 +27,7 @@ func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Durat
 
 	slug := at.label()
 	if at.public != nil && at.public.recordedID == nil {
-		add := commandLine(programName+" storage add", at.storage.URI) + " --anonymous"
+		add := s.app.commandLine(programName+" storage add", at.storage.URI) + " --anonymous"
 		if at.public.region != nil && storage.ValidAWSRegion(*at.public.region) {
 			add += " --s3-region " + *at.public.region
 		}
@@ -39,8 +39,8 @@ func (s *session) inventoryTip(at resolved, suggested string, elapsed time.Durat
 	}
 	var steps []step
 	if _, err := extid.ParseInventoryID(suggested); err == nil && at.storage.InventoryID == nil {
-		steps = append(steps, step{"to use a completed inventory", commandLine(programName+" inventory use", suggested)})
+		steps = append(steps, step{"to use a completed inventory", s.app.commandLine(programName+" inventory use", suggested)})
 	}
-	steps = append(steps, step{"to take an inventory", commandLine(programName+" inventory create", slug)})
+	steps = append(steps, step{"to take an inventory", s.app.commandLine(programName+" inventory create", slug)})
 	s.app.note(s.command, "an inventory makes exploring "+slug+" faster", steps...)
 }

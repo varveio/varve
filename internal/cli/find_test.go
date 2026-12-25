@@ -384,9 +384,6 @@ func TestGroupSourceLine(t *testing.T) {
 // TestFindWindowsMachineScopeFromPOSIX checks the paths that find and status send from a POSIX client.
 func TestFindWindowsMachineScopeFromPOSIX(t *testing.T) {
 	t.Setenv("VARVE_PATH_MAP", "")
-	hostWindows := windowsTargetGrammar
-	t.Cleanup(func() { windowsTargetGrammar = hostWindows })
-	windowsTargetGrammar = false
 
 	for _, test := range []struct {
 		name, target, want string
@@ -406,7 +403,7 @@ func TestFindWindowsMachineScopeFromPOSIX(t *testing.T) {
 				"POST /api/v1/paths/query": {filesystemQueryRows(t)},
 			})
 
-			got := runAgainst(t, server, "find", test.target, "-o", "json")
+			got := runAgainstOn(t, posixHost(), server, "find", test.target, "-o", "json")
 			if got.exit != 0 {
 				t.Fatalf("find exit %d: %s", got.exit, got.stderr)
 			}

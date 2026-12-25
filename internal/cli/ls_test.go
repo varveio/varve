@@ -81,7 +81,7 @@ func TestLsSourceLines(t *testing.T) {
 			}
 			listing := apiv1.EntryListing{Source: apiv1.SourceLive}
 			rows := []apiv1.Entry{{Kind: tc.kind}}
-			got := entrySourceText(time.Time{}, listing, rows, st, tc.word, tc.anonymous)
+			got := entrySourceText(thisHost(), time.Time{}, listing, rows, st, tc.word, tc.anonymous)
 			if want := "Listed live at 00:00 UTC · one level\n" + tc.hint; got != want {
 				t.Errorf("source lines = %q, want %q", got, want)
 			}
@@ -143,7 +143,7 @@ func TestEntrySizeCells(t *testing.T) {
 		{apiv1.Entry{Kind: apiv1.EntryKindDirectory, Issue: &ioError, Subtree: unread}, listFigures{disk: true, wide: true}, "ON DISK", "unreadable"},
 	} {
 		found := false
-		for _, column := range (&session{app: &app{now: time.Now}}).entryColumns(c.figures, false) {
+		for _, column := range (&session{app: &app{host: thisHost()}}).entryColumns(c.figures, false) {
 			if column.header == c.header {
 				found = true
 				if got := column.text(c.entry); got != c.want {
@@ -273,7 +273,7 @@ func TestLsContentsFitsNameInTerminalCells(t *testing.T) {
 		{DisplayName: "報告報告報告報告報告", Kind: apiv1.EntryKindFile},
 		{DisplayName: "ascii", Kind: apiv1.EntryKindFile},
 	}
-	s := &session{app: &app{now: time.Now}}
+	s := &session{app: &app{host: thisHost()}}
 	var out bytes.Buffer
 	if err := writeList(&out, formatTable, listOptions{noHeader: true, width: 34}, s.entryColumns(listFigures{}, false), entries); err != nil {
 		t.Fatal(err)
@@ -831,7 +831,7 @@ func TestLsChildPathOutputs(t *testing.T) {
 	for _, args := range [][]string{{"paths", "--nearest", parent}, {"ls", parent}} {
 		wide := runAgainst(t, server, append(args, "-o", "wide")...)
 		const typeAs = `$'sample:key/why?\tnot'`
-		if wide.exit != 0 || (formsToType && (!strings.Contains(wide.stdout, "TYPE AS") || !strings.Contains(wide.stdout, typeAs))) {
+		if wide.exit != 0 || (thisHost().formsToType() && (!strings.Contains(wide.stdout, "TYPE AS") || !strings.Contains(wide.stdout, typeAs))) {
 			t.Errorf("%q wide: exit %d, stdout %q, want TYPE AS %q", args, wide.exit, wide.stdout, typeAs)
 		}
 

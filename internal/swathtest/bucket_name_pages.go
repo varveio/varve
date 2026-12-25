@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 )
 
 // KeyListing is a Swath listing of the S3 Bucket fixture-bucket holding
@@ -41,8 +42,9 @@ func KeyListing(t *testing.T, sizes map[string]int64) string {
 
 	location := filepath.Join(t.TempDir(), "listing")
 	if _, err := swath.List(t.Context(), swath.ListOptions{
-		Source: "s3://fixture-bucket", EndpointURL: provider.URL, S3Region: "us-east-1",
-		Anonymous: true, Output: location,
+		Source:     "s3://fixture-bucket",
+		Connection: &source.Options{Endpoint: provider.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}},
+		Output:     location,
 	}); err != nil {
 		t.Fatal(err)
 	}
