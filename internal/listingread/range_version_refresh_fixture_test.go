@@ -12,7 +12,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -33,19 +36,56 @@ type refreshOptions struct {
 }
 
 // observingResolver is the composition's resolver, which hands each version
-// observer it binds to observed.
+// observer it binds to observed and, when beforeWalk is set, runs it once as
+// an armed folder read starts its walk.
 type observingResolver struct {
 	*refreshObserverResolver
-	observed func(*versionObserver)
+	observed   func(*versionObserver)
+	beforeWalk func()
 }
 
-// Resolve is the resolver's Resolve, handing a version observer on.
+// Resolve is the resolver's Resolve, handing a version observer on and
+// wrapping its CaptureRange when beforeWalk is set.
 func (resolver observingResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
 	source, err := resolver.refreshObserverResolver.Resolve(ctx, id, binding)
-	if observer, ok := source.(*versionObserver); ok {
+	observer, ok := source.(*versionObserver)
+	if !ok {
+		return source, err
+	}
+	if resolver.observed != nil {
 		resolver.observed(observer)
 	}
+	if resolver.beforeWalk != nil {
+		return &walkHookObserver{versionObserver: observer, beforeWalk: sync.OnceFunc(resolver.beforeWalk)}, err
+	}
 	return source, err
+}
+
+// walkHookObserver wraps a versionObserver's CaptureRange in tests to run
+// beforeWalk right before the armed folder capture starts its walk.
+type walkHookObserver struct {
+	*versionObserver
+	beforeWalk func()
+}
+
+var (
+	_ storage.RangeVersionWriter = (*walkHookObserver)(nil)
+	_ storage.VersionCounter     = (*walkHookObserver)(nil)
+)
+
+func (observer *walkHookObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
+	captured, err := observer.versionObserver.CaptureRange(ctx, id, path, inventory, mode)
+	if err != nil || !captured || observer.armed == nil {
+		return captured, err
+	}
+	if folder, ok := observer.armed.captured.(*localfs.FolderCapture); ok {
+		walk := folder.Walk
+		folder.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			observer.beforeWalk()
+			return walk(ctx, live, request, emit)
+		}
+	}
+	return captured, nil
 }
 
 // offeringStore is the record's store as a composition's refresher
@@ -81,13 +121,10 @@ func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path st
 	t.Cleanup(func() { _ = browser.Close() })
 
 	resolved := resolverOptions{limits: lister.limits}
-	if options.beforeWalk != nil {
-		resolved.beforeWalk = sync.OnceFunc(options.beforeWalk)
-	}
 	store := &offeringStore{Store: lister.store, refuse: options.refuse}
 	var resolver storage.RefreshResolver = newRefreshObserverResolver("test", browser, resolved)
-	if options.observed != nil {
-		resolver = observingResolver{refreshObserverResolver: resolver.(*refreshObserverResolver), observed: options.observed}
+	if options.observed != nil || options.beforeWalk != nil {
+		resolver = observingResolver{refreshObserverResolver: resolver.(*refreshObserverResolver), observed: options.observed, beforeWalk: options.beforeWalk}
 	}
 	refresher := storage.NewRefresher(store, resolver, lister.backend.Service, nil)
 

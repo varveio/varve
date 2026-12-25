@@ -27,8 +27,8 @@ capture ID stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
 exec python3 other.py $VARVE_HOME/db/varve.db
 varve storage list -o json
 cp stdout list.json
-exec jq -e '[.items[] | select(.settings.path == "/srv/other") | [has("slug"), .slug]] == [[true, null]]' list.json
-exec jq -r '.items[] | select(.settings.path == "/srv/other") | .id' list.json
+exec jq -e '[.items[] | select(.filesystem.path == "/srv/other") | [has("slug"), .slug]] == [[true, null]]' list.json
+exec jq -r '.items[] | select(.filesystem.path == "/srv/other") | .id' list.json
 capture OTHER stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
 ! exec test $OTHER = $ID
 

@@ -5,7 +5,7 @@ from the repository root and commit the fragments and generated outputs.
 The machine-readable CLI and OpenAPI bundles stay at `api/v1/cli.yaml` and `api/v1/openapi.yaml`.
 Each bundle starts with a generated comment that names its source directory
 and the command to rebuild it.
-For a merge conflict in a bundle, resolve the fragments and provider inputs,
+For a merge conflict in a bundle, resolve the fragments,
 run `make generate`, then stage the regenerated bundle.
 
 `cli/index.yaml` orders the sections, commands, topics and error codes.
@@ -14,19 +14,19 @@ names a shared flag. A block mapping with `use_flag: force` and additional
 fields overrides it. Bundling restores YAML aliases and merges. Anchor names
 must be unique within each bundle.
 
+`cli/commands/storage-add.yaml` and `storage-edit.yaml` each hold regions between
+`# options:begin` and `# options:end`. `internal/storage/optiongen` writes them from
+the protocols in `internal/storage`: edit nothing inside them.
+
 `openapi/root.yaml` lists paths and components in bundle order. Each path and
-handwritten schema has its own file. Each provider schema region has a mapping
-in `components/schemas/`. Edit `api/v1/providers/` for those schemas and the
-marked CLI and API regions. Schema references there are relative to
-`openapi/components/schemas/`.
+schema has its own file.
 
 `components/parameters.yaml` and `components/responses.yaml` each map component
 names to definitions. OpenAPI 3.0 supports an external reference on each named
 component. The root uses one-line references such as
 `StorageParam: {$ref: components/parameters.yaml#/StorageParam}`. References
 resolve from the containing file. In grouped mappings, comments before the
-first member are file headers and stay in the source. This includes the
-providergen header. Comments between members and after the last member follow
+first member are file headers and stay in the source. Comments between members and after the last member follow
 the preceding definition into the bundle.
 
 The splitter names files in `components/examples/` for the path or component

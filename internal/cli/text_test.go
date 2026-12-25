@@ -134,7 +134,7 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 
 	const (
 		id    = "fs_d6jc2s8fctc5g3p2m7g0"
-		lab   = `{"id": "` + id + `", "slug": "lab", "kind": "filesystem", "inventory_id": "` + standInInventoryID + `", "settings": {"path": "/srv/lab", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+		lab   = `{"id": "` + id + `", "slug": "lab", "kind": "filesystem", "inventory_id": "` + standInInventoryID + `", "filesystem": {"path": "/srv/lab", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 		labID = "GET /api/v1/storage/" + id
 		// archive is a Bucket with an inventory in use, whose cost show reads.
 		bucket  = "bk_d6jc2u0fctc5g3p2m7hg"

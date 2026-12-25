@@ -27,7 +27,7 @@ func TestABodyGivingAMemberTwiceIsRefused(t *testing.T) {
 	client := openWired(t, func() (server.Backend, func() error, error) {
 		return OpenBackend(ctx, home, "test")
 	})
-	created, err := client.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "archive", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-archive"}}`))
+	created, err := client.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "archive", "uri": "gs://example-archive"}`))
 	if err != nil || created.StatusCode() != http.StatusCreated {
 		t.Fatalf("createStorage = %v %s", err, created.Body)
 	}

@@ -105,16 +105,5 @@ func (listing *listingProcess) listingDocument(target storage.ListingTarget, att
 		return swathlist.FilesystemListing(target.Root), nil
 	}
 
-	bucket := target.Bucket
-	switch bucket.Provider {
-	case storage.BucketProviderAzure:
-		return swathlist.AzureListing(bucket.StorageAccount, bucket.Name, target.Anonymous), nil
-	case storage.BucketProviderS3, storage.BucketProviderGCS:
-		profile := ""
-		if bucket.AWSProfile != nil {
-			profile = *bucket.AWSProfile
-		}
-		return swathlist.BucketListing(*bucket, lookupVariable(environment, "STORAGE_EMULATOR_HOST"), target.Anonymous, profile)
-	}
-	return swathlist.Listing{}, fmt.Errorf("varve has no lister for a Bucket of %q", bucket.Provider)
+	return swathlist.BucketListing(*target.Bucket, lookupVariable(environment, storage.GCSEmulatorVariable), target.Anonymous)
 }

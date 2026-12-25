@@ -82,6 +82,8 @@ paths:
 
   /storage/{storage}: {$ref: paths/storage-by-storage.yaml}
 
+  /protocols: {$ref: paths/protocols.yaml}
+
   /storage/{storage}/marker: {$ref: paths/storage-by-storage-marker.yaml}
 
   # ── The record and its machines ──────────────────────────────────────────
@@ -154,7 +156,7 @@ components:
     DirectionParam: {$ref: components/parameters.yaml#/DirectionParam}
     MaxDurationSecondsParam: {$ref: components/parameters.yaml#/MaxDurationSecondsParam}
     PublicBucketURIParam: {$ref: components/parameters.yaml#/PublicBucketURIParam}
-    PublicBucketRegionParam: {$ref: components/parameters.yaml#/PublicBucketRegionParam}
+    PublicBucketOptionParam: {$ref: components/parameters.yaml#/PublicBucketOptionParam}
     AnonymousParam: {$ref: components/parameters.yaml#/AnonymousParam}
     ReadLargeParam: {$ref: components/parameters.yaml#/ReadLargeParam}
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
@@ -323,43 +325,31 @@ components:
     StorageKind: {$ref: components/schemas/StorageKind.yaml}
     InventoryRetention: {$ref: components/schemas/InventoryRetention.yaml}
     BucketReader: {$ref: components/schemas/BucketReader.yaml}
-    StorageProtocol: {$ref: components/schemas/StorageProtocol.yaml}
     Storage: {$ref: components/schemas/Storage.yaml}
-    StorageSettings: {$ref: components/schemas/StorageSettings.yaml}
-    OpaqueStorageSettings: {$ref: components/schemas/OpaqueStorageSettings.yaml}
+    Protocol: {$ref: components/schemas/Protocol.yaml}
+    ProtocolAddressPart: {$ref: components/schemas/ProtocolAddressPart.yaml}
+    ProtocolOption: {$ref: components/schemas/ProtocolOption.yaml}
+    ProtocolList: {$ref: components/schemas/ProtocolList.yaml}
+    BucketOptions: {$ref: components/schemas/BucketOptions.yaml}
+    BucketOptionsPatch: {$ref: components/schemas/BucketOptionsPatch.yaml}
+    PricingSettings: {$ref: components/schemas/PricingSettings.yaml}
+    PricingSettingsPatch: {$ref: components/schemas/PricingSettingsPatch.yaml}
+    GCSLocationType: {$ref: components/schemas/GCSLocationType.yaml}
+    AzureAccountKind: {$ref: components/schemas/AzureAccountKind.yaml}
+    AzureRedundancy: {$ref: components/schemas/AzureRedundancy.yaml}
+    AWSProfile: {$ref: components/schemas/AWSProfile.yaml}
     FilesystemVolumeID: {$ref: components/schemas/FilesystemVolumeID.yaml}
 
     FilesystemSettings: {$ref: components/schemas/FilesystemSettings.yaml}
     BootVolumeGroup: {$ref: components/schemas/BootVolumeGroup.yaml}
     Firmlink: {$ref: components/schemas/Firmlink.yaml}
-# providers:begin settings-schemas
-    S3Settings: {$ref: components/schemas/settings-schemas.yaml#/S3Settings}
-    AWSProfile: {$ref: components/schemas/settings-schemas.yaml#/AWSProfile}
-    GCSSettings: {$ref: components/schemas/settings-schemas.yaml#/GCSSettings}
-    GCSLocationType: {$ref: components/schemas/settings-schemas.yaml#/GCSLocationType}
-    AzureBlobSettings: {$ref: components/schemas/settings-schemas.yaml#/AzureBlobSettings}
-    AzureAccountKind: {$ref: components/schemas/settings-schemas.yaml#/AzureAccountKind}
-    AzureRedundancy: {$ref: components/schemas/settings-schemas.yaml#/AzureRedundancy}
-# providers:end settings-schemas
     InventoryUse: {$ref: components/schemas/InventoryUse.yaml}
     StoragePage: {$ref: components/schemas/StoragePage.yaml}
     CreateStorageRequest: {$ref: components/schemas/CreateStorageRequest.yaml}
-    NewStorageSettings: {$ref: components/schemas/NewStorageSettings.yaml}
     NewFilesystem: {$ref: components/schemas/NewFilesystem.yaml}
-# providers:begin create-schemas
-    NewS3Bucket: {$ref: components/schemas/create-schemas.yaml#/NewS3Bucket}
-    NewGCSBucket: {$ref: components/schemas/create-schemas.yaml#/NewGCSBucket}
-    NewAzureBlobContainer: {$ref: components/schemas/create-schemas.yaml#/NewAzureBlobContainer}
-# providers:end create-schemas
     CreateStorageResult: {$ref: components/schemas/CreateStorageResult.yaml}
     StoragePatch: {$ref: components/schemas/StoragePatch.yaml}
-    StorageSettingsPatch: {$ref: components/schemas/StorageSettingsPatch.yaml}
     FilesystemPatch: {$ref: components/schemas/FilesystemPatch.yaml}
-# providers:begin patch-schemas
-    S3Patch: {$ref: components/schemas/patch-schemas.yaml#/S3Patch}
-    GCSPatch: {$ref: components/schemas/patch-schemas.yaml#/GCSPatch}
-    AzureBlobPatch: {$ref: components/schemas/patch-schemas.yaml#/AzureBlobPatch}
-# providers:end patch-schemas
     StorageRemoval: {$ref: components/schemas/StorageRemoval.yaml}
     WriteMarkerRequest: {$ref: components/schemas/WriteMarkerRequest.yaml}
     WriteMarkerResult: {$ref: components/schemas/WriteMarkerResult.yaml}

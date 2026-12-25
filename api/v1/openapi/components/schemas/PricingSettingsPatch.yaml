@@ -1,0 +1,74 @@
+type: object
+description: >-
+  The pricing settings of a Bucket to change. A value sets a member and
+  null removes one. The Bucket must have, after the patch, the members
+  `PricingSettings` says belong together. With `all_containers`
+  (`updateStorage`) the result is given to every container of the storage
+  account.
+additionalProperties: false
+properties:
+  location:
+    type: string
+    nullable: true
+    minLength: 1
+    maxLength: 128
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  location_type:
+    type: string
+    nullable: true
+    description: A `GCSLocationType`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  data_locations:
+    type: array
+    nullable: true
+    minItems: 2
+    maxItems: 2
+    items:
+      type: string
+      minLength: 1
+      maxLength: 128
+    x-go-type: wire.Field[[]string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  region:
+    type: string
+    nullable: true
+    minLength: 1
+    maxLength: 128
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  account_kind:
+    type: string
+    nullable: true
+    description: An `AzureAccountKind`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  redundancy:
+    type: string
+    nullable: true
+    description: An `AzureRedundancy`.
+    x-go-type: wire.Field[string]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+example:
+  region: westeurope
+  account_kind: StorageV2
+  redundancy: ZRS

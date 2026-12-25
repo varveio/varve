@@ -4,8 +4,8 @@
 
 The operations of the HTTP API under `/api/v1`, by path. Each command's page
 names the operation it calls. The fields of each schema are defined in the
-[OpenAPI schemas](../../api/v1/openapi/components/schemas/) and, for provider
-settings, [`api/v1/providers/`](../../api/v1/providers/).
+[OpenAPI schemas](../../api/v1/openapi/components/schemas/), and the options
+of each protocol's Buckets in [`protocols.json`](../../api/v1/protocols.json).
 
 ## Operations
 
@@ -256,7 +256,7 @@ Body: `PathQuery`
 | Parameter | In | Required |
 |---|---|---|
 | `uri` | query | yes |
-| `s3_region` | query | no |
+| `option` | query | no |
 | `max_duration_seconds` | query | no |
 | `depth` | query | no |
 | `sort` | query | no |
@@ -274,7 +274,7 @@ Body: `PathQuery`
 | Parameter | In | Required |
 |---|---|---|
 | `uri` | query | yes |
-| `s3_region` | query | no |
+| `option` | query | no |
 | `max_duration_seconds` | query | no |
 
 | Status | Answer |
@@ -289,7 +289,7 @@ Body: `PathQuery`
 | Parameter | In | Required |
 |---|---|---|
 | `uri` | query | yes |
-| `s3_region` | query | no |
+| `option` | query | no |
 | `max_duration_seconds` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
@@ -436,6 +436,15 @@ Body: `StoragePatch`
 | Status | Answer |
 |---|---|
 | 200 | `StorageRemoval` |
+| default | `Error` |
+
+### listProtocols
+
+[`GET /protocols`](../../api/v1/openapi/paths/protocols.yaml): List the protocols Buckets can be read by
+
+| Status | Answer |
+|---|---|
+| 200 | `ProtocolList` |
 | default | `Error` |
 
 ### writeStorageMarker

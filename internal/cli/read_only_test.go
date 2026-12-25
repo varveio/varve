@@ -21,7 +21,7 @@ import (
 // TestReadOnlyListsNoStorageLive).
 func TestReadOnlyServerRefusals(t *testing.T) {
 	const work = "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
-	storage := `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "live_listing": true, "inventory_id": null, "settings": {"path": "/mnt/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	storage := `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "live_listing": true, "inventory_id": null, "filesystem": {"path": "/mnt/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	noInventory := refusal(409, "INVENTORY_REQUIRED", `{"reason": "no_inventory", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}`)
 	const noInventoryText = "error: work has no inventory in use\n"
 

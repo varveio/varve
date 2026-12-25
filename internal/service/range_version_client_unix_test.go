@@ -51,7 +51,7 @@ func setupClientPatchService(t *testing.T) (*listerRecord, extid.StorageID, stri
 		t.Fatalf("addMachine = %d %v", status, m)
 	}
 	machineID := m["machine"].(map[string]any)["id"].(string)
-	status, s := lister.serve(http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "remote", "settings": {"path": "`+filepath.ToSlash(tree)+`", "machine_id": "`+machineID+`"}}`)
+	status, s := lister.serve(http.MethodPost, "/api/v1/storage", `{"slug": "remote", "filesystem": {"path": "`+filepath.ToSlash(tree)+`", "machine_id": "`+machineID+`"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, s)
 	}

@@ -51,8 +51,8 @@ func newPushRecord(t *testing.T) pushRecord {
 	if err != nil || machine.JSON201 == nil {
 		t.Fatalf("addMachine = %v %v", err, machine)
 	}
-	record.add(t, `{"kind": "filesystem", "slug": "scratch", "settings": {"path": "/workspace/not-on-the-server", "machine_id": "`+machine.JSON201.Machine.ID+`"}}`)
-	record.add(t, `{"kind": "filesystem", "slug": "work", "settings": {"path": "`+filepath.ToSlash(t.TempDir())+`"}}`)
+	record.add(t, `{"slug": "scratch", "filesystem": {"path": "/workspace/not-on-the-server", "machine_id": "`+machine.JSON201.Machine.ID+`"}}`)
+	record.add(t, `{"slug": "work", "filesystem": {"path": "`+filepath.ToSlash(t.TempDir())+`"}}`)
 	return record
 }
 
@@ -239,7 +239,7 @@ func TestPathRefreshRefusals(t *testing.T) {
 	record := newPushRecord(t)
 	record.register(t, "scratch", "a", "a/b")
 	record.register(t, "work", "w")
-	record.add(t, `{"slug": "archive", "kind": "bucket", "protocol": "s3", "reader": "server", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`)
+	record.add(t, `{"slug": "archive", "uri": "s3://example-archive", "reader": "server", "options": {"region": "eu-west-1"}}`)
 
 	for _, test := range []struct {
 		name, storage, path, code, key string

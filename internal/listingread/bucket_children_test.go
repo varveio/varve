@@ -231,9 +231,7 @@ func testBucketStorageID() extid.StorageID {
 }
 
 func testBucketRecord() storage.BucketRecord {
-	region := "test"
-	pathStyle := true
-	return storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: &region, UsePathStyle: &pathStyle, LiveListing: true}
+	return storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "test", "path_style": "true"}, LiveListing: true}
 }
 
 // TestBucketChildrenSourceRefusesWhatItCannotRead lists live a Bucket of a
@@ -254,4 +252,13 @@ func TestBucketChildrenSourceRefusesWhatItCannotRead(t *testing.T) {
 		_, err := source.ListBucketChildren(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 		swathtest.AssertBucketChildrenCode(t, err, apierr.CodeStorageNotListable)
 	}
+}
+
+// TestALiveReadOfAProtocolWithoutAnonymousReads refuses an unsigned read as a
+// mistake of the request, before the provider is opened.
+func TestALiveReadOfAProtocolWithoutAnonymousReads(t *testing.T) {
+	source := &listingSource{openLive: failingLister(errors.New("opened"))}
+	bucket := storage.BucketRecord{Provider: "vercel_blob", Namespace: "vercel_blob", Name: "store_a1B2", LiveListing: true}
+	_, err := source.live(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1, Live: true, Anonymous: true}, bucketChildrenCursor{})
+	swathtest.AssertBucketChildrenCode(t, err, apierr.CodeInvalidRequest)
 }

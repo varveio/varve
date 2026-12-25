@@ -79,7 +79,7 @@ func cliFlags(s source, cmd *yaml.Node, split bool) error {
 }
 
 // CLI fragments own a complete section, topic entry or one command list item.
-// Keeping the original indentation preserves providergen's column-zero markers.
+// Keeping the original indentation preserves optiongen's column-zero markers.
 type cliEntry struct {
 	start, end           int
 	section, key, prefix string

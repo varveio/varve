@@ -82,7 +82,7 @@ func newNamedRecord(t *testing.T, whole bool) namedRecord {
 // ID.
 func (record namedRecord) bucket(t *testing.T) string {
 	t.Helper()
-	status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}, "live_listing": false}`)
+	status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}, "live_listing": false}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add a Bucket = %d %v", status, added)
 	}

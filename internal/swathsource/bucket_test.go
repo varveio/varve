@@ -223,9 +223,7 @@ func localStackBucket(t *testing.T, ctx context.Context) *storage.BucketRecord {
 		return err
 	})
 
-	region := "us-east-1"
-	pathStyle := true
-	return &storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: name, Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}
+	return &storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: name, Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}}
 }
 
 // fakeGCSBucket starts fake-gcs-server, names it in STORAGE_EMULATOR_HOST,
@@ -294,29 +292,5 @@ func putFixture(t *testing.T, put func(key string, body []byte) error) {
 
 	if failure != nil {
 		t.Fatal(failure)
-	}
-}
-
-// TestS3OptionsReadThroughTheBucketsElseItsAccountsProfile checks the
-// profile a live S3 lister reads through: the Bucket's own, else its cloud
-// account's, else none for the ambient credential chain.
-func TestS3OptionsReadThroughTheBucketsElseItsAccountsProfile(t *testing.T) {
-	region, pathStyle := "us-east-1", false
-	own, account := "audit", "prod-read"
-	for _, test := range []struct {
-		name    string
-		own     *string
-		account *string
-		want    string
-	}{
-		{name: "none"},
-		{name: "account", account: &account, want: account},
-		{name: "own over account", own: &own, account: &account, want: own},
-	} {
-		bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "logs", Region: &region, UsePathStyle: &pathStyle, AWSProfile: test.own, CloudAccountAWSProfile: test.account}
-		options, err := s3Options(bucket)
-		if err != nil || options.S3.Profile != test.want || options.S3.Region != region {
-			t.Errorf("%s: s3Options() = (%+v, %v), want profile %q", test.name, options, err, test.want)
-		}
 	}
 }

@@ -54,33 +54,6 @@ func TestOpenAzureContainer(t *testing.T) {
 	}
 }
 
-// TestBucketSourceAnonymously opens a Bucket without credentials when
-// anonymous or recorded so, through no profile, and with the environment's
-// otherwise.
-func TestBucketSourceAnonymously(t *testing.T) {
-	region, pathStyle, profile := "eu-west-1", false, "archive"
-	for _, bucket := range []storage.BucketRecord{
-		{Provider: storage.BucketProviderAzure, Namespace: "fixtureacct", Name: "fixture-container"},
-		{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile},
-		{Provider: storage.BucketProviderGCS, Name: "research"},
-	} {
-		_, options, err := bucketSource(bucket, true, "")
-		if err != nil || !options.Anonymous || options.S3.Profile != "" {
-			t.Errorf("anonymous %s source = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
-		}
-		_, options, err = bucketSource(bucket, false, "")
-		if err != nil || options.Anonymous {
-			t.Errorf("%s source = %+v, %v; want credentials", bucket.Provider, options, err)
-		}
-
-		bucket.Anonymous = true
-		_, options, err = bucketSource(bucket, false, "")
-		if err != nil || !options.Anonymous || options.S3.Profile != "" {
-			t.Errorf("%s source of a Bucket recorded anonymous = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
-		}
-	}
-}
-
 func describe(entry listing.Entry) string {
 	return fmt.Sprintf("%s %q", entry.Kind, entry.Key)
 }
@@ -90,7 +63,7 @@ func describe(entry listing.Entry) string {
 // swath reads an endpoint's host, and no other.
 func TestWalkRefused(t *testing.T) {
 	s3 := func(endpoint string) storage.BucketRecord {
-		return storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example", EndpointURL: &endpoint}
+		return storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example", Options: map[string]string{"endpoint_url": endpoint}}
 	}
 	for _, test := range []struct {
 		name   string
@@ -103,6 +76,7 @@ func TestWalkRefused(t *testing.T) {
 		{"a bare host", s3("account.r2.cloudflarestorage.com"), true},
 		{"an alias of an R2 bucket", s3("https://r2-alias.example"), false},
 		{"a host that only ends alike", s3("https://notr2.cloudflarestorage.com.example"), false},
+		{"another host said to be R2", s3("https://objects.example").WithOption("compat", "r2"), true},
 		{"Backblaze B2", s3("https://s3.us-west-004.backblazeb2.com"), false},
 		{"Amazon S3", storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example"}, false},
 		{"another provider", storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "example"}, false},

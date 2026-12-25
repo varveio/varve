@@ -17,7 +17,7 @@ func inventoryInUseRecord(t *testing.T, paths ...string) (wiredRecord, string, s
 	t.Helper()
 	record := newWiredRecord(t)
 	root := t.TempDir()
-	if status, body := record.Call(t, "POST", "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "kind": "filesystem", "settings": {"path": %q}}`, root)); status != 201 {
+	if status, body := record.Call(t, "POST", "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "filesystem": {"path": %q}}`, root)); status != 201 {
 		t.Fatalf("addStorage = %d %v", status, body)
 	}
 	for _, path := range paths {

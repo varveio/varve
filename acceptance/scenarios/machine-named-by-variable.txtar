@@ -27,7 +27,7 @@ capture DEVBOX stdout '\A(mch_[0-9a-v]{19}[0g])\n\z'
 
 varve storage add lab --slug work -o json
 stdin stdout
-exec jq -e --arg devbox $DEVBOX '.created and .storage.settings.machine_id == $devbox and (.registration_result.registration.path | endswith("lab")) and .registration_result.registration.observation.subtree.file_count == 1'
+exec jq -e --arg devbox $DEVBOX '.created and .storage.filesystem.machine_id == $devbox and (.registration_result.registration.path | endswith("lab")) and .registration_result.registration.observation.subtree.file_count == 1'
 varve register lab/runs -o json
 stdin stdout
 exec jq -e '.registration.observation.subtree.file_count == 1'

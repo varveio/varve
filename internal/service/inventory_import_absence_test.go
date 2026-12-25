@@ -27,7 +27,7 @@ import (
 func TestImportMatchesAnS3ListingByName(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
+	id := selected.offlineBucket(t, apiv1.CreateStorageRequest{URI: new("s3://test-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
 	dataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 	swathtest.SetSourceBucket(t, dataset, "test-bucket")
 
@@ -57,7 +57,7 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 		}
 	}
 
-	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
+	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{URI: new("gs://test-bucket"), Slug: new(apiv1.Slug("gcs"))})
 	gcsDataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
 	swathtest.SetSourceBucket(t, gcsDataset, "test-bucket")
 	whole, err := selected.ImportListing(ctx, gcs, swathtest.Import{Location: gcsDataset})
@@ -78,8 +78,8 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	s3 := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
-	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
+	s3 := selected.offlineBucket(t, apiv1.CreateStorageRequest{URI: new("s3://test-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
+	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{URI: new("gs://test-bucket"), Slug: new(apiv1.Slug("gcs"))})
 
 	otherName := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 	swathtest.SetSourceBucket(t, otherName, "another-bucket")
@@ -155,7 +155,7 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
 	created, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}),
+		URI:         new("gs://test-bucket"),
 		LiveListing: new(false),
 	})
 	if err != nil {

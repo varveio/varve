@@ -18,8 +18,8 @@ import (
 )
 
 // TestAddFilesystemMachineValidation checks the domain rules owned by
-// storage.Service.AddFilesystem when settings.machine_id or
-// settings.boot_volume_group is supplied: unknown machine before member
+// storage.Service.AddFilesystem when filesystem.machine_id or
+// filesystem.boot_volume_group is supplied: unknown machine before member
 // refusals, refresh/mount_only:false/write_marker refused in order for another
 // machine, and boot_volume_group refused for the record's own machine.
 func TestAddFilesystemMachineValidation(t *testing.T) {
@@ -61,22 +61,22 @@ func TestAddFilesystemMachineValidation(t *testing.T) {
 		{
 			name:    "mount_only false on another machine",
 			request: storage.NewFilesystem{Folder: "/workspace", Machine: &sandbox.ID, MountOnlyFalse: true, WriteMarker: true},
-			field:   "settings.mount_only",
+			field:   "filesystem.mount_only",
 		},
 		{
 			name:    "write_marker true on another machine",
 			request: storage.NewFilesystem{Folder: "/workspace", Machine: &sandbox.ID, WriteMarker: true},
-			field:   "settings.write_marker",
+			field:   "filesystem.write_marker",
 		},
 		{
 			name:    "boot_volume_group without machine",
 			request: storage.NewFilesystem{Folder: "/", BootVolumeGroup: group},
-			field:   "settings.boot_volume_group",
+			field:   "filesystem.boot_volume_group",
 		},
 		{
 			name:    "boot_volume_group on own machine",
 			request: storage.NewFilesystem{Folder: "/", Machine: &own.ID, BootVolumeGroup: group},
-			field:   "settings.boot_volume_group",
+			field:   "filesystem.boot_volume_group",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

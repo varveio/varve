@@ -44,7 +44,7 @@ Atlas experiments.
 # members the mounts have.
 if has("machine_id") and has("mounts") then . else error("machine_id or mounts is missing") end
 | {
-    machine_is_the_filesystems: (.machine_id == $work[0].settings.machine_id),
+    machine_is_the_filesystems: (.machine_id == $work[0].filesystem.machine_id),
     work_is_recorded_at_the_mount_df_names: ([.mounts[] | select(.storage_id == $work[0].id) | .path] == [$place[0].mount]),
     members_of_a_mount: ([.mounts[] | keys] | unique)
   }

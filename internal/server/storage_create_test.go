@@ -76,7 +76,7 @@ func TestCreateBucketOfEachProvider(t *testing.T) {
 	record := newBucketRecord(t)
 
 	status, s3 := record.create(t, `{"slug": "archive", "description": " Results kept ", "tags": {"site": " lab-2 "},
-		"cloud_account_id": "`+record.aws+`", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`)
+		"cloud_account_id": "`+record.aws+`", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("s3: %d %v", status, s3)
 	}
@@ -86,7 +86,7 @@ func TestCreateBucketOfEachProvider(t *testing.T) {
 		"description": "Results kept", "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 		"created_at": "`+storageS3["created_at"].(string)+`", "updated_at": "`+storageS3["created_at"].(string)+`",
 		"protocol": "s3", "cloud_account_id": "`+record.aws+`",
-		"settings": {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": null},
+		"filesystem": null, "options": {"region": "eu-west-1"}, "pricing_settings": null,
 		"pricing": {"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"}}}`)
 	if !strings.HasPrefix(storageS3["id"].(string), "bk_") {
 		t.Fatalf("id = %v", storageS3["id"])
@@ -95,30 +95,30 @@ func TestCreateBucketOfEachProvider(t *testing.T) {
 
 	// Without a slug a Bucket takes its name, and a location nobody stated
 	// is null.
-	status, gcs := record.create(t, `{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results"}}`)
+	status, gcs := record.create(t, `{"uri": "gs://example-results"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("gcs: %d %v", status, gcs)
 	}
 	storageGCS := gcs["storage"].(map[string]any)
-	wantJSON(t, []any{storageGCS["slug"], storageGCS["uri"], storageGCS["settings"]}, `["example-results", "gs://example-results",
-		{"bucket": "example-results", "location": null, "location_type": null, "data_locations": null}]`)
+	wantJSON(t, []any{storageGCS["slug"], storageGCS["uri"], storageGCS["options"], storageGCS["pricing_settings"]}, `["example-results", "gs://example-results",
+		{}, null]`)
 
-	status, located := record.create(t, `{"slug": "pair", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-pair", "location": "US", "location_type": "dual-region",
+	status, located := record.create(t, `{"slug": "pair", "uri": "gs://example-pair", "pricing_settings": {"location": "US", "location_type": "dual-region",
 		"data_locations": ["US-EAST4", "us-central1"]}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("gcs located: %d %v", status, located)
 	}
-	wantJSON(t, located["storage"].(map[string]any)["settings"], `{"bucket": "example-pair", "location": "us", "location_type": "dual-region",
+	wantJSON(t, located["storage"].(map[string]any)["pricing_settings"], `{"location": "us", "location_type": "dual-region",
 		"data_locations": ["us-central1", "us-east4"]}`)
 
-	status, azure := record.create(t, `{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images",
+	status, azure := record.create(t, `{"slug": "media", "uri": "az://mediastore/images", "pricing_settings": {
 		"region": "EastUS", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("azure: %d %v", status, azure)
 	}
 	storageAzure := azure["storage"].(map[string]any)
-	wantJSON(t, []any{storageAzure["uri"], storageAzure["live_listing"], storageAzure["settings"]}, `["az://mediastore/images", true,
-		{"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}]`)
+	wantJSON(t, []any{storageAzure["uri"], storageAzure["live_listing"], storageAzure["options"], storageAzure["pricing_settings"]}, `["az://mediastore/images", true,
+		{}, {"region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}]`)
 
 	client := testLocalClient(t, record.handler)
 	listed, err := client.ListStorageWithResponse(t.Context(), nil)
@@ -137,7 +137,7 @@ func TestCreateBucketOfEachProvider(t *testing.T) {
 func TestCreateBucketRepeat(t *testing.T) {
 	record := newBucketRecord(t)
 	first := `{"slug": "archive", "description": "Results", "tags": {"site": "lab-2", "team": "vision"},
-		"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "path_style": true}}`
+		"uri": "s3://example-archive", "options": {"region": "eu-west-1", "path_style": true}}`
 	if status, answer := record.create(t, first); status != http.StatusCreated {
 		t.Fatalf("first: %d %v", status, answer)
 	}
@@ -147,8 +147,8 @@ func TestCreateBucketRepeat(t *testing.T) {
 	// nothing.
 	for _, body := range []string{
 		first,
-		`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`,
-		`{"tags": {"team": "vision"}, "live_listing": true, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "path_style": true}}`,
+		`{"uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`,
+		`{"tags": {"team": "vision"}, "live_listing": true, "uri": "s3://example-archive", "options": {"region": "eu-west-1", "path_style": true}}`,
 	} {
 		status, answer := record.create(t, body)
 		if status != http.StatusOK || answer["created"] != false {
@@ -159,25 +159,25 @@ func TestCreateBucketRepeat(t *testing.T) {
 
 	// The first member that differs is named, in the contract's order.
 	for _, body := range []string{
-		`{"slug": "results", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results", "location": "us", "location_type": "multi-region"}}`,
-		`{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`,
+		`{"slug": "results", "uri": "gs://example-results", "pricing_settings": {"location": "us", "location_type": "multi-region"}}`,
+		`{"slug": "media", "uri": "az://mediastore/images", "pricing_settings": {"region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`,
 	} {
 		if status, answer := record.create(t, body); status != http.StatusCreated {
 			t.Fatalf("%s: %d %v", body, status, answer)
 		}
 	}
 	for _, test := range []struct{ slug, body, field string }{
-		{"archive", `{"slug": "second", "description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "slug"},
-		{"archive", `{"description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "description"},
-		{"archive", `{"live_listing": false, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "live_listing"},
-		{"archive", `{"cloud_account_id": "` + record.aws + `", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "cloud_account_id"},
-		{"archive", `{"tags": {"site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "settings.region"},
-		{"archive", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "path_style": false}}`, "settings.path_style"},
-		{"archive", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "profile": "lab-readonly"}}`, "settings.profile"},
-		{"archive", `{"tags": {"team": "other", "site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.site"},
-		{"archive", `{"tags": {"owner": "kim"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.owner"},
-		{"results", `{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results", "location": "us", "location_type": "dual-region", "data_locations": ["us-central1", "us-east1"]}}`, "settings.location_type"},
-		{"media", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "GRS"}}`, "settings.redundancy"},
+		{"archive", `{"slug": "second", "description": "Other", "uri": "s3://example-archive", "options": {"region": "eu-central-1"}}`, "slug"},
+		{"archive", `{"description": "Other", "uri": "s3://example-archive", "options": {"region": "eu-central-1"}}`, "description"},
+		{"archive", `{"live_listing": false, "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`, "live_listing"},
+		{"archive", `{"cloud_account_id": "` + record.aws + `", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`, "cloud_account_id"},
+		{"archive", `{"tags": {"site": "lab-3"}, "uri": "s3://example-archive", "options": {"region": "eu-central-1"}}`, "options.region"},
+		{"archive", `{"uri": "s3://example-archive", "options": {"region": "eu-west-1", "path_style": false}}`, "options.path_style"},
+		{"archive", `{"uri": "s3://example-archive", "options": {"region": "eu-west-1", "profile": "lab-readonly"}}`, "options.profile"},
+		{"archive", `{"tags": {"team": "other", "site": "lab-3"}, "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`, "tags.site"},
+		{"archive", `{"tags": {"owner": "kim"}, "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`, "tags.owner"},
+		{"results", `{"uri": "gs://example-results", "pricing_settings": {"location": "us", "location_type": "dual-region", "data_locations": ["us-central1", "us-east1"]}}`, "pricing_settings.location_type"},
+		{"media", `{"uri": "az://mediastore/images", "pricing_settings": {"region": "eastus", "account_kind": "StorageV2", "redundancy": "GRS"}}`, "pricing_settings.redundancy"},
 	} {
 		var shown map[string]any
 		if err := json.Unmarshal([]byte(record.show(t, test.slug)), &shown); err != nil {
@@ -188,11 +188,11 @@ func TestCreateBucketRepeat(t *testing.T) {
 
 	// A request is a good one before it is compared: a cloud account the
 	// Bucket cannot belong to is refused as such, never a conflict.
-	record.wantRefusal(t, `{"cloud_account_id": "`+record.gcp+`", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`,
+	record.wantRefusal(t, `{"cloud_account_id": "`+record.gcp+`", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`,
 		http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
-	record.wantRefusal(t, `{"cloud_account_id": "ca_00000000000000000000", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`,
+	record.wantRefusal(t, `{"cloud_account_id": "ca_00000000000000000000", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`,
 		http.StatusNotFound, "CLOUD_ACCOUNT_NOT_FOUND", `{"cloud_account": "ca_00000000000000000000"}`)
-	record.wantRefusal(t, `{"slug": "S", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`,
+	record.wantRefusal(t, `{"slug": "S", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`,
 		http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
 
 	wantJSON(t, json.RawMessage(record.show(t, "archive")), before)
@@ -205,17 +205,17 @@ func TestCreateBucketIdentity(t *testing.T) {
 		status int
 		slug   string
 	}{
-		{`{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, http.StatusCreated, "archive"},
+		{`{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`, http.StatusCreated, "archive"},
 		// Another region of the partition is a setting, not another bucket.
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1"}}`, http.StatusConflict, ""},
-		{`{"slug": "archive-cn", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "cn-north-1"}}`, http.StatusCreated, "archive-cn"},
-		{`{"slug": "archive-gov", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-gov-west-1"}}`, http.StatusCreated, "archive-gov"},
-		{`{"slug": "archive-lab", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "https://minio.lab.example:9000", "path_style": true}}`, http.StatusCreated, "archive-lab"},
+		{`{"uri": "s3://example-archive", "options": {"region": "us-east-1"}}`, http.StatusConflict, ""},
+		{`{"slug": "archive-cn", "uri": "s3://example-archive", "options": {"region": "cn-north-1"}}`, http.StatusCreated, "archive-cn"},
+		{`{"slug": "archive-gov", "uri": "s3://example-archive", "options": {"region": "us-gov-west-1"}}`, http.StatusCreated, "archive-gov"},
+		{`{"slug": "archive-lab", "uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "https://minio.lab.example:9000", "path_style": true}}`, http.StatusCreated, "archive-lab"},
 		// One endpoint however it is spelled; the region at an endpoint is
 		// a setting, and it differs.
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "HTTPS://MinIO.Lab.Example:9000//"}}`, http.StatusOK, "archive-lab"},
-		{`{"slug": "archive-443", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "https://minio.lab.example:443/s3/"}}`, http.StatusCreated, "archive-443"},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "https://minio.lab.example/s3"}}`, http.StatusOK, "archive-443"},
+		{`{"uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "HTTPS://MinIO.Lab.Example:9000//"}}`, http.StatusOK, "archive-lab"},
+		{`{"slug": "archive-443", "uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "https://minio.lab.example:443/s3/"}}`, http.StatusCreated, "archive-443"},
+		{`{"uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "https://minio.lab.example/s3"}}`, http.StatusOK, "archive-443"},
 	} {
 		status, answer := record.create(t, test.body)
 		if status != test.status {
@@ -234,17 +234,17 @@ func TestCreateBucketIdentity(t *testing.T) {
 func TestCreateBucketSlug(t *testing.T) {
 	record := newBucketRecord(t)
 	bucket := func(name string) string {
-		return `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "` + name + `", "region": "us-east-1"}}`
+		return `{"uri": "s3://` + name + `", "options": {"region": "us-east-1"}}`
 	}
 
 	record.wantRefusal(t, bucket("Example_Bucket"), http.StatusBadRequest, "SLUG_REQUIRED", `{"resource": "bucket", "candidate": "Example_Bucket", "reason": "invalid"}`)
 	record.wantRefusal(t, bucket("s3"), http.StatusBadRequest, "SLUG_REQUIRED", `{"resource": "bucket", "candidate": "s3", "reason": "reserved"}`)
 	record.wantRefusal(t, bucket("x"), http.StatusBadRequest, "SLUG_REQUIRED", `{"resource": "bucket", "candidate": "x", "reason": "reserved"}`)
 	record.wantRefusal(t, bucket("work"), http.StatusBadRequest, "SLUG_REQUIRED", `{"resource": "bucket", "candidate": "work", "reason": "in_use"}`)
-	record.wantRefusal(t, `{"slug": "work", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "other", "region": "us-east-1"}}`, http.StatusConflict, "SLUG_IN_USE",
+	record.wantRefusal(t, `{"slug": "work", "uri": "s3://other", "options": {"region": "us-east-1"}}`, http.StatusConflict, "SLUG_IN_USE",
 		`{"slug": "work", "resource": "filesystem", "id": "`+record.id.String()+`"}`)
 	for _, slug := range []string{"Upper", "az", "-dash", "bk_00000000000000000000"} {
-		record.wantRefusal(t, `{"slug": "`+slug+`", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "other", "region": "us-east-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
+		record.wantRefusal(t, `{"slug": "`+slug+`", "uri": "s3://other", "options": {"region": "us-east-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
 	}
 
 	// A name that is a slug nobody has is the slug; a slug that is not a
@@ -252,51 +252,59 @@ func TestCreateBucketSlug(t *testing.T) {
 	if status, answer := record.create(t, bucket("example-archive")); status != http.StatusCreated || answer["storage"].(map[string]any)["slug"] != "example-archive" {
 		t.Fatalf("%d %v", status, answer)
 	}
-	if status, answer := record.create(t, `{"slug": "new", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "other"}}`); status != http.StatusCreated {
+	if status, answer := record.create(t, `{"slug": "new", "uri": "gs://other"}`); status != http.StatusCreated {
 		t.Fatalf("%d %v", status, answer)
 	}
 }
 
 func TestCreateBucketRequestBoundary(t *testing.T) {
 	record := newBucketRecord(t)
-	s3 := `"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}`
+	s3 := `"uri": "s3://example-archive", "options": {"region": "eu-west-1"}`
 	for _, test := range []struct {
 		body    string
 		status  int
 		code    string
 		details string
 	}{
-		{`{"slug": "none"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "kind"}`},
+		{`{"slug": "none"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`},
 		{`{` + s3 + `, "gcs": {"bucket": "other"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "gcs"}`},
-		{`{"kind": "filesystem", "settings": {"path": "/mnt/no-such-folder"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
+		{`{"filesystem": {"path": "/mnt/no-such-folder"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
 		{`{"refresh": false, ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "refresh"}`},
 		{`{"cloud_account_id": "lab-aws", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
 		{`{"cloud_account_id": "` + record.gcp + `", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
-		{`{"cloud_account_id": "` + record.aws + `", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "us-east-1", "endpoint_url": "https://minio.example"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
+		{`{"cloud_account_id": "` + record.aws + `", "uri": "s3://b", "options": {"region": "us-east-1", "endpoint_url": "https://minio.example"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
 		{`{"description": " ", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "description"}`},
 		{`{"tags": {"site": " "}, ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.site"}`},
 		{`{"tags": {"Site": "x"}, ` + s3 + `}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "Site", "reason": "grammar"}`},
 		{`{"tags": {"varve.in_use": "true"}, ` + s3 + `}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "varve.in_use", "reason": "reserved"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "eu_west_1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "us-east-1", "endpoint_url": "http://minio.example?token=private"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.endpoint_url"}`},
-		{`{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "b", "location": "us"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`},
-		{`{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "b", "location": "us", "location_type": "multi-region", "data_locations": ["us-east1", "us-west1"]}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.data_locations"}`},
-		{`{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "region": "eastus"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.account_kind"}`},
-		// A member of another provider, and a cloud account ID of another
-		// type, are refused on the wire.
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "us-east-1", "location_type": "region"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "us-east-1", "storage_account": "acmedata"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.storage_account"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "region": "us-east-1", "redundancy": "LRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.redundancy"}`},
-		{`{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "b", "profile": "audit"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`},
-		{`{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "endpoint_url": "https://example.test"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.endpoint_url"}`},
-		{`{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "profile": "audit"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`},
+		{`{"uri": "s3://b", "options": {"region": "eu_west_1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`},
+		{`{"uri": "s3://b", "options": {"region": "us-east-1", "endpoint_url": "http://minio.example?token=private"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.endpoint_url"}`},
+		{`{"uri": "gs://b", "pricing_settings": {"location": "us"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.location_type"}`},
+		{`{"uri": "gs://b", "pricing_settings": {"location": "us", "location_type": "multi-region", "data_locations": ["us-east1", "us-west1"]}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.data_locations"}`},
+		{`{"uri": "az://mediastore/images", "pricing_settings": {"region": "eastus"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.account_kind"}`},
+		// A storage is one of a Bucket and a Filesystem.
+		{`{` + s3 + `, "filesystem": {"path": "/mnt/lab"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem"}`},
+		{`{"uri": "ftp://b"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`},
+		// An option is given as its protocol's type.
+		{`{"uri": "s3://b", "options": {"region": "us-east-1", "path_style": "true"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.path_style"}`},
+		{`{"uri": "s3://b", "options": {"region": true}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`},
+		// An option or a pricing setting of another protocol, and a cloud
+		// account ID of another type, are refused.
+		{`{"uri": "s3://b", "options": {"region": "us-east-1"}, "pricing_settings": {"location": "us", "location_type": "region"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.location"}`},
+		{`{"uri": "gs://b", "pricing_settings": {"redundancy": "LRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.redundancy"}`},
+		{`{"uri": "s3://b", "options": {"region": "us-east-1", "location_type": "region"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.location_type"}`},
+		{`{"uri": "s3://b", "options": {"region": "us-east-1", "storage_account": "acmedata"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.storage_account"}`},
+		{`{"uri": "s3://b", "options": {"region": "us-east-1", "redundancy": "LRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.redundancy"}`},
+		{`{"uri": "gs://b", "options": {"profile": "audit"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.profile"}`},
+		{`{"uri": "az://mediastore/images", "options": {"endpoint_url": "https://example.test"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.endpoint_url"}`},
+		{`{"uri": "az://mediastore/images", "options": {"profile": "audit"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.profile"}`},
 		{`{"cloud_account_id": "bk_` + strings.TrimPrefix(record.aws, "ca_") + `", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
 		// The closed decoder: null, an unknown or case-folded member, a
 		// required member left out, and a tag value of the wrong type.
 		{`null`, http.StatusBadRequest, "INVALID_REQUEST", `{}`},
 		{`{"refresh": null, ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "refresh"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b", "Region": "eu-west-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.Region"}`},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "b"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`},
+		{`{"uri": "s3://b", "options": {"Region": "eu-west-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.Region"}`},
+		{`{"uri": "s3://b"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`},
 		{`{"Name": "b", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "Name"}`},
 		{`{"tags": {"team": 5}, ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.team"}`},
 	} {
@@ -308,5 +316,22 @@ func TestCreateBucketRequestBoundary(t *testing.T) {
 	listed, err := client.ListStorageWithResponse(t.Context(), nil)
 	if err != nil || listed.JSON200.Total != 1 {
 		t.Fatalf("listed %s, %v", listed.Body, err)
+	}
+}
+
+// TestAnUnreadEndpointIsShownWithoutSecrets shows an endpoint that another
+// version stored, and this one refuses, without a user, a query or a fragment.
+func TestAnUnreadEndpointIsShownWithoutSecrets(t *testing.T) {
+	protocol, _ := storage.ProtocolOf(storage.BucketProviderS3)
+	for stored, want := range map[string]string{
+		"https://store.example:9000/a":                             "https://store.example:9000/a",
+		"https://user:secret@store.example?token=private#fragment": "https://store.example",
+		"https://store.example/team@east":                          "https://store.example/team@east",
+		"https://user:se/cr@et@store.example":                      "https://store.example",
+		"user:secret@store.example":                                "store.example",
+	} {
+		if got := optionsToWire(protocol, map[string]string{storage.OptionEndpointURL: stored}); got[storage.OptionEndpointURL] != want {
+			t.Errorf("endpoint shown for %q = %v, want %q", stored, got, want)
+		}
 	}
 }

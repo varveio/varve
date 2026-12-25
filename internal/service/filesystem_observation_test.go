@@ -221,7 +221,7 @@ func newFilesystemObservationFixture(t *testing.T) filesystemObservationFixture 
 	record := openV1Record(t)
 
 	slug := "fixture"
-	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: root}), Slug: &slug})
+	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: root}, Slug: &slug})
 	if err != nil {
 		t.Fatal(err)
 	}

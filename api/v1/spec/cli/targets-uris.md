@@ -1,12 +1,12 @@
 # URI targets and signature queries
 
-The CLI recognizes four URI schemes. It checks a typed address for a signature before interpreting it.
+The CLI recognizes `file` and the scheme of each protocol. It checks a typed address for a signature before interpreting it.
 
 ## Recognize a scheme
 
 A word begins with a scheme when it matches `^[a-z][a-z0-9+.-]*://`. On Windows a single letter before `://` denotes a drive.
 
-Varve reads `file`, `s3`, `gs` and `az`. Any other scheme in a TARGET, PATH or LOCATION is a [command-line mistake](errors.md#command-line-mistakes).
+Varve reads `file`, `s3`, `gs`, `az` and `vercel`. Any other scheme in a TARGET, PATH or LOCATION is a [command-line mistake](errors.md#command-line-mistakes).
 
 For all three operands, the CLI never reads an unsupported scheme as a local path or a slug with a key. The reserved slug list does not decide this test.
 
@@ -46,8 +46,9 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `file:///abs/path` | The absolute path on the record's own machine; through a server with `VARVE_MACHINE` naming another machine than the server's own, on that machine ([*Place a local path on the machine VARVE_MACHINE names*](targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names)). The CLI skips the path map. |
 | `s3://BUCKET/KEY` or `gs://BUCKET/KEY` | The key `KEY` in the recorded Bucket of that provider with that bucket name. |
 | `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
+| `vercel://STORE/KEY` | The key in the recorded Vercel Blob store of that ID. |
 
-With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
+With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. A `vercel://` URI has no such read and is refused. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
 A single recorded match uses its own settings and must permit live listing.
 If the Bucket URI matches several, the CLI returns `INVALID_REQUEST` and lists their slugs. S3 buckets can share a name at different endpoints or in different partitions.
 

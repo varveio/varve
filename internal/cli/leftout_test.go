@@ -103,7 +103,7 @@ func TestShowLeftOutNote(t *testing.T) {
 func TestPathRowsLeftOutNote(t *testing.T) {
 	const fs = "fs_d6jc2s8fctc5g3p2m7g0"
 	const bk = "bk_d6jc2u0fctc5g3p2m7hg"
-	work := `{"id": "` + fs + `", "slug": "work", "kind": "filesystem", "settings": {"path": "/srv/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	work := `{"id": "` + fs + `", "slug": "work", "kind": "filesystem", "filesystem": {"path": "/srv/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	row := func(id, path string, unmeasured int) string {
 		return `{"storage_id": "` + id + `", "path": "` + path + `", "registered_at": "2026-11-24T03:10:00.000000000Z", "tags": {},
 			"observation": {"observed_at": "2026-11-24T03:10:00.000000000Z", "source": "live", "inventory_id": null, "kind": "directory", "coverage": "full", "entry": null,

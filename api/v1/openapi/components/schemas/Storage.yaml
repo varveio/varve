@@ -15,8 +15,10 @@ required:
   - inventory_id
   - created_at
   - updated_at
-  - settings
   - protocol
+  - filesystem
+  - options
+  - pricing_settings
   - cloud_account_id
   - anonymous
   - reader
@@ -40,9 +42,9 @@ properties:
     description: >-
       Where the storage is, for showing: `file:///mnt/work`,
       `s3://example-archive`, `gs://example-results`,
-      `az://mediastore/images`. It is made from the settings below
-      and identifies nothing: two S3 Buckets at different endpoints
-      can show the same URI. It is the empty string for a Bucket
+      `az://mediastore/images`. For a Bucket it is the address it was
+      added by. It alone does not identify one: two S3 Buckets at
+      different endpoints can show the same URI. It is the empty string for a Bucket
       whose protocol this server does not know.
   description:
     type: string
@@ -111,23 +113,42 @@ properties:
   updated_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When its slug, settings, description or tags last changed. A refresh does not move it.
-  settings:
-    $ref: 'StorageSettings.yaml'
+    description: When its slug, description, tags or any setting last changed. A refresh does not move it.
   protocol:
-    anyOf:
-      - $ref: 'StorageProtocol.yaml'
-      - type: string
-      - $ref: 'NullValue.yaml'
+    type: string
     nullable: true
-    x-go-type: StorageProtocol
     readOnly: true
     description: >-
-      A Bucket's protocol; null for a Filesystem. It is an open
-      string: any string is taken, and `StorageProtocol` lists the
-      values this server knows. A Bucket whose protocol this
-      server does not know, as a later release may have recorded,
-      is shown with that protocol exactly as it is stored.
+      The protocol a Bucket is read by, a `Protocol.name` such as `s3`,
+      `gcs` or `azure_blob`; null for a Filesystem. It is no company: an
+      `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose
+      protocol this server does not know, as a later release may have
+      recorded, is shown with it as it is stored.
+  filesystem:
+    oneOf:
+      - $ref: 'FilesystemSettings.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: FilesystemSettings
+    description: Where a Filesystem is; null for a Bucket.
+  options:
+    oneOf:
+      - $ref: 'BucketOptions.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: BucketOptions
+    x-go-type-skip-optional-pointer: true
+    description: >-
+      The options a Bucket was given, and those Varve filled in when it
+      was added; `{}` when there are none, and null for a Filesystem. A
+      read-only server leaves out each of class `credential_ref`.
+  pricing_settings:
+    oneOf:
+      - $ref: 'PricingSettings.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PricingSettings
+    description: What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem.
   cloud_account_id:
     oneOf:
       - $ref: 'CloudAccountID.yaml'
@@ -184,7 +205,7 @@ properties:
       with, as `PathUsage.pricing` is in a usage report of it. Which
       table prices a Bucket is decided by the server alone
       (`StoragePricing`), and a client that names the table reads
-      it here and not from the Bucket's settings. Every answer
+      it here and not from `options` or `pricing_settings`. Every answer
       that has a `Storage` has it. Null for a Filesystem, and for
       a Bucket that has no price line.
 example:
@@ -201,12 +222,14 @@ example:
   inventory_use: null
   created_at: '2026-11-18T10:02:11.482019000Z'
   updated_at: '2026-11-18T10:05:40.006120000Z'
-  settings:
+  protocol: null
+  filesystem:
     machine_id: mch_d6jc2rofctc5g3p2m7f0
     path: /mnt/work
     marker_required: false
     boot_volume_group: null
-  protocol: null
+  options: null
+  pricing_settings: null
   cloud_account_id: null
   anonymous: false
   reader: null

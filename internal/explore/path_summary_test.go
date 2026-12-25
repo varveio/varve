@@ -61,7 +61,7 @@ func TestPathPatternsKeepsTheIdentityOfASourceFailure(t *testing.T) {
 	ctx := t.Context()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
 	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
+	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}})
 
 	failure := apierr.New(apierr.CodeNotImplemented, "the inventory does not record the lengths needed for this usage report", nil)
 	service := teststorage.NewExplore(recordedInventoryInUse{store}, explore.Readers{Usages: failingPatterns{err: failure}}, nil)
@@ -81,7 +81,7 @@ func TestPathPatternsAnswersARefusedListingAsUnreadable(t *testing.T) {
 	ctx := t.Context()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
 	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
+	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}})
 
 	refusal := apierr.New(apierr.CodeInvalidRequest, "attached Swath inventory is refused: not the attached dataset; re-attach a Swath dataset", nil)
 	service := teststorage.NewExplore(recordedInventoryInUse{store}, explore.Readers{Usages: failingPatterns{err: refusal}}, nil)
@@ -163,7 +163,7 @@ func newPatternsTest(t *testing.T) patternsTest {
 	t.Helper()
 	store := openTestStore(t.Context(), t, filepath.Join(t.TempDir(), "varve.db"))
 	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
+	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}})
 	return patternsTest{store: store, bucket: bucket}
 }
 

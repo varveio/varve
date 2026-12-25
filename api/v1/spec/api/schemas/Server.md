@@ -34,12 +34,13 @@ The browser reads the list before offering live browsing, machine refresh or pat
 | `live.s3` | reads an S3 Bucket as it is now, in the same three ways | reads an S3 Bucket from its inventory in use, and expects no first size |
 | `live.gcs` | reads a GCS Bucket as it is now, in the same three ways | reads a GCS Bucket from its inventory in use, and expects no first size |
 | `live.azure_blob` | reads an Azure container as it is now, in the same three ways, within what its lister reads of one (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | reads an Azure container from its inventory in use, and expects no first size |
+| `live.vercel_blob` | reads a Vercel Blob store as it is now, in the same three ways | reads a Vercel Blob store from its inventory in use, and expects no first size |
 | `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can commit a listing with `commitInventory`: one it holds, where the server offers a drop-off (`drop_offs`), or one at a `location`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
 | `query.groups` | adds up grouped totals: `group_by` of `queryPaths` | sends the requested grouped query. The command line shows any server refusal. |
 | `path-patterns` | answers `getPathPatterns`: the repeating path patterns under one folder of a Filesystem or one path of a Bucket | does not offer path summaries |
 
 A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
-This release's server always lists `query.groups`, and `live.s3`, `live.gcs`, `live.azure_blob` and `inventory.create` unless it is read-only.
+This release's server always lists `query.groups`, and, unless it is read-only, `inventory.create` and a `live.` name for each protocol `listProtocols` answers.
 It lists `live.filesystem` when it has a lister for the system's disks and is not read-only.
 It lists `path-patterns` when its inventory reader supports path summaries.
 
@@ -141,8 +142,8 @@ server, and refuse with `INVENTORY_REQUIRED` a storage that has
 none. `features` lists no `live.` name and not
 `inventory.create`, and so says what the server reads; each
 storage reports its stored settings all the same, its
-`live_listing` included. An S3 Bucket's
-`settings.profile` is reported null, whatever the record holds.
+`live_listing` included. A Bucket's `options` leave out each of class
+`credential_ref`, such as `profile`, whatever the record holds.
 
 **No object store read.** An inventory kept in an object store
 (`s3://`, `gs://`, `az://`) is not read, not even its manifest,
@@ -228,7 +229,7 @@ where on its machine it keeps the record: `getRecord` reports
 no host name: `default_machine_slug` is null.
 
 **What it still shows.** As on any server, a Filesystem reports
-its absolute `settings.path` and `uri`, and a Filesystem that
+its absolute `filesystem.path` and `uri`, and a Filesystem that
 holds the home shows it among its folders, with
 [Varve's own paths](../wire-rules.md#varves-own-paths) in it. The
 record's own machine reports its `slug`, which is the host's

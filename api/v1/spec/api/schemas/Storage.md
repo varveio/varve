@@ -1,22 +1,20 @@
 # Storage: rules
 
-The parent object's `kind` and `protocol` select the shape of its
-required `settings` object:
+`kind` and `protocol` say which of the objects a storage has:
 
-| `kind` | `protocol` | `settings` |
-|---|---|---|
-| `filesystem` | null | `FilesystemSettings` |
-| `bucket` | a known protocol | that protocol's schema in `StorageSettings` |
-| `bucket` | a protocol this server does not know | `{}` |
+| `kind` | `protocol` | `filesystem` | `options` | `pricing_settings` |
+|---|---|---|---|---|
+| `filesystem` | null | `FilesystemSettings` | null | null |
+| `bucket` | a protocol of `listProtocols` | null | `BucketOptions` | `PricingSettings`, or null when nothing is stated |
+| `bucket` | a protocol this server does not know | null | `{}` | null |
 
 For a Bucket of an unknown protocol the server returns the stored
-`protocol` and an empty `uri`, without exposing any opaque settings.
+`protocol` and an empty `uri`, without showing its options.
 A Bucket of a known protocol with an unknown stored setting shows
-only its known settings. This server reads neither from its
+only the settings this server knows. This server reads neither from its
 provider (`STORAGE_NOT_LISTABLE`) and changes neither
 (`updateStorage`). Clients must accept other protocol strings
-and ignore settings they do not understand. A newer server may
-return populated settings for such a protocol.
+and ignore options they do not understand.
 
 `description` and `tags` are those of the storage's root path, the
 same values the path `""` shows, so every path in the storage
@@ -164,7 +162,8 @@ stated, and `addStorage` and `updateStorage` both apply
 it. The cloud account's provider has to match the Bucket: an
 `aws` one for an `s3` Bucket that has no `endpoint_url`, a
 `gcp` one for a `gcs` Bucket, an `azure` one for an
-`azure_blob` Bucket. An `s3` Bucket at an `endpoint_url`
+`azure_blob` Bucket (`Protocol.cloud_account_provider`). A Bucket of a
+protocol with none, such as `vercel_blob`, belongs to no cloud account. An `s3` Bucket at an `endpoint_url`
 belongs to no cloud account, and neither does a Filesystem. A
 value that breaks the rule is refused with `INVALID_REQUEST`
 and the field `cloud_account_id`; an ID that names no cloud
@@ -190,9 +189,10 @@ Authentication to the Varve server is independent of provider credentials.
 
 A Bucket read without credentials has none to state: true
 is refused with `INVALID_REQUEST` and the field `anonymous`
-for a Filesystem, and for a Bucket that has an
-`settings.profile` or a `cloud_account_id`, or would have one
-once the request is applied. `addStorage` and
+for a Filesystem, for a Bucket of a protocol that has no reads
+without credentials (`Protocol.anonymous`), and for a Bucket that has a
+`cloud_account_id` or an option of class `credential_ref`, such as
+`options.profile`, or would have one once the request is applied. `addStorage` and
 `updateStorage` both apply the rule, `addStorage` before
 it compares a repeat. A shared access signature or an
 account key in the server's environment is not a setting
@@ -203,7 +203,7 @@ of the Bucket and is not refused; it is not used for it.
 A Bucket's `reader` is who reads it: who makes its live reads, its
 listings and the first measurement of a path registered in it. A
 Filesystem has none, and its `reader` is null: its machine
-(`settings.machine_id`) decides, the server reading a Filesystem of its
+(`filesystem.machine_id`) decides, the server reading a Filesystem of its
 own machine, and a client on the machine of any other reading it there
 and sending what it read.
 
@@ -256,8 +256,8 @@ with a setting it does not know, or an S3 directory bucket, is read by no
 client either: `beginPathRefresh`, `completePathRefresh`, and
 `reserveDropOff` and `commitInventory` for a listing of `origin` `client` refuse it with `STORAGE_NOT_LISTABLE`.
 
-A Bucket's `settings.profile` and its cloud account's profile are read
-on the machine that reads the Bucket.
+A Bucket's options of class `credential_ref`, such as `options.profile`, and
+its cloud account's profile name a credential on the machine that reads the Bucket.
 The reader says who reads the Bucket, not who may send a read: any
 holder of the server's token can send one (`SECURITY.md`).
 

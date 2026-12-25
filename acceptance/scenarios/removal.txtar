@@ -194,7 +194,7 @@ def a_filesystem:
 
 def a_storage:
   need(["id", "slug", "kind", "uri", "description", "tags", "live_listing", "inventory_id", "created_at", "updated_at",
-        "settings", "protocol", "cloud_account_id"])
+        "filesystem", "options", "pricing_settings", "protocol", "cloud_account_id"])
   | .uri as $uri
   | (if .kind == "filesystem" and any(file_uri(place.mount); . == $uri) then .uri = "file://MOUNT"
      elif $uri == "file://MOUNT" then error("varve returned file://MOUNT itself as a URI")
@@ -202,7 +202,7 @@ def a_storage:
   | .id |= (an_id("fs"; "FS") | an_id("bk"; "BK"))
   | .created_at |= a_time
   | .updated_at |= a_time
-  | if .kind == "filesystem" then .settings |= a_filesystem else . end;
+  | if .kind == "filesystem" then .filesystem |= a_filesystem else . end;
 
 if $view == "removal" then
   need(["storage", "path_count", "inventory_count", "in_place_inventory_locations", "marker_path"])
@@ -221,21 +221,23 @@ end
     "cloud_account_id": null,
     "created_at": "TIME",
     "description": "Scratch disk",
+    "filesystem": {
+      "boot_volume_group": null,
+      "machine_id": "MCH",
+      "marker_required": false,
+      "path": "MOUNT"
+    },
     "id": "FS",
     "inventory_id": null,
     "inventory_retention": "two",
     "inventory_use": null,
     "kind": "filesystem",
     "live_listing": true,
+    "options": null,
     "pricing": null,
+    "pricing_settings": null,
     "protocol": null,
     "reader": null,
-    "settings": {
-      "boot_volume_group": null,
-      "machine_id": "MCH",
-      "marker_required": false,
-      "path": "MOUNT"
-    },
     "slug": "work",
     "tags": {
       "site": "lab-2"

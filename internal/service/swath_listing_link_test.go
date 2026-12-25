@@ -24,7 +24,7 @@ func keptAt(t *testing.T, base string) (wiredRecord, string) {
 	t.Helper()
 	record := newWiredRecord(t)
 	root := t.TempDir()
-	if status, body := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "kind": "filesystem", "settings": {"path": %q}}`, root)); status != http.StatusCreated {
+	if status, body := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "filesystem": {"path": %q}}`, root)); status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, body)
 	}
 

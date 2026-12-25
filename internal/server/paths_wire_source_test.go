@@ -32,7 +32,7 @@ func TestInventoryObservationWithoutItsInventory(t *testing.T) {
 	}
 
 	slug, region := "archive", "us-east-1"
-	added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	if err != nil {
 		t.Fatal(err)
 	}

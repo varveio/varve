@@ -151,7 +151,7 @@ func TestAddedMachineTakesTheHostsSlug(t *testing.T) {
 	client := localClient(t, record.backend)
 	addMachine(t, client, `{"slug": "lab-box"}`)
 
-	body := `{"kind": "filesystem", "settings": {"path": ` + jsonText(t, t.TempDir()) + `}}`
+	body := `{"filesystem": {"path": ` + jsonText(t, t.TempDir()) + `}}`
 	_, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
 	wantDetails(t, err, apierr.CodeSlugRequired, http.StatusBadRequest, `{"resource": "machine", "candidate": "lab-box", "reason": "in_use"}`)
 }

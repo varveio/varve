@@ -91,8 +91,10 @@ Edit the contract fragments in [`api/v1/cli/`](api/v1/cli/) and [`api/v1/openapi
 OpenAPI parameters share `components/parameters.yaml`. Examples are grouped
 by resource family under `components/examples/`. The
 [contract tool guide](internal/contracttool/README.md) explains how to place them.
-Provider regions come from `api/v1/providers/`. Run `make generate` to
-rebuild the machine-readable bundles (`api/v1/cli.yaml` and `api/v1/openapi.yaml`),
+The flags of a Bucket's options, between `# options:begin` and `# options:end` in
+`storage-add.yaml` and `storage-edit.yaml`, come from Swath's protocols through
+[`internal/storage`](internal/storage/provider.go), as `api/v1/protocols.json` does. Run
+`make generate` to rebuild them, the machine-readable bundles (`api/v1/cli.yaml` and `api/v1/openapi.yaml`),
 Go and UI types, help and reference pages, and queries from `internal/sqlite/queries/`.
 The committed bundles are marked generated in `.gitattributes`. To regenerate only the
 UI types from the current bundles, run `npm run generate:api:v1 --prefix ui`.

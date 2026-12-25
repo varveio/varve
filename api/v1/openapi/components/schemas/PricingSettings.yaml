@@ -1,0 +1,40 @@
+type: object
+description: >-
+  What only the price of a Bucket's objects depends on, as the person who
+  added it stated it, or for a GCS location as Google Cloud answered
+  `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings`
+  names the members a protocol's Buckets take; any other is refused with
+  `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type`
+  together, and `data_locations` only for a `dual-region`. An Azure
+  container has `region`, `account_kind` and `redundancy` together. An S3
+  Bucket is priced by its `region` option and has none.
+additionalProperties: false
+properties:
+  location:
+    type: string
+    minLength: 1
+    maxLength: 128
+    description: The GCS bucket's location, in lowercase, such as `us-central1`, `us` or `nam4`.
+  location_type:
+    $ref: 'GCSLocationType.yaml'
+  data_locations:
+    type: array
+    minItems: 2
+    maxItems: 2
+    description: The two regions of a dual-region whose regions the owner chose, in lowercase.
+    items:
+      type: string
+      minLength: 1
+      maxLength: 128
+  region:
+    type: string
+    minLength: 1
+    maxLength: 128
+    description: The Azure location the storage account is priced at, in lowercase, such as `eastus`.
+  account_kind:
+    $ref: 'AzureAccountKind.yaml'
+  redundancy:
+    $ref: 'AzureRedundancy.yaml'
+example:
+  location: us
+  location_type: multi-region

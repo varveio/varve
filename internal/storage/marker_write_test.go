@@ -275,7 +275,7 @@ func TestAWrittenMarkerIsRepeatedAsPresent(t *testing.T) {
 // before any disk is read.
 func TestWriteStorageMarkerOfABucket(t *testing.T) {
 	fixture := newMarkerWriteFixture(t)
-	bucket, _, err := fixture.service.AddBucket(t.Context(), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Region: new("eu-west-1")})
+	bucket, _, err := fixture.service.AddBucket(t.Context(), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Options: map[string]string{"region": "eu-west-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

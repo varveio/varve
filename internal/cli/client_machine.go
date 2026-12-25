@@ -180,7 +180,7 @@ func (s *session) filesystemsOf(ctx context.Context, id apiv1.MachineID) ([]apiv
 	}
 	var of []apiv1.Storage
 	for _, filesystem := range filesystems {
-		if settings := readStorageSettings(filesystem).filesystem; settings != nil && settings.MachineID == id {
+		if settings := filesystem.Filesystem; settings != nil && settings.MachineID == id {
 			of = append(of, filesystem)
 		}
 	}
@@ -259,7 +259,7 @@ func (s *session) ofNamedMachine(ctx context.Context, id string) bool {
 	if err != nil {
 		return false
 	}
-	settings := readStorageSettings(*storage).filesystem
+	settings := storage.Filesystem
 	return settings != nil && named.holds(settings.MachineID)
 }
 
@@ -278,7 +278,7 @@ func (s *session) hereReaderFor(ctx context.Context, named apiv1.Storage, anonym
 func (s *session) describeHereDisk(ctx context.Context, label string, details failureDetails) failureText {
 	path := ""
 	if storage, err := s.getStorage(ctx, details.text("storage_id")); err == nil {
-		if settings := readStorageSettings(*storage).filesystem; settings != nil {
+		if settings := storage.Filesystem; settings != nil {
 			path = settings.Path
 		}
 	}

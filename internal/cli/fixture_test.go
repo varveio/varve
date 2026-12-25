@@ -49,7 +49,7 @@ import (
 // command asks the server for its reads and makes none itself.
 const (
 	standInMachine     = `{"id": "mch_d6jc2rofctc5g3p2m7f0", "slug": "devbox"}`
-	standInWork        = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"path": "/mnt/work"}}`
+	standInWork        = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "filesystem": {"path": "/mnt/work"}}`
 	standInArchive     = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	standInInventoryID = "inv_d6jf8q0fctc5g3p2m7k0"
 	standInRunning     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "running", "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
@@ -459,16 +459,8 @@ func filesystemFixture(mount string, slug *string) apiv1.Storage {
 	return apiv1.Storage{
 		ID: fixtureFilesystemID, Slug: slug, Kind: apiv1.StorageKindFilesystem,
 		InventoryRetention: apiv1.InventoryRetentionTwo,
-		Settings:           filesystemSettingsFixture(apiv1.FilesystemSettings{Path: mount, MachineID: fixtureMachineID}),
+		Filesystem:         &apiv1.FilesystemSettings{Path: mount, MachineID: fixtureMachineID},
 	}
-}
-
-func filesystemSettingsFixture(filesystem apiv1.FilesystemSettings) apiv1.StorageSettings {
-	var settings apiv1.StorageSettings
-	if err := settings.FromFilesystemSettings(filesystem); err != nil {
-		panic(err)
-	}
-	return settings
 }
 
 func filesystemRoutes(t testing.TB, work apiv1.Storage) map[string][]standInAnswer {
@@ -644,7 +636,7 @@ func posixHost() host {
 
 // lsRedactBucket is the Bucket a stand-in for ls answers in the tests of
 // a typed URI that carries a secret.
-const lsRedactBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "sample", "kind": "bucket", "reader": "server", "protocol": "s3", "uri": "s3://fixture-bucket", "inventory_id": "` + standInInventoryID + `", "settings": {"bucket": "fixture-bucket", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
+const lsRedactBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "sample", "kind": "bucket", "reader": "server", "protocol": "s3", "uri": "s3://fixture-bucket", "inventory_id": "` + standInInventoryID + `", "options": {"region": "us-east-1"}}`
 
 // lsRedactRoutes is a stand-in for ls on lsRedactBucket whose listing of
 // entries and of registered paths each answer the given answers.
@@ -692,7 +684,7 @@ func nativeFixturePath(path string) string {
 // standInWorkAt is standInWork as the server answers it whole, with its disk
 // at top.
 func standInWorkAt(top string) string {
-	return fmt.Sprintf(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"machine_id": "mch_d6jc2rofctc5g3p2m7f0", "path": %q}}`, top)
+	return fmt.Sprintf(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "filesystem": {"machine_id": "mch_d6jc2rofctc5g3p2m7f0", "path": %q}}`, top)
 }
 
 // nativeFixtureURI encodes an invented disk path for a file URI operand.

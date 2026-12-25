@@ -19,7 +19,7 @@ import (
 func TestInventoryNextPageRefusesMovedListing(t *testing.T) {
 	ctx := t.Context()
 	record := openV1RecordAt(t, Home(t.TempDir()))
-	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"})})
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("gs://fixture-gcs")})
 	if err != nil {
 		t.Fatal(err)
 	}

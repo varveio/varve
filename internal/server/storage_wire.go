@@ -4,10 +4,12 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -110,114 +112,168 @@ func bootVolumeGroupFromWire(group *apiv1.BootVolumeGroup) *storage.BootVolumeGr
 	return &storage.BootVolumeGroup{Firmlinks: firmlinks}
 }
 
-// storageRequestSettings projects a create or a patch into its domain request.
-// The selected update carries its asserted storage identity into the domain transaction.
-func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.StoragePatch) (*storage.NewFilesystem, storage.NewBucket, storage.StorageUpdate, error) {
-	if patch != nil {
-		update := storage.StorageUpdate{
-			Slug:               fieldValue(patch.Slug),
-			Description:        setting(patch.Description),
-			LiveListing:        fieldValue(patch.LiveListing),
-			Anonymous:          fieldValue(patch.Anonymous),
-			Reader:             (*storage.BucketReader)(fieldValue(patch.Reader)),
-			InventoryRetention: (*storage.InventoryRetention)(fieldValue(patch.InventoryRetention)),
-		}
-		if patch.Tags.Set {
-			update.ClearTags = patch.Tags.Null
-			update.Tags = patch.Tags.Value
-		}
-		if patch.CloudAccountID.Set {
-			update.CloudAccount.Set = true
-			if !patch.CloudAccountID.Null {
-				account, err := extid.ParseAs(patch.CloudAccountID.Value, extid.CloudAccount)
-				if err != nil {
-					return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("cloud_account_id", "is not a cloud account ID")
-				}
-				update.CloudAccount.Value = &account.Payload
-			}
-		}
-
-		if patch.Settings != nil {
-			if patch.Kind == nil || !patch.Kind.Valid() {
-				return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("kind", "must be filesystem or bucket")
-			}
-			if *patch.Kind == apiv1.StorageKindBucket && (patch.Protocol == nil || !patch.Protocol.Valid()) {
-				return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("protocol", "is not a supported Bucket protocol")
-			}
-			var err error
-			if *patch.Kind == apiv1.StorageKindFilesystem {
-				var filesystem apiv1.FilesystemPatch
-				filesystem, err = patch.Settings.AsFilesystemPatch()
-				update.Filesystem = &storage.FilesystemUpdate{Path: fieldValue(filesystem.Path)}
-			} else {
-				err = bucketProjectionOf(*patch.Protocol).patch(*patch.Settings, &update)
-			}
+// storageUpdateFromWire is a patch as the domain applies it.
+func storageUpdateFromWire(patch apiv1.StoragePatch) (storage.StorageUpdate, error) {
+	update := storage.StorageUpdate{
+		Slug:               fieldValue(patch.Slug),
+		Description:        setting(patch.Description),
+		LiveListing:        fieldValue(patch.LiveListing),
+		Anonymous:          fieldValue(patch.Anonymous),
+		Reader:             (*storage.BucketReader)(fieldValue(patch.Reader)),
+		InventoryRetention: (*storage.InventoryRetention)(fieldValue(patch.InventoryRetention)),
+	}
+	if patch.Tags.Set {
+		update.ClearTags = patch.Tags.Null
+		update.Tags = patch.Tags.Value
+	}
+	if patch.CloudAccountID.Set {
+		update.CloudAccount.Set = true
+		if !patch.CloudAccountID.Null {
+			account, err := extid.ParseAs(patch.CloudAccountID.Value, extid.CloudAccount)
 			if err != nil {
-				return nil, storage.NewBucket{}, storage.StorageUpdate{}, err
+				return storage.StorageUpdate{}, invalidMember("cloud_account_id", "is not a cloud account ID")
+			}
+			update.CloudAccount.Value = &account.Payload
+		}
+	}
+	if patch.Filesystem != nil {
+		update.Filesystem = &storage.FilesystemUpdate{Path: fieldValue(patch.Filesystem.Path)}
+	}
+	if patch.Options != nil {
+		update.Options = make(map[string]*string, len(*patch.Options))
+		for name, value := range *patch.Options {
+			update.Options[name] = nil
+			if value != nil {
+				update.Options[name] = new(fmt.Sprint(value))
 			}
 		}
-
-		return nil, storage.NewBucket{}, update, nil
+	}
+	if patch.PricingSettings.Set {
+		update.Pricing = pricingUpdate(patch.PricingSettings.Value)
+		if patch.PricingSettings.Null {
+			update.Pricing = &storage.PricingUpdate{Clear: true}
+		}
 	}
 
-	if body.Kind == apiv1.StorageKindFilesystem {
-		if body.LookupLocation != nil {
-			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("lookup_location", "is not taken by a Filesystem")
-		}
-		filesystem, err := body.Settings.AsNewFilesystem()
+	return update, nil
+}
+
+func pricingUpdate(patch apiv1.PricingSettingsPatch) *storage.PricingUpdate {
+	return &storage.PricingUpdate{
+		Location: setting(patch.Location), LocationType: setting(patch.LocationType), DataLocations: setting(patch.DataLocations),
+		Region: setting(patch.Region), AccountKind: setting(patch.AccountKind), Redundancy: setting(patch.Redundancy),
+	}
+}
+
+// newFilesystem is a request for a Filesystem as the domain adds it. It
+// refuses the members that only a Bucket takes.
+func newFilesystem(body apiv1.CreateStorageRequest) (storage.NewFilesystem, error) {
+	switch {
+	case body.LookupLocation != nil:
+		return storage.NewFilesystem{}, invalidMember("lookup_location", "is not taken by a Filesystem")
+	case body.CloudAccountID != nil:
+		return storage.NewFilesystem{}, invalidMember("cloud_account_id", "is not taken by a Filesystem, which belongs to no cloud account")
+	case body.Anonymous != nil && *body.Anonymous:
+		return storage.NewFilesystem{}, invalidMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
+	case body.Reader != nil:
+		return storage.NewFilesystem{}, invalidMember("reader", "is not taken by a Filesystem, which is read on its own machine")
+	}
+
+	filesystem := body.Filesystem
+	request := storage.NewFilesystem{
+		Folder:             filesystem.Path,
+		MountOnly:          filesystem.MountOnly != nil && *filesystem.MountOnly,
+		MountOnlyFalse:     filesystem.MountOnly != nil && !*filesystem.MountOnly,
+		WriteMarker:        filesystem.WriteMarker != nil && *filesystem.WriteMarker,
+		RefreshStated:      body.Refresh != nil,
+		BootVolumeGroup:    bootVolumeGroupFromWire(filesystem.BootVolumeGroup),
+		Slug:               body.Slug,
+		Description:        body.Description,
+		LiveListing:        body.LiveListing,
+		InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
+	}
+	if filesystem.MachineID != nil {
+		id, err := extid.ParseMachineID(*filesystem.MachineID)
 		if err != nil {
-			return nil, storage.NewBucket{}, storage.StorageUpdate{}, err
+			return storage.NewFilesystem{}, invalidMember("filesystem.machine_id", "is not a machine ID")
 		}
-		if body.CloudAccountID != nil {
-			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("cloud_account_id", "is not taken by a Filesystem, which belongs to no cloud account")
-		}
-		if body.Anonymous != nil && *body.Anonymous {
-			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
-		}
-		if body.Reader != nil {
-			return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("reader", "is not taken by a Filesystem, which is read on its own machine")
-		}
-		request := storage.NewFilesystem{
-			Folder:             filesystem.Path,
-			MountOnly:          filesystem.MountOnly != nil && *filesystem.MountOnly,
-			MountOnlyFalse:     filesystem.MountOnly != nil && !*filesystem.MountOnly,
-			WriteMarker:        filesystem.WriteMarker != nil && *filesystem.WriteMarker,
-			RefreshStated:      body.Refresh != nil,
-			BootVolumeGroup:    bootVolumeGroupFromWire(filesystem.BootVolumeGroup),
-			Slug:               body.Slug,
-			Description:        body.Description,
-			LiveListing:        body.LiveListing,
-			InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
-		}
-		if filesystem.MachineID != nil {
-			id, err := extid.ParseMachineID(*filesystem.MachineID)
-			if err != nil {
-				return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("settings.machine_id", "is not a machine ID")
-			}
-			request.Machine = &id.Payload
-		}
-		if body.Tags != nil {
-			request.Tags = *body.Tags
-		}
-		return &request, storage.NewBucket{}, storage.StorageUpdate{}, nil
+		request.Machine = &id.Payload
 	}
+	if body.Tags != nil {
+		request.Tags = *body.Tags
+	}
+	return request, nil
+}
 
-	if body.Kind != apiv1.StorageKindBucket {
-		return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("kind", "must be filesystem or bucket")
+// checkOptionTypes refuses a boolean for an option of provider's protocol
+// that is text, and text for one that is a boolean. An option the protocol
+// does not have is left for the domain to refuse.
+func checkOptionTypes(provider storage.BucketProvider, values apiv1.OptionValues) error {
+	protocol, _ := storage.ProtocolOf(provider)
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		option, known := protocol.Option(name)
+		if !known || values[name] == nil {
+			continue
+		}
+		_, given := values[name].(bool)
+		switch wanted := option.Type == source.OptionBool; {
+		case wanted && !given:
+			return invalidMember("options."+name, "is not a boolean")
+		case !wanted && given:
+			return invalidMember("options."+name, "is not a string")
+		}
 	}
-	if body.Protocol == nil || !body.Protocol.Valid() {
-		return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("protocol", "is not a supported Bucket protocol")
-	}
-	bucket, err := newBucket(*body)
-	if err != nil {
-		return nil, storage.NewBucket{}, storage.StorageUpdate{}, err
-	}
+	return nil
+}
 
-	if err := bucketProjectionOf(*body.Protocol).create(body.Settings, &bucket); err != nil {
-		return nil, storage.NewBucket{}, storage.StorageUpdate{}, err
+// optionsFromWire is a request's options as the record keeps them, as text.
+func optionsFromWire(values apiv1.OptionValues) map[string]string {
+	options := make(map[string]string, len(values))
+	for name, value := range values {
+		options[name] = fmt.Sprint(value)
 	}
+	return options
+}
 
-	return nil, bucket, storage.StorageUpdate{}, nil
+// optionsToWire are options as an answer has them, each of its type. An
+// endpoint this binary refuses, which another one stored, is shown without
+// what can hold a secret.
+func optionsToWire(protocol storage.BucketProtocol, options map[string]string) apiv1.OptionValues {
+	values := make(apiv1.OptionValues, len(options))
+	for name, value := range options {
+		values[name] = value
+		if option, _ := protocol.Option(name); option.Type == source.OptionBool {
+			values[name] = value == "true"
+		}
+		if name == storage.OptionEndpointURL && !protocol.TakesOption(name, value) {
+			values[name] = withoutSecrets(value)
+		}
+	}
+	return values
+}
+
+// withoutSecrets is an endpoint without a user, a query or a fragment.
+func withoutSecrets(endpoint string) string {
+	endpoint, _, _ = strings.Cut(endpoint, "#")
+	endpoint, _, _ = strings.Cut(endpoint, "?")
+	host := 0
+	if scheme := strings.Index(endpoint, "://"); scheme >= 0 {
+		host = scheme + len("://")
+	}
+	if user := strings.LastIndex(endpoint, "@"); user >= host {
+		return endpoint[:host] + endpoint[user+1:]
+	}
+	return endpoint
+}
+
+func pricingSettings(pricing storage.BucketPricing) *apiv1.PricingSettings {
+	if pricing.IsZero() {
+		return nil
+	}
+	return &apiv1.PricingSettings{
+		Location: pricing.Location, LocationType: (*apiv1.GCSLocationType)(pricing.LocationType), DataLocations: dataLocations(pricing.DataLocations),
+		Region: pricing.Region, AccountKind: (*apiv1.AzureAccountKind)(pricing.AccountKind), Redundancy: (*apiv1.AzureRedundancy)(pricing.Redundancy),
+	}
 }
 
 func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource) error {
@@ -236,19 +292,21 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 			volumeID = &apiv1.FilesystemVolumeID{Kind: string(id.Kind), Value: id.Value}
 		}
 
-		return result.Settings.FromFilesystemSettings(apiv1.FilesystemSettings{
+		result.Filesystem = &apiv1.FilesystemSettings{
 			VolumeID:        volumeID,
 			MachineID:       extid.NewMachineID(record.Machine.ID).String(),
 			Path:            path,
 			MarkerRequired:  record.MarkerExpected,
 			BootVolumeGroup: bootVolumeGroup(record.BootVolumeGroup),
-		})
+		}
+		return nil
 	}
 
 	record := *resource.Bucket
-	// A protocol this binary does not know is shown as stored, with no
-	// URI and an empty settings object.
-	protocol := apiv1.StorageProtocol(storage.ProviderName(record.Provider))
+	// A protocol this binary does not know is shown as stored, with no URI
+	// and no options.
+	name := storage.ProviderName(record.Provider)
+	protocol, _ := storage.ProtocolOf(record.Provider)
 
 	result.Kind = apiv1.StorageKindBucket
 	result.URI = storage.BucketURI(record)
@@ -257,20 +315,12 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 	reader := apiv1.BucketReader(record.Reader)
 	result.Reader = &reader
 	result.InventoryID = inventoryID(record.InventoryID)
-	result.Protocol = &protocol
+	result.Protocol = &name
+	result.Options = optionsToWire(protocol, record.Options)
+	result.PricingSettings = pricingSettings(record.Pricing)
 	if record.CloudAccount != nil {
 		account := extid.ID{Type: extid.CloudAccount, Payload: *record.CloudAccount}.String()
 		result.CloudAccountID = &account
-	}
-
-	var err error
-	if protocol, known := storage.ProtocolOf(record.Provider); known {
-		err = bucketProjectionOf(apiv1.StorageProtocol(protocol.Name)).read(record, result)
-	} else {
-		err = result.Settings.FromOpaqueStorageSettings(apiv1.OpaqueStorageSettings{})
-	}
-	if err != nil {
-		return err
 	}
 
 	prices, err := storage.BucketPrices(record)
@@ -297,202 +347,4 @@ func inventoryID(value *extid.Payload) *apiv1.InventoryID {
 
 	id := extid.NewInventoryID(*value).String()
 	return &id
-}
-
-// bucketProjection is one provider's projection of a Bucket's settings
-// between the wire and the domain: a create's settings onto the new Bucket,
-// a patch's onto the update, and a record's onto the response.
-type bucketProjection struct {
-	create func(apiv1.NewStorageSettings, *storage.NewBucket) error
-	patch  func(apiv1.StorageSettingsPatch, *storage.StorageUpdate) error
-	read   func(storage.BucketRecord, *apiv1.Storage) error
-}
-
-// bucketProjections are the typed projections of the providers whose
-// Buckets have settings beyond their identity.
-var bucketProjections = map[apiv1.StorageProtocol]bucketProjection{
-	apiv1.StorageProtocolS3:        {createS3, patchS3, readS3},
-	apiv1.StorageProtocolGcs:       {createGCS, patchGCS, readGCS},
-	apiv1.StorageProtocolAzureBlob: {createAzure, patchAzure, readAzure},
-}
-
-// bucketProjectionOf is the projection of provider, one the contract
-// names: its typed one, or else that of its identity members alone.
-func bucketProjectionOf(provider apiv1.StorageProtocol) bucketProjection {
-	if projection, found := bucketProjections[provider]; found {
-		return projection
-	}
-	protocol, _ := storage.ProtocolNamed(string(provider))
-	return identityProjection(protocol)
-}
-
-// identityProjection is the projection of a protocol whose Buckets have no
-// settings beyond their identity: its identity members are the Bucket's
-// namespace, when its address holds one, and its name. Any other member a
-// create or a patch states is refused, since nothing would keep it.
-func identityProjection(protocol storage.BucketProtocol) bucketProjection {
-	identity := protocol.IdentityMembers()
-	return bucketProjection{
-		create: func(settings apiv1.NewStorageSettings, bucket *storage.NewBucket) error {
-			members, err := settingsMembers(settings, identity)
-			if err != nil {
-				return err
-			}
-			values := make([]string, len(identity))
-			for i, name := range identity {
-				if json.Unmarshal(members[name], &values[i]) != nil {
-					return invalidMember("settings."+name, "is not a string")
-				}
-			}
-
-			bucket.Provider = protocol.Provider
-			bucket.Name = values[len(values)-1]
-			if protocol.NamespaceInAddress {
-				bucket.StorageAccount = values[0]
-			}
-			return nil
-		},
-		patch: func(settings apiv1.StorageSettingsPatch, update *storage.StorageUpdate) error {
-			update.Unset = protocol.Provider
-			_, err := settingsMembers(settings, nil)
-			return err
-		},
-		read: func(record storage.BucketRecord, result *apiv1.Storage) error {
-			values := []string{record.Name}
-			if protocol.NamespaceInAddress {
-				values = []string{record.Namespace, record.Name}
-			}
-			// The members are written in the schema's order, as a typed
-			// settings object's are.
-			object := []byte{'{'}
-			for i, name := range identity {
-				member, err := json.Marshal(map[string]string{name: values[i]})
-				if err != nil {
-					return err
-				}
-				if i > 0 {
-					object = append(object, ',')
-				}
-				object = append(object, member[1:len(member)-1]...)
-			}
-			return result.Settings.UnmarshalJSON(append(object, '}'))
-		},
-	}
-}
-
-// settingsMembers are the members of a settings object, refusing, in the
-// order of their names, the first that is not one of kept.
-func settingsMembers(settings json.Marshaler, kept []string) (map[string]json.RawMessage, error) {
-	raw, err := settings.MarshalJSON()
-	if err != nil {
-		return nil, err
-	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
-		return nil, err
-	}
-	for _, name := range slices.Sorted(maps.Keys(members)) {
-		if !slices.Contains(kept, name) {
-			return nil, invalidMember("settings."+name, "is not kept by this varve")
-		}
-	}
-
-	return members, nil
-}
-
-func createS3(settings apiv1.NewStorageSettings, bucket *storage.NewBucket) error {
-	s3, err := settings.AsNewS3Bucket()
-	if err != nil {
-		return err
-	}
-	bucket.Provider = storage.BucketProviderS3
-	bucket.Name = s3.Bucket
-	bucket.Region = &s3.Region
-	bucket.EndpointURL = s3.EndpointURL
-	bucket.PathStyle = s3.PathStyle
-	bucket.AWSProfile = s3.Profile
-	return nil
-}
-
-func patchS3(settings apiv1.StorageSettingsPatch, update *storage.StorageUpdate) error {
-	s3, err := settings.AsS3Patch()
-	update.S3 = &storage.S3Update{Region: fieldValue(s3.Region), Profile: setting(s3.Profile)}
-	return err
-}
-
-func readS3(record storage.BucketRecord, result *apiv1.Storage) error {
-	if record.Region == nil {
-		return apierr.New(apierr.CodeInternal, fmt.Sprintf("the record holds %s without a region", result.ID), nil)
-	}
-	return result.Settings.FromS3Settings(apiv1.S3Settings{
-		Bucket:      record.Name,
-		Region:      *record.Region,
-		EndpointURL: record.EndpointURL,
-		PathStyle:   record.UsePathStyle != nil && *record.UsePathStyle,
-		Profile:     record.AWSProfile,
-	})
-}
-
-func createGCS(settings apiv1.NewStorageSettings, bucket *storage.NewBucket) error {
-	gcs, err := settings.AsNewGCSBucket()
-	if err != nil {
-		return err
-	}
-	bucket.Provider = storage.BucketProviderGCS
-	bucket.Name = gcs.Bucket
-	bucket.Region = gcs.Location
-	bucket.LocationType = (*string)(gcs.LocationType)
-	if gcs.DataLocations != nil {
-		bucket.DataLocations = *gcs.DataLocations
-	}
-	return nil
-}
-
-func patchGCS(settings apiv1.StorageSettingsPatch, update *storage.StorageUpdate) error {
-	gcs, err := settings.AsGCSPatch()
-	update.GCS = &storage.GCSUpdate{
-		Location: setting(gcs.Location), LocationType: setting(gcs.LocationType), DataLocations: setting(gcs.DataLocations),
-	}
-	return err
-}
-
-func readGCS(record storage.BucketRecord, result *apiv1.Storage) error {
-	return result.Settings.FromGCSSettings(apiv1.GCSSettings{
-		Bucket:        record.Name,
-		Location:      record.Region,
-		LocationType:  (*apiv1.GCSLocationType)(record.LocationType),
-		DataLocations: dataLocations(record.DualRegions),
-	})
-}
-
-func createAzure(settings apiv1.NewStorageSettings, bucket *storage.NewBucket) error {
-	azure, err := settings.AsNewAzureBlobContainer()
-	if err != nil {
-		return err
-	}
-	bucket.Provider = storage.BucketProviderAzure
-	bucket.Name = azure.Container
-	bucket.StorageAccount = azure.StorageAccount
-	bucket.Region = azure.Region
-	bucket.AccountKind = (*string)(azure.AccountKind)
-	bucket.Redundancy = (*string)(azure.Redundancy)
-	return nil
-}
-
-func patchAzure(settings apiv1.StorageSettingsPatch, update *storage.StorageUpdate) error {
-	azure, err := settings.AsAzureBlobPatch()
-	update.Azure = &storage.AzureUpdate{
-		Region: setting(azure.Region), AccountKind: setting(azure.AccountKind), Redundancy: setting(azure.Redundancy),
-	}
-	return err
-}
-
-func readAzure(record storage.BucketRecord, result *apiv1.Storage) error {
-	return result.Settings.FromAzureBlobSettings(apiv1.AzureBlobSettings{
-		StorageAccount: record.Namespace,
-		Container:      record.Name,
-		Region:         record.Region,
-		AccountKind:    (*apiv1.AzureAccountKind)(record.AccountKind),
-		Redundancy:     (*apiv1.AzureRedundancy)(record.Redundancy),
-	})
 }

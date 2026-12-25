@@ -74,8 +74,8 @@ func (fixture otherMachineRecord) state(t *testing.T) string {
 // same request again is a repeat, and one that differs is a conflict.
 func TestAddFilesystemOfAnotherMachine(t *testing.T) {
 	fixture := newOtherMachineRecord(t)
-	body := `{"kind": "filesystem", "slug": "scratch", "description": "Build scratch", "tags": {"team": "ci"},
-		"settings": {"path": "/workspace/not-on-the-server", "machine_id": "` + fixture.sandbox.ID + `", "mount_only": true}}`
+	body := `{"slug": "scratch", "description": "Build scratch", "tags": {"team": "ci"},
+		"filesystem": {"path": "/workspace/not-on-the-server", "machine_id": "` + fixture.sandbox.ID + `", "mount_only": true}}`
 
 	added, err := fixture.add(t, body)
 	if err != nil {
@@ -88,10 +88,7 @@ func TestAddFilesystemOfAnotherMachine(t *testing.T) {
 	if result.RegistrationResult != nil || result.Marker != nil {
 		t.Errorf("registration_result %v, marker %v, want both null", result.RegistrationResult, result.Marker)
 	}
-	settings, err := result.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
+	settings := result.Storage.Filesystem
 	if settings.MachineID != fixture.sandbox.ID || settings.Path != "/workspace/not-on-the-server" || settings.MarkerRequired || settings.VolumeID != nil || settings.BootVolumeGroup != nil {
 		t.Errorf("settings = %+v, want sandbox's /workspace/not-on-the-server, no marker required", settings)
 	}
@@ -120,7 +117,7 @@ func TestAddFilesystemOfAnotherMachine(t *testing.T) {
 	before := fixture.state(t)
 	for _, repeat := range []string{
 		body,
-		`{"kind": "filesystem", "settings": {"path": "/workspace/not-on-the-server", "machine_id": "` + strings.ToUpper(fixture.sandbox.ID) + `"}}`,
+		`{"filesystem": {"path": "/workspace/not-on-the-server", "machine_id": "` + strings.ToUpper(fixture.sandbox.ID) + `"}}`,
 	} {
 		again, err := fixture.add(t, repeat)
 		if err != nil {
@@ -131,10 +128,10 @@ func TestAddFilesystemOfAnotherMachine(t *testing.T) {
 		}
 	}
 
-	_, err = fixture.add(t, `{"kind": "filesystem", "description": "other", "settings": {"path": "/workspace/not-on-the-server", "machine_id": "`+fixture.sandbox.ID+`"}}`)
+	_, err = fixture.add(t, `{"description": "other", "filesystem": {"path": "/workspace/not-on-the-server", "machine_id": "`+fixture.sandbox.ID+`"}}`)
 	wantDetails(t, err, apierr.CodeStorageConflict, http.StatusConflict, `{"storage_id": "`+result.Storage.ID+`", "slug": "scratch", "field": "description"}`)
 
-	_, err = fixture.add(t, `{"kind": "filesystem", "slug": "lab", "settings": {"path": "/other", "machine_id": "`+fixture.sandbox.ID+`"}}`)
+	_, err = fixture.add(t, `{"slug": "lab", "filesystem": {"path": "/other", "machine_id": "`+fixture.sandbox.ID+`"}}`)
 	if failure := wantFailure(t, err, apierr.CodeSlugInUse, http.StatusConflict); failure.Details()["resource"] != "filesystem" {
 		t.Errorf("details = %v", failure.Details())
 	}
@@ -154,7 +151,7 @@ func TestAddFilesystemOfAnotherMachineRefusals(t *testing.T) {
 	fixture := newOtherMachineRecord(t)
 	before := fixture.state(t)
 	request := func(settings string, members string) string {
-		return `{"kind": "filesystem"` + members + `, "settings": {` + settings + `}}`
+		return `{"filesystem": {` + settings + `}` + members + `}`
 	}
 	sandbox := `"machine_id": "` + fixture.sandbox.ID + `"`
 	const users = `"boot_volume_group": {"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`
@@ -167,25 +164,25 @@ func TestAddFilesystemOfAnotherMachineRefusals(t *testing.T) {
 	}{
 		{"refresh false", request(`"path": "/workspace", `+sandbox, `, "refresh": false`), apierr.CodeInvalidRequest, `{"field": "refresh"}`},
 		{"refresh true", request(`"path": "/workspace", `+sandbox, `, "refresh": true`), apierr.CodeInvalidRequest, `{"field": "refresh"}`},
-		{"mount_only false", request(`"path": "/workspace", "mount_only": false, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.mount_only"}`},
-		{"write_marker true", request(`"path": "/workspace", "write_marker": true, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.write_marker"}`},
+		{"mount_only false", request(`"path": "/workspace", "mount_only": false, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.mount_only"}`},
+		{"write_marker true", request(`"path": "/workspace", "write_marker": true, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.write_marker"}`},
 		{"refresh named before write_marker", request(`"path": "/workspace", "write_marker": true, `+sandbox, `, "refresh": true`), apierr.CodeInvalidRequest, `{"field": "refresh"}`},
-		{"a relative path", request(`"path": "workspace", `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.path"}`},
-		{"a boot volume group on a Windows drive", request(`"path": "C:\\", `+users+`, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"a firmlink at the machine's root", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [{"machine_path": "/", "filesystem_path": "Users"}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"firmlinks out of order", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [{"machine_path": "/b", "filesystem_path": "b"}, {"machine_path": "/a", "filesystem_path": "a"}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"more firmlinks than a group holds", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [`+firmlinks(129)+`]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"the path before the boot volume group", request(`"path": "/Data/", "boot_volume_group": {"firmlinks": [{"machine_path": "/", "filesystem_path": ""}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "settings.path"}`},
-		{"a boot volume group of the server's machine", request(`"path": "/", `+users, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"a boot volume group of the server's machine by ID", request(`"path": "/", `+users+`, "machine_id": "`+fixture.own.ID+`"`, ""), apierr.CodeInvalidRequest, `{"field": "settings.boot_volume_group"}`},
-		{"the path before the slug", request(`"path": "workspace", `+sandbox, `, "slug": "-bad-"`), apierr.CodeInvalidRequest, `{"field": "settings.path"}`},
-		{"the path before a tag", request(`"path": "workspace", `+sandbox, `, "tags": {"varve.x": "y"}`), apierr.CodeInvalidRequest, `{"field": "settings.path"}`},
-		{"the path before the retention", request(`"path": "workspace", `+sandbox, `, "inventory_retention": "some"`), apierr.CodeInvalidRequest, `{"field": "settings.path"}`},
+		{"a relative path", request(`"path": "workspace", `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
+		{"a boot volume group on a Windows drive", request(`"path": "C:\\", `+users+`, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"a firmlink at the machine's root", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [{"machine_path": "/", "filesystem_path": "Users"}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"firmlinks out of order", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [{"machine_path": "/b", "filesystem_path": "b"}, {"machine_path": "/a", "filesystem_path": "a"}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"more firmlinks than a group holds", request(`"path": "/Data", "boot_volume_group": {"firmlinks": [`+firmlinks(129)+`]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"the path before the boot volume group", request(`"path": "/Data/", "boot_volume_group": {"firmlinks": [{"machine_path": "/", "filesystem_path": ""}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
+		{"a boot volume group of the server's machine", request(`"path": "/", `+users, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"a boot volume group of the server's machine by ID", request(`"path": "/", `+users+`, "machine_id": "`+fixture.own.ID+`"`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"the path before the slug", request(`"path": "workspace", `+sandbox, `, "slug": "-bad-"`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
+		{"the path before a tag", request(`"path": "workspace", `+sandbox, `, "tags": {"varve.x": "y"}`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
+		{"the path before the retention", request(`"path": "workspace", `+sandbox, `, "inventory_retention": "some"`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
 		{"a machine no one has", request(`"path": "/workspace", "machine_id": "mch_d6jc2v8fctc5g3p2m7k0"`, ""), apierr.CodeMachineNotFound, `{"machine": "mch_d6jc2v8fctc5g3p2m7k0"}`},
 		{"a machine refused before the members", request(`"path": "workspace", "machine_id": "mch_d6jc2v8fctc5g3p2m7k0"`, `, "refresh": true`), apierr.CodeMachineNotFound, `{"machine": "mch_d6jc2v8fctc5g3p2m7k0"}`},
-		{"a slug for a machine", request(`"path": "/workspace", "machine_id": "sandbox"`, ""), apierr.CodeInvalidRequest, `{"field": "settings.machine_id"}`},
-		{"a Filesystem's ID for a machine", request(`"path": "/workspace", "machine_id": "fs_d6jc2s8fctc5g3p2m7g0"`, ""), apierr.CodeInvalidRequest, `{"field": "settings.machine_id"}`},
-		{"a null machine", request(`"path": "/workspace", "machine_id": null`, ""), apierr.CodeInvalidRequest, `{"field": "settings.machine_id"}`},
+		{"a slug for a machine", request(`"path": "/workspace", "machine_id": "sandbox"`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.machine_id"}`},
+		{"a Filesystem's ID for a machine", request(`"path": "/workspace", "machine_id": "fs_d6jc2s8fctc5g3p2m7g0"`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.machine_id"}`},
+		{"a null machine", request(`"path": "/workspace", "machine_id": null`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.machine_id"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := fixture.add(t, test.body)
@@ -229,7 +226,7 @@ func TestAddFilesystemAtAPathOfItsMachine(t *testing.T) {
 			if strings.HasPrefix(test.answered, "/") {
 				machine = fixture.sandbox.ID
 			}
-			response, err := fixture.add(t, `{"kind": "filesystem", "settings": {"path": `+jsonText(t, test.path)+`, "machine_id": "`+machine+`"}}`)
+			response, err := fixture.add(t, `{"filesystem": {"path": `+jsonText(t, test.path)+`, "machine_id": "`+machine+`"}}`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -240,9 +237,9 @@ func TestAddFilesystemAtAPathOfItsMachine(t *testing.T) {
 			if result == nil || result.Created != test.created {
 				t.Fatalf("add = %d %s, want created %v", response.StatusCode(), response.Body, test.created)
 			}
-			settings, err := result.Storage.Settings.AsFilesystemSettings()
-			if err != nil || settings.Path != test.answered || result.Storage.URI != test.uri {
-				t.Errorf("answered %q at %q (%v), want %q at %q", settings.Path, result.Storage.URI, err, test.answered, test.uri)
+			settings := result.Storage.Filesystem
+			if settings == nil || settings.Path != test.answered || result.Storage.URI != test.uri {
+				t.Errorf("answered %+v at %q, want %q at %q", settings, result.Storage.URI, test.answered, test.uri)
 			}
 			if id, recorded := added[test.answered]; recorded == test.created || recorded && id != result.Storage.ID {
 				t.Errorf("the Filesystem is %s, recorded before as %q", result.Storage.ID, id)
@@ -287,7 +284,7 @@ func TestAddFilesystemRefusesTwoAtOnePlace(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newOtherMachineRecord(t)
 			body := func(settings string) string {
-				return `{"kind": "filesystem", "settings": {"machine_id": "` + fixture.sandbox.ID + `", "path": ` + settings + `}}`
+				return `{"filesystem": {"machine_id": "` + fixture.sandbox.ID + `", "path": ` + settings + `}}`
 			}
 			var ids []apiv1.StorageID
 			for _, settings := range test.recorded {
@@ -322,15 +319,12 @@ func TestAddFilesystemRefusesTwoAtOnePlace(t *testing.T) {
 // it; the server reads nothing of its own disks.
 func TestAddFilesystemRecordsTheBootVolumeGroupGiven(t *testing.T) {
 	fixture := newOtherMachineRecord(t)
-	added, err := fixture.add(t, `{"kind": "filesystem", "settings": {"path": "/System/Volumes/Data", "machine_id": "`+fixture.sandbox.ID+`",
+	added, err := fixture.add(t, `{"filesystem": {"path": "/System/Volumes/Data", "machine_id": "`+fixture.sandbox.ID+`",
 		"boot_volume_group": {"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}, {"machine_path": "/usr/local", "filesystem_path": "usr/local"}]}}}`)
 	if err != nil || added.JSON201 == nil {
 		t.Fatalf("add = %v", err)
 	}
-	settings, err := added.JSON201.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
+	settings := added.JSON201.Storage.Filesystem
 	want := apiv1.BootVolumeGroup{Firmlinks: []apiv1.Firmlink{{MachinePath: "/Users", FilesystemPath: "Users"}, {MachinePath: "/usr/local", FilesystemPath: "usr/local"}}}
 	if !reflect.DeepEqual(settings.BootVolumeGroup, &want) {
 		t.Errorf("boot_volume_group = %+v, want %+v", settings.BootVolumeGroup, want)
@@ -352,7 +346,7 @@ func TestAddFilesystemOfTheServersOwnMachineByID(t *testing.T) {
 		t.Fatalf("get lab-box = %v", err)
 	}
 
-	body := `{"kind": "filesystem", "refresh": false, "settings": {"path": ` + jsonText(t, filepath.FromSlash(root)) + `, "machine_id": "` + own.JSON200.ID + `", "mount_only": false}}`
+	body := `{"refresh": false, "filesystem": {"path": ` + jsonText(t, filepath.FromSlash(root)) + `, "machine_id": "` + own.JSON200.ID + `", "mount_only": false}}`
 	response, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -361,9 +355,9 @@ func TestAddFilesystemOfTheServersOwnMachineByID(t *testing.T) {
 		t.Fatalf("add with the own machine's ID = %d %s", response.StatusCode(), response.Body)
 	}
 
-	missing := `{"kind": "filesystem", "settings": {"path": ` + jsonText(t, filepath.Join(root, "missing")) + `, "machine_id": "` + own.JSON200.ID + `"}}`
+	missing := `{"filesystem": {"path": ` + jsonText(t, filepath.Join(root, "missing")) + `, "machine_id": "` + own.JSON200.ID + `"}}`
 	_, err = client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(missing))
-	wantDetails(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest, `{"field": "settings.path"}`)
+	wantDetails(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest, `{"field": "filesystem.path"}`)
 }
 
 // TestAddFilesystemOfAnotherMachineAtTheOwnMachinesPath adds a Filesystem
@@ -375,7 +369,7 @@ func TestAddFilesystemOfAnotherMachineAtTheOwnMachinesPath(t *testing.T) {
 	client := localClient(t, record.backend)
 	sandbox := addMachine(t, client, `{"slug": "sandbox"}`)
 
-	body := `{"kind": "filesystem", "settings": {"path": ` + jsonText(t, filepath.FromSlash(root)) + `, "machine_id": "` + sandbox.ID + `"}}`
+	body := `{"filesystem": {"path": ` + jsonText(t, filepath.FromSlash(root)) + `, "machine_id": "` + sandbox.ID + `"}}`
 	response, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

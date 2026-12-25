@@ -290,7 +290,7 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	inventory := extid.Payload{1, 2, 3}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
@@ -405,7 +405,7 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
 	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{
-		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region,
+		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region},
 	})
 	inventory, listedAt, manifest := extid.Payload{1, 2, 3}, time.Now().UTC(), strings.Repeat("a", 64)
 	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{

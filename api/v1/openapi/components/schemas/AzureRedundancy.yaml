@@ -1,0 +1,4 @@
+type: string
+description: An Azure storage account's redundancy, in Azure's own spelling.
+enum: [LRS, ZRS, GRS, RA-GRS, GZRS, RA-GZRS]
+example: LRS

@@ -81,9 +81,9 @@ func TestUpdateBucketSettings(t *testing.T) {
 	record := newPatchRecord(t)
 	before := record.get(t, "archive")
 
-	edited := record.patch(t, "archive", `{"description": " Results kept after a project ends ", "tags": {"tier": " cold "}, "kind": "bucket", "protocol": "s3", "settings": {"profile": "lab-readonly"}}`)
-	wantJSON(t, []any{edited["description"], edited["tags"], edited["settings"]}, `["Results kept after a project ends", {"tier": "cold"}, {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": "lab-readonly"}]`)
-	wantJSON(t, without(edited, "description", "tags", "settings", "updated_at"), jsonText(t, without(before, "description", "tags", "settings", "updated_at")))
+	edited := record.patch(t, "archive", `{"description": " Results kept after a project ends ", "tags": {"tier": " cold "}, "options": {"profile": "lab-readonly"}}`)
+	wantJSON(t, []any{edited["description"], edited["tags"], edited["options"]}, `["Results kept after a project ends", {"tier": "cold"}, {"region": "eu-west-1", "profile": "lab-readonly"}]`)
+	wantJSON(t, without(edited, "description", "tags", "options", "updated_at"), jsonText(t, without(before, "description", "tags", "options", "updated_at")))
 	if edited["updated_at"] == before["updated_at"] {
 		t.Fatalf("updated_at stayed %v", before["updated_at"])
 	}
@@ -91,48 +91,68 @@ func TestUpdateBucketSettings(t *testing.T) {
 
 	// A region is corrected within its AWS partition; one in another
 	// partition is another bucket.
-	record.patch(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "eu-central-1"}}`)
-	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
-	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "eu_west_1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
-	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "lab readonly"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`)
-	removed := record.patch(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": null}}`)
-	wantJSON(t, removed["settings"], `{"bucket": "example-archive", "region": "eu-central-1", "endpoint_url": null, "path_style": false, "profile": null}`)
+	record.patch(t, "archive", `{"options": {"region": "eu-central-1"}}`)
+	record.wantRefused(t, "archive", `{"options": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`)
+	record.wantRefused(t, "archive", `{"options": {"region": "eu_west_1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`)
+	record.wantRefused(t, "archive", `{"options": {"profile": "lab readonly"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.profile"}`)
+	removed := record.patch(t, "archive", `{"options": {"profile": null}}`)
+	wantJSON(t, removed["options"], `{"region": "eu-central-1"}`)
+
+	// An option is given as its protocol's type, and one the Bucket cannot
+	// do without, or that says which Bucket it is, stays.
+	paying := record.patch(t, "archive", `{"options": {"requester_pays": true}}`)
+	wantJSON(t, paying["options"], `{"region": "eu-central-1", "requester_pays": true}`)
+	for _, refused := range []struct{ options, field string }{
+		{`{"requester_pays": "true"}`, "options.requester_pays"},
+		{`{"region": true}`, "options.region"},
+		{`{"region": null}`, "options.region"},
+		{`{"endpoint_url": "https://minio.lab.example"}`, "options.endpoint_url"},
+		{`{"zebra": "x"}`, "options.zebra"},
+	} {
+		record.wantRefused(t, "archive", `{"options": `+refused.options+`}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "`+refused.field+`"}`)
+	}
+	unpaid := record.patch(t, "archive", `{"options": {"requester_pays": null}}`)
+	wantJSON(t, unpaid["options"], `{"region": "eu-central-1"}`)
 
 	// A bucket at an endpoint is in no partition: its region is a setting.
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "archive-lab", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "https://minio.lab.example:9000"}}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "archive-lab", "uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "https://minio.lab.example:9000"}}`))
 	create.Header.Set("Content-Type", "application/json")
 	created := httptest.NewRecorder()
 	record.handler.ServeHTTP(created, create)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
 	}
-	lab := record.patch(t, "archive-lab", `{"kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`)
-	wantJSON(t, lab["settings"], `{"bucket": "example-archive", "region": "cn-north-1", "endpoint_url": "https://minio.lab.example:9000", "path_style": false, "profile": null}`)
+	lab := record.patch(t, "archive-lab", `{"options": {"region": "cn-north-1"}}`)
+	wantJSON(t, lab["options"], `{"region": "cn-north-1", "endpoint_url": "https://minio.lab.example:9000", "path_style": true}`)
 
 	// A GCS bucket's location is stated with its type.
-	results := record.patch(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": "nam4", "location_type": "dual-region"}}`)
-	wantJSON(t, results["settings"], `{"bucket": "results", "location": "nam4", "location_type": "dual-region", "data_locations": null}`)
+	results := record.patch(t, "results", `{"pricing_settings": {"location": "nam4", "location_type": "dual-region"}}`)
+	wantJSON(t, results["pricing_settings"], `{"location": "nam4", "location_type": "dual-region"}`)
 	if results["live_listing"] != true {
 		t.Errorf("results live_listing = %v, want true", results["live_listing"])
 	}
-	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`)
-	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location_type": "zone"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.location_type"}`)
-	cleared := record.patch(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"location": null, "location_type": null}}`)
-	wantJSON(t, cleared["settings"], `{"bucket": "results", "location": null, "location_type": null, "data_locations": null}`)
-	record.wantRefused(t, "results", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": ["us-east1", "us-west1"]}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.data_locations"}`)
+	record.wantRefused(t, "results", `{"pricing_settings": {"location": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.location_type"}`)
+	record.wantRefused(t, "results", `{"pricing_settings": {"location_type": "zone"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.location_type"}`)
+	cleared := record.patch(t, "results", `{"pricing_settings": {"location": null, "location_type": null}}`)
+	wantJSON(t, cleared["pricing_settings"], `null`)
+	record.patch(t, "results", `{"pricing_settings": {"location": "nam4", "location_type": "dual-region"}}`)
+	if whole := record.patch(t, "results", `{"pricing_settings": null}`); whole["pricing_settings"] != nil || whole["pricing"] != nil {
+		t.Errorf("results with its pricing settings removed = %v, pricing %v, want null for both", whole["pricing_settings"], whole["pricing"])
+	}
+	record.wantRefused(t, "results", `{"pricing_settings": {"data_locations": ["us-east1", "us-west1"]}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.data_locations"}`)
 
 	// An Azure container is read live as any Bucket is, and its pricing is
 	// three facts stated together.
 	if live := record.patch(t, "images", `{"live_listing": true}`); live["live_listing"] != true {
 		t.Errorf("images live_listing = %v, want true", live["live_listing"])
 	}
-	record.wantRefused(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`)
-	record.wantRefused(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"redundancy": "XRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.redundancy"}`)
-	images := record.patch(t, "images", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": "WestEurope", "redundancy": "ZRS"}}`)
-	wantJSON(t, images["settings"], `{"storage_account": "mediastore", "container": "images", "region": "westeurope", "account_kind": "StorageV2", "redundancy": "ZRS"}`)
+	record.wantRefused(t, "images", `{"pricing_settings": {"region": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.region"}`)
+	record.wantRefused(t, "images", `{"pricing_settings": {"redundancy": "XRS"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.redundancy"}`)
+	images := record.patch(t, "images", `{"pricing_settings": {"region": "WestEurope", "redundancy": "ZRS"}}`)
+	wantJSON(t, images["pricing_settings"], `{"region": "westeurope", "account_kind": "StorageV2", "redundancy": "ZRS"}`)
 
 	// A service container is edited through the slug it was given.
-	status, answer := (bucketRecord{handler: record.handler}).create(t, `{"slug": "website", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "$web"}}`)
+	status, answer := (bucketRecord{handler: record.handler}).create(t, `{"slug": "website", "uri": "az://mediastore/$web"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("create $web: %d %v", status, answer)
 	}
@@ -147,8 +167,9 @@ func TestUpdateBucketSettings(t *testing.T) {
 	}
 }
 
-// TestUpdateStorageRefusesAnotherKindsMembers checks the target selectors
-// even when settings is empty, and refuses cloud_account_id on a filesystem.
+// TestUpdateStorageRefusesAnotherKindsMembers refuses, naming it, a member
+// the kind of storage does not take, an empty one included, and an option or
+// a pricing setting the Bucket's protocol does not have.
 func TestUpdateStorageRefusesAnotherKindsMembers(t *testing.T) {
 	record := newPatchRecord(t)
 	for _, test := range []struct {
@@ -156,14 +177,17 @@ func TestUpdateStorageRefusesAnotherKindsMembers(t *testing.T) {
 		body    string
 		field   string
 	}{
-		{"archive", `{"kind": "filesystem", "settings": {"path": "/mnt/archive"}}`, "kind"},
-		{"archive", `{"kind": "filesystem", "settings": {}}`, "kind"},
-		{"archive", `{"kind": "bucket", "protocol": "gcs", "settings": {}}`, "protocol"},
-		{"images", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "lab-readonly"}}`, "protocol"},
-		{"results", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"region": "eastus"}}`, "protocol"},
+		{"archive", `{"filesystem": {"path": "/mnt/archive"}}`, "filesystem"},
+		{"archive", `{"filesystem": {}}`, "filesystem"},
+		{"archive", `{"pricing_settings": {"location": "us"}}`, "pricing_settings.location"},
+		{"archive", `{"pricing_settings": {"redundancy": null}}`, "pricing_settings.redundancy"},
+		{"images", `{"options": {"profile": "lab-readonly"}}`, "options.profile"},
+		{"images", `{"options": {"profile": null}}`, "options.profile"},
+		{"results", `{"pricing_settings": {"region": "eastus"}}`, "pricing_settings.region"},
 		{"work", `{"cloud_account_id": null}`, "cloud_account_id"},
-		{"work", `{"kind": "bucket", "protocol": "s3", "settings": {}}`, "kind"},
-		{"work", `{"slug": "disk", "kind": "bucket", "protocol": "gcs", "settings": {"location": "us"}}`, "kind"},
+		{"work", `{"options": {}}`, "options"},
+		{"work", `{"slug": "disk", "pricing_settings": {"location": "us"}}`, "pricing_settings"},
+		{"work", `{"pricing_settings": null}`, "pricing_settings"},
 	} {
 		record.wantRefused(t, test.storage, test.body, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "`+test.field+`"}`)
 	}
@@ -212,8 +236,8 @@ func TestUpdateStorageWritesNothingRefused(t *testing.T) {
 		code    string
 		details string
 	}{
-		{"archive", `{"slug": "cold", "tags": {"tier": "cold"}, "kind": "bucket", "protocol": "s3", "settings": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.region"}`},
-		{"work", `{"slug": "disk", "description": "Scratch", "kind": "filesystem", "settings": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
+		{"archive", `{"slug": "cold", "tags": {"tier": "cold"}, "options": {"region": "cn-north-1"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`},
+		{"work", `{"slug": "disk", "description": "Scratch", "filesystem": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
 		{"work", `{"description": "a\u0000b"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "description"}`},
 		{"work", `{"description": " "}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "description"}`},
 		{"work", `{"tags": {"site": " "}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.site"}`},
@@ -254,7 +278,7 @@ func TestUpdateFilesystemRoot(t *testing.T) {
 	wantJSON(t, []any{renamed["description"], renamed["tags"]}, `[null, {"site": "lab-3"}]`)
 
 	// Nothing to change: the same answer, and updated_at stays.
-	for _, body := range []string{`{}`, `{"slug": "work", "tags": {"site": "lab-3", "owner": null}, "live_listing": false, "description": null}`, `{"kind": "filesystem", "settings": {}}`} {
+	for _, body := range []string{`{}`, `{"slug": "work", "tags": {"site": "lab-3", "owner": null}, "live_listing": false, "description": null}`, `{"filesystem": {}}`} {
 		same := record.patch(t, "work", body)
 		wantJSON(t, same, jsonText(t, renamed))
 	}
@@ -357,10 +381,10 @@ func TestStorageBodiesRefuseARepeatedMember(t *testing.T) {
 	record := newPatchRecord(t)
 	record.wantRefused(t, "archive", `{"slug": null, "slug": "cold"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
 	record.wantRefused(t, "archive", `{"tags": {"team": "ops", "team": "lab"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.team"}`)
-	record.wantRefused(t, "archive", `{"kind": "bucket", "protocol": "s3", "settings": {"profile": "a", "profile": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.profile"}`)
+	record.wantRefused(t, "archive", `{"options": {"profile": "a", "profile": null}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.profile"}`)
 
 	before := record.all(t)
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "tags": {"team": null, "team": "ops"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-logs", "region": "eu-west-1"}}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "tags": {"team": null, "team": "ops"}, "uri": "s3://example-logs", "options": {"region": "eu-west-1"}}`))
 	create.Header.Set("Content-Type", "application/json")
 	created := httptest.NewRecorder()
 	record.handler.ServeHTTP(created, create)
@@ -385,7 +409,7 @@ func TestStorageBodiesRefuseWhatFollowsTheValue(t *testing.T) {
 	record.patch(t, "archive", "{\"slug\": \"cold\"} \n\t")
 
 	before := record.all(t)
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-logs", "region": "eu-west-1"}} {}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "logs", "uri": "s3://example-logs", "options": {"region": "eu-west-1"}} {}`))
 	create.Header.Set("Content-Type", "application/json")
 	created := httptest.NewRecorder()
 	record.handler.ServeHTTP(created, create)
@@ -399,7 +423,7 @@ func TestStorageBodiesRefuseWhatFollowsTheValue(t *testing.T) {
 // configurable dual-region, whose two regions stay.
 func TestUpdateGCSRefusesAnEmptyListOfRegions(t *testing.T) {
 	record := newPatchRecord(t)
-	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "pair", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-pair", "location": "us", "location_type": "dual-region", "data_locations": ["us-east4", "us-central1"]}}`))
+	create := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(`{"slug": "pair", "uri": "gs://example-pair", "pricing_settings": {"location": "us", "location_type": "dual-region", "data_locations": ["us-east4", "us-central1"]}}`))
 	create.Header.Set("Content-Type", "application/json")
 	created := httptest.NewRecorder()
 	record.handler.ServeHTTP(created, create)
@@ -407,9 +431,9 @@ func TestUpdateGCSRefusesAnEmptyListOfRegions(t *testing.T) {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
 	}
 
-	record.wantRefused(t, "pair", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": []}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.data_locations"}`)
-	cleared := record.patch(t, "pair", `{"kind": "bucket", "protocol": "gcs", "settings": {"data_locations": null}}`)
-	wantJSON(t, cleared["settings"], `{"bucket": "example-pair", "location": "us", "location_type": "dual-region", "data_locations": null}`)
+	record.wantRefused(t, "pair", `{"pricing_settings": {"data_locations": []}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "pricing_settings.data_locations"}`)
+	cleared := record.patch(t, "pair", `{"pricing_settings": {"data_locations": null}}`)
+	wantJSON(t, cleared["pricing_settings"], `{"location": "us", "location_type": "dual-region"}`)
 }
 
 // TestUpdateFilesystemWithoutASlug applies a patch that leaves a
@@ -443,15 +467,15 @@ func TestUpdateFilesystemWithoutASlug(t *testing.T) {
 	record.wantRefused(t, id, `{"slug": null}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
 }
 
-// TestUpdateStorageRefusesAnEmptyPath refuses settings.path "" as the
+// TestUpdateStorageRefusesAnEmptyPath refuses filesystem.path "" as the
 // schema does, on any storage, and a path that is no folder as the move
 // does.
 func TestUpdateStorageRefusesAnEmptyPath(t *testing.T) {
 	record := newPatchRecord(t)
 	for _, storageParam := range []string{"work", "archive"} {
-		record.wantRefused(t, storageParam, `{"kind": "filesystem", "settings": {"path": ""}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+		record.wantRefused(t, storageParam, `{"filesystem": {"path": ""}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
 	}
-	record.wantRefused(t, "work", `{"kind": "filesystem", "settings": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+	record.wantRefused(t, "work", `{"filesystem": {"path": "/mnt/work2"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
 }
 
 // TestListStorageWithoutSlugsPagesEachOnce lists two Filesystems that have
@@ -528,18 +552,18 @@ func TestRemoveStorageReturnsSelectedInventory(t *testing.T) {
 // it in one transaction.
 func TestUpdateStorageCopiesAzurePricing(t *testing.T) {
 	record := newPatchRecord(t)
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderAzure, StorageAccount: "mediastore", Name: "videos"})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderAzure, Namespace: "mediastore", Name: "videos"})
 	videos := record.get(t, "videos")
 
-	record.patch(t, "images?all_containers=false", `{"kind":"bucket","protocol":"azure_blob","settings":{"region":"centralus"}}`)
+	record.patch(t, "images?all_containers=false", `{"pricing_settings": {"region":"centralus"}}`)
 	wantJSON(t, record.get(t, "videos"), jsonText(t, videos))
 
-	updated := record.patch(t, "images?all_containers=true", `{"kind":"bucket","protocol":"azure_blob","settings":{"redundancy":"ZRS"}}`)
+	updated := record.patch(t, "images?all_containers=true", `{"pricing_settings": {"redundancy":"ZRS"}}`)
 	wantJSON(t, updated, jsonText(t, record.get(t, "images")))
 	const pricing = `{"service":"azure-blob","region":"centralus","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"ZRS"},"currency":"USD","rates_as_of":"2026-11-24","price_basis":"provider"}`
 	wantJSON(t, updated["pricing"], pricing)
 	sibling := record.get(t, "videos")
-	wantJSON(t, sibling["settings"], `{"storage_account":"mediastore","container":"videos","region":"centralus","account_kind":"StorageV2","redundancy":"ZRS"}`)
+	wantJSON(t, sibling["pricing_settings"], `{"region":"centralus","account_kind":"StorageV2","redundancy":"ZRS"}`)
 	wantJSON(t, sibling["pricing"], pricing)
 }
 
@@ -584,15 +608,15 @@ func TestMoveFilesystem(t *testing.T) {
 	one, two, three, four := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two"), filepath.Join(record.dir, "three"), filepath.Join(record.dir, "four")
 	work := storageOf(record.add(t, body(`"slug": "work", `+folder(record.path(t, "one/lab"))), http.StatusCreated))
 	id := work["id"].(string)
-	machine := work["settings"].(map[string]any)["machine_id"].(string)
+	machine := work["filesystem"].(map[string]any)["machine_id"].(string)
 	scratch := storageOf(record.add(t, body(`"slug": "scratch", `+folder(three)), http.StatusCreated))
 	marker := func(top string) string { return filepath.Join(top, ".varveio-fs") }
-	move := func(path string) string { return `{"kind": "filesystem", "settings": {"path": ` + quote(path) + `}}` }
+	move := func(path string) string { return `{"filesystem": {"path": ` + quote(path) + `}}` }
 
 	// Not the top of a mount, or not a folder.
 	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(record.path(t, "two/sub")), http.StatusConflict, "NOT_A_MOUNT",
 		`{"path": `+quote(filepath.Join(two, "sub"))+`, "mount_path": `+quote(two)+`, "path_in_mount": "sub"}`)
-	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move("two"), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move("two"), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
 
 	// Its own place is no move.
 	status, same := record.serve(t, http.MethodPatch, "/api/v1/storage/work", move(one+"/"))
@@ -604,7 +628,7 @@ func TestMoveFilesystem(t *testing.T) {
 	// Another Filesystem's place, whatever marker is there.
 	putMarker(t, three, id+"\n")
 	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(three), http.StatusConflict, "STORAGE_CONFLICT",
-		`{"storage_id": "`+scratch["id"].(string)+`", "slug": "scratch", "field": "settings.path"}`)
+		`{"storage_id": "`+scratch["id"].(string)+`", "slug": "scratch", "field": "filesystem.path"}`)
 
 	// A marker that is not work's own.
 	putMarker(t, two, scratch["id"].(string)+"\n")
@@ -626,8 +650,8 @@ func TestMoveFilesystem(t *testing.T) {
 
 	// No marker, and work requires none: moved on the caller's word, with
 	// the rest of the patch, and nothing written to the disk.
-	moved := record.patchOK(t, "work", `{"slug": "disk", "kind": "filesystem", "settings": {"path": `+quote(two)+`}}`)
-	wantJSON(t, []any{moved["id"], moved["slug"], moved["uri"], moved["settings"]},
+	moved := record.patchOK(t, "work", `{"slug": "disk", "filesystem": {"path": `+quote(two)+`}}`)
+	wantJSON(t, []any{moved["id"], moved["slug"], moved["uri"], moved["filesystem"]},
 		`["`+id+`", "disk", `+quote(fileuri.FromPath(two))+`, {"machine_id": "`+machine+`", "path": `+quote(two)+`, "marker_required": false, "boot_volume_group": null, "volume_id": `+wantFilesystemVolumeID+`}]`)
 	if record.marker(t, two) != "" || record.marker(t, one) != "" {
 		t.Fatal("the move wrote a marker")
@@ -640,10 +664,10 @@ func TestMoveFilesystem(t *testing.T) {
 	putMarker(t, one, id+"\n")
 	putMarker(t, four, id+"\n")
 	backHome := record.patchOK(t, "disk", move(four))
-	wantJSON(t, backHome["settings"].(map[string]any)["marker_required"], `true`)
+	wantJSON(t, backHome["filesystem"].(map[string]any)["marker_required"], `true`)
 	removeMarker(t, four)
 	putMarker(t, two, id+"\n")
-	wantJSON(t, record.patchOK(t, "disk", move(two))["settings"].(map[string]any)["path"], quote(two))
+	wantJSON(t, record.patchOK(t, "disk", move(two))["filesystem"].(map[string]any)["path"], quote(two))
 
 	// No marker where a Filesystem that requires its own is moved: refused,
 	// with the old place's marker present or not.
@@ -682,11 +706,11 @@ func TestMoveFilesystemOffTheBootDataVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, recorded := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
-	wantJSON(t, recorded["settings"].(map[string]any)["boot_volume_group"], `{"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`)
+	wantJSON(t, recorded["filesystem"].(map[string]any)["boot_volume_group"], `{"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`)
 
-	record.patchOK(t, "data", `{"kind": "filesystem", "settings": {"path": `+quote(filepath.Join(record.dir, "disk"))+`}}`)
+	record.patchOK(t, "data", `{"filesystem": {"path": `+quote(filepath.Join(record.dir, "disk"))+`}}`)
 	_, moved := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
-	wantJSON(t, moved["settings"].(map[string]any)["boot_volume_group"], `null`)
+	wantJSON(t, moved["filesystem"].(map[string]any)["boot_volume_group"], `null`)
 }
 
 // TestUpdateReaderWhileTheServerLists refuses to make the client the reader

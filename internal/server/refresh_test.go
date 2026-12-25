@@ -50,7 +50,7 @@ func TestRefreshCredentialDeadline(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region, live := "archive", "us-east-1", true
 	addTestBucket(t, record.backend.Service, storage.NewBucket{
-		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, LiveListing: &live,
+		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live,
 	})
 	client := localClient(t, record.backend)
 	registered, err := client.RegisterPathWithResponse(t.Context(), slug, apiv1.CreatePathRequest{Path: "atlas", Refresh: new(false)})
@@ -110,7 +110,7 @@ func TestListEntriesCredentialDeadline(t *testing.T) {
 	backend := record.backend
 	slug, region := "archive", "us-east-1"
 	addTestBucket(t, backend.Service, storage.NewBucket{
-		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, LiveListing: new(true),
+		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: new(true),
 	})
 
 	for _, canceled := range []bool{false, true} {

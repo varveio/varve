@@ -72,7 +72,7 @@ func TestKnownPrefixesFromALevelProfile(t *testing.T) {
 	// Classes counted at a minimum other than the page's give the counts
 	// and no estimate.
 	region := "us-east-1"
-	cost, err := bucketContentsCost(storage.BucketRecord{Provider: storage.BucketProviderS3, Region: &region})
+	cost, err := bucketContentsCost(storage.BucketRecord{Provider: storage.BucketProviderS3, Options: map[string]string{"region": region}})
 	if err != nil || cost == nil {
 		t.Fatalf("cost = %v, %v", cost, err)
 	}
@@ -95,7 +95,7 @@ func TestKnownPrefixesPriceEachChild(t *testing.T) {
 	version := storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: "first"}
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	region := "us-east-1"
-	cost, err := bucketContentsCost(storage.BucketRecord{Provider: storage.BucketProviderS3, Region: &region})
+	cost, err := bucketContentsCost(storage.BucketRecord{Provider: storage.BucketProviderS3, Options: map[string]string{"region": region}})
 	if err != nil || cost == nil {
 		t.Fatalf("cost = %v, %v", cost, err)
 	}

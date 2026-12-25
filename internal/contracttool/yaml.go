@@ -213,12 +213,12 @@ func (s source) token(n *yaml.Node, old, new string) (edit, error) {
 	return edit{n.Line - 1, start, start + len(old), new}, nil
 }
 
-// Leave separators and section comments in the index, including provider
-// markers surrounding several declarations. Markers inside a body stay there.
+// Leave separators and section comments in the index, including the
+// markers of a generated region. Markers inside a body stay there.
 func (s source) end(start, end, indent int) int {
 	for end > start {
 		line := s.lines[end-1]
-		if name, ok := strings.CutPrefix(line, "# providers:end "); ok && slices.Contains(s.lines[start:end-1], "# providers:begin "+name) {
+		if name, ok := strings.CutPrefix(line, "# options:end "); ok && slices.Contains(s.lines[start:end-1], "# options:begin "+name) {
 			break
 		}
 		trim := strings.TrimLeft(line, " ")

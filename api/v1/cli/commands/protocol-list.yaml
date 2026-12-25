@@ -1,0 +1,18 @@
+  - name: protocol list
+    summary: List the kinds of Bucket Varve can add
+    usage: varve protocol list
+    operation: listProtocols
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve shows how to write the address of each kind of Bucket and the
+      flags of storage add that give its options. Through a server, these
+      are the kinds that server can add. Varve contacts no provider.
+    columns:
+      items:
+        - [NAME, name, '']
+        - [ADDRESS, address, '`scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too']
+        - [LABEL, label, '']
+        - [OPTIONS, options, 'the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none']
+    examples:
+      - varve protocol list
+      - varve protocol list -o json

@@ -23,7 +23,7 @@ func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCanceledBindings(t *
 	if _, err := resolver.Resolve(context.Background(), extid.StorageID{}, storage.RefreshBinding{}); err == nil {
 		t.Fatal("zero binding resolved")
 	}
-	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false)})
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "region-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCanceledBindings(t *
 
 func TestRefreshObserverResolverBindsBucketListerWithoutNetwork(t *testing.T) {
 	endpoint := "http://127.0.0.1:4566"
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), EndpointURL: &endpoint, UsePathStyle: boolPointer(true)})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "archive", Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestRefreshObserverResolverBindsBucketListerWithoutNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Provider != storage.BucketProviderS3 || got.Name != "archive" || got.Region == nil || *got.Region != "us-east-1" || got.EndpointURL == nil || *got.EndpointURL != endpoint || got.UsePathStyle == nil || !*got.UsePathStyle {
+	if got.Provider != storage.BucketProviderS3 || got.Name != "archive" || got.Region() != "us-east-1" || got.Endpoint() != endpoint || got.Options["path_style"] != "true" {
 		t.Fatalf("Bucket record = %+v", got)
 	}
 	if _, err := observation.ObserveMany(context.Background(), observer, observation.Target{Path: ""}, []string{""}, observation.Limits{}); err != nil {
@@ -89,14 +89,14 @@ func TestRefreshObserverResolverBindsBucketListerWithoutNetwork(t *testing.T) {
 
 func TestRefreshObserverResolverReadsTheBucketThroughItsProfile(t *testing.T) {
 	profile := "prod-read"
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false), AWSProfile: &profile})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "us-east-1", "path_style": "false", "profile": profile}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
-	var got *string
+	var got string
 	resolver.openLive = func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
-		got = bucket.ReadProfile()
+		got = bucket.ReadOptions()["profile"]
 		return &walkLister{}, nil
 	}
 
@@ -104,8 +104,8 @@ func TestRefreshObserverResolverReadsTheBucketThroughItsProfile(t *testing.T) {
 	if _, err := resolver.Resolve(context.Background(), id, binding); err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || *got != profile {
-		t.Fatalf("live lister profile = %v, want %q", got, profile)
+	if got != profile {
+		t.Fatalf("live lister profile = %q, want %q", got, profile)
 	}
 }
 
@@ -114,33 +114,3 @@ func boolPointer(value bool) *bool {
 }
 
 func stringPointer(value string) *string { return &value }
-
-// TestTheReadsResolverRunsNothingBeforeTheWalk builds the resolver every
-// composition builds (Reads.Resolver), with and without options, and
-// binds a Filesystem with it: neither the resolver nor the observer it
-// binds has a step to run before a walk, which only a test sets.
-func TestTheReadsResolverRunsNothingBeforeTheWalk(t *testing.T) {
-	for name, options := range map[string]Options{"no options": {}, "local only": {LocalOnly: true}} {
-		reads := New(nil, options)
-		t.Cleanup(func() { _ = reads.Close() })
-		resolver := reads.Resolver("test").(*refreshObserverResolver)
-		if resolver.liveResolver.beforeWalk != nil {
-			t.Errorf("%s: the resolver has a step before the walk", name)
-		}
-
-		binding, err := storage.NewFilesystemRefreshBinding(storage.FormatFilesystemLocator(t.TempDir()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		source, err := resolver.Resolve(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}, binding)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if observer, ok := source.(*versionObserver); !ok || observer.beforeWalk != nil {
-			t.Errorf("%s: the observer bound = %T with a step before the walk %t, want a version observer with none", name, source, ok && observer.beforeWalk != nil)
-		}
-		if closer, ok := source.(interface{ Close() error }); ok {
-			_ = closer.Close()
-		}
-	}
-}

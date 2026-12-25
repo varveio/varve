@@ -29,7 +29,7 @@ func (s *session) writeTagReceipt(ctx context.Context, at resolved, result apiv1
 
 // noteFilesystemsBelow names the roots in which tags on this folder have no effect.
 func (s *session) noteFilesystemsBelow(ctx context.Context, at resolved, folder *apiv1.Path) {
-	filesystem := readStorageSettings(at.storage).filesystem
+	filesystem := at.storage.Filesystem
 	if s.app.format != formatTable || filesystem == nil || folder == nil {
 		return
 	}
@@ -42,7 +42,7 @@ func (s *session) noteFilesystemsBelow(ctx context.Context, at resolved, folder 
 	folderPath := joinMachinePath(filesystem.Path, folder.Path)
 	var below []apiv1.Storage
 	for _, storage := range filesystems {
-		mount := readStorageSettings(storage).filesystem
+		mount := storage.Filesystem
 		if storage.ID == at.storage.ID || mount == nil || mount.MachineID != filesystem.MachineID {
 			continue
 		}
@@ -52,7 +52,7 @@ func (s *session) noteFilesystemsBelow(ctx context.Context, at resolved, folder 
 	}
 
 	slices.SortStableFunc(below, func(left, right apiv1.Storage) int {
-		return strings.Compare(readStorageSettings(left).filesystem.Path, readStorageSettings(right).filesystem.Path)
+		return strings.Compare(left.Filesystem.Path, right.Filesystem.Path)
 	})
 
 	var roots []string

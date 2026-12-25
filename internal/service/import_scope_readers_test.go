@@ -110,7 +110,7 @@ func assertOutsideScope(t *testing.T, err error, id, inventory, scope, path stri
 func TestScopedBucketZeroByteObject(t *testing.T) {
 	record := openV1Record(t)
 	bucket, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
-		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
+		Slug: new("archive"), URI: new("gs://fixture-gcs"), LiveListing: new(false),
 	})
 	if err != nil {
 		t.Fatal(err)

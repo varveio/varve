@@ -266,7 +266,7 @@ func TestInventoryListFigureColumns(t *testing.T) {
 func TestFieldAfterAngleBracketKept(t *testing.T) {
 	disk := testtemp.NewDisk(t)
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
-	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "settings": {"path": ` + strconv.Quote(disk.Path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "filesystem": {"path": ` + strconv.Quote(disk.Path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	description := "cutoff<" + filepath.Join(disk.Path, "a")
 	row := `{"storage_id": "` + id + `", "path": "a", "description": ` + strconv.Quote(description) + `, "registered_at": "2026-11-24T03:10:00.000000000Z", "observation": null}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{

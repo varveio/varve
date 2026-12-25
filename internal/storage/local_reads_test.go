@@ -33,7 +33,7 @@ var localReads = map[string]struct {
 }{
 	"server/inventories_wire.go os.Lstat":           {1, "whether a managed inventory's folder in the home is there to resume"},
 	"storage/bucket_location_lookup.go os.Getenv":   {1, "the GCS emulator's host, for ProviderLocations"},
-	"storage/bucket_location_lookup.go source.Open": {2, "the provider's lookup from this process, ProviderLocations"},
+	"storage/bucket_location_lookup.go source.Open": {1, "the provider's lookup from this process, ProviderLocations"},
 	"storage/service.go readBucketLocation":         {1, "ProviderLocations, the lookup internal/service gives"},
 
 	"listingread/bucket_children.go swathsource.Open":                    {1, "a Bucket's live lister when Options.OpenLive is nil"},

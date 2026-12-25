@@ -7,7 +7,7 @@ import { createInventory, inventoryQuery } from "../api/v1/inventories";
 import type { Machine } from "../api/v1/machines";
 import { observationOf, rootQuery, subtreeOf } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
-import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
+import { type Storage, storageListQuery } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { useCanEdit, useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
@@ -304,7 +304,7 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
   return <>
     <MachineHeader actions={machineRefresh?.button ?? (current && refresh.button)} machine={machine} own={own}>
       <RootLine
-        bootDisk={(storageSettings(top, "filesystem")?.boot_volume_group ?? null) !== null}
+        bootDisk={(top.filesystem?.boot_volume_group ?? null) !== null}
         count={<LocationLink href={filesystemsHref(machine.slug)}>{filesystemCount(count)}</LocationLink>}
         current={current}
         refresh={refresh}
@@ -389,7 +389,7 @@ type PlacedFilesystem = { filesystem: Storage; path: string };
  */
 function placeFilesystems(storage: Storage[], machine: Machine): PlacedFilesystem[] {
   const placed = storage.flatMap((filesystem) => {
-    const settings = storageSettings(filesystem, "filesystem");
+    const settings = filesystem.filesystem;
     if (settings?.machine_id !== machine.id) return [];
     return [{ filesystem, path: settings.boot_volume_group ? "/" : settings.path }];
   });
@@ -423,7 +423,7 @@ function FilesystemLine({ machine, placed: { filesystem, path } }: { machine: Ma
   const subtree = root.data ? subtreeOf(root.data) : null;
   const observation = root.data ? observationOf(root.data) : null;
   // A Filesystem without a slug is named by its machine and mount point, and linked by its ID.
-  const name = filesystem.slug ?? `${machine.slug}:${storageSettings(filesystem, "filesystem")?.path ?? path}`;
+  const name = filesystem.slug ?? `${machine.slug}:${filesystem.filesystem?.path ?? path}`;
   const source = observation ? `From the filesystem ${name} · observed ${relativeTime(observation.observed_at)}${swathRunSuffix(observation.source)}` : undefined;
 
   const diskNote = subtree && otherDiskNote(observation?.exclusions?.nested_mount ?? 0);

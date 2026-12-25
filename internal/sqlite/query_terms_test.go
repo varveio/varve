@@ -73,15 +73,14 @@ func TestQueryTermsHandleLiteralsCaseAndAttributeTypes(t *testing.T) {
 	filesystemID := testFilesystem(t, store)
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 	bucketRecord := storage.BucketRecord{
-		ID:           extid.Payload{2},
-		Slug:         "archive",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "archive",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:        extid.Payload{2},
+		Slug:      "archive",
+		Provider:  storage.BucketProviderS3,
+		Namespace: "aws",
+		Name:      "archive",
+		Options:   map[string]string{"region": "us-east-1", "path_style": "false"},
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	addTestBucket(t, store, bucketRecord)
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucketRecord.ID}}

@@ -116,7 +116,7 @@ func (listing *inProcessListing) Run(ctx context.Context, target storage.Listing
 	document := swathlist.FilesystemListing(target.Root)
 	if bucket := target.Bucket; bucket != nil {
 		var err error
-		if document, err = swathlist.BucketListing(*bucket, "", target.Anonymous, ""); err != nil {
+		if document, err = swathlist.BucketListing(*bucket, "", target.Anonymous); err != nil {
 			return fmt.Errorf("%w: %w", storage.ErrListerNotStarted, err)
 		}
 	}

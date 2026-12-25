@@ -38,7 +38,7 @@ func TestPuttingAnInventoryInUseRefreshesTheRegisteredPaths(t *testing.T) {
 	}
 
 	// Importing without putting the listing in use leaves the root unobserved.
-	other, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "other-bucket"})})
+	other, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("gs://other-bucket")})
 	if err != nil {
 		t.Fatal(err)
 	}

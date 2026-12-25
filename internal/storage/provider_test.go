@@ -5,9 +5,10 @@ package storage
 
 import (
 	"errors"
-	"slices"
-	"strings"
+	"reflect"
 	"testing"
+
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
 )
@@ -30,43 +31,128 @@ func TestTheOwnFolderOfABucketNamesItsProtocol(t *testing.T) {
 	}
 }
 
-// TestAProtocolWithoutRulesBindsByIdentity adds a Bucket of a protocol that
-// only its description gives: its identity is bound and stored as it is,
-// its namespace is its stored code or the one its address names, a name
-// that is no bucket name is refused as its own member, and no cloud account
-// is taken.
-func TestAProtocolWithoutRulesBindsByIdentity(t *testing.T) {
+// inventedProtocol is a protocol Varve adds nothing to, as Swath could
+// describe one: its address has three parts, and its options are of each type
+// and class.
+func inventedProtocol() source.Protocol {
+	return source.Protocol{
+		Name: "paper_store", Label: "Paper", Scheme: "pp",
+		Address: []source.AddressPart{
+			{Name: "region", Label: "Region"},
+			{Name: "tenancy", Label: "Tenancy", Pattern: "^t[0-9]+$"},
+			{Name: "drawer", Label: "Drawer"},
+		},
+		Options: []source.Option{
+			{Name: "ca_file", Type: source.OptionString, Class: source.ClassLocal},
+			{Name: "fold", Type: source.OptionBool, Class: source.ClassPlain},
+			{Name: "ink_color", Type: source.OptionEnum, Values: []string{"blue", "black"}, Class: source.ClassPlain},
+			{Name: "key_name", Type: source.OptionString, Class: source.ClassCredentialRef},
+			{Name: "service_url", Type: source.OptionString, Class: source.ClassEndpoint, Identity: true},
+			{Name: "stamp", Type: source.OptionString, Class: "wax"},
+		},
+		SourceKind: "paper", Schema: "swath/paper-objects/v1",
+	}
+}
+
+// withProtocols makes the protocols this binary knows those described, for
+// the test.
+func withProtocols(t *testing.T, described ...source.Protocol) {
+	t.Helper()
 	saved := bucketProtocols
 	t.Cleanup(func() { bucketProtocols = saved })
-	bucketProtocols = append(slices.Clone(saved),
-		BucketProtocol{Provider: "paper", Name: "paper", Scheme: "pp", noun: "a paper Bucket", identity: []string{"bucket"}},
-		BucketProtocol{Provider: "slate", Name: "slate", Scheme: "sl", NamespaceInAddress: true, noun: "a slate Bucket", identity: []string{"account", "bucket"}},
-	)
+	bucketProtocols = describeProtocols(described)
+}
 
-	for _, c := range []struct {
-		bucket    NewBucket
-		namespace string
-		refused   string
+// TestAProtocolWithoutRulesIsDescribedByItsOwnNames follows the protocols
+// Varve adds something to by the others in name order, each with its name as
+// its stored code and its flags' prefix.
+func TestAProtocolWithoutRulesIsDescribedByItsOwnNames(t *testing.T) {
+	gcs, _ := ProtocolOf(BucketProviderGCS)
+	withProtocols(t, inventedProtocol(), source.Protocol{Name: gcs.Name, Label: gcs.Label, Scheme: gcs.Scheme, Address: gcs.Address})
+
+	protocols := Protocols()
+	if len(protocols) != 2 || protocols[0].Provider != "gcs" {
+		t.Fatalf("Protocols() = %+v, want gcs and then paper_store", protocols)
+	}
+	paper := protocols[1]
+	if paper.Provider != "paper_store" || paper.Account != "" || paper.Pricing != nil || !paper.NamespaceInAddress() ||
+		paper.SourceKind != "paper" || paper.Schema != "swath/paper-objects/v1" {
+		t.Errorf("paper_store = %+v", paper)
+	}
+
+	type flags struct{ add, edit []OptionFlag }
+	want := map[string]flags{
+		"fold": {
+			add:  []OptionFlag{{Name: "paper-store-fold", Sets: OptionSetTrue}, {Name: "no-paper-store-fold", Sets: OptionSetFalse}},
+			edit: []OptionFlag{{Name: "paper-store-fold", Sets: OptionSetTrue}, {Name: "no-paper-store-fold", Sets: OptionSetFalse}},
+		},
+		"ink_color": {
+			add:  []OptionFlag{{Name: "paper-store-ink-color", Value: "COLOR", Sets: OptionSetValue}},
+			edit: []OptionFlag{{Name: "paper-store-ink-color", Value: "COLOR", Sets: OptionSetValue}, {Name: "remove-paper-store-ink-color", Sets: OptionRemove}},
+		},
+		"key_name": {
+			add:  []OptionFlag{{Name: "paper-store-key-name", Value: "NAME", Sets: OptionSetValue}},
+			edit: []OptionFlag{{Name: "paper-store-key-name", Value: "NAME", Sets: OptionSetValue}, {Name: "remove-paper-store-key-name", Sets: OptionRemove}},
+		},
+		"service_url": {
+			add: []OptionFlag{{Name: "paper-store-service-url", Value: "URL", Sets: OptionSetValue}},
+		},
+	}
+	got := map[string]flags{}
+	for _, option := range paper.Options {
+		got[option.Name] = flags{option.AddFlags(), option.EditFlags()}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("options and flags = %+v, want %+v: no option of the reading machine, and none of an unknown class", got, want)
+	}
+}
+
+// TestAProtocolWithoutRulesIsAddressedByItsParts splits the URI of an
+// invented protocol's Bucket into its namespace, name and key, and refuses an
+// address and options its description does not have.
+func TestAProtocolWithoutRulesIsAddressedByItsParts(t *testing.T) {
+	withProtocols(t, inventedProtocol())
+	paper, _ := ProtocolOfScheme("pp")
+
+	bucket, path, err := SplitBucketURI("pp://north/t7/proofs/2026/a b")
+	if err != nil || bucket.Provider != "paper_store" || bucket.Namespace != "north/t7" || bucket.Name != "proofs" || path != "2026/a b" {
+		t.Fatalf("SplitBucketURI() = %+v, %q, %v", bucket, path, err)
+	}
+	if bucket.URI() != "pp://north/t7/proofs" {
+		t.Errorf("URI() = %q, want pp://north/t7/proofs", bucket.URI())
+	}
+	if err := paper.checkAddress(BucketRecord{Namespace: "north/t7", Name: "proofs"}); err != nil {
+		t.Errorf("checkAddress() = %v", err)
+	}
+
+	for _, test := range []struct {
+		uri     string
+		options map[string]string
+		field   string
+		message string
 	}{
-		{bucket: NewBucket{Provider: "paper", Name: "proof"}, namespace: "paper"},
-		{bucket: NewBucket{Provider: "slate", StorageAccount: "lab", Name: "proof"}, namespace: "lab"},
-		{bucket: NewBucket{Provider: "paper", Name: "a/b"}, refused: "settings.bucket"},
-		{bucket: NewBucket{Provider: "slate", Name: "proof"}, refused: "settings.account"},
+		{uri: "pp://north/t7", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER`},
+		{uri: "pp://north/t7/", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER`},
+		{uri: "pp://north/x/proofs", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER, and "x" is not a valid tenancy`},
+		{uri: "pp://north/t7/proofs/2026", field: "uri", message: `"uri" names a path inside a Bucket; give the Bucket's own address`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"region": "north"}, field: "options.region", message: `"options.region" is not an option of a Paper Bucket`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"ca_file": "/ca.pem"}, field: "options.ca_file", message: `"options.ca_file" is not an option of a Paper Bucket`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"stamp": "red"}, field: "options.stamp", message: `"options.stamp" is not an option of a Paper Bucket`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"key_name": "my key"}, field: "options.key_name", message: `"options.key_name" is not the name of a credential`},
+		{uri: "pp://north/t7/proofs", options: map[string]string{"service_url": "ftp://paper.example"}, field: "options.service_url", message: `"options.service_url" is not an endpoint: invalid bucket endpoint URL`},
 	} {
-		record, err := c.bucket.binding()
-		if c.refused != "" {
-			if err == nil || !strings.Contains(err.Error(), c.refused) {
-				t.Errorf("binding(%+v) error = %v, want one naming %s", c.bucket, err, c.refused)
-			}
-			continue
+		bucket, err := ParseBucketURI(test.uri)
+		if err == nil {
+			bucket.Options = test.options
+			_, err = bucket.Record()
 		}
-		if err != nil || record.Namespace != c.namespace || record.Name != "proof" || !ValidStoredBucket(record) {
-			t.Errorf("binding(%+v) = %+v, %v; want namespace %q, name proof, valid when stored", c.bucket, record, err, c.namespace)
+		if refused := refusal(t, err); refused.Message() != test.message || refused.Details()["field"] != test.field {
+			t.Errorf("%s %v: %q %v, want %q", test.uri, test.options, refused.Message(), refused.Details(), test.message)
 		}
 	}
 
-	err := ValidateBucketCloudAccount(BucketRecord{Provider: "paper"}, CloudAccountRecord{Provider: CloudProviderAWS})
-	if !errors.Is(err, ErrCloudAccountMismatch) || err.Error() != "a paper Bucket takes no cloud account" {
-		t.Errorf("cloud account of a paper Bucket: %v", err)
+	err = ValidateBucketCloudAccount(BucketRecord{Provider: "paper_store"}, CloudAccountRecord{Provider: CloudProviderAWS})
+	if !errors.Is(err, ErrCloudAccountMismatch) || err.Error() != "a Paper Bucket takes no cloud account" {
+		t.Errorf("cloud account of a Paper Bucket: %v", err)
 	}
 }

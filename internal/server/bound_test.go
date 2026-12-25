@@ -73,7 +73,7 @@ func TestBoundHandlerRefusesAReadOnlyBackend(t *testing.T) {
 	handler := NewBoundHandler(func(*http.Request) (Backend, error) { return readOnly, nil }, slog.New(slog.DiscardHandler))
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/storage", strings.NewReader(
-		`{"slug":"archive","kind":"bucket","protocol":"s3","settings":{"bucket":"example-archive","region":"eu-west-1"}}`))
+		`{"slug":"archive","uri": "s3://example-archive", "options": {"region":"eu-west-1"}}`))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

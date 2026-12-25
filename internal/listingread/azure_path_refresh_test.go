@@ -35,7 +35,7 @@ func TestRefreshAnAzurePathAnonymously(t *testing.T) {
 	}
 	serve := wiredServer(t, record.backend())
 
-	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images"}, "live_listing": true}`)
+	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, created)
 	}
@@ -78,7 +78,7 @@ func TestAnAzureDirectoryIsNoObjectAtItsKey(t *testing.T) {
 	}
 	serve := wiredServer(t, record.backend())
 
-	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images"}, "live_listing": true}`)
+	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, created)
 	}
@@ -119,7 +119,7 @@ func TestAnAzureLiveReadAnswersWhatSwathTells(t *testing.T) {
 	})
 	serve := wiredServer(t, record.backend())
 
-	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images"}, "live_listing": true}`)
+	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, created)
 	}

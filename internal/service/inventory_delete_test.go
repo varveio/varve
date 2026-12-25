@@ -275,7 +275,7 @@ func TestRemovalsSettleOnlyTheirTarget(t *testing.T) {
 	deletable, _ := record.CompletedListing(t)
 	inUse, _ := record.CompletedListing(t)
 	other := t.TempDir()
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(other)+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "filesystem": {"path": `+swathtest.JSONFilesystemPath(other)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	orphan := record.recordOrphanOf(t, "other")
@@ -311,7 +311,7 @@ func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 	record := newListerRecord(t)
 	record.CompletedListing(t)
 	other := t.TempDir()
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(other)+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "filesystem": {"path": `+swathtest.JSONFilesystemPath(other)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	orphan := record.recordOrphanOf(t, "other")

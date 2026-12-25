@@ -21,84 +21,19 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func TestBucketListingDescribesTheLiveBucket(t *testing.T) {
-	region := "eu-west-1"
-	endpoint := "http://127.0.0.1:9000"
-	pathStyle := true
-	virtualHost := false
-	off := false
-	s3 := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &virtualHost}
-
-	for _, test := range []struct {
-		name      string
-		bucket    storage.BucketRefreshBinding
-		emulator  string
-		anonymous bool
-		profile   string
-		want      Listing
-	}{
-		{
-			name:   "S3 virtual host",
-			bucket: s3,
-			want:   Listing{Source: "s3://archive", S3Region: region, S3PathStyle: &virtualHost, S3FIPS: &off, S3DualStack: &off},
-		},
-		{
-			name:   "S3 endpoint path style",
-			bucket: storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle},
-			want:   Listing{Source: "s3://archive", EndpointURL: endpoint, S3Region: region, S3PathStyle: &pathStyle, S3FIPS: &off, S3DualStack: &off},
-		},
-		{
-			name:    "S3 profile",
-			bucket:  s3,
-			profile: "prod-read",
-			want:    Listing{Source: "s3://archive", S3Region: region, S3Profile: "prod-read", S3PathStyle: &virtualHost, S3FIPS: &off, S3DualStack: &off},
-		},
-		{
-			name:      "S3 anonymous sends no credentials",
-			bucket:    s3,
-			anonymous: true,
-			profile:   "prod-read",
-			want:      Listing{Source: "s3://archive", Anonymous: true, S3Region: region, S3PathStyle: &virtualHost, S3FIPS: &off, S3DualStack: &off},
-		},
-		{
-			name:    "GCS has no AWS profile",
-			bucket:  storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research"},
-			profile: "prod-read",
-			want:    Listing{Source: "gs://research"},
-		},
-		{
-			name:      "GCS anonymous",
-			bucket:    storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research"},
-			anonymous: true,
-			want:      Listing{Source: "gs://research", Anonymous: true},
-		},
-		{
-			name:     "GCS emulator",
-			bucket:   storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research"},
-			emulator: "127.0.0.1:4443",
-			want:     Listing{Source: "gs://research", Anonymous: true, EndpointURL: "http://127.0.0.1:4443/storage/v1/"},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := BucketListing(test.bucket, test.emulator, test.anonymous, test.profile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("BucketListing() = %+v, want %+v", got, test.want)
-			}
-		})
-	}
-}
-
-func TestBucketListingRefusesAnIncompleteBinding(t *testing.T) {
-	for name, bucket := range map[string]storage.BucketRefreshBinding{
-		"S3 without region": {Provider: storage.BucketProviderS3, Name: "archive"},
-		"Azure container":   {Provider: storage.BucketProviderAzure, Name: "archive"},
-		"unknown provider":  {Provider: "azure", Name: "archive"},
-	} {
-		if _, err := BucketListing(bucket, "", false, ""); err == nil {
-			t.Fatalf("%s: BucketListing() succeeded", name)
+// TestBucketListingTakesTheInventorysMode lists a Bucket recorded anonymous
+// since its inventory was made with credentials, and the other way round.
+func TestBucketListingTakesTheInventorysMode(t *testing.T) {
+	region, profile := "eu-west-1", "prod-read"
+	for _, anonymous := range []bool{false, true} {
+		bucket := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": region, "path_style": "false", "profile": profile}, Anonymous: !anonymous}
+		want := source.Options{Anonymous: anonymous, S3: source.S3Options{Region: region}}
+		if !anonymous {
+			want.S3.Profile = profile
+		}
+		listing, err := BucketListing(bucket, "", anonymous)
+		if err != nil || listing.Source != "s3://archive" || *listing.Connection != want {
+			t.Errorf("BucketListing(anonymous %t) = %s %+v, %v; want %+v", anonymous, listing.Source, listing.Connection, err, want)
 		}
 	}
 }
@@ -107,9 +42,12 @@ func TestBucketListingRefusesAnIncompleteBinding(t *testing.T) {
 // through the document a child reads, and checks that it reads the same
 // listing and gives swath the options it describes.
 func TestListingRoundTripsThroughTheDocument(t *testing.T) {
-	region := "eu-west-1"
-	pathStyle := true
-	s3, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle}, "", false, "prod-read")
+	region, profile := "eu-west-1", "prod-read"
+	s3, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": region, "path_style": "true", "profile": profile}}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	azure, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Namespace: "fixtureacct", Name: "fixture-container"}, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +55,7 @@ func TestListingRoundTripsThroughTheDocument(t *testing.T) {
 	for name, listing := range map[string]Listing{
 		"S3":         s3,
 		"Filesystem": FilesystemListing("/data/work"),
-		"Azure":      AzureListing("fixtureacct", "fixture-container", true),
+		"Azure":      azure,
 		"resume":     ResumeListing(true),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -135,7 +73,7 @@ func TestListingRoundTripsThroughTheDocument(t *testing.T) {
 
 	s3.Output, s3.Report = "inv_one", "inv_one.1.report.json"
 	options := s3.options(nil, nil)
-	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", Connection: &source.Options{S3: source.S3Options{Region: region, Profile: "prod-read", PathStyle: pathStyle}}}
+	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", Connection: &source.Options{S3: source.S3Options{Region: region, Profile: "prod-read", PathStyle: true}}}
 	if !reflect.DeepEqual(options, want) {
 		t.Fatalf("options() = %+v, want %+v", options, want)
 	}

@@ -1,0 +1,53 @@
+type: object
+description: One option of a protocol's Buckets (`Storage.options`).
+required: [name, type, label, help, class, required, identity, costs, flag]
+properties:
+  name:
+    type: string
+  type:
+    type: string
+    enum: [string, bool, enum]
+    description: An `enum` is a string among `values`.
+  values:
+    type: array
+    description: The values of an `enum`; absent for another type.
+    items:
+      type: string
+  pattern:
+    type: string
+    description: A regular expression a `string` matches; absent when there is none to give.
+  label:
+    type: string
+    description: Its name for people.
+  help:
+    type: string
+    description: What it does, in one sentence.
+  class:
+    type: string
+    description: >-
+      What its value is: `plain`; `endpoint`, the URL the Bucket is read
+      at; or `credential_ref`, the name of a credential on the machine
+      that reads, never the credential. A client treats a class it does
+      not know as it treats `credential_ref`.
+  required:
+    type: boolean
+    description: Whether a Bucket cannot be added without it.
+  identity:
+    type: boolean
+    description: Whether it says which Bucket this is, so that it never changes.
+  costs:
+    type: boolean
+    description: Whether setting it can charge the reader's own account.
+  flag:
+    type: string
+    description: The flag of `varve storage add` that gives it, without the dashes.
+example:
+  name: requester_pays
+  type: bool
+  label: Requester pays
+  help: Accept the request charges of a requester-pays bucket
+  class: plain
+  required: false
+  identity: false
+  costs: true
+  flag: s3-requester-pays

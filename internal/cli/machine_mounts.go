@@ -247,7 +247,7 @@ func (s *session) hereMounts(ctx context.Context, named *namedMachine, all bool)
 			return nil, nil, err
 		}
 		for _, filesystem := range filesystems {
-			places[storagepath.MountKey(readStorageSettings(filesystem).filesystem.Path, s.app.host.windows)] = filesystem.ID
+			places[storagepath.MountKey(filesystem.Filesystem.Path, s.app.host.windows)] = filesystem.ID
 		}
 	}
 	if report.Mounts, err = mountreport.Mounts(entries, places, s.app.host.windows, all); err != nil {

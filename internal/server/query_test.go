@@ -463,7 +463,7 @@ var (
 func TestQueryPathsLongFilters(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	record.register(t, "work", "atlas", `,"tags":{"project":"atlas","stage":"raw"},"attributes":{"n":7,"s":"id7"},"refresh":false`)
 	record.register(t, "work", "atlas/runs", `,"tags":{"project":"other"},"refresh":false`)
 	record.register(t, "archive", "runs/", `,"tags":{"project":"atlas","stage":"raw"},"refresh":false`)
@@ -820,7 +820,7 @@ func TestQueryStrictlyUnderLeavesOutTheLocation(t *testing.T) {
 func TestQueryStrictlyUnderABucketPrefix(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	for _, key := range []string{"runs", "runs/", "runs/42", "runs/a/", "runs/a/b", "rx"} {
 		record.register(t, "archive", key, ``)
 	}

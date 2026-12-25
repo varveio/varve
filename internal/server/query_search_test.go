@@ -136,7 +136,7 @@ func TestQueryPathsPagesReadOneNow(t *testing.T) {
 func TestQueryFieldsReadTheirOwnFigures(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	for _, path := range []string{"dir", "file", "never"} {
 		record.register(t, "work", path, `,"refresh":false`)
 	}
@@ -214,7 +214,7 @@ func TestSearchReturnsStorageSlug(t *testing.T) {
 func TestSearchIsInPathOrder(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "z-archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	unnamed, err := record.backend.Service.AddFilesystem(t.Context(), storage.NewFilesystem{Folder: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

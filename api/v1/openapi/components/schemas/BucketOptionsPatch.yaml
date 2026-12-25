@@ -1,0 +1,17 @@
+type: object
+description: >-
+  The options of a Bucket to change, by name. A value sets one, null
+  removes one so that its default applies, and the others are left alone.
+  Null is refused for an option its protocol requires, and so is any
+  change that would make the Bucket another one: its `endpoint_url`, or a
+  region in another AWS partition.
+additionalProperties:
+  nullable: true
+  anyOf:
+    - type: string
+    - type: boolean
+    - $ref: 'NullValue.yaml'
+x-go-type: OptionValues
+example:
+  profile: lab-readonly
+  requester_pays: null

@@ -428,12 +428,12 @@ func (capture *clientRangeCapture) Err() error { return capture.err }
 
 // clientObserver is the versionObserver of a read a client made, and its
 // ranges. A Bucket's arms as the server's own read would, at a Cloudflare R2
-// endpoint too (bindingBucket).
+// endpoint too.
 func (resolver *refreshObserverResolver) clientObserver(binding storage.RefreshBinding, patch *storage.ReceivedPatch) (*versionObserver, *clientRanges) {
 	live := resolver.liveResolver
 	ranges := &clientRanges{patch: patch}
 	if bucket, ok := binding.Bucket(); ok {
-		ranges.versionRanges = &bucketRanges{bucketObserver: &bucketObserver{version: live.version, provider: bucket.Provider, walkRefused: swathsource.WalkRefused(bindingBucket(bucket))}}
+		ranges.versionRanges = &bucketRanges{bucketObserver: &bucketObserver{version: live.version, provider: bucket.Provider, walkRefused: swathsource.WalkRefused(bucket.Record())}}
 	} else {
 		ranges.versionRanges = &filesystemRanges{binding: binding, version: live.version}
 	}

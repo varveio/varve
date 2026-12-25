@@ -66,7 +66,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 	if status, answer := record.serve(http.MethodDelete, "/api/v1/storage/work?force=true", ""); status != http.StatusOK {
 		t.Fatalf("deleteStorage = %d %v", status, answer)
 	}
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(t.TempDir())+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "filesystem": {"path": `+swathtest.JSONFilesystemPath(t.TempDir())+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	_, added := record.serve(http.MethodGet, "/api/v1/storage/other", "")

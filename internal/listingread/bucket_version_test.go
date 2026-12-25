@@ -47,7 +47,7 @@ func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, re
 func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {
 	t.Helper()
 	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
@@ -124,7 +124,7 @@ func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 			"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com": true,
 			"https://s3.us-west-004.backblazeb2.com":                            false,
 		} {
-			configuration := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "example", EndpointURL: &endpoint}
+			configuration := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "example", Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}}
 			observer, err := resolver.bindBucket(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, configuration)
 			if err != nil || observer.walkRefused != want {
 				t.Errorf("%s: bound with walkRefused %v, %v; want %v", endpoint, observer != nil && observer.walkRefused, err, want)

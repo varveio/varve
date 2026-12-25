@@ -217,7 +217,6 @@ var readOnlyShown = []reflect.Type{
 	reflect.TypeFor[apiv1.Storage](),
 	reflect.TypeFor[apiv1.Inventory](),
 	reflect.TypeFor[apiv1.InventoryUse](),
-	reflect.TypeFor[apiv1.S3Settings](),
 }
 
 // holdsReadOnlyShown is the first of readOnlyShown that typ is or holds,
@@ -281,6 +280,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 		"listTagKeys": true, "listTagValues": true,
 		"listInventories": true, "getInventory": true,
 		"listMachines": true, "getMachine": true,
+		"listProtocols": true,
 	}
 	walked := map[string]bool{}
 	values := map[string]string{"storage": storageID, "machine": "lab-box", "cloud_account": "ca-none", "inventory": "inv_none", "tag_key": "team"}
@@ -545,7 +545,7 @@ func TestReadOnlyRecordSaysSo(t *testing.T) {
 func TestReadOnlyListsNoStorageLive(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, AWSProfile: new("lab-readonly")})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region, storage.OptionProfile: "lab-readonly"}})
 	inventory := extid.Payload{4, 5, 6}
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	repository := &inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &published}}
@@ -576,15 +576,15 @@ func TestReadOnlyListsNoStorageLive(t *testing.T) {
 			}
 		}
 		for _, item := range append(all.JSON200.Items, *one.JSON200) {
-			if item.Protocol == nil || *item.Protocol != apiv1.StorageProtocolS3 {
+			if item.Protocol == nil || *item.Protocol != "s3" {
 				continue
 			}
-			s3, err := item.Settings.AsS3Settings()
-			if err != nil {
-				t.Fatal(err)
+			want := apiv1.OptionValues{"region": "us-east-1", "profile": "lab-readonly"}
+			if readOnly {
+				want = apiv1.OptionValues{"region": "us-east-1"}
 			}
-			if shown := s3.Profile != nil; shown == readOnly {
-				t.Errorf("read-only %t: %s shows its AWS profile %t", readOnly, item.ID, shown)
+			if !maps.Equal(item.Options, want) {
+				t.Errorf("read-only %t: %s has the options %v, want %v", readOnly, item.ID, item.Options, want)
 			}
 		}
 	}

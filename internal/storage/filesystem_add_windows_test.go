@@ -25,7 +25,7 @@ func TestMountedFolderLooksUpLowercaseDriveRoot(t *testing.T) {
 		},
 	}
 
-	_, err := service.mountedFolder(t.Context(), requestedRoot, "settings.path")
+	_, err := service.mountedFolder(t.Context(), requestedRoot, "filesystem.path")
 	if lookupRoot != resolvedRoot {
 		t.Fatalf("mount lookup for %q received %q, want %q (mountedFolder error: %v)", requestedRoot, lookupRoot, resolvedRoot, err)
 	}

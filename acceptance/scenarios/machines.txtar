@@ -36,7 +36,7 @@ cmp stdout want/new.json
 varve storage add lab --slug work
 varve storage show work -o json
 stdin stdout
-exec jq -e --slurpfile machine machine.json '.settings.machine_id == $machine[0].id'
+exec jq -e --slurpfile machine machine.json '.filesystem.machine_id == $machine[0].id'
 varve machine show
 stdout '^Filesystems: +1$'
 

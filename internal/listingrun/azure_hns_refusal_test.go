@@ -53,8 +53,11 @@ func TestAzureHierarchicalNamespaceListingFails(t *testing.T) {
 func listFakeAzure(t *testing.T, endpoint string) *storage.ListingOutcome {
 	t.Helper()
 	dir := t.TempDir()
-	listing := swathlist.AzureListing("acct", "cont", true)
-	listing.EndpointURL = endpoint
+	listing, err := swathlist.BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Namespace: "acct", Name: "cont"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing.Connection.Endpoint = endpoint
 	listing.Output = filepath.Join(dir, "output")
 	listing.Report = filepath.Join(dir, "report.json")
 

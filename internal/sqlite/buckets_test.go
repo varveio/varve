@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestBucketRepositoryRefusesAnIdentityItsEndpointDoesNotGive(t *testing.T) {
 		return err
 	}
 
-	mislabeled := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Region: stringPointer("us-east-1"), EndpointURL: &endpoint, UsePathStyle: boolPointer(true), CreatedAt: now, UpdatedAt: now}
+	mislabeled := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}, CreatedAt: now, UpdatedAt: now}
 	if err := add(mislabeled); err == nil {
 		t.Fatal("a Bucket at an endpoint was stored in the aws namespace")
 	}
@@ -34,19 +35,19 @@ func TestBucketRepositoryRefusesAnIdentityItsEndpointDoesNotGive(t *testing.T) {
 	// one endpoint written two ways is not two namespaces.
 	for _, written := range []string{"https://MINIO.EXAMPLE.TEST:443/", ""} {
 		unnormalized := mislabeled
-		unnormalized.EndpointURL, unnormalized.Namespace = &written, written
+		unnormalized = unnormalized.WithOption("endpoint_url", written)
+		unnormalized.Namespace = written
 		if err := add(unnormalized); err == nil {
 			t.Fatalf("a Bucket at the endpoint %q was stored", written)
 		}
 	}
 
 	onAWS := mislabeled
-	onAWS.EndpointURL = nil
+	onAWS.Options = map[string]string{"region": "us-east-1", "path_style": "true"}
 	addTestBucket(t, store, onAWS)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: onAWS.ID}}
 	_, err := store.UpdateStorage(ctx, storage.StorageRef{ID: &id}, now, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
-		changed := *current.Bucket
-		changed.EndpointURL = &endpoint
+		changed := current.Bucket.WithOption("endpoint_url", endpoint)
 		current.Bucket = &changed
 		return current, nil
 	}, storage.UpdateStorageOptions{})
@@ -68,7 +69,7 @@ func TestBucketRepositoryRefusesANameItsReadsWouldRefuse(t *testing.T) {
 		return err
 	}
 
-	unnamedS3 := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false), CreatedAt: now, UpdatedAt: now}
+	unnamedS3 := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Options: map[string]string{"region": "us-east-1", "path_style": "false"}, CreatedAt: now, UpdatedAt: now}
 	if err := add(unnamedS3); err == nil {
 		t.Fatal("an S3 Bucket without a name was stored")
 	}
@@ -87,39 +88,69 @@ func TestBucketRepositoryRefusesANameItsReadsWouldRefuse(t *testing.T) {
 	}
 }
 
-// TestBucketAndRefreshReadsRefuseTheSameStoredSettings stores settings a
-// Bucket of its provider cannot have and finds that the Bucket's read and
-// its listing binding both refuse them (validBucketSettings).
-func TestBucketAndRefreshReadsRefuseTheSameStoredSettings(t *testing.T) {
+// TestStoredSettingsABucketCannotHave stores settings that are no settings
+// object, which the Bucket's read and its listing binding both refuse, and
+// settings a Bucket of its provider cannot have, which another binary may have
+// written: the Bucket is read without them and marked, so that this binary
+// neither lists it live nor writes it, and its inventory still binds.
+func TestStoredSettingsABucketCannotHave(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	record := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false), LiveListing: true, CreatedAt: now, UpdatedAt: now}
+	record := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Options: map[string]string{"region": "us-east-1", "path_style": "false"}, LiveListing: true, CreatedAt: now, UpdatedAt: now}
 	addTestBucket(t, store, record)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
-
-	for _, stored := range []struct {
-		provider storage.BucketProvider
-		settings string
-	}{
-		{storage.BucketProviderS3, `null`},
-		{storage.BucketProviderS3, `[]`},
-		{storage.BucketProviderS3, `"text"`},
-		{storage.BucketProviderS3, `{"region":"us-east-1","use_path_style":false,"location_type":"region"}`},
-		{storage.BucketProviderS3, `{"region":"us-east-1","use_path_style":false,"dual_regions":[]}`},
-		{storage.BucketProviderGCS, `{"use_path_style":false}`},
-		{storage.BucketProviderGCS, `{"region":"us"}`},
-		{storage.BucketProviderGCS, `{"location_type":"region"}`},
-		{storage.BucketProviderGCS, `{"region":"us","location_type":"multi-region","dual_regions":["us-central1","us-east1"]}`},
-	} {
-		if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = ?, settings = ?", stored.provider, stored.settings); err != nil {
+	put := func(provider storage.BucketProvider, namespace, settings string) {
+		t.Helper()
+		if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = ?, namespace = ?, settings = ?", provider, namespace, settings); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	for _, settings := range []string{
+		`null`,
+		`[]`,
+		`"text"`,
+		`{"options":{"region":7}}`,
+		`{"options":["region"]}`,
+		`{"options":{"region":"us-east-1"},"pricing":[]}`,
+	} {
+		put(storage.BucketProviderS3, "aws", settings)
 		if _, err := store.GetBucketByID(ctx, record.ID); err == nil {
-			t.Errorf("GetBucketByID read %s settings %s", stored.provider, stored.settings)
+			t.Errorf("GetBucketByID read settings %s", settings)
 		}
 		if _, err := store.InventoryListingBinding(ctx, id); err == nil {
-			t.Errorf("InventoryListingBinding read %s settings %s", stored.provider, stored.settings)
+			t.Errorf("InventoryListingBinding read settings %s", settings)
+		}
+	}
+
+	s3 := map[string]string{"region": "us-east-1"}
+	for _, stored := range []struct {
+		provider  storage.BucketProvider
+		namespace string
+		settings  string
+		options   map[string]string
+	}{
+		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"location_type":"region"}}`, s3},
+		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1"},"pricing":{"tier":"cold"}}`, s3},
+		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","path_style":"yes"}}`, s3},
+		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","profile":"prod read"}}`, s3},
+		{storage.BucketProviderS3, "aws", `{"options":{"region":"us-east-1","jurisdiction":"eu"}}`, s3},
+		{storage.BucketProviderGCS, "gcs", `{"options":{"path_style":"false"}}`, nil},
+		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location":"us"}}`, nil},
+		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location_type":"region"}}`, nil},
+		{storage.BucketProviderGCS, "gcs", `{"pricing":{"location":"us","location_type":"multi-region","data_locations":["us-central1","us-east1"]}}`, nil},
+	} {
+		put(stored.provider, stored.namespace, stored.settings)
+		read, err := store.GetBucketByID(ctx, record.ID)
+		if err != nil || !read.UnreadSettings || !maps.Equal(read.Options, stored.options) || !read.Pricing.IsZero() {
+			t.Errorf("GetBucketByID of %s settings %s = (%+v, %v), want it marked, with options %v alone", stored.provider, stored.settings, read, err, stored.options)
+		}
+		if _, err := store.InventoryListingBinding(ctx, id); !storage.IsProviderNotListable(err) {
+			t.Errorf("InventoryListingBinding of %s settings %s = %v, want STORAGE_NOT_LISTABLE", stored.provider, stored.settings, err)
+		}
+		if _, err := store.InventoryAttachmentBinding(ctx, id); err != nil {
+			t.Errorf("InventoryAttachmentBinding of %s settings %s = %v", stored.provider, stored.settings, err)
 		}
 	}
 
@@ -132,29 +163,6 @@ func TestBucketAndRefreshReadsRefuseTheSameStoredSettings(t *testing.T) {
 	}
 	if _, err := store.GetCloudAccountByID(ctx, account.ID); err == nil {
 		t.Error("GetCloudAccountByID read settings null")
-	}
-}
-
-// TestStoredSettingsAreReadInTheFormTheyAreStored checks a read of a stored
-// Bucket by the form of its settings, not by the rules a new Bucket is added
-// by: a profile the add rule would refuse still reads.
-func TestStoredSettingsAreReadInTheFormTheyAreStored(t *testing.T) {
-	ctx := context.Background()
-	store := testStore(t)
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	record := storage.BucketRecord{ID: extid.Payload{1}, Slug: "logs", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "logs", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false), LiveListing: true, CreatedAt: now, UpdatedAt: now}
-	addTestBucket(t, store, record)
-	if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET settings = ?", `{"region":"us-east-1","use_path_style":false,"aws_profile":"prod read"}`); err != nil {
-		t.Fatal(err)
-	}
-
-	stored, err := store.GetBucketByID(ctx, record.ID)
-	if err != nil || stored.AWSProfile == nil || *stored.AWSProfile != "prod read" {
-		t.Fatalf("GetBucketByID() = (%+v, %v)", stored, err)
-	}
-	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
-	if _, err := store.InventoryListingBinding(ctx, id); err != nil {
-		t.Fatalf("InventoryListingBinding() = %v", err)
 	}
 }
 
@@ -192,16 +200,16 @@ func TestBucketRepositoryStoresOnlyCanonicalAzurePricing(t *testing.T) {
 
 	// What an ordinary read would refuse is never stored: an empty or
 	// uppercase region, an unknown account kind or redundancy, a partial set.
-	refused := map[string][3]*string{
-		"empty region":       {stringPointer(""), stringPointer("StorageV2"), stringPointer("LRS")},
-		"uppercase region":   {stringPointer("EastUS"), stringPointer("StorageV2"), stringPointer("LRS")},
-		"unknown kind":       {stringPointer("eastus"), stringPointer("Premium"), stringPointer("LRS")},
-		"unknown redundancy": {stringPointer("eastus"), stringPointer("StorageV2"), stringPointer("XRS")},
-		"region alone":       {stringPointer("eastus"), nil, nil},
+	refused := map[string]storage.BucketPricing{
+		"empty region":       {Region: stringPointer(""), AccountKind: stringPointer("StorageV2"), Redundancy: stringPointer("LRS")},
+		"uppercase region":   {Region: stringPointer("EastUS"), AccountKind: stringPointer("StorageV2"), Redundancy: stringPointer("LRS")},
+		"unknown kind":       {Region: stringPointer("eastus"), AccountKind: stringPointer("Premium"), Redundancy: stringPointer("LRS")},
+		"unknown redundancy": {Region: stringPointer("eastus"), AccountKind: stringPointer("StorageV2"), Redundancy: stringPointer("XRS")},
+		"region alone":       {Region: stringPointer("eastus")},
 	}
 	for name, pricing := range refused {
 		record := container
-		record.Region, record.AccountKind, record.Redundancy = pricing[0], pricing[1], pricing[2]
+		record.Pricing = pricing
 		if _, _, err := store.AddBucket(ctx, storage.BucketAddition{
 			Record: record,
 			Repeat: func(storage.Resource) error { return nil },
@@ -216,7 +224,7 @@ func TestBucketRepositoryStoresOnlyCanonicalAzurePricing(t *testing.T) {
 	for name, pricing := range refused {
 		_, err := store.UpdateStorage(ctx, storage.StorageRef{ID: &id}, now, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
 			changed := *current.Bucket
-			changed.Region, changed.AccountKind, changed.Redundancy = pricing[0], pricing[1], pricing[2]
+			changed.Pricing = pricing
 			current.Bucket = &changed
 			return current, nil
 		}, storage.UpdateStorageOptions{})
@@ -224,7 +232,7 @@ func TestBucketRepositoryStoresOnlyCanonicalAzurePricing(t *testing.T) {
 			t.Fatalf("%s was stored on change", name)
 		}
 	}
-	if stored, err := store.GetBucketByID(ctx, container.ID); err != nil || stored.Region != nil || stored.AccountKind != nil {
+	if stored, err := store.GetBucketByID(ctx, container.ID); err != nil || !stored.Pricing.IsZero() {
 		t.Fatalf("after refused changes = (%+v, %v)", stored, err)
 	}
 }

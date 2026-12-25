@@ -22,20 +22,23 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 	if request.Body == nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
-	filesystem, bucket, _, err := storageRequestSettings(request.Body, nil)
+	if stated := request.Body.Filesystem; stated != nil {
+		filesystem, err := newFilesystem(*request.Body)
+		if err != nil {
+			return nil, err
+		}
+		machineParam := ""
+		if stated.MachineID != nil {
+			machineParam = *stated.MachineID
+		}
+		refresh := request.Body.Refresh
+		return ops.createFilesystem(ctx, filesystem, refresh == nil || *refresh, machineParam)
+	}
+
+	bucket, err := newBucket(*request.Body)
 	if err != nil {
 		return nil, err
 	}
-
-	if filesystem != nil {
-		refresh := request.Body.Refresh
-		machineParam := ""
-		if settings, err := request.Body.Settings.AsNewFilesystem(); err == nil && settings.MachineID != nil {
-			machineParam = *settings.MachineID
-		}
-		return ops.createFilesystem(ctx, *filesystem, refresh == nil || *refresh, machineParam)
-	}
-
 	resource, created, skipped, err := ops.backend.Service.AddBucketWithReceipt(ctx, bucket)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, "")
@@ -64,14 +67,34 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 		return storage.NewBucket{}, invalidMember("refresh", "is not taken by a Bucket, which registers nothing when it is added")
 	}
 
-	bucket := storage.NewBucket{
-		Slug:               body.Slug,
-		Description:        body.Description,
-		LiveListing:        body.LiveListing,
-		InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
-		Anonymous:          body.Anonymous,
-		Reader:             (*storage.BucketReader)(body.Reader),
-		LookupLocation:     body.LookupLocation != nil && *body.LookupLocation,
+	if body.URI == nil {
+		return storage.NewBucket{}, invalidMember("uri", "is required for a Bucket")
+	}
+	bucket, err := storage.ParseBucketURI(*body.URI)
+	if err != nil {
+		return storage.NewBucket{}, err
+	}
+	bucket.Slug = body.Slug
+	bucket.Description = body.Description
+	bucket.LiveListing = body.LiveListing
+	bucket.InventoryRetention = (*storage.InventoryRetention)(body.InventoryRetention)
+	bucket.Anonymous = body.Anonymous
+	bucket.Reader = (*storage.BucketReader)(body.Reader)
+	bucket.LookupLocation = body.LookupLocation != nil && *body.LookupLocation
+	if body.Options != nil {
+		if err := checkOptionTypes(bucket.Provider, *body.Options); err != nil {
+			return storage.NewBucket{}, err
+		}
+		bucket.Options = optionsFromWire(*body.Options)
+	}
+	if stated := body.PricingSettings; stated != nil {
+		bucket.Pricing = storage.BucketPricing{
+			Location: stated.Location, LocationType: (*string)(stated.LocationType),
+			Region: stated.Region, AccountKind: (*string)(stated.AccountKind), Redundancy: (*string)(stated.Redundancy),
+		}
+		if stated.DataLocations != nil {
+			bucket.Pricing.DataLocations = *stated.DataLocations
+		}
 	}
 	if body.Tags != nil {
 		bucket.Tags = *body.Tags

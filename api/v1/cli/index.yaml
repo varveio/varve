@@ -88,6 +88,11 @@ commands:
 
   - {$ref: commands/storage-write-marker.yaml}
 
+  # ── Protocols ────────────────────────────────────────────────────────────
+  - {$ref: commands/protocol.yaml}
+
+  - {$ref: commands/protocol-list.yaml}
+
   # ── Machines ─────────────────────────────────────────────────────────────
   - {$ref: commands/machine.yaml}
 

@@ -73,13 +73,17 @@ func hasJournal(folder *os.Root) (bool, error) {
 // refused with an error that names the entry: a fresh run could not use
 // the folder without removing it.
 func (workspace *Workspace) ClearUnfinishedRun(files InventoryFiles) error {
+	return workspace.clearUnfinishedRun(files, cleanupOps{})
+}
+
+func (workspace *Workspace) clearUnfinishedRun(files InventoryFiles, ops cleanupOps) error {
 	folder, err := workspace.OpenFolder(files)
 	if err != nil {
 		return err
 	}
 	defer folder.Close()
 
-	own, err := onOwnDevice(workspace.root.FS(), folder.FS())
+	own, err := ops.onOwnDevice(workspace.root.FS(), folder.FS())
 	if err != nil {
 		return fmt.Errorf("inspect the unfinished run: %w", err)
 	}
@@ -108,9 +112,9 @@ func (workspace *Workspace) ClearUnfinishedRun(files InventoryFiles) error {
 	errs := []error{err}
 	for _, entry := range entries {
 		if inner, ok := unfinishedRunLayout.folders[entry.Name()]; ok && entry.IsDir() {
-			errs = append(errs, removeLayoutFolder(folder, entry.Name(), inner))
+			errs = append(errs, ops.removeLayoutFolder(folder, entry.Name(), inner))
 		} else if unfinishedRunLayout.file(entry.Name()) {
-			errs = append(errs, removeFile(folder, entry.Name()))
+			errs = append(errs, ops.removeFile(folder, entry.Name()))
 		}
 	}
 	return errors.Join(errs...)

@@ -69,8 +69,11 @@ Give Varve an existing folder reached without symbolic links.
 Varve records its whole Filesystem. Below the mount point, it also
 registers the folder and normally takes a first measurement.
 
-Use s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER for a
-Bucket. With --anonymous, omit --s3-profile and --cloud-account.
+Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
+vercel://STORE for a Bucket. `varve protocol list` lists
+the forms this version takes, with the options of each.
+With --anonymous, omit --cloud-account and any option that names a
+credential, such as --s3-profile.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
@@ -110,15 +113,18 @@ Examples:
   varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
   varve storage add az://mediastore/images --slug media
   varve storage add gs://example-public --anonymous --slug open-data
+  varve storage add vercel://store_a1B2c3D4 --slug uploads
 
 Flags:
       --anonymous                      Read a public Bucket without credentials
       --azure-account-kind KIND        StorageV2 or BlobStorage
+      --azure-assume-flat              Take the namespace for flat when the storage account does not say
       --azure-redundancy REDUNDANCY    LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS
       --azure-region REGION            Set the storage account's region (for example, eastus)
       --cloud-account CLOUD_ACCOUNT    Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag
   -d, --description TEXT               Set the description
-      --endpoint-url URL               Set the S3-compatible endpoint URL (HTTPS or unencrypted HTTP)
+      --endpoint-url URL               The URL of an S3-compatible store
+      --gcs-billing-project PROJECT    The project billed for the requests, which a requester-pays bucket needs
       --gcs-data-location REGION       Set one of the two regions in a dual-region location (repeatable)
       --gcs-location LOCATION          Set the Bucket's location (for example, us-central1)
       --gcs-location-type TYPE         region, dual-region or multi-region
@@ -127,15 +133,24 @@ Flags:
       --lookup-location                Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave
       --machine MACHINE                The machine this command runs on, where PATH is, when it is not the server's
       --mount-only                     Require the folder to be a mount point
+      --no-azure-assume-flat           Turn off --azure-assume-flat
       --no-live-listing                Require inventory reads for browsing and non-root refreshes
       --no-refresh                     Register the folder without a first size reading
-      --no-s3-path-style               Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+      --no-s3-dualstack                Turn off --s3-dualstack
+      --no-s3-fips                     Turn off --s3-fips
+      --no-s3-path-style               Turn off --s3-path-style
+      --no-s3-requester-pays           Turn off --s3-requester-pays
       --reader READER                  client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default
-      --s3-path-style                  Put the bucket name in the URL path
-      --s3-profile NAME                Use this AWS profile for Bucket reads
-      --s3-region REGION               Set the region (required for s3://)
+      --s3-compat COMPAT               The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)
+      --s3-dualstack                   Use AWS's dual-stack (IPv6) endpoint
+      --s3-fips                        Use AWS's FIPS endpoint
+      --s3-path-style                  Address the bucket in the URL's path, not its host name; the default with an endpoint URL
+      --s3-profile PROFILE             A profile in the AWS shared configuration, for its credentials
+      --s3-region REGION               The bucket's region (required for s3://)
+      --s3-requester-pays              Accept the request charges of a requester-pays bucket
       --slug SLUG                      The handle to give it
   -t, --tag KEY=VALUE                  Set a tag (repeatable)
+      --vercel-token-env ENV           The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN
       --write-marker                   Also write .varveio-fs at the top of the mount
 
 Global flags:
@@ -225,30 +240,46 @@ Flags:
       --all-containers                 Apply this container's region, account kind and redundancy to every recorded container in its storage account
       --anonymous                      Read a public Bucket without credentials
       --azure-account-kind KIND        Set the Azure account kind (StorageV2 or BlobStorage)
+      --azure-assume-flat              Take the namespace for flat when the storage account does not say
       --azure-redundancy REDUNDANCY    Set the Azure account redundancy (for example, LRS)
       --azure-region REGION            Set the Azure container's region (for example, eastus)
       --cloud-account CLOUD_ACCOUNT    Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag
   -d, --description TEXT               Set the description
+      --gcs-billing-project PROJECT    The project billed for the requests, which a requester-pays bucket needs
       --gcs-data-location REGION       Set one of the two regions in a dual-region location (repeatable)
       --gcs-location LOCATION          Set the GCS location
       --gcs-location-type TYPE         region, dual-region or multi-region
       --inventory-retention RETENTION  Set retention for inventories Varve makes (latest, two or all). Varve applies it when it puts a newly completed listing in use
       --live-listing                   Allow direct reads. The Bucket owner pays for live listing requests
       --no-anonymous                   Use credentials for Bucket reads again
+      --no-azure-assume-flat           Turn off --azure-assume-flat
       --no-inventory                   Stop using the current inventory
       --no-live-listing                Require inventory reads for browsing and non-root refreshes
+      --no-s3-dualstack                Turn off --s3-dualstack
+      --no-s3-fips                     Turn off --s3-fips
+      --no-s3-path-style               Turn off --s3-path-style
+      --no-s3-requester-pays           Turn off --s3-requester-pays
       --path PATH                      Record the new mount point of the same Filesystem
       --reader READER                  client: only the client that runs a command reads the Bucket. server: only the server
       --remove-azure-pricing           Clear the container's recorded region, account kind and redundancy
       --remove-cloud-account           Unlink the Bucket from its cloud account
       --remove-description             Remove the description
+      --remove-gcs-billing-project     Undo --gcs-billing-project
       --remove-gcs-location            Clear the recorded GCS location, location type and data regions
-      --remove-s3-profile              Clear the Bucket's AWS profile and use the cloud account's profile if it has one
+      --remove-s3-compat               Undo --s3-compat
+      --remove-s3-profile              Undo --s3-profile
       --remove-tag KEY                 Remove a tag (repeatable)
-      --s3-profile NAME                Use this AWS profile for Bucket reads
-      --s3-region REGION               Set the S3 region
+      --remove-vercel-token-env        Undo --vercel-token-env
+      --s3-compat COMPAT               The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)
+      --s3-dualstack                   Use AWS's dual-stack (IPv6) endpoint
+      --s3-fips                        Use AWS's FIPS endpoint
+      --s3-path-style                  Address the bucket in the URL's path, not its host name; the default with an endpoint URL
+      --s3-profile PROFILE             A profile in the AWS shared configuration, for its credentials
+      --s3-region REGION               The bucket's region
+      --s3-requester-pays              Accept the request charges of a requester-pays bucket
       --slug SLUG                      Set a new slug
   -t, --tag KEY=VALUE                  Set a tag (repeatable)
+      --vercel-token-env ENV           The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN
 
 Global flags:
       --allow-http-host HOST           Let a plain http:// endpoint name HOST, which is not loopback (repeatable)

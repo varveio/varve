@@ -4,7 +4,6 @@
 package swathtest
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -52,31 +51,12 @@ func StorageIDOf(t *testing.T, resource apiv1.Storage) extid.StorageID {
 	return id
 }
 
-// NewStorageSettings is value as the settings of a new storage.
-func NewStorageSettings(value any) (settings apiv1.NewStorageSettings) {
-	EncodeFixtureSettings(value, &settings)
-	return settings
-}
-
-// EncodeFixtureSettings decodes value, encoded as JSON, into settings; it
-// panics on a value that does not encode or decode.
-func EncodeFixtureSettings(value any, settings json.Unmarshaler) {
-	body, err := json.Marshal(value)
-	if err != nil {
-		panic(err)
-	}
-	if err := settings.UnmarshalJSON(body); err != nil {
-		panic(err)
-	}
-}
-
 // FilesystemSettings is the settings of the Filesystem st; the test fails
 // on any other storage.
 func FilesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings {
 	t.Helper()
-	settings, err := st.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatalf("decode filesystem settings: %v", err)
+	if st.Filesystem == nil {
+		t.Fatalf("%s is not a Filesystem", st.ID)
 	}
-	return settings
+	return *st.Filesystem
 }

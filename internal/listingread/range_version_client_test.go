@@ -131,7 +131,7 @@ func newBucketPatchFixture(t *testing.T) *patchFixture {
 	handle.Managed = true
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
 		Provider: storage.BucketProviderS3, Name: "fixture-bucket",
-		Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false),
+		Options: map[string]string{"region": "us-east-1", "path_style": "false"},
 	})
 	if err != nil {
 		t.Fatal(err)

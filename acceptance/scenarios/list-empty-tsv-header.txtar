@@ -16,7 +16,7 @@ varve inventory list -o tsv --no-header
 empty stdout
 
 -- want/storage.tsv --
-slug	kind	uri	description	id	filesystem.machine_id	protocol	live_listing	inventory_id	tags	region	endpoint_url	s3.profile	cloud_account_id	filesystem.marker_required	created_at	updated_at	storage_account	path_style	redundancy	account_kind	inventory_retention	inventory_use.manifest_digest	inventory_use.published_at	inventory_use.put_in_use_at	reader
+slug	kind	uri	description	id	filesystem.machine_id	protocol	live_listing	inventory_id	tags	options	pricing_settings	cloud_account_id	filesystem.marker_required	created_at	updated_at	inventory_retention	inventory_use.manifest_digest	inventory_use.published_at	inventory_use.put_in_use_at	reader
 -- want/machine.tsv --
 slug	filesystem_count	description	id	tags
 -- want/cloud-account.tsv --

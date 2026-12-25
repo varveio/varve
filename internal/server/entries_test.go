@@ -295,7 +295,7 @@ func (liveBucketLookup) BucketObjectPresent(ctx context.Context, _ extid.Storage
 func TestListEntriesRefusals(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead && r.URL.Path == "/live-archive/special/dense-3MB.bin" {
 			w.Header().Set("Content-Length", "3145728")
@@ -307,8 +307,7 @@ func TestListEntriesRefusals(t *testing.T) {
 	}))
 	t.Cleanup(provider.Close)
 	addTestBucket(t, record.backend.Service, storage.NewBucket{
-		Provider: storage.BucketProviderS3, Name: "live-archive", Region: &region,
-		EndpointURL: &provider.URL, PathStyle: new(true), Anonymous: new(true), LiveListing: new(true),
+		Provider: storage.BucketProviderS3, Name: "live-archive", Options: map[string]string{storage.OptionRegion: region, storage.OptionEndpointURL: provider.URL, storage.OptionPathStyle: "true"}, Anonymous: new(true), LiveListing: new(true),
 	})
 	client := localClient(t, record.backend)
 	bucketBackend := record.backend
@@ -486,7 +485,7 @@ func (listing memoryPrefixes) ListBucketChildren(ctx context.Context, _ storage.
 func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	inventory := extid.Payload{4, 5, 6}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
@@ -644,7 +643,7 @@ func TestListEntriesOfAFilesystemFromItsInventory(t *testing.T) {
 func TestListEntriesCarryAnUnwritableTimeAsUnknown(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	inventory := extid.Payload{4, 5, 6}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)

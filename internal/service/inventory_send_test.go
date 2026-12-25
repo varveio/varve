@@ -70,7 +70,7 @@ func newSendFixtureOver(t *testing.T, record wiredRecord) sendFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, added := record.Call(t, http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "scratch", "settings": {"path": `+swathtest.JSONFilesystemPath(disk)+`, "machine_id": "`+string(machine.JSON200.ID)+`"}}`)
+	status, added := record.Call(t, http.MethodPost, "/api/v1/storage", `{"slug": "scratch", "filesystem": {"path": `+swathtest.JSONFilesystemPath(disk)+`, "machine_id": "`+string(machine.JSON200.ID)+`"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, added)
 	}

@@ -47,35 +47,23 @@ func (s *session) clientBucketFor(ctx context.Context, named apiv1.Storage, anon
 		return nil, err
 	}
 
-	settings := readStorageSettings(named)
-	var record storage.BucketRecord
-	switch {
-	case settings.s3 != nil:
-		pathStyle := settings.s3.PathStyle
-		record = storage.BucketRecord{
-			Provider: storage.BucketProviderS3, Name: settings.s3.Bucket, Region: &settings.s3.Region,
-			EndpointURL: settings.s3.EndpointURL, UsePathStyle: &pathStyle, AWSProfile: settings.s3.Profile,
-		}
-		if record.AWSProfile == nil && named.CloudAccountID != nil {
-			account, err := getCloudAccount(ctx, s, *named.CloudAccountID)
-			if err != nil {
-				return nil, err
-			}
-			if account.Aws != nil {
-				record.CloudAccountAWSProfile = account.Aws.Profile
-			}
-		}
-	case settings.gcs != nil:
-		record = storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: settings.gcs.Bucket}
-	case settings.azure != nil:
-		record = storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: settings.azure.StorageAccount, Name: settings.azure.Container}
-	default:
+	record, known := bucketRecord(named)
+	if !known {
 		protocol := ""
 		if named.Protocol != nil {
-			protocol = string(*named.Protocol)
+			protocol = *named.Protocol
 		}
 		return nil, newFailure(apierr.CodeStorageNotListable, map[string]any{"storage_id": string(named.ID), "protocol": protocol},
 			programName+" does not read "+s.storageLabel(ctx, string(named.ID))+": it does not know every setting of its protocol")
+	}
+	if record.Provider == storage.BucketProviderS3 && named.CloudAccountID != nil && record.Options[storage.OptionProfile] == "" {
+		account, err := getCloudAccount(ctx, s, *named.CloudAccountID)
+		if err != nil {
+			return nil, err
+		}
+		if account.Aws != nil {
+			record.CloudAccountAWSProfile = account.Aws.Profile
+		}
 	}
 	record.Slug = s.storageLabel(ctx, string(named.ID))
 	record.Anonymous = named.Anonymous
@@ -88,9 +76,8 @@ func (s *session) clientBucketFor(ctx context.Context, named apiv1.Storage, anon
 	}
 
 	binding := storage.BucketRefreshBinding{
-		Provider: record.Provider, Name: record.Name, Region: record.Region, EndpointURL: record.EndpointURL,
-		UsePathStyle: record.UsePathStyle, AWSProfile: record.ReadProfile(), StorageAccount: record.Namespace,
-		Anonymous: anonymous || named.Anonymous,
+		Provider: record.Provider, Namespace: record.Namespace, Name: record.Name,
+		Options: record.ReadOptions(), Anonymous: anonymous || named.Anonymous,
 	}
 	return &clientBucket{storage: named, id: id, binding: binding, record: record, open: s.app.openBucket}, nil
 }
@@ -136,19 +123,9 @@ func (bucket *clientBucket) recheck(context.Context, string) error {
 
 // list uses the settings and credentials of a read.
 func (bucket *clientBucket) list(ctx context.Context, s *session, temporary string) (string, error) {
-	var listing swathlist.Listing
-	if bucket.binding.Provider == storage.BucketProviderAzure {
-		listing = swathlist.AzureListing(bucket.binding.StorageAccount, bucket.binding.Name, bucket.binding.Anonymous)
-	} else {
-		profile := ""
-		if bucket.binding.AWSProfile != nil {
-			profile = *bucket.binding.AWSProfile
-		}
-		var err error
-		listing, err = swathlist.BucketListing(bucket.binding, s.app.host.env("STORAGE_EMULATOR_HOST"), bucket.binding.Anonymous, profile)
-		if err != nil {
-			return "", err
-		}
+	listing, err := swathlist.BucketListing(bucket.binding, s.app.host.env(storage.GCSEmulatorVariable), bucket.binding.Anonymous)
+	if err != nil {
+		return "", err
 	}
 	listed, err := swathlist.ListBucket(ctx, listing, temporary, io.Discard)
 	switch reason := swathlist.ListFailureReason(err); {

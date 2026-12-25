@@ -26,11 +26,12 @@ func TestMigrationSevenAdmitsClientListings(t *testing.T) {
 	columns := tableColumns(t, db)
 	before := tableRows(t, db, columns)
 
-	if err := migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migrateTo(t, db, 7)
 	if got := tableRows(t, db, columns); !reflect.DeepEqual(got, before) {
 		t.Errorf("rows after migration =\n%q\nwant\n%q", got, before)
+	}
+	if err := migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
 	}
 	wantCommits := []string{
 		"10 server - - -",
@@ -103,6 +104,11 @@ func TestOpenReappliesMigrationSeven(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := tableRows(t, store.db, columns)
+	// Migration 8 gives each Bucket's settings their present form.
+	before["bucket_bindings"] = []string{
+		`1 's3' 'aws' 'archive' 1 '{"options":{"region":"us-east-1","path_style":"false"}}' 'server'`,
+		`2 'gcs' 'gcs' 'open' NULL '{"anonymous":true}' 'server'`,
+	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}

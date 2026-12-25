@@ -31,12 +31,7 @@ func TestBucketRefreshEndsWhenTheProviderRefusesTheConnection(t *testing.T) {
 
 	record := openV1Record(t)
 	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
-			Bucket:      "example-gone",
-			Region:      "us-east-1",
-			EndpointURL: &endpoint,
-			PathStyle:   new(true),
-		}),
+		URI: new("s3://example-gone"), Options: &apiv1.OptionValues{"region": "us-east-1", "endpoint_url": endpoint, "path_style": true},
 		LiveListing: new(true),
 	})
 	if err != nil {

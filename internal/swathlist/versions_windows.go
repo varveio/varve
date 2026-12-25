@@ -21,6 +21,10 @@ const versionLockRetry = 5 * time.Millisecond
 // refresh finishes writing its version. A removed owner is fs.ErrNotExist,
 // waiting ends when ctx ends, and any other failure wraps ErrVersionLock.
 func LockVersions(ctx context.Context, folder string) (*Lock, error) {
+	return lockVersions(ctx, folder, nil)
+}
+
+func lockVersions(ctx context.Context, folder string, onLockWait func(int)) (*Lock, error) {
 	select {
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
@@ -36,7 +40,7 @@ func LockVersions(ctx context.Context, folder string) (*Lock, error) {
 	}
 	defer root.Close()
 
-	lock, err := lockVersionOwner(ctx, root, files.ownerName(), false)
+	lock, err := lockVersionOwner(ctx, root, files.ownerName(), false, onLockWait)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !(ctx.Err() != nil && errors.Is(err, context.Cause(ctx))) {
 		return nil, fmt.Errorf("%w: %w", ErrVersionLock, err)
 	}
@@ -44,8 +48,8 @@ func LockVersions(ctx context.Context, folder string) (*Lock, error) {
 }
 
 // lockOwner excludes refreshes while removal prunes the inventory's versions.
-func lockOwner(root *os.Root, files InventoryFiles) (*Lock, error) {
-	lock, err := lockVersionOwner(nil, root, files.ownerName(), true)
+func lockOwner(root *os.Root, files InventoryFiles, onLockWait func(int)) (*Lock, error) {
+	lock, err := lockVersionOwner(nil, root, files.ownerName(), true, onLockWait)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -55,7 +59,7 @@ func lockOwner(root *os.Root, files InventoryFiles) (*Lock, error) {
 // lockVersionOwner waits on the owner byte used by the listing and removal.
 // A rooted Windows open shares deletion, so removal can unlink the owner
 // before releasing the lock. A waiter must then reject its stale handle.
-func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive bool) (*Lock, error) {
+func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive bool, onLockWait func(int)) (*Lock, error) {
 	named, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -80,7 +84,9 @@ func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive
 	if exclusive {
 		flags = windows.LOCKFILE_EXCLUSIVE_LOCK
 	}
-	beforeLockWait(int(flags))
+	if onLockWait != nil {
+		onLockWait(int(flags))
+	}
 	if err := lockWindowsOwner(ctx, file, name, flags); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}

@@ -32,7 +32,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	t.Cleanup(func() { _ = closeRecord() })
 	serve := wiredServer(t, backend)
 
-	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`)
+	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "filesystem": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add the home's folder: %d %v", status, added)
 	}
@@ -40,7 +40,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, bucket := serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results"}}`)
+	status, bucket := serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "gs://example-results"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add the Bucket: %d %v", status, bucket)
 	}
@@ -91,7 +91,7 @@ func homeHolder(t *testing.T) (func(method, target, body string) (int, map[strin
 	t.Cleanup(func() { _ = closeRecord() })
 	serve := wiredServer(t, backend)
 
-	if status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`); status != http.StatusCreated {
+	if status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "filesystem": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add the home's folder: %d %v", status, added)
 	}
 	return serve, home

@@ -59,10 +59,7 @@ func seedHome(t *testing.T) (service.Home, string) {
 		t.Fatal(err)
 	}
 	slug := apiv1.Slug("work")
-	body := apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Slug: &slug}
-	if err := body.Settings.FromNewFilesystem(apiv1.NewFilesystem{Path: root}); err != nil {
-		t.Fatal(err)
-	}
+	body := apiv1.CreateStorageRequest{Slug: &slug, Filesystem: &apiv1.NewFilesystem{Path: root}}
 	added, err := client.AddStorageWithResponse(t.Context(), body)
 	if err != nil {
 		t.Fatal(err)

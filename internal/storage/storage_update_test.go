@@ -19,7 +19,7 @@ import (
 // cannot read, which no exported write of this package can make.
 func TestCopyAzurePricingRefusesAContainerItCannotWrite(t *testing.T) {
 	region, kind, redundancy := "centralus", "StorageV2", "ZRS"
-	named := BucketRecord{Provider: BucketProviderAzure, Namespace: "mediastore", Name: "videos", Region: &region, AccountKind: &kind, Redundancy: &redundancy}
+	named := BucketRecord{Provider: BucketProviderAzure, Namespace: "mediastore", Name: "videos", Pricing: BucketPricing{Region: &region, AccountKind: &kind, Redundancy: &redundancy}}
 	sibling := BucketRecord{Provider: BucketProviderAzure, Namespace: "mediastore", Name: "docs", LiveListing: true}
 
 	unread := sibling
@@ -34,7 +34,7 @@ func TestCopyAzurePricingRefusesAContainerItCannotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := sibling
-	want.Region, want.AccountKind, want.Redundancy = &region, &kind, &redundancy
+	want.Pricing = BucketPricing{Region: &region, AccountKind: &kind, Redundancy: &redundancy}
 	if !SameBucketSettings(copied, want) || copied.Name != "docs" || !copied.LiveListing {
 		t.Fatalf("copy = %+v, want docs with the three pricing settings alone", copied)
 	}

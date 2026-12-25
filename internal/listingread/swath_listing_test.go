@@ -166,8 +166,7 @@ func TestObsoleteInventoryHandlesAreRefusedWithRecovery(t *testing.T) {
 	missing := fixtureHandle(t, swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)))
 	missing.Location = filepath.Join(t.TempDir(), "missing")
 
-	region, pathStyle := "us-east-1", false
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: &region, UsePathStyle: &pathStyle})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}

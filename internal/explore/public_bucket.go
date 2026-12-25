@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,33 +37,36 @@ func (r PublicBucketRead) StorageID() *extid.StorageID {
 	return new(bucketStorageID(r.bucket.ID))
 }
 
-// Region returns the S3 region used for this read, including a successful retry.
-func (r PublicBucketRead) Region() *string {
-	if r.bucket.Provider == storage.BucketProviderS3 {
-		return r.bucket.Region
+// Options returns the protocol of an unrecorded Bucket and the options it was
+// read with, the region found by a retry included; none for a recorded one.
+func (r PublicBucketRead) Options() (storage.BucketProtocol, map[string]string) {
+	if r.recorded {
+		return storage.BucketProtocol{}, nil
 	}
-	return nil
+	protocol, _ := storage.ProtocolOf(r.bucket.Provider)
+	return protocol, r.bucket.Options
 }
 
 var publicBucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*[a-z0-9]$`)
 
 // ResolvePublicBucket applies recorded URI ambiguity and live-read policy
 // before constructing any transient binding. It contacts no provider.
-func (s *Service) ResolvePublicBucket(ctx context.Context, uri, region string) (PublicBucketRead, error) {
-	root, path, err := storage.SplitBucketURI(uri)
+func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options map[string]string) (PublicBucketRead, error) {
+	bucket, path, err := storage.SplitBucketURI(uri)
 	if err != nil {
 		return PublicBucketRead{}, err
 	}
+	root := bucket.URI()
 	buckets, err := s.store.ListBuckets(ctx)
 	if err != nil {
 		return PublicBucketRead{}, err
 	}
-	read := PublicBucketRead{service: s, Path: path, regionGiven: region != ""}
+	read := PublicBucketRead{service: s, Path: path, regionGiven: options[storage.OptionRegion] != ""}
 	var names []string
-	for _, bucket := range buckets {
-		if storage.BucketURI(bucket) == root {
-			names = append(names, bucket.Slug)
-			read.bucket = bucket
+	for _, recorded := range buckets {
+		if storage.BucketURI(recorded) == root {
+			names = append(names, recorded.Slug)
+			read.bucket = recorded
 		}
 	}
 	switch len(names) {
@@ -72,29 +76,29 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri, region string) (
 		if err := s.checkLiveBucket(*read.StorageID(), read.bucket); err != nil {
 			return PublicBucketRead{}, err
 		}
-		if region != "" {
-			return PublicBucketRead{}, invalidBucketMember("s3_region", "is only used for an unrecorded S3 Bucket")
+		if len(options) > 0 {
+			return PublicBucketRead{}, invalidBucketMember("option", "is not taken for a recorded Bucket, which is read by its own options")
 		}
 		return read, nil
 	default:
 		slices.Sort(names)
 		return PublicBucketRead{}, apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("%s names %d Buckets (%s); name one by its slug", root, len(names), strings.Join(names, ", ")), nil)
 	}
-	scheme, name, _ := strings.Cut(root, "://")
-	protocol, _ := storage.ProtocolOfScheme(scheme)
-	var account string
-	if protocol.NamespaceInAddress {
-		account, name, _ = strings.Cut(name, "/")
-	} else if !publicBucketName.MatchString(name) || strings.Contains(name, "..") {
+	protocol, _ := storage.ProtocolOf(bucket.Provider)
+	if !protocol.NamespaceInAddress() && (!publicBucketName.MatchString(bucket.Name) || strings.Contains(bucket.Name, "..")) {
 		return PublicBucketRead{}, invalidBucketMember("uri", "must name a provider Bucket")
 	}
-	if region != "" && (scheme != "s3" || !storage.ValidAWSRegion(region)) {
-		return PublicBucketRead{}, invalidBucketMember("s3_region", "must name an AWS region for an unrecorded S3 Bucket")
+	bucket.Options = maps.Clone(options)
+	if region, needed := protocol.Option(storage.OptionRegion); needed && region.Required {
+		if !read.regionGiven {
+			bucket.Options = map[string]string{storage.OptionRegion: "us-east-1"}
+			maps.Copy(bucket.Options, options)
+		}
+		if !storage.ValidAWSRegion(bucket.Options[storage.OptionRegion]) {
+			return PublicBucketRead{}, invalidBucketMember("options.region", "must name an AWS region")
+		}
 	}
-	if scheme == "s3" && region == "" {
-		region = "us-east-1"
-	}
-	read.bucket, err = storage.NewPublicBucketRecord(protocol.Provider, account, name, region)
+	read.bucket, err = storage.NewPublicBucketRecord(bucket)
 	return read, err
 }
 
@@ -113,11 +117,11 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(storage.BucketRecord)
 	details := failure.Details()
 	if bucket.Provider == storage.BucketProviderS3 && details["reason"] == "region_redirect" && !r.regionGiven {
 		region, _ := details["region"].(string)
-		if storage.ValidAWSRegion(region) && region != *bucket.Region {
-			bucket.Region = &region
+		if storage.ValidAWSRegion(region) && region != bucket.Region() {
+			bucket = bucket.WithOption(storage.OptionRegion, region)
 			result, err = read(bucket)
 			if err == nil {
-				r.bucket.Region = bucket.Region
+				r.bucket = bucket
 				return result, nil
 			}
 			if !errors.As(err, &failure) {
@@ -188,7 +192,7 @@ func (s *Service) publicPricingBucket(ctx context.Context, bucket storage.Bucket
 	}
 	location, err = storage.NormalizeGCSLocation(location)
 	if err == nil {
-		bucket.Region, bucket.LocationType, bucket.DualRegions = location.Region, location.LocationType, location.DualRegions
+		bucket.Pricing = bucket.Pricing.PriceAt(location)
 	}
 	return bucket, budget
 }
@@ -246,17 +250,17 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 	}
 
 	if placement := position.placement; placement != nil && r.bucket.Provider == storage.BucketProviderS3 {
-		if r.regionGiven && *r.bucket.Region != *placement.Region {
+		if r.regionGiven && r.bucket.Region() != *placement.Region {
 			return EntryPage{}, invalidEntryCursor()
 		}
-		r.bucket.Region = placement.Region
+		r.bucket = r.bucket.WithOption(storage.OptionRegion, *placement.Region)
 	}
 	return retryPublicRead(r, func(b storage.BucketRecord) (EntryPage, error) {
 		budget := request.MaxDuration
 		if placement := position.placement; placement == nil {
 			b, budget = r.service.publicPricingBucket(ctx, b, budget)
 		} else if b.Provider == storage.BucketProviderGCS {
-			b.Region, b.LocationType, b.DualRegions = placement.Region, placement.LocationType, placement.DualRegions
+			b.Pricing = b.Pricing.PriceAt(*placement)
 		}
 		cost, err := bucketContentsCost(b)
 		if err != nil {
@@ -281,7 +285,7 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 		}
 		ordered := sortEntries(read.entries, id, request.Sort, request.Descending, nil)
 		if request.publicCursorKey != nil {
-			position.placement = &storage.BucketLocation{Region: b.Region, LocationType: b.LocationType, DualRegions: b.DualRegions}
+			position.placement = b.Location()
 		}
 		page.Items, page.NextCursor, err = cutPage(ordered, position, request, id, r.Path, source, nil)
 		page.Total = new(int64(len(ordered)))

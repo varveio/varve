@@ -93,6 +93,8 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 		{"du of an S3 URI", disk, []string{"du", "s3://1000genomes"}, noBucket("du")},
 		{"summary of an S3 URI", disk, []string{"summary", "s3://1000genomes"}, noBucket("summary")},
 		{"ls of an S3 URI", disk, []string{"ls", "s3://1000genomes"}, noBucket("ls")},
+		{"ls of a Vercel Blob store, which has no public reads", disk, []string{"ls", "vercel://store_a1B2c3D4"}, "error: vercel://store_a1B2c3D4 names no Bucket of this record\n" +
+			"  to add it: varve storage add vercel://store_a1B2c3D4\n" + retry},
 		{"du of an S3 directory bucket", disk, []string{"du", "s3://data--use1-az4--x-s3"}, "error: s3://data--use1-az4--x-s3 names no Bucket of this record\n" +
 			"  to add it: varve storage add s3://data--use1-az4--x-s3 --s3-region REGION\n" +
 			"  to use a listing made elsewhere: varve inventory import --help\n"},

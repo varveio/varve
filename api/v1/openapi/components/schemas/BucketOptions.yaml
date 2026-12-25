@@ -1,0 +1,14 @@
+type: object
+description: >-
+  A Bucket's options by name, as its protocol declares them
+  (`Protocol.options`): a boolean for an option of type `bool`, a string
+  for any other. An option left out has its protocol's default. An option
+  the protocol does not have is refused with `INVALID_REQUEST`, its
+  `details.field` naming it, as `options.region`.
+additionalProperties:
+  anyOf:
+    - type: string
+    - type: boolean
+x-go-type: OptionValues
+example:
+  region: eu-west-1

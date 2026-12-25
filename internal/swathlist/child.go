@@ -55,9 +55,10 @@ type InventoryChild struct {
 	stop    sync.Once
 	stopErr error
 
-	// group is whether the child has a process group of its own, which
-	// Stop and Kill then signal (Command.OwnProcessGroup).
-	group bool
+	// group is the process-group seam when the child has a process group of
+	// its own, which Stop and Kill then signal (Command.OwnProcessGroup);
+	// nil when the child shares the parent's group.
+	group processGroup
 
 	// signals orders, for a child with a group of its own, the signals to
 	// its group with exited, set once the child has exited and before it
@@ -72,6 +73,13 @@ type InventoryChild struct {
 	observeErr error
 }
 
+// processGroup is the OS seam for signaling and observing the exit of a
+// child running in a process group of its own.
+type processGroup interface {
+	kill(group int, signal syscall.Signal) error
+	awaitExit(pid int) error
+}
+
 // startChild starts command as a listing child (RunChild) that reads
 // listing on its standard input, writes its lines to a pipe this
 // process reads and its log to log. The owner lock stays held for the
@@ -82,6 +90,10 @@ type InventoryChild struct {
 // (FollowCarrier). Only Stop, Kill or, when it follows this process, this
 // process's death ends it.
 func startChild(listing Listing, child Command, log io.Writer, owner *Lock, folder *os.File, stopAllowance time.Duration) (*InventoryChild, error) {
+	return startChildWith(listing, child, log, owner, folder, stopAllowance, nil)
+}
+
+func startChildWith(listing Listing, child Command, log io.Writer, owner *Lock, folder *os.File, stopAllowance time.Duration, groupOverride processGroup) (*InventoryChild, error) {
 	document, err := json.Marshal(listing)
 	if err != nil {
 		return nil, fmt.Errorf("write the listing document: %w", err)
@@ -92,7 +104,13 @@ func startChild(listing Listing, child Command, log io.Writer, owner *Lock, fold
 	}
 
 	passOwnerLock(command, owner.file)
-	group := child.OwnProcessGroup && ownProcessGroup(command)
+	var group processGroup
+	if child.OwnProcessGroup {
+		group = ownProcessGroup(command)
+		if group != nil && groupOverride != nil {
+			group = groupOverride
+		}
+	}
 	releaseFolder, err := anchorChild(command, folder)
 	if err != nil {
 		return nil, fmt.Errorf("anchor the listing child: %w", err)
@@ -179,7 +197,7 @@ func childCommand(child Command, document []byte, log io.Writer) (*exec.Cmd, err
 // watchChild reads the lines of the started child, asked for a resume
 // (resume) or a fresh listing, and waits for it to exit; Done closes once
 // both are over.
-func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.File, resume, group bool) *InventoryChild {
+func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.File, resume bool, group processGroup) *InventoryChild {
 	child := &InventoryChild{command: command, carrier: carrier, owned: owned, done: make(chan struct{}), group: group}
 	read := make(chan struct{})
 	go func() {
@@ -191,7 +209,7 @@ func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.
 	}()
 
 	go func() {
-		if group {
+		if group != nil {
 			child.observeErr = child.observeExit()
 		}
 		waitErr := command.Wait()
@@ -337,7 +355,7 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 	if listing.Resume {
 		result, err := swath.Resume(ctx, swath.ResumeOptions{
 			Dir:       listing.Output,
-			Anonymous: listing.Anonymous,
+			Anonymous: listing.ResumeAnonymous,
 			Report:    listing.Report,
 			Stdout:    log,
 			Stderr:    log,

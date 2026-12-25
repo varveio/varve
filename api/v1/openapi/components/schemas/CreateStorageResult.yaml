@@ -50,12 +50,10 @@ example:
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
     anonymous: false
     reader: server
-    settings:
-      bucket: example-archive
+    filesystem: null
+    options:
       region: eu-west-1
-      endpoint_url: null
-      path_style: false
-      profile: null
+    pricing_settings: null
     pricing:
       service: aws-s3
       region: eu-west-1

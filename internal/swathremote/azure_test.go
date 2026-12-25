@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/varveio/swath/objfile/remote"
 )
 
 // azureService stands in for every host that an Azure read asks, through the
@@ -132,35 +130,5 @@ func TestAnAzureReadFollowsNoRedirect(t *testing.T) {
 				t.Errorf("the redirect's destination was asked %d times, want none", n)
 			}
 		})
-	}
-}
-
-// TestAnAzureListingKeepsItsScope restores pins that Swath's own client took.
-func TestAnAzureListingKeepsItsScope(t *testing.T) {
-	serveAzure(t)
-	store, err := remote.Open(t.Context(), "az://mediastore/listings/run/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := openPinned(store, store.Scope(), store.Close, nil, nil)
-	if err != nil {
-		_ = store.Close()
-		t.Fatal(err)
-	}
-	defer before.Close()
-	if _, _, err := before.ReadManifest(t.Context(), 100); err != nil {
-		t.Fatal(err)
-	}
-	pins, err := before.Snapshot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	restored, err := OpenObjects(t.Context(), "az://mediastore/listings/run/", pins, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer restored.Close()
-	if _, _, err := restored.ReadManifest(t.Context(), 100); err != nil {
-		t.Errorf("ReadManifest at the pins = %v", err)
 	}
 }

@@ -434,8 +434,7 @@ func suggestDuAfterLs(st apiv1.Storage, anonymous bool) bool {
 	if st.InventoryID != nil || anonymous && !st.Anonymous {
 		return false
 	}
-	settings := readStorageSettings(st)
-	return settings.gcs != nil || settings.s3 != nil
+	return isProtocol(st, storage.BucketProviderGCS) || isProtocol(st, storage.BucketProviderS3)
 }
 
 // joinEntryPages is what the joined body of ls --all says beside its

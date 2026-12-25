@@ -4,7 +4,7 @@ required: [profile]
 properties:
   profile:
     oneOf:
-      - $ref: 'settings-schemas.yaml#/AWSProfile'
+      - $ref: 'AWSProfile.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: AWSProfile

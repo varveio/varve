@@ -140,19 +140,13 @@ func decodeError(t *testing.T, status int, data []byte) apiv1.ErrorBody {
 func (record *v1Record) gcsTestBucket(t *testing.T, live bool) apiv1.Storage {
 	t.Helper()
 	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}),
+		URI:         new("gs://fixture-gcs"),
 		LiveListing: new(live),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return created.Storage
-}
-
-func patchStorageSettings(value any) *apiv1.StorageSettingsPatch {
-	settings := new(apiv1.StorageSettingsPatch)
-	swathtest.EncodeFixtureSettings(value, settings)
-	return settings
 }
 
 // anyManifest is a check that takes every manifest, for a test of what the

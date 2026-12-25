@@ -46,11 +46,11 @@ func TestLiveReadsOfABucketItsClientsRead(t *testing.T) {
 			store := openTestStore(t.Context(), t, filepath.Join(t.TempDir(), "varve.db"))
 			writer := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 			writer.SetPlacement(storage.Placement{ClientsRead: test.clientsRead})
-			id := addTestBucket(t, writer, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: new("us-east-1"), Reader: new(storage.ReaderClient)})
+			id := addTestBucket(t, writer, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}, Reader: new(storage.ReaderClient)})
 			objects := &presentObject{}
 			service := teststorage.NewExplore(store, explore.Readers{Buckets: objects, Placement: writer.Placement}, nil)
 
-			_, err := service.ResolvePublicBucket(t.Context(), "s3://archive/logs/", "")
+			_, err := service.ResolvePublicBucket(t.Context(), "s3://archive/logs/", nil)
 			var refusal *apierr.Error
 			refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidRequest && refusal.Details()["field"] == "storage"
 			if refused != test.clientsRead || !refused && err != nil {

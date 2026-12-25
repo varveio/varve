@@ -70,7 +70,7 @@ func diskHereRecord(t *testing.T, home service.Home) (disks [2]string, listener 
 	if err := json.Unmarshal([]byte(runAgainst(t, listener, "machine", "show", "sandbox", "-o", "json").stdout), &sandbox); err != nil {
 		t.Fatal(err)
 	}
-	post(t, listener, "/storage", `{"kind": "filesystem", "slug": "elsewhere", "settings": {"path": "/varve-test-not-on-this-machine", "machine_id": "`+sandbox.ID+`"}}`)
+	post(t, listener, "/storage", `{"slug": "elsewhere", "filesystem": {"path": "/varve-test-not-on-this-machine", "machine_id": "`+sandbox.ID+`"}}`)
 	return disks, listener
 }
 

@@ -194,7 +194,7 @@ func (r *fakePatchRepo) RegisteredPathsUnder(_ context.Context, _ extid.StorageI
 	return rows, nil
 }
 func (r *fakePatchRepo) InventoryAttachmentBinding(context.Context, extid.StorageID) (RefreshBinding, error) {
-	return NewBucketRefreshBinding(BucketRefreshBinding{Provider: BucketProviderS3, Name: "b", Region: new("us-east-1"), UsePathStyle: new(true)})
+	return NewBucketRefreshBinding(BucketRefreshBinding{Provider: BucketProviderS3, Namespace: "aws", Name: "b", Options: map[string]string{"region": "us-east-1", "path_style": "true"}})
 }
 func (r *fakePatchRepo) PublishPathRefresh(_ context.Context, _ extid.StorageID, _ PathRead) (PathRefreshResult, error) {
 	r.mu.Lock()

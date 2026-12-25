@@ -1,0 +1,76 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/apiv1"
+)
+
+func (a *app) newProtocolGroup() *cobra.Command {
+	return groupCommand("protocol COMMAND", "See what kinds of bucket can be added",
+		a.newProtocolList(),
+	)
+}
+
+// protocolColumns are the columns of protocol list. ADDRESS and OPTIONS are
+// the words to type to storage add, in every format of rows.
+var protocolColumns = []column[apiv1.Protocol]{
+	valueColumn("NAME", "name", func(v apiv1.Protocol) any { return v.Name }),
+	valueColumn("ADDRESS", "address", func(v apiv1.Protocol) any { return protocolAddress(v) }),
+	valueColumn("LABEL", "label", func(v apiv1.Protocol) any { return v.Label }),
+	valueColumn("OPTIONS", "options", func(v apiv1.Protocol) any { return protocolFlags(v) }),
+}
+
+// protocolAddress is the form of a protocol's addresses, as
+// az://ACCOUNT/CONTAINER.
+func protocolAddress(protocol apiv1.Protocol) string {
+	parts := make([]string, len(protocol.Address))
+	for i, part := range protocol.Address {
+		parts[i] = strings.ToUpper(part.Name)
+	}
+	return protocol.Scheme + "://" + strings.Join(parts, "/")
+}
+
+// protocolFlags are the flags of storage add that give a protocol's options.
+func protocolFlags(protocol apiv1.Protocol) string {
+	flags := make([]string, len(protocol.Options))
+	for i, option := range protocol.Options {
+		flags[i] = "--" + option.Flag
+	}
+	return strings.Join(flags, " ")
+}
+
+func (a *app) newProtocolList() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "list",
+		Short: "List the kinds of bucket that can be added",
+		Args:  operands(nil, 0, false),
+	}
+	operationCommand(command)
+	setFormats(command, listFormats)
+
+	command.RunE = func(command *cobra.Command, _ []string) error {
+		return a.run(command, readRecord, thingLimit, func(ctx context.Context, s *session) error {
+			response, err := s.client.ListProtocolsWithResponse(ctx)
+			if err != nil {
+				return err
+			}
+			list, err := answered(response.JSON200, response.Status())
+			if err != nil {
+				return err
+			}
+			if a.format == formatJSON {
+				return writeJSON(command.OutOrStdout(), response.Body)
+			}
+			return writeList(command.OutOrStdout(), a.format, a.listOptions(), protocolColumns, list.Items)
+		})
+	}
+
+	return command
+}

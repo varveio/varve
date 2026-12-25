@@ -32,7 +32,7 @@ func TestWhoMayNameAListingsAddress(t *testing.T) {
 		t.Setenv(name, value)
 	}
 	const (
-		bucket = `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "archive", "region": "us-east-1"}}`
+		bucket = `{"slug": "archive", "uri": "s3://archive", "options": {"region": "us-east-1"}}`
 		commit = `{"location": "s3://datasets/run/"}`
 	)
 

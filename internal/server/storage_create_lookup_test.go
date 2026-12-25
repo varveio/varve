@@ -54,7 +54,7 @@ func checkAddGCSBucketLocation(t *testing.T, firstStatus int, shortBody bool) {
 	t.Setenv("STORAGE_EMULATOR_HOST", metadata.URL)
 
 	serve := openRefreshHandler(t)
-	const body = `{"kind":"bucket","protocol":"gcs","lookup_location":true,"settings":{"bucket":"example-results"}}`
+	const body = `{"uri": "gs://example-results", "lookup_location":true}`
 	if firstStatus == http.StatusForbidden || firstStatus == http.StatusNotFound || (firstStatus == http.StatusOK && !shortBody) {
 		var failure struct {
 			Error struct {
@@ -89,8 +89,8 @@ func checkAddGCSBucketLocation(t *testing.T, firstStatus int, shortBody bool) {
 	var stored apiv1.Storage
 	refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/storage/"+created.Storage.ID, "", http.StatusOK, &stored)
 	for _, answer := range []apiv1.Storage{created.Storage, stored} {
-		gcs, err := answer.Settings.AsGCSSettings()
-		if err != nil || gcs.Location == nil || *gcs.Location != "us" ||
+		gcs := answer.PricingSettings
+		if gcs == nil || gcs.Location == nil || *gcs.Location != "us" ||
 			gcs.LocationType == nil || *gcs.LocationType != "dual-region" ||
 			gcs.DataLocations == nil || !slices.Equal(*gcs.DataLocations, []string{"us-central1", "us-east1"}) {
 			t.Fatalf("GCS location = %+v, want us, dual-region, [us-central1 us-east1]", gcs)
@@ -139,7 +139,7 @@ func TestAddS3BucketLocationLookup(t *testing.T) {
 			t.Cleanup(provider.Close)
 
 			serve := openRefreshHandler(t)
-			body := fmt.Sprintf(`{"kind":"bucket","protocol":"s3","lookup_location":true,"anonymous":%t,"settings":{"bucket":"example-archive","region":"us-east-1","endpoint_url":%q,"path_style":true}}`, tc.anonymous, provider.URL)
+			body := fmt.Sprintf(`{"uri": "s3://example-archive", "lookup_location":true,"anonymous":%t, "options": {"region":"us-east-1","endpoint_url":%q,"path_style":true}}`, tc.anonymous, provider.URL)
 			if tc.status == http.StatusForbidden {
 				var failure struct {
 					Error struct {
@@ -177,9 +177,8 @@ func TestAddS3BucketLocationLookup(t *testing.T) {
 			var stored apiv1.Storage
 			refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/storage/"+created.Storage.ID, "", http.StatusOK, &stored)
 			for _, answer := range []apiv1.Storage{created.Storage, stored} {
-				s3, err := answer.Settings.AsS3Settings()
-				if err != nil || s3.Region != wantRegion || !s3.PathStyle || answer.Anonymous != tc.anonymous {
-					t.Errorf("S3 region = %q, path style = %t, anonymous = %t, error = %v; want region %q, path style true, anonymous %t", s3.Region, s3.PathStyle, answer.Anonymous, err, wantRegion, tc.anonymous)
+				if answer.Options["region"] != wantRegion || answer.Options["path_style"] != true || answer.Anonymous != tc.anonymous {
+					t.Errorf("S3 options = %v, anonymous = %t; want region %q, path style true, anonymous %t", answer.Options, answer.Anonymous, wantRegion, tc.anonymous)
 				}
 			}
 

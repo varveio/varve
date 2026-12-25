@@ -13,7 +13,8 @@ import "testing"
 // of any shape, and --all-containers is a query parameter whose refusal is
 // the server's.
 func TestStorageEdit(t *testing.T) {
-	const atEndpoint = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "reader": "client", "protocol": "s3", "settings": {"bucket": "archive", "region": "garage", "endpoint_url": "https://garage.example", "path_style": true, "profile": null}}`
+	const atEndpoint = `{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "archive", "kind": "bucket", "reader": "client", "protocol": "s3", "uri": "s3://archive", "options": {"region": "garage", "endpoint_url": "https://garage.example", "path_style": true}}`
+	const gcsResults = `{"id": "bk_d6jc2s8fctc5g3p2m7j0", "slug": "results", "kind": "bucket", "reader": "client", "protocol": "gcs", "uri": "gs://results", "options": {}}`
 
 	for _, c := range []struct {
 		name   string
@@ -50,7 +51,24 @@ func TestStorageEdit(t *testing.T) {
 				"PATCH /api/v1/storage/archive": {ok(atEndpoint)},
 			},
 			want:  commandRun{stdout: "Updated archive\n"},
-			write: `PATCH /api/v1/storage/archive {"kind":"bucket","protocol":"s3","settings":{"region":"garage-west"}}`,
+			write: `PATCH /api/v1/storage/archive {"options":{"region":"garage-west"}}`,
+		},
+		{
+			name: "options set, turned off and removed",
+			args: []string{"storage", "edit", "archive", "--s3-requester-pays", "--no-s3-path-style", "--remove-s3-profile"},
+			routes: map[string][]standInAnswer{
+				"GET /api/v1/storage/archive":   {ok(atEndpoint)},
+				"PATCH /api/v1/storage/archive": {ok(atEndpoint)},
+			},
+			want:  commandRun{stdout: "Updated archive\n"},
+			write: `PATCH /api/v1/storage/archive {"options":{"path_style":false,"profile":null,"requester_pays":true}}`,
+		},
+		{
+			name:   "--remove-gcs-location",
+			args:   []string{"storage", "edit", "results", "--remove-gcs-location", "--remove-gcs-billing-project"},
+			routes: map[string][]standInAnswer{"PATCH /api/v1/storage/results": {ok(gcsResults)}},
+			want:   commandRun{stdout: "Updated results\n"},
+			write:  `PATCH /api/v1/storage/results {"options":{"billing_project":null},"pricing_settings":{"data_locations":null,"location":null,"location_type":null}}`,
 		},
 		{
 			name:   "--all-containers",

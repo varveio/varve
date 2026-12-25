@@ -38,14 +38,14 @@ func TestBucketReaderIsSetAndChanged(t *testing.T) {
 	if err != nil || got.JSON200.Server.DefaultBucketReader != apiv1.BucketReaderServer {
 		t.Fatalf("getRecord = %v %s, want default_bucket_reader server", err, got.Body)
 	}
-	if reader := record.addBucket(t, `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`); reader != apiv1.BucketReaderServer {
+	if reader := record.addBucket(t, `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "eu-west-1"}}`); reader != apiv1.BucketReaderServer {
 		t.Errorf("a Bucket added without a reader is read by %s, want the server's default", reader)
 	}
 	record.backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient})
-	if reader := record.addBucket(t, `{"slug": "results", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "results"}}`); reader != apiv1.BucketReaderClient {
+	if reader := record.addBucket(t, `{"slug": "results", "uri": "gs://results"}`); reader != apiv1.BucketReaderClient {
 		t.Errorf("a Bucket added under the default client is read by %s", reader)
 	}
-	if reader := record.addBucket(t, `{"slug": "images", "kind": "bucket", "protocol": "gcs", "reader": "server", "settings": {"bucket": "images"}}`); reader != apiv1.BucketReaderServer {
+	if reader := record.addBucket(t, `{"slug": "images", "uri": "gs://images", "reader": "server"}`); reader != apiv1.BucketReaderServer {
 		t.Errorf("a Bucket added with the reader server is read by %s", reader)
 	}
 
@@ -57,9 +57,9 @@ func TestBucketReaderIsSetAndChanged(t *testing.T) {
 	for _, test := range []struct {
 		name, method, route, media, body, code, field string
 	}{
-		{"a Filesystem with a reader", http.MethodPost, "/storage", "application/json", `{"kind": "filesystem", "reader": "client", "settings": {"path": "/elsewhere"}}`, "INVALID_REQUEST", "reader"},
-		{"an unknown reader", http.MethodPost, "/storage", "application/json", `{"slug": "logs", "kind": "bucket", "protocol": "gcs", "reader": "machine", "settings": {"bucket": "logs"}}`, "INVALID_REQUEST", "reader"},
-		{"another reader on a repeat", http.MethodPost, "/storage", "application/json", `{"slug": "images", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "images"}}`, "STORAGE_CONFLICT", "reader"},
+		{"a Filesystem with a reader", http.MethodPost, "/storage", "application/json", `{"reader": "client", "filesystem": {"path": "/elsewhere"}}`, "INVALID_REQUEST", "reader"},
+		{"an unknown reader", http.MethodPost, "/storage", "application/json", `{"slug": "logs", "uri": "gs://logs", "reader": "machine"}`, "INVALID_REQUEST", "reader"},
+		{"another reader on a repeat", http.MethodPost, "/storage", "application/json", `{"slug": "images", "uri": "gs://images", "reader": "client"}`, "STORAGE_CONFLICT", "reader"},
 		{"a Filesystem's reader", http.MethodPatch, "/storage/work", "application/merge-patch+json", `{"reader": "server"}`, "INVALID_REQUEST", "reader"},
 		{"a null reader", http.MethodPatch, "/storage/archive", "application/merge-patch+json", `{"reader": null}`, "INVALID_REQUEST", "reader"},
 	} {
@@ -85,9 +85,9 @@ func TestBucketReaderIsSetAndChanged(t *testing.T) {
 // was read by the client does not complete once the server reads it.
 func TestBucketReaderGovernsClientReads(t *testing.T) {
 	record := newPushRecord(t)
-	record.addBucket(t, `{"slug": "near", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "near"}}`)
-	record.addBucket(t, `{"slug": "served", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "served"}}`)
-	record.addBucket(t, `{"slug": "express", "kind": "bucket", "protocol": "s3", "reader": "client", "settings": {"bucket": "logs--use1-az4--x-s3", "region": "us-east-1"}}`)
+	record.addBucket(t, `{"slug": "near", "uri": "gs://near", "reader": "client"}`)
+	record.addBucket(t, `{"slug": "served", "uri": "gs://served", "reader": "client"}`)
+	record.addBucket(t, `{"slug": "express", "uri": "s3://logs--use1-az4--x-s3", "reader": "client", "options": {"region": "us-east-1"}}`)
 	for _, slug := range []string{"near", "served", "express"} {
 		record.register(t, slug, "logs/")
 	}
@@ -142,7 +142,7 @@ func TestBucketReaderGovernsClientReads(t *testing.T) {
 // in the command's own process reads it, and fails to.
 func TestServedBucketReadByTheClientIsNotReadImplicitly(t *testing.T) {
 	record := newPushRecord(t)
-	record.addBucket(t, `{"slug": "closed", "kind": "bucket", "protocol": "s3", "reader": "client", "settings": {"bucket": "closed", "region": "us-east-1", "endpoint_url": "http://127.0.0.1:1"}}`)
+	record.addBucket(t, `{"slug": "closed", "uri": "s3://closed", "reader": "client", "options": {"region": "us-east-1", "endpoint_url": "http://127.0.0.1:1"}}`)
 
 	register := func(path string) apiv1.RegistrationRefreshOutcome {
 		t.Helper()
@@ -161,7 +161,7 @@ func TestServedBucketReadByTheClientIsNotReadImplicitly(t *testing.T) {
 		t.Errorf("first measurement by a server whose clients read the Bucket = %s, want skipped", outcome)
 	}
 
-	response, err := http.Post(record.url+"/storage", "application/json", strings.NewReader(`{"slug": "looked-up", "kind": "bucket", "protocol": "s3", "lookup_location": true, "settings": {"bucket": "looked-up", "region": "us-east-1", "endpoint_url": "http://127.0.0.1:1"}}`))
+	response, err := http.Post(record.url+"/storage", "application/json", strings.NewReader(`{"slug": "looked-up", "uri": "s3://looked-up", "lookup_location": true, "options": {"region": "us-east-1", "endpoint_url": "http://127.0.0.1:1"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestServedBucketReadByTheClientIsNotReadOnRequest(t *testing.T) {
 	store.Put("logs/a", 3, "STANDARD")
 	record := newPushRecord(t)
 	record.backend.Service.SetPlacement(storage.Placement{ClientsRead: true})
-	record.addBucket(t, `{"slug": "lake", "kind": "bucket", "protocol": "s3", "reader": "client", "anonymous": true, "settings": {"bucket": "lake", "region": "us-east-1", "endpoint_url": "`+store.URL+`", "path_style": true}}`)
+	record.addBucket(t, `{"slug": "lake", "uri": "s3://lake", "reader": "client", "anonymous": true, "options": {"region": "us-east-1", "endpoint_url": "`+store.URL+`", "path_style": true}}`)
 	record.register(t, "lake", "logs/")
 	ask := func(method, route string) *http.Response {
 		t.Helper()

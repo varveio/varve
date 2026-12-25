@@ -34,33 +34,34 @@ func TestRefreshBindingValidatesFiniteVariants(t *testing.T) {
 		t.Fatal("Filesystem binding exposed Bucket values")
 	}
 
-	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: "unknown", Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false)}); err == nil {
+	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: "unknown", Namespace: "unknown", Name: "archive", Options: map[string]string{"region": "region-1"}}); err == nil {
 		t.Fatal("unknown Bucket provider is valid")
 	}
-	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false)}); err == nil {
+	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "", Options: map[string]string{"region": "region-1", "path_style": "false"}}); err == nil {
 		t.Fatal("empty Bucket name is valid")
 	}
-	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer(""), UsePathStyle: boolPointer(false)}); err == nil {
+	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "", "path_style": "false"}}); err == nil {
 		t.Fatal("empty Bucket region is valid")
 	}
 }
 
-func TestBucketRefreshBindingCopiesEndpoint(t *testing.T) {
+func TestBucketRefreshBindingCopiesItsOptions(t *testing.T) {
 	endpoint := "http://localhost:4566"
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("region-1"), EndpointURL: &endpoint, UsePathStyle: boolPointer(true)})
+	options := map[string]string{"region": "region-1", "endpoint_url": endpoint, "path_style": "true"}
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "archive", Options: options})
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint = "changed"
+	options["endpoint_url"] = "changed"
 
 	bucket, ok := binding.Bucket()
-	if err := binding.Validate(); err != nil || binding.Kind() != storage.RefreshBindingBucket || !ok || bucket.EndpointURL == nil || *bucket.EndpointURL != "http://localhost:4566" {
+	if err := binding.Validate(); err != nil || binding.Kind() != storage.RefreshBindingBucket || !ok || bucket.Options["endpoint_url"] != "http://localhost:4566" {
 		t.Fatalf("Bucket binding = (%d, %+v, %v, %v)", binding.Kind(), bucket, ok, err)
 	}
-	*bucket.EndpointURL = "mutated"
+	bucket.Options["endpoint_url"] = "mutated"
 	bucket, _ = binding.Bucket()
-	if *bucket.EndpointURL != "http://localhost:4566" {
-		t.Fatalf("binding endpoint mutated through accessor: %q", *bucket.EndpointURL)
+	if bucket.Options["endpoint_url"] != "http://localhost:4566" {
+		t.Fatalf("binding endpoint mutated through accessor: %q", bucket.Options["endpoint_url"])
 	}
 	if _, ok := binding.FilesystemLocator(); ok {
 		t.Fatal("Bucket binding exposed a Filesystem locator")
@@ -68,27 +69,30 @@ func TestBucketRefreshBindingCopiesEndpoint(t *testing.T) {
 }
 
 func TestBucketRefreshBindingCarriesOnlyAnS3Profile(t *testing.T) {
-	profile := "prod-read"
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false), AWSProfile: &profile})
+	options := map[string]string{"region": "region-1", "path_style": "false", "profile": "prod-read"}
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: options})
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile = "changed"
+	options["profile"] = "changed"
 	bucket, _ := binding.Bucket()
-	if err := binding.Validate(); err != nil || bucket.AWSProfile == nil || *bucket.AWSProfile != "prod-read" {
+	if err := binding.Validate(); err != nil || bucket.Options["profile"] != "prod-read" {
 		t.Fatalf("S3 binding = (%+v, %v)", bucket, err)
 	}
 
-	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false), AWSProfile: stringPointer("")}); err == nil {
+	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "region-1", "path_style": "false", "profile": ""}}); err == nil {
 		t.Fatal("empty AWS profile is valid")
 	}
-	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research", AWSProfile: stringPointer("prod-read")}); err == nil {
+	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "research", Options: map[string]string{"profile": "prod-read"}}); err == nil {
 		t.Fatal("GCS binding with an AWS profile is valid")
 	}
 }
 
 func TestBucketRecordRefreshBinding(t *testing.T) {
-	region, endpoint, style := stringPointer("us-east-1"), stringPointer("http://localhost:4566"), boolPointer(true)
+	const endpoint = "http://localhost:4566"
+	atEndpoint := map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}
+	onAWS := map[string]string{"region": "us-east-1", "path_style": "true"}
+	location := storage.BucketPricing{Location: stringPointer("us-east1"), LocationType: stringPointer("region")}
 	tests := []struct {
 		name   string
 		record storage.BucketRecord
@@ -96,23 +100,23 @@ func TestBucketRecordRefreshBinding(t *testing.T) {
 	}{
 		{
 			"S3 with its account's profile",
-			storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "lake", Region: region, EndpointURL: endpoint, UsePathStyle: style, CloudAccountAWSProfile: stringPointer("account")},
-			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "lake", Region: region, EndpointURL: endpoint, UsePathStyle: style, AWSProfile: stringPointer("account")},
+			storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "lake", Options: atEndpoint, CloudAccountAWSProfile: stringPointer("account")},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "lake", Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true", "profile": "account"}},
 		},
 		{
 			"anonymous S3",
-			storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "lake", Region: region, UsePathStyle: style, Anonymous: true},
-			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "lake", Region: region, UsePathStyle: style, Anonymous: true},
+			storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "lake", Options: onAWS, Anonymous: true},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "lake", Options: onAWS, Anonymous: true},
 		},
 		{
-			"GCS, whose region prices it",
-			storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "lake", Region: region, CloudAccountAWSProfile: stringPointer("account")},
-			storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "lake"},
+			"GCS, whose location prices it",
+			storage.BucketRecord{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "lake", Pricing: location, CloudAccountAWSProfile: stringPointer("account")},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "lake"},
 		},
 		{
 			"Azure in its storage account",
-			storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: "lakeaccount", Name: "lake", Region: region},
-			storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Name: "lake", StorageAccount: "lakeaccount"},
+			storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: "lakeaccount", Name: "lake", Pricing: storage.BucketPricing{Region: stringPointer("eastus"), AccountKind: stringPointer("StorageV2"), Redundancy: stringPointer("LRS")}},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Name: "lake", Namespace: "lakeaccount"},
 		},
 	}
 	for _, test := range tests {

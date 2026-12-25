@@ -151,7 +151,7 @@ func TestUsageAndGroupStorageCost(t *testing.T) {
 func TestCostAtAnS3CompatibleEndpointIsAssumed(t *testing.T) {
 	ctx := t.Context()
 	const gib = 1 << 30
-	client := pricedBucketClient(t, newListerRecord(t), `{"slug":"compatible","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"sa-east-1","endpoint_url":"https://minio.example"}}`, []pricedUsageObject{
+	client := pricedBucketClient(t, newListerRecord(t), `{"slug":"compatible","uri": "s3://example-kept", "options": {"region":"sa-east-1","endpoint_url":"https://minio.example"}}`, []pricedUsageObject{
 		{"atlas/big.bin", 52000 * gib, "STANDARD"},
 		{"cold/old.tar", 3 * gib, "ARCHIVE"},
 	})
@@ -293,7 +293,7 @@ type pricedUsageObject struct {
 // us-east-1.
 func pricedUsageClient(t *testing.T, record *listerRecord, objects []pricedUsageObject) *apiv1.ClientWithResponses {
 	t.Helper()
-	return pricedBucketClient(t, record, `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`, objects)
+	return pricedBucketClient(t, record, `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`, objects)
 }
 
 // pricedBucketClient adds the S3 Bucket that request, a body of

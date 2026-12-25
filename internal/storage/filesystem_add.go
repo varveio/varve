@@ -190,7 +190,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		}
 	}
 	if request.BootVolumeGroup != nil {
-		return FilesystemAdded{}, invalidBucketMember("settings.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
+		return FilesystemAdded{}, invalidBucketMember("filesystem.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
 	}
 
 	description, tags, err := storageRoot(request.Description, request.Tags)
@@ -206,7 +206,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		return FilesystemAdded{}, err
 	}
 
-	mounted, err := s.mountedFolder(ctx, request.Folder, "settings.path")
+	mounted, err := s.mountedFolder(ctx, request.Folder, "filesystem.path")
 	if err != nil {
 		return FilesystemAdded{}, filesystemAddMountError(err)
 	}

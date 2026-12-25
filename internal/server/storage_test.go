@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,7 +66,7 @@ func TestListAndShowStorage(t *testing.T) {
 				"uri": `+quote(diskTestURI(record.root))+`,
 				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": null, "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, work.CreatedAt)+`, "updated_at": `+jsonText(t, work.UpdatedAt)+`,
-				"pricing": null, "settings": {"machine_id": "`+machineID+`", "path": `+quote(record.root)+`, "marker_required": false, "boot_volume_group": null`+volumeMember+`},
+				"pricing": null, "options": null, "pricing_settings": null, "filesystem": {"machine_id": "`+machineID+`", "path": `+quote(record.root)+`, "marker_required": false, "boot_volume_group": null`+volumeMember+`},
 				"protocol": null, "cloud_account_id": null}`)
 
 			archive := items["archive"]
@@ -74,7 +75,7 @@ func TestListAndShowStorage(t *testing.T) {
 				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, archive.CreatedAt)+`, "updated_at": `+jsonText(t, archive.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"}, "protocol": "s3", "cloud_account_id": "`+record.account+`",
-				"settings": {"bucket": "example-archive", "region": "eu-west-1", "endpoint_url": null, "path_style": false, "profile": null}}`)
+				"filesystem": null, "options": {"region": "eu-west-1"}, "pricing_settings": null}`)
 
 			results := items["results"]
 			wantJSON(t, results, `{
@@ -82,7 +83,7 @@ func TestListAndShowStorage(t *testing.T) {
 				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, results.CreatedAt)+`, "updated_at": `+jsonText(t, results.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{"location_type":"multi-region"},"price_basis":"provider","rates_as_of":"2026-11-24","region":"us","service":"gcp-gcs"}, "protocol": "gcs", "cloud_account_id": null,
-				"settings": {"bucket": "results", "location": "us", "location_type": "multi-region", "data_locations": null}}`)
+				"filesystem": null, "options": {}, "pricing_settings": {"location": "us", "location_type": "multi-region"}}`)
 
 			images := items["images"]
 			wantJSON(t, images, `{
@@ -90,7 +91,7 @@ func TestListAndShowStorage(t *testing.T) {
 				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, images.CreatedAt)+`, "updated_at": `+jsonText(t, images.UpdatedAt)+`,
 				"pricing": {"currency":"USD","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"LRS"},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eastus","service":"azure-blob"}, "protocol": "azure_blob", "cloud_account_id": null,
-				"settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
+				"filesystem": null, "options": {}, "pricing_settings": {"region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
 
 			for _, item := range page.Items {
 				for _, param := range []string{slugOf(item), item.ID} {
@@ -268,7 +269,7 @@ func TestShowUnknownStorage(t *testing.T) {
 func TestMixedCaseIDReturnsCanonicalResource(t *testing.T) {
 	record := newDiskRecord(t, "data")
 	created := record.add(t, jsonText(t, map[string]any{
-		"kind": "filesystem", "settings": map[string]any{"path": record.path(t, "data")},
+		"filesystem": map[string]any{"path": record.path(t, "data")},
 	}), http.StatusCreated)
 	stored := created["storage"].(map[string]any)
 	id := stored["id"].(string)
@@ -326,7 +327,7 @@ func TestStoragePricingAnswers(t *testing.T) {
 	}
 	var bucket, filesystem receipt
 	request(t, http.MethodPost, storageRoute, string(fixture.Bucket), http.StatusCreated, &bucket)
-	request(t, http.MethodPost, storageRoute, `{"slug":"work","kind": "filesystem", "settings":{"path":`+jsonText(t, record.root)+`}}`, http.StatusOK, &filesystem)
+	request(t, http.MethodPost, storageRoute, `{"slug":"work","filesystem": {"path":`+jsonText(t, record.root)+`}}`, http.StatusOK, &filesystem)
 
 	assertPricing := func(t *testing.T, got storageJSON, want json.RawMessage) {
 		t.Helper()
@@ -405,8 +406,8 @@ func TestARecordWithAnUnknownProviderIsReadAndShown(t *testing.T) {
 
 	archiveSlug, logsSlug, region, live := "archive", "logs", "eu-west-1", true
 	service := unknownProviderService(store)
-	archive := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archiveSlug, Region: &region, LiveListing: &live})
-	logs := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-logs", Slug: &logsSlug, Region: &region, LiveListing: &live})
+	archive := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archiveSlug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live})
+	logs := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-logs", Slug: &logsSlug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live})
 	off := false
 	for _, storageParam := range []string{"archive", "logs"} {
 		registered, err := localClient(t, Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store}).RegisterPathWithResponse(ctx, storageParam, apiv1.CreatePathRequest{Path: "projects/atlas", Refresh: &off})
@@ -447,14 +448,12 @@ func TestARecordWithAnUnknownProviderIsReadAndShown(t *testing.T) {
 			for _, bucket := range listed.JSON200.Items {
 				switch slugOf(bucket) {
 				case "archive":
-					settings, err := bucket.Settings.AsOpaqueStorageSettings()
-					if bucket.Protocol == nil || *bucket.Protocol != "r2" || bucket.URI != "" || err != nil || settings == nil || len(settings) != 0 {
-						t.Errorf("archive = provider %s, uri %q, settings %v (decode: %v); want r2, empty URI and empty settings object", providerText(bucket.Protocol), bucket.URI, settings, err)
+					if bucket.Protocol == nil || *bucket.Protocol != "r2" || bucket.URI != "" || bucket.Options == nil || len(bucket.Options) != 0 || bucket.PricingSettings != nil {
+						t.Errorf("archive = provider %s, uri %q, options %v, pricing settings %v; want r2, an empty URI, empty options and no pricing settings", providerText(bucket.Protocol), bucket.URI, bucket.Options, bucket.PricingSettings)
 					}
 				case "logs":
-					settings, err := bucket.Settings.AsS3Settings()
-					if bucket.Protocol == nil || *bucket.Protocol != apiv1.StorageProtocolS3 || bucket.URI != "s3://example-logs" || err != nil || settings.Region != region {
-						t.Errorf("logs = provider %s, uri %q, settings %+v (decode: %v); want s3 in %s", providerText(bucket.Protocol), bucket.URI, settings, err, region)
+					if bucket.Protocol == nil || *bucket.Protocol != "s3" || bucket.URI != "s3://example-logs" || !maps.Equal(bucket.Options, apiv1.OptionValues{"region": region}) {
+						t.Errorf("logs = provider %s, uri %q, options %v; want s3 in %s alone", providerText(bucket.Protocol), bucket.URI, bucket.Options, region)
 					}
 				default:
 					t.Errorf("unexpected storage %s", slugOf(bucket))
@@ -641,7 +640,7 @@ func unknownProviderRecord(t *testing.T) Backend {
 	}
 	slug, region := "archive", "eu-west-1"
 	service := unknownProviderService(store)
-	addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	if _, _, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "lab-aws", Provider: storage.CloudProviderAWS}); err != nil {
 		t.Fatal(err)
 	}
@@ -710,11 +709,11 @@ func storedSettings(t *testing.T, database string) string {
 }
 
 // providerText is the provider a Bucket is shown with, or <none>.
-func providerText(provider *apiv1.StorageProtocol) string {
+func providerText(provider *string) string {
 	if provider == nil {
 		return "<none>"
 	}
-	return string(*provider)
+	return *provider
 }
 
 // unknownProviderService is the storage service over store, without a

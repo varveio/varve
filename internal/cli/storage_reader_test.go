@@ -44,7 +44,7 @@ func TestStorageReaderFlags(t *testing.T) {
 		}
 	}
 	sameWrites(t, stand,
-		`POST /api/v1/storage {"kind":"bucket","protocol":"s3","reader":"client","settings":{"bucket":"example-archive","region":"us-east-1"},"slug":"archive"}`,
+		`POST /api/v1/storage {"options":{"region":"us-east-1"},"reader":"client","slug":"archive","uri":"s3://example-archive"}`,
 		`PATCH /api/v1/storage/archive {"reader":"server"}`,
 	)
 }

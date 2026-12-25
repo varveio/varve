@@ -176,7 +176,7 @@ type pricedPageInventory struct {
 }
 
 func (p *pricedPageInventory) GetBucketByID(context.Context, extid.Payload) (storage.BucketRecord, error) {
-	return storage.BucketRecord{Provider: storage.BucketProviderS3, Region: &p.region, LiveListing: true}, nil
+	return storage.BucketRecord{Provider: storage.BucketProviderS3, Options: map[string]string{"region": p.region}, LiveListing: true}, nil
 }
 
 func (p *pricedPageInventory) ListBucketChildren(_ context.Context, _ storage.BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
@@ -354,7 +354,7 @@ func TestPublicBucketEntriesPageOnWithTheirCursor(t *testing.T) {
 	request := EntriesRequest{Sort: EntrySortName, Limit: 1}
 	var names []string
 	for page := range 2 {
-		read, err := s.ResolvePublicBucket(t.Context(), "s3://example-public/", "")
+		read, err := s.ResolvePublicBucket(t.Context(), "s3://example-public/", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,7 +375,7 @@ func TestPublicBucketEntriesPageOnWithTheirCursor(t *testing.T) {
 // with no other reader.
 func TestPublicGCSEntriesArePricedWhereTheBucketIsKept(t *testing.T) {
 	s := newTestService(publicLevel{}, Readers{Buckets: publicLevel{}}, nil)
-	read, err := s.ResolvePublicBucket(t.Context(), "gs://example-public/", "")
+	read, err := s.ResolvePublicBucket(t.Context(), "gs://example-public/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

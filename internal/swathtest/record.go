@@ -25,7 +25,7 @@ type Record struct {
 // AddFilesystem adds a Filesystem at directory.
 func (record *Record) AddFilesystem(t *testing.T, directory string) apiv1.Storage {
 	t.Helper()
-	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: NewStorageSettings(apiv1.NewFilesystem{Path: directory})})
+	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: directory}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func (record *Record) Register(ctx context.Context, storage string, request apiv
 func (record *Record) SwathTestBucket(t *testing.T, name string) apiv1.Storage {
 	t.Helper()
 	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: NewStorageSettings(apiv1.NewS3Bucket{Bucket: name, Region: "us-east-1"}),
+		URI: new("s3://" + name), Options: &apiv1.OptionValues{"region": "us-east-1"},
 		LiveListing: new(true),
 	})
 	if err != nil {

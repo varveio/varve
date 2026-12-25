@@ -44,7 +44,7 @@ func openWorkInventoryRecord(t *testing.T, root string) (service.Home, server.Ba
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"kind":"filesystem","slug":"work","settings":{"path":%q}}`, root)
+	body := fmt.Sprintf(`{"slug":"work","filesystem":{"path":%q}}`, root)
 	added, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
 	if err != nil || added.JSON201 == nil {
 		t.Fatalf("add work: %v, %+v", err, added)

@@ -25,7 +25,7 @@ func TestQueryPathsSortsByTag(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	bucket := addTestBucket(t, store, storage.BucketRecord{
 		ID: extid.Payload{95}, Slug: "sorted", Provider: storage.BucketProviderS3, Namespace: "aws",
-		Name: "sorted", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false),
+		Name: "sorted", Options: map[string]string{"region": "region-1", "path_style": "false"},
 		CreatedAt: now, UpdatedAt: now,
 	})
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}

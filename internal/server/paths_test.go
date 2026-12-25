@@ -470,7 +470,7 @@ func TestPatchIsCheckedWhole(t *testing.T) {
 func TestEffectiveTagsFollowTheAboveRule(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	client := localClient(t, record.backend)
 	for _, write := range []struct{ storage, path, body string }{
 		{"work", "", `{"tags":{"site":"lab-2","retention":"keep"}}`},
@@ -782,7 +782,7 @@ func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID
 func TestFirstObservationOfABucket(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region, live := "archive", "us-east-1", true
-	id := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region, LiveListing: &live})
+	id := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live})
 	reads := 0
 	record.readBy(stubReader{listed: func(path string) observation.TargetResult {
 		reads++
@@ -1027,7 +1027,7 @@ func TestABatchAnswersWithTheObservationItPublished(t *testing.T) {
 func TestAFailedFirstObservationStaysFailed(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region, live := "archive", "us-east-1", true
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region, LiveListing: &live})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live})
 	var client *apiv1.ClientWithResponses
 	force := true
 	record.readBy(stubReader{

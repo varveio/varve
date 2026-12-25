@@ -25,8 +25,8 @@ const filesystems = [
 ];
 /** v1 answers the storage page's own reads: devbox, its Filesystems root at / and nested at /a/b, and the Bucket archive. */
 const v1Machine = { id: devbox.id, slug: "devbox", description: null, tags: {}, filesystem_count: 2, created_at: "2026-10-04T00:00:00.000000000Z", updated_at: "2026-10-04T00:00:00.000000000Z" };
-const v1Filesystem = (id: string, slug: string, path: string) => ({ id, slug, kind: "filesystem", uri: `file://${path}`, description: null, tags: {}, live_listing: true, inventory_id: null, created_at: "2026-10-04T00:00:00.000000000Z", updated_at: "2026-10-04T00:00:00.000000000Z", settings: { machine_id: devbox.id, path, marker_required: false, boot_volume_group: null }, provider: null, cloud_account_id: null });
-const v1Bucket = { id: "bk_00000000000000000000", slug: "archive", kind: "bucket", uri: "s3://archive", description: null, tags: {}, live_listing: false, inventory_id: null, created_at: "2026-10-04T00:00:00.000000000Z", updated_at: "2026-10-04T00:00:00.000000000Z", provider: "s3", cloud_account_id: null, settings: { bucket: "archive", region: "us-east-1", endpoint_url: null, path_style: false, profile: null } };
+const v1Filesystem = (id: string, slug: string, path: string) => ({ id, slug, kind: "filesystem", uri: `file://${path}`, description: null, tags: {}, live_listing: true, inventory_id: null, created_at: "2026-10-04T00:00:00.000000000Z", updated_at: "2026-10-04T00:00:00.000000000Z", filesystem: { machine_id: devbox.id, path, marker_required: false, boot_volume_group: null }, provider: null, cloud_account_id: null });
+const v1Bucket = { id: "bk_00000000000000000000", slug: "archive", kind: "bucket", uri: "s3://archive", description: null, tags: {}, live_listing: false, inventory_id: null, created_at: "2026-10-04T00:00:00.000000000Z", updated_at: "2026-10-04T00:00:00.000000000Z", provider: "s3", cloud_account_id: null, options: { region: "us-east-1" } };
 const v1Storage = [v1Bucket, v1Filesystem(nestedID, "nested", "/a/b"), v1Filesystem("fs_00000000000000000100", "root", "/")];
 
 function v1Answer(url: string): Response | undefined {

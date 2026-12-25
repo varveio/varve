@@ -58,7 +58,7 @@ varve storage show work -o json
 cp stdout edited.json
 exec jq -S --argjson mac $MAC -f view.jq edited.json
 cmpvars stdout want/edited.json FS MCH MOUNTJSON MOUNTURI
-exec jq -e --slurpfile work work.json '[.id, .created_at, .settings] == ($work[0] | [.id, .created_at, .settings])' edited.json
+exec jq -e --slurpfile work work.json '[.id, .created_at, .filesystem] == ($work[0] | [.id, .created_at, .filesystem])' edited.json
 
 varve show work: -o json
 stdin stdout
@@ -127,21 +127,23 @@ Updated:              @UPDATED@
   "cloud_account_id": null,
   "created_at": "TIME",
   "description": "Scratch disk",
+  "filesystem": {
+    "boot_volume_group": null,
+    "machine_id": "@MCH@",
+    "marker_required": false,
+    "path": @MOUNTJSON@
+  },
   "id": "@FS@",
   "inventory_id": null,
   "inventory_retention": "two",
   "inventory_use": null,
   "kind": "filesystem",
   "live_listing": true,
+  "options": null,
   "pricing": null,
+  "pricing_settings": null,
   "protocol": null,
   "reader": null,
-  "settings": {
-    "boot_volume_group": null,
-    "machine_id": "@MCH@",
-    "marker_required": false,
-    "path": @MOUNTJSON@
-  },
   "slug": "work",
   "tags": {
     "site": "lab-2"

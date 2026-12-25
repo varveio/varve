@@ -123,7 +123,7 @@ exec jq -c -f error.jq body.json --args path
 stdout '^\["PATH_NOT_REGISTERED","atlas/2027/"\]$'
 
 -- bad-storage.json --
-{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-two", "region": "eu-west-1"}, "no_such_member": true}
+{"uri": "s3://example-two", "options": {"region": "eu-west-1"}, "no_such_member": true}
 -- new-path.json --
 {"path": "atlas/2027/", "refresh": false}
 -- tag.json --

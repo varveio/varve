@@ -18,7 +18,7 @@ import (
 
 // s3Bucket is an S3 bucket name in region, as createStorage states it.
 func s3Bucket(name, region string) storage.NewBucket {
-	return storage.NewBucket{Provider: storage.BucketProviderS3, Name: name, Region: &region}
+	return storage.NewBucket{Provider: storage.BucketProviderS3, Name: name, Options: map[string]string{"region": region}}
 }
 
 // addBucket adds bucket, failing the test on a refusal, and reports
@@ -45,14 +45,14 @@ func refusedBucket(t *testing.T, service *storage.Service, bucket storage.NewBuc
 func TestBucketCreationStoresBindingAndIsIdempotent(t *testing.T) {
 	service := testService(t)
 	bucket := s3Bucket("example-bucket", "us-east-1")
-	bucket.EndpointURL = stringPointer("HTTP://LOCALHOST:80/")
-	bucket.PathStyle = boolPointer(true)
+	bucket.Options["endpoint_url"] = "HTTP://LOCALHOST:80/"
+	bucket.Options["path_style"] = "true"
 
 	created, added := addBucket(t, service, bucket)
 	if !added || created.Slug != "example-bucket" || created.Provider != storage.BucketProviderS3 {
 		t.Fatalf("Bucket identity = %+v", created)
 	}
-	if created.EndpointURL == nil || *created.EndpointURL != "http://localhost" || created.UsePathStyle == nil || !*created.UsePathStyle {
+	if created.Endpoint() != "http://localhost" || created.Options["path_style"] != "true" {
 		t.Fatalf("Bucket binding = %+v", created)
 	}
 
@@ -74,14 +74,14 @@ func TestBucketCreationConflictsAndEndpointIdentity(t *testing.T) {
 
 	refusedBucket(t, service, s3Bucket("archive", "two"), apierr.CodeStorageConflict)
 	pathStyle := s3Bucket("archive", "one")
-	pathStyle.PathStyle = boolPointer(true)
+	pathStyle.Options["path_style"] = "true"
 	refusedBucket(t, service, pathStyle, apierr.CodeStorageConflict)
 	renamed := s3Bucket("archive", "one")
 	renamed.Slug = stringPointer("renamed")
 	refusedBucket(t, service, renamed, apierr.CodeStorageConflict)
 
 	remote := s3Bucket("archive", "one")
-	remote.EndpointURL = stringPointer("https://objects.example.test/")
+	remote.Options["endpoint_url"] = "https://objects.example.test/"
 	refusedBucket(t, service, remote, apierr.CodeSlugRequired)
 	remote.Slug = stringPointer("remote-archive")
 	second, added := addBucket(t, service, remote)
@@ -93,26 +93,26 @@ func TestBucketCreationConflictsAndEndpointIdentity(t *testing.T) {
 func TestGCSBucketCreationUsesNativeBinding(t *testing.T) {
 	service := testService(t)
 	created, added := addBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "archive"})
-	if !added || created.Provider != storage.BucketProviderGCS || created.Region != nil || created.EndpointURL != nil || created.UsePathStyle != nil {
+	if !added || created.Provider != storage.BucketProviderGCS || created.Options != nil || !created.Pricing.IsZero() {
 		t.Fatalf("GCS AddBucket = (%+v, %v)", created, added)
 	}
 
-	refusedBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "other", Region: stringPointer("us-east-1")}, apierr.CodeInvalidRequest)
+	refusedBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "other", Pricing: storage.BucketPricing{Location: stringPointer("us-east-1")}}, apierr.CodeInvalidRequest)
 
 	// A location given is kept lowercase.
-	explicit, _ := addBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "logs", Region: stringPointer("EU"), LocationType: stringPointer("multi-region")})
-	if *explicit.Region != "eu" || *explicit.LocationType != "multi-region" {
+	explicit, _ := addBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "logs", Pricing: storage.BucketPricing{Location: stringPointer("EU"), LocationType: stringPointer("multi-region")}})
+	if *explicit.Pricing.Location != "eu" || *explicit.Pricing.LocationType != "multi-region" {
 		t.Fatalf("explicit location = %+v", explicit)
 	}
 
 	// Added again without a location, it is the same Bucket, and keeps it.
 	again, added := addBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "logs"})
-	if added || again.ID != explicit.ID || again.Region == nil || *again.Region != "eu" {
+	if added || again.ID != explicit.ID || again.Pricing.Location == nil || *again.Pricing.Location != "eu" {
 		t.Fatalf("re-added without a location = (%+v, %v)", again, added)
 	}
 
 	stored, err := storeOf(t, service).GetBucketByID(context.Background(), explicit.ID)
-	if err != nil || stored.Region == nil || *stored.Region != "eu" {
+	if err != nil || stored.Pricing.Location == nil || *stored.Pricing.Location != "eu" {
 		t.Fatalf("stored after the re-add = (%+v, %v)", stored, err)
 	}
 }
@@ -120,7 +120,7 @@ func TestGCSBucketCreationUsesNativeBinding(t *testing.T) {
 func TestGCSBucketLocationValidation(t *testing.T) {
 	service := testService(t)
 	gcs := func(region, locationType *string, dualRegions ...string) storage.NewBucket {
-		return storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "a", Region: region, LocationType: locationType, DataLocations: dualRegions}
+		return storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "a", Pricing: storage.BucketPricing{Location: region, LocationType: locationType, DataLocations: dualRegions}}
 	}
 	cases := []storage.NewBucket{
 		gcs(stringPointer("us-central1"), nil),
@@ -156,7 +156,7 @@ func TestBucketCreationValidation(t *testing.T) {
 	}
 	for _, endpoint := range invalidEndpoints {
 		bucket := s3Bucket("bucket", "us-east-1")
-		bucket.EndpointURL = &endpoint
+		bucket.Options["endpoint_url"] = endpoint
 		cases = append(cases, bucket)
 	}
 
@@ -166,9 +166,9 @@ func TestBucketCreationValidation(t *testing.T) {
 
 	preserved := s3Bucket("Bucket_Name", "US-EAST-1")
 	preserved.Slug = stringPointer("bucket-name")
-	preserved.EndpointURL = stringPointer("https://objects.example.test")
+	preserved.Options["endpoint_url"] = "https://objects.example.test"
 	created, _ := addBucket(t, service, preserved)
-	if created.Name != "Bucket_Name" || created.Region == nil || *created.Region != "US-EAST-1" {
+	if created.Name != "Bucket_Name" || created.Region() != "US-EAST-1" {
 		t.Fatalf("preserved Bucket fields = %+v", created)
 	}
 }
@@ -355,12 +355,12 @@ func TestBucketLiveListingDefaultPreservesExistingSetting(t *testing.T) {
 // a refusal it answers is the addition's answer.
 func TestBucketLocationIsLookedUpByTheServicesReader(t *testing.T) {
 	asked, region := "us-east-1", "eu-west-2"
-	bucket := storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Region: &asked, LookupLocation: true}
+	bucket := storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Options: map[string]string{"region": asked}, LookupLocation: true}
 	found := testServiceWith(t, storage.Machine{}, storage.Readers{Locations: func(context.Context, storage.BucketRecord) (storage.BucketLocation, error) {
 		return storage.BucketLocation{Region: &region}, nil
 	}})
 	resource, _, err := found.AddBucket(t.Context(), bucket)
-	if err != nil || resource.Bucket.Region == nil || *resource.Bucket.Region != region {
+	if err != nil || resource.Bucket.Region() != region {
 		t.Fatalf("a Bucket whose region the reader finds = %+v, %v", resource.Bucket, err)
 	}
 
@@ -394,7 +394,7 @@ func TestRepeatedAddLooksUpNoBucketItsClientsRead(t *testing.T) {
 			lookups := 0
 			service := testServiceWith(t, storage.Machine{}, storage.Readers{Locations: func(_ context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
 				lookups++
-				return storage.BucketLocation{Region: bucket.Region}, nil
+				return *bucket.Location(), nil
 			}})
 			service.SetPlacement(storage.Placement{DefaultBucketReader: server, ClientsRead: true})
 			bucket := s3Bucket("example-archive", "us-east-1")

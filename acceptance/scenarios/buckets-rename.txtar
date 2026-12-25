@@ -79,12 +79,16 @@ cmpvars stdout want/path.json BK REG
   "cloud_account_id": "@CA@",
   "created_at": "@AT@",
   "description": "Results kept after a project ends",
+  "filesystem": null,
   "id": "@BK@",
   "inventory_id": null,
   "inventory_retention": "two",
   "inventory_use": null,
   "kind": "bucket",
   "live_listing": true,
+  "options": {
+    "region": "eu-central-1"
+  },
   "pricing": {
     "currency": "USD",
     "dimensions": {},
@@ -93,15 +97,9 @@ cmpvars stdout want/path.json BK REG
     "region": "eu-central-1",
     "service": "aws-s3"
   },
+  "pricing_settings": null,
   "protocol": "s3",
   "reader": "server",
-  "settings": {
-    "bucket": "example-archive",
-    "endpoint_url": null,
-    "path_style": false,
-    "profile": null,
-    "region": "eu-central-1"
-  },
   "slug": "archive",
   "tags": {
     "tier": "cold"
@@ -115,12 +113,16 @@ cmpvars stdout want/path.json BK REG
   "cloud_account_id": "@CA@",
   "created_at": "@AT@",
   "description": "Results kept after a project ends",
+  "filesystem": null,
   "id": "@BK@",
   "inventory_id": null,
   "inventory_retention": "two",
   "inventory_use": null,
   "kind": "bucket",
   "live_listing": true,
+  "options": {
+    "region": "eu-central-1"
+  },
   "pricing": {
     "currency": "USD",
     "dimensions": {},
@@ -129,15 +131,9 @@ cmpvars stdout want/path.json BK REG
     "region": "eu-central-1",
     "service": "aws-s3"
   },
+  "pricing_settings": null,
   "protocol": "s3",
   "reader": "server",
-  "settings": {
-    "bucket": "example-archive",
-    "endpoint_url": null,
-    "path_style": false,
-    "profile": null,
-    "region": "eu-central-1"
-  },
   "slug": "cold",
   "tags": {
     "tier": "cold"

@@ -37,7 +37,7 @@ stdout '\AAdded Filesystem devbox:'${MOUNT@R}'\n'
 
 varve storage list -o json
 cp stdout local.json
-exec jq -e --arg mount $MOUNT '[.items[] | select(.kind == "filesystem") | [has("slug"), .slug, .settings.path]] == [[true, null, $mount]]' local.json
+exec jq -e --arg mount $MOUNT '[.items[] | select(.kind == "filesystem") | [has("slug"), .slug, .filesystem.path]] == [[true, null, $mount]]' local.json
 exec jq -r '.items[] | select(.kind == "filesystem") | .id' local.json
 capture ID stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
 

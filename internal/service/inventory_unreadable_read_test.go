@@ -18,7 +18,7 @@ func TestBucketInventoryReadRefusesInvalidParquet(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
 	bucket, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-bucket", Region: "us-east-1"}),
+		URI: new("s3://fixture-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"},
 		LiveListing: new(false),
 	})
 	if err != nil {

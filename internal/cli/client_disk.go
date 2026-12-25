@@ -65,7 +65,7 @@ type diskRefusal struct {
 // machine does not read it. It is an error only when the record or the machine
 // VARVE_MACHINE names cannot be read, or ctx ended.
 func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clientDisk, *diskRefusal, error) {
-	settings := readStorageSettings(named).filesystem
+	settings := named.Filesystem
 	if named.Kind != apiv1.StorageKindFilesystem || settings == nil {
 		return nil, nil, nil
 	}
@@ -103,7 +103,7 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 // read without a marker, and only when one is not required. Only for such a
 // disk does a nil disk come with a refusal.
 func checkTop(named apiv1.Storage, top *storage.TopMarker, mine bool) (*clientDisk, *diskRefusal) {
-	settings := readStorageSettings(named).filesystem
+	settings := named.Filesystem
 	required := !mine || settings.MarkerRequired
 	reason := topUnreachable(top, string(named.ID), required)
 	switch {
@@ -137,7 +137,7 @@ func topUnreachable(top *storage.TopMarker, id string, required bool) apiv1.Unre
 // failure is STORAGE_UNREACHABLE for label, with the refusal's reason.
 func (refusal *diskRefusal) failure(h host, label string) error {
 	details := map[string]any{"storage_id": string(refusal.storage.ID), "reason": string(refusal.reason)}
-	path := readStorageSettings(refusal.storage).filesystem.Path
+	path := refusal.storage.Filesystem.Path
 	mounts := step{"to see this machine's disks", programName + " machine mounts"}
 	switch refusal.reason {
 	case apiv1.UnreachableReasonNotAMount:
@@ -169,7 +169,7 @@ func (s *session) markerStep(ctx context.Context, id string) (step, bool) {
 	if err != nil {
 		return step{}, false
 	}
-	settings := readStorageSettings(*named).filesystem
+	settings := named.Filesystem
 	if settings == nil || here.holds(settings.MachineID) || !filepath.IsAbs(settings.Path) {
 		return step{}, false
 	}
