@@ -124,3 +124,10 @@ func DirectoryLink(t *testing.T, target, link string) {
 	t.Helper()
 	directoryLink(t, target, link)
 }
+
+// Junction makes link a junction to target, an absolute folder that need not
+// exist yet. Outside Windows, which has no junctions, it returns
+// errors.ErrUnsupported.
+func Junction(target, link string) error {
+	return junction(target, link)
+}
