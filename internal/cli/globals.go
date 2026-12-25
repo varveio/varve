@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"os"
 	"slices"
 	"strings"
 
@@ -164,25 +163,13 @@ func setForm(flag *pflag.Flag, form string) {
 	flag.Annotations[formAnnotation] = []string{form}
 }
 
-// environment is how the command line reads a variable. It is os.Getenv
-// outside tests.
-type environment func(string) string
-
-func (e environment) get(name string) string {
-	if e == nil {
-		return os.Getenv(name)
-	}
-
-	return e(name)
-}
-
 // endpointValue is --endpoint, or VARVE_ENDPOINT when it is not given.
 func (a *app) endpointValue(command *cobra.Command) string {
 	if command.Flags().Changed("endpoint") {
 		return a.flags.endpoint
 	}
 
-	return a.env.get("VARVE_ENDPOINT")
+	return a.env("VARVE_ENDPOINT")
 }
 
 // verbose reports whether --verbose lines are printed on standard error.

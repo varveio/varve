@@ -29,7 +29,7 @@ func (a *app) newUICommand(run func(context.Context, io.Writer, ui.Options, bool
 			// The site file is read here, before a record is opened or a port
 			// is bound: a file the server refuses starts nothing.
 			if !command.Flags().Changed("site") {
-				siteFile = a.env.get("VARVE_SITE")
+				siteFile = a.env("VARVE_SITE")
 			} else if siteFile == "" {
 				return mistake("--site needs FILE")
 			}

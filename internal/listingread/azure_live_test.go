@@ -47,7 +47,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 		opened = append(opened, bucket)
 		return swathtest.PageLister{Answer: func(request listing.PageRequest) (listing.Page, error) {
 			if string(request.Prefix) == "deep/" {
-				return listing.Page{}, fmt.Errorf("%w: Azure Blob container \"images\" lists the level of \"deep/\" in an order that is not byte order", listing.ErrUnsupported)
+				return listing.Page{}, refusedFor(listing.ErrUnorderedLevel, fmt.Errorf("%w: Azure Blob container \"images\" lists the level of \"deep/\" in an order that is not byte order", listing.ErrUnsupported))
 			}
 			return swathtest.CompletedPage("",
 				listing.Entry{Key: []byte("a.jpg"), Kind: listing.KindObject, Size: &size},
@@ -99,7 +99,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 	status, answer := serve(http.MethodGet, "/api/v1/storage/media/entries?source=live&path=deep/", "")
 	wantNotListable("listEntries of a level swath does not answer", status, answer)
 
-	walk.batches, walk.walkErr = nil, fmt.Errorf("%w: Azure Blob: account mediastore has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported)
+	walk.batches, walk.walkErr = nil, refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account mediastore has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported))
 	status, answer = serve(http.MethodPost, "/api/v1/storage/media/path/refresh?path=shots/", `{}`)
 	wantNotListable("refreshPath of a hierarchical namespace", status, answer)
 	status, path := serve(http.MethodGet, "/api/v1/storage/media/path?path="+url.QueryEscape("shots/"), "")
@@ -140,4 +140,20 @@ func TestAzureContainerReadLive(t *testing.T) {
 			t.Fatalf("%s holds the environment's Azure credential", name)
 		}
 	}
+}
+
+// refusedFor is err marked with reason, as swath marks a refusal of a live
+// source (listing.ErrNotFlat, listing.ErrUnorderedLevel): it matches both,
+// with err's message.
+func refusedFor(reason, err error) error {
+	return refusal{err, reason}
+}
+
+type refusal struct {
+	error
+	reason error
+}
+
+func (err refusal) Unwrap() []error {
+	return []error{err.error, err.reason}
 }

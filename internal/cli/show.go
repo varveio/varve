@@ -98,7 +98,7 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 		automatic, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, IncludeAutomatic: new(true)})
 		if readErr == nil && automatic.JSON200 != nil && automatic.JSON200.RegistrationMethod != "" && automatic.JSON200.RegistrationMethod != string(storage.RegisteredManually) {
 			text.steps = append([]step{{text: "an inventory analysis registered this folder automatically"},
-				{"to show it", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
+				{"to show it", s.app.commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
 			explainedMore = true
 		}
 	}
@@ -106,7 +106,7 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && at.path != "" && !strings.HasSuffix(at.path, "/") && details.text("folder_path") == "" {
 		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: folder})
 		if readErr == nil && response.JSON200 != nil && s.marked(response.JSON200) {
-			shown := []step{{"to show the registered folder", commandLine(programName+" show", at.at(folder))}}
+			shown := []step{{"to show the registered folder", s.app.commandLine(programName+" show", at.at(folder))}}
 			text.steps = append(shown, text.steps...)
 			explainedMore = true
 		}
@@ -169,7 +169,7 @@ func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost
 func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field {
 	address := at.at(path.Path)
 	lines := []field{{"Path", printableTarget(address)}}
-	if form := formToType(address); formsToType && form != "" {
+	if form := formToType(address); s.app.formsToType() && form != "" {
 		lines = append(lines, field{"Type as", form})
 	}
 	if path.Description != nil {
@@ -225,7 +225,7 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 		// no current stored totals (getUsage, *Stored totals*).
 		line := "not known: it has no stored totals for the inventory in use and the paths registered now"
 		if !s.serverReadOnly(ctx) {
-			count := commandLine(programName+" inventory analyze", at.label())
+			count := s.app.commandLine(programName+" inventory analyze", at.label())
 			line += "; run " + s.app.connected(s.command, []step{{text: count}})[0].text
 		}
 		return pathCost{line: line}

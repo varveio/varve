@@ -35,13 +35,13 @@ func TestPowerShellCommandRoundTrip(t *testing.T) {
 	}
 	t.Setenv(executable, path)
 	for _, word := range []string{`archive:folder space\`, "--%"} {
-		if got := commandLine("varve show", word); got != untypable {
+		if got := thisHost().commandLine("varve show", word); got != untypable {
 			t.Errorf("command for %q = %q, want %q", word, got, untypable)
 		}
 	}
 
 	words := []string{"@missing", "archive:a,b", "archive:O'Brien", `C:\café folder`, `C:\trailing\`, "archive:100%", "archive:another folder"}
-	line := commandLine("& $env:"+executable+" '-test.run=^TestPowerShellCommandRoundTrip$' argv", words...)
+	line := thisHost().commandLine("& $env:"+executable+" '-test.run=^TestPowerShellCommandRoundTrip$' argv", words...)
 	line = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); " + line
 	var encoded []byte
 	for _, unit := range utf16.Encode([]rune(line)) {

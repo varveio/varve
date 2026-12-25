@@ -24,7 +24,7 @@ func (a *app) newMachineShow() *cobra.Command {
 	setSingleRecordTSV(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		machine, err := machineOperand(args)
+		machine, err := machineOperand(a.host, args)
 		if err != nil {
 			return err
 		}

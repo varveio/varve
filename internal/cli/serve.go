@@ -48,7 +48,7 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 			stderr := command.ErrOrStderr()
 			var refusal *StartRefusal
 			if errors.As(err, &refusal) {
-				a.writeDiagnostic(stderr, "error", false, "", refusal.text(), nil, nil)
+				a.writeDiagnostic(stderr, "error", false, "", refusal.text(a.host), nil, nil)
 				return errReported
 			}
 			a.writeDiagnostic(stderr, "error", false, "", failureText{sentence: printableError(err), printableSentence: true}, nil, nil)
@@ -89,12 +89,12 @@ type StartStep struct {
 
 func (r *StartRefusal) Error() string { return r.Sentence }
 
-func (r *StartRefusal) text() failureText {
+func (r *StartRefusal) text(h host) failureText {
 	text := failureText{sentence: r.Sentence}
 	for _, s := range r.Steps {
 		line := s.Text
 		if len(s.Command) > 0 {
-			line = commandLine(s.Command[0], s.Command[1:]...)
+			line = h.commandLine(s.Command[0], s.Command[1:]...)
 		}
 		text.steps = append(text.steps, step{s.Label, line})
 	}

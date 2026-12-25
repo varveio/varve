@@ -14,11 +14,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 )
 
-// formsToType says whether text output prints the form to type: not on
-// Windows, whose shells have no quoting that carries a control character
-// (api/v1/spec/cli/output-names.md#the-form-to-type, *The form to type*).
-var formsToType = !hostGrammar().windows
-
 // formToType is the form to type of a TARGET (api/v1/spec/cli/output-names.md#the-form-to-type,
 // *The form to type*), or "" when it has none: only a TARGET in which
 // printableTarget replaces a character, or which itself holds the
@@ -82,12 +77,12 @@ func dollarWord(text string) string {
 // form to type of each row's TARGET, empty for a row that has none. It is
 // printed with wide when a row has one, never with table or tsv, and never
 // cut to fit a terminal.
-func typeAsColumn[T any](target func(T) string) column[T] {
+func typeAsColumn[T any](h host, target func(T) string) column[T] {
 	return column[T]{
 		header: "TYPE AS",
 		show:   wideTyped,
 		text: func(item T) string {
-			if !formsToType {
+			if !h.formsToType() {
 				return ""
 			}
 			return formToType(target(item))
@@ -114,7 +109,7 @@ func noteUntyped[T any](a *app, command *cobra.Command, items []T, target func(T
 	}
 
 	where := "-o wide has the form to type"
-	if !formsToType {
+	if !a.formsToType() {
 		where = "-o json has the exact path"
 	}
 	noun := "paths"

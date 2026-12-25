@@ -43,7 +43,7 @@ func TestR2BucketIsReadLive(t *testing.T) {
 		if bucket.EndpointURL == nil || *bucket.EndpointURL != endpoint {
 			t.Errorf("a lister was opened at %v, want %s", bucket.EndpointURL, endpoint)
 		}
-		return swath.Open(ctx, "s3://"+bucket.Name, swath.Options{Endpoint: provider.URL, Region: "auto", PathStyle: true, Anonymous: true, S3Compat: "r2"})
+		return swath.Open(ctx, "s3://"+bucket.Name, swath.Options{Endpoint: provider.URL, Anonymous: true, S3: swath.S3Options{Region: "auto", PathStyle: true, Compat: "r2"}})
 	}})
 
 	serve := wiredServer(t, record.backend())

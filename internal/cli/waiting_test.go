@@ -76,7 +76,7 @@ func heldRefresh(t *testing.T) (*httptest.Server, func(release <-chan struct{}) 
 // started outside the bubble, which waits for its own goroutines.
 func waitingSession(t *testing.T, handler http.Handler, progress io.Writer) *session {
 	t.Helper()
-	return &session{client: localClient(t, handler), app: &app{format: formatTable, screen: screen{progress: progress}}}
+	return &session{client: localClient(t, handler), app: &app{host: thisHost(), format: formatTable, screen: screen{progress: progress}}}
 }
 
 // standInPendingInventory is the inventory of standInPending.

@@ -203,7 +203,7 @@ func (s *session) renderDuView(layout tree.Layout, rows []tree.Row, columns []tr
 // color reports whether standard output may be colored: it is a
 // terminal, and neither --no-color, NO_COLOR nor TERM=dumb stops it.
 func (a *app) color() bool {
-	return a.screen.outTerminal && !a.flags.noColor && a.env.get("NO_COLOR") == "" && a.env.get("TERM") != "dumb"
+	return a.screen.outTerminal && !a.flags.noColor && a.env("NO_COLOR") == "" && a.env("TERM") != "dumb"
 }
 
 // duView is the largest items of a usage report as Swath's tree, which keys

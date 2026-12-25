@@ -44,7 +44,7 @@ func (a *app) readWriteTarget(word string) (typedTarget, error) {
 // what the map makes of a path are each checked as they are, before
 // cleaning or the map can drop a byte.
 func (a *app) readTargetOperand(word string, writing bool) (typedTarget, error) {
-	g := hostGrammar()
+	g := a.grammar()
 	notUTF8 := mistakef("%q is not a TARGET: its path is not UTF-8", displayWord(word))
 	if !utf8.ValidString(word) {
 		if err := g.refuseSignature(word); err != nil {
@@ -79,7 +79,7 @@ func (a *app) readTargetOperand(word string, writing bool) (typedTarget, error) 
 // readHere reads the working directory as a TARGET as readTarget does,
 // but whatever bytes its path holds: no request sends it.
 func (a *app) readHere() (typedTarget, error) {
-	g := hostGrammar()
+	g := a.grammar()
 	typed, err := g.read(".")
 	if err != nil {
 		return typedTarget{}, err
@@ -95,7 +95,7 @@ func (a *app) mapPath(g grammar, typed typedTarget) (typedTarget, error) {
 	}
 	typed.unmapped = typed.local
 
-	entries, err := parsePathMap(g, a.env.get("VARVE_PATH_MAP"))
+	entries, err := parsePathMap(g, a.env("VARVE_PATH_MAP"))
 	if err != nil {
 		return typedTarget{}, err
 	}
@@ -273,7 +273,7 @@ func (s *session) otherSpelling(ctx context.Context, typed typedTarget, err erro
 		return err
 	}
 
-	command, ok := retyped(s.command, typed.word, spelled)
+	command, ok := retyped(s.app.host, s.command, typed.word, spelled)
 	if !ok {
 		return err
 	}
@@ -295,7 +295,7 @@ func (s *session) colonSteps(ctx context.Context) []step {
 		if !s.bareStorage(ctx, word) {
 			continue
 		}
-		command, ok := retyped(s.command, word, word+":")
+		command, ok := retyped(s.app.host, s.command, word, word+":")
 		if !ok {
 			continue
 		}
@@ -339,7 +339,7 @@ func entryHere(word string) bool {
 // varve in every step that is a command. ok is false when word is none of
 // the operands, when the replacement would name the root as either relink
 // operand, or when a word is redacted to avoid repeating a potential secret.
-func retyped(command *cobra.Command, word, spelled string) (line string, ok bool) {
+func retyped(h host, command *cobra.Command, word, spelled string) (line string, ok bool) {
 	operands := slices.Clone(command.Flags().Args())
 	at := slices.Index(operands, word)
 	if at < 0 {
@@ -376,7 +376,7 @@ func retyped(command *cobra.Command, word, spelled string) (line string, ok bool
 		}
 	}
 
-	return commandLine(programName+" "+name, words...), true
+	return h.commandLine(programName+" "+name, words...), true
 }
 
 // connectionFlags are the flags connected repeats in a step.
@@ -444,11 +444,6 @@ func (s *session) pathByMarker(ctx context.Context, path string) (location, erro
 	return location{storage: named, path: relative, diskRoot: place.Point}, nil
 }
 
-// spellPath spells a path inside a Filesystem whose top is the folder root
-// on this machine as its disk does (localfs.SpellPath). Tests replace it to
-// stand for a disk that ignores case.
-var spellPath = localfs.SpellPath
-
 // diskSpelling is the path at names inside its Filesystem, in the spelling
 // this machine's disk holds for each component that exists
 // (api/v1/spec/cli/targets-local.md#follow-the-disks-spelling). Only a
@@ -482,7 +477,7 @@ func (s *session) diskSpelling(ctx context.Context, at location) string {
 		filesystemID = string(at.storage.ID)
 	}
 
-	spelled := spellPath(ctx, root, filesystemID, at.path)
+	spelled := s.app.spellPath(ctx, root, filesystemID, at.path)
 	if spelled == at.path {
 		return at.path
 	}
@@ -690,7 +685,7 @@ func (s *session) notInFilesystem(ctx context.Context, path string, own bool) er
 	switch {
 	case !own:
 	case s.endpoint == "" && addableFolder(path):
-		add := addDiskStep(ctx, path)
+		add := addDiskStep(ctx, s.app.host, path)
 		steps = append(steps, add)
 		if add.label == "to add its disk" {
 			steps = append(steps, s.afterAddSteps(false)...)
@@ -727,13 +722,13 @@ func (s *session) afterAddSteps(directoryBucket bool) []step {
 // addDiskStep is the step that adds the disk of folder: storage add. Where
 // the mount cannot be looked up, storage add cannot add the disk, and the
 // step says so instead of naming it.
-func addDiskStep(ctx context.Context, folder string) step {
+func addDiskStep(ctx context.Context, h host, folder string) step {
 	place, err := localfs.LocatePath(ctx, folder, localfs.OpenedMountLocator())
 	if err != nil || !place.Located {
 		return step{"storage add cannot add its disk", "the mount it is on cannot be looked up on this machine"}
 	}
 
-	return step{"to add its disk", commandLine(programName+" storage add", folder)}
+	return step{"to add its disk", h.commandLine(programName+" storage add", folder)}
 }
 
 // addableFolder reports whether path is what storage add takes: an existing
@@ -940,7 +935,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	address := strings.SplitN(typed.rest, "/", parts+1)
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
 	if len(bare) <= kept {
-		add := commandLine(programName+" storage add", bare)
+		add := s.app.commandLine(programName+" storage add", bare)
 		if typed.scheme == "s3" && add != untypable {
 			add += " --s3-region REGION"
 		}
@@ -948,7 +943,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
 		if publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
-			text.steps = append(text.steps, step{"to read a public Bucket once", commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
+			text.steps = append(text.steps, step{"to read a public Bucket once", s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
 		}
 	}
 

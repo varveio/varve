@@ -26,12 +26,12 @@ func readBucketLocation(ctx context.Context, record BucketRecord) (BucketLocatio
 		return readGCSLocation(ctx, record.Name, record.Anonymous)
 	}
 
-	options := source.Options{Region: *record.Region, PathStyle: *record.UsePathStyle, Anonymous: record.Anonymous}
+	options := source.Options{Anonymous: record.Anonymous, S3: source.S3Options{Region: *record.Region, PathStyle: *record.UsePathStyle}}
 	if record.EndpointURL != nil {
 		options.Endpoint = *record.EndpointURL
 	}
 	if profile := record.ReadProfile(); profile != nil {
-		options.Profile = *profile
+		options.S3.Profile = *profile
 	}
 	bucket, err := source.Open(ctx, "s3://"+record.Name, options)
 	if err != nil {

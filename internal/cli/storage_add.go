@@ -117,7 +117,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err := (storageAddRules).check(command); err != nil {
 			return err
 		}
-		body, cloudAccount, err := storageAddRequest(command, args[0], given)
+		body, cloudAccount, err := storageAddRequest(a.host, command, args[0], given)
 		if err != nil {
 			return err
 		}
@@ -177,8 +177,8 @@ func (a *app) newStorageAdd() *cobra.Command {
 // flags, with the cloud account to resolve, and finds the mistakes the
 // operand's form makes: a flag of another form, s3:// without --s3-region, a
 // URI with a key.
-func storageAddRequest(command *cobra.Command, word string, given storageAddFlags) (apiv1.CreateStorageRequest, string, error) {
-	if err := hostGrammar().refuseSignature(word); err != nil {
+func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (apiv1.CreateStorageRequest, string, error) {
+	if err := h.grammar().refuseSignature(word); err != nil {
 		return apiv1.CreateStorageRequest{}, "", err
 	}
 
@@ -193,7 +193,7 @@ func storageAddRequest(command *cobra.Command, word string, given storageAddFlag
 
 	body := apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
 	typed := typedFlags(flags)
-	if err := writeStorageSettings(storageCreate{body: &body, form: form, word: word, flags: given}, flags); err != nil {
+	if err := writeStorageSettings(h, storageCreate{body: &body, form: form, word: word, flags: given}, flags); err != nil {
 		return apiv1.CreateStorageRequest{}, "", err
 	}
 	if typed("slug") {
@@ -223,7 +223,7 @@ func storageAddRequest(command *cobra.Command, word string, given storageAddFlag
 	if !typed("cloud-account") {
 		return body, "", nil
 	}
-	cloudAccount, err := parseOperand(operandCloudAccount, given.cloudAccount)
+	cloudAccount, err := parseOperand(h, operandCloudAccount, given.cloudAccount)
 	if err != nil {
 		return apiv1.CreateStorageRequest{}, "", err
 	}
@@ -291,8 +291,8 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 // map does not apply. An empty word, a URI of a Bucket's scheme, and a
 // file:// URI that names no absolute path, are mistakes, never read as the
 // working directory.
-func serverPath(operand, word string) (string, error) {
-	grammar := hostGrammar()
+func serverPath(h host, operand, word string) (string, error) {
+	grammar := h.grammar()
 	if err := grammar.refuseSignature(word); err != nil {
 		return "", err
 	}
@@ -385,7 +385,7 @@ func (s *session) noteStorageRegistration(ctx context.Context, result apiv1.Crea
 	const placeholder = "PATH"
 	addressPrefix := strings.TrimSuffix(root.at(placeholder), placeholder)
 	registerLine := untypable
-	if quoted, ok := typedWord(addressPrefix, hostGrammar().windows); ok {
+	if quoted, ok := typedWord(addressPrefix, s.app.windows); ok {
 		// Keep the leading angle bracket outside shell quotes.
 		registerLine = "varve register <" + quoted + placeholder + ">"
 	}

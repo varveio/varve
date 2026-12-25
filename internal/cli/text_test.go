@@ -128,7 +128,6 @@ func TestFormToTypeOfAnEndSpace(t *testing.T) {
 // be typed as printed and gives its form to type in wide output. JSON
 // keeps the path as it is.
 func TestOutputsEscapeAnEndSpace(t *testing.T) {
-	usePOSIXTargetGrammar(t)
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 	t.Setenv("NO_COLOR", "1")
@@ -285,7 +284,7 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 
 			var got commandRun
 			if c.local {
-				got = runLocal(t, server, c.args...)
+				got = runLocal(t, posixHost(), server, c.args...)
 			} else {
 				got = runAgainst(t, server, c.args...)
 			}

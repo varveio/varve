@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -138,7 +139,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 	dataset := filepath.Join(t.TempDir(), "listing")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := command.List(ctx, command.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, EndpointURL: provider.URL, Anonymous: true}); err != nil {
+	if _, err := command.List(ctx, command.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, Connection: &source.Options{Endpoint: provider.URL, Anonymous: true}}); err != nil {
 		t.Fatal(err)
 	}
 

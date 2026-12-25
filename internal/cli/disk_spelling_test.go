@@ -87,8 +87,9 @@ func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 	}))
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
+	h := thisHost()
 	run := func(args ...string) (string, string, int) {
-		return recordSession(t, home)(args...)
+		return recordSessionOn(t, h, home)(args...)
 	}
 	if _, stderr, status := run("storage", "add", root, "--slug", "work", "--no-refresh"); status != 0 {
 		t.Fatalf("storage add: exit %d, stderr %q", status, stderr)
@@ -104,7 +105,7 @@ func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(useSpellPath(ignoringCase))
+	h.spellPath = ignoringCase
 
 	for _, c := range []struct {
 		name   string

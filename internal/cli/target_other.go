@@ -7,7 +7,7 @@ package cli
 
 import "os"
 
-var windowsTargetGrammar = false
+const windowsTargetGrammar = false
 
 func pathJunction(string, os.FileMode) bool {
 	return false

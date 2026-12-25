@@ -16,6 +16,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
@@ -451,7 +452,7 @@ func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	}))
 	defer provider.Close()
 	dataset := filepath.Join(t.TempDir(), "listing")
-	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, EndpointURL: provider.URL, Anonymous: true}); err != nil {
+	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, Connection: &source.Options{Endpoint: provider.URL, Anonymous: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := record.ImportInUse(t.Context(), id, dataset); err != nil {

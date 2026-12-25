@@ -330,7 +330,7 @@ func TestWriteCommandsRefuseDotDotAfterLink(t *testing.T) {
 			got = runAgainst(t, server, c.args...)
 			t.Setenv("VARVE_PATH_MAP", "")
 		} else {
-			got = runLocal(t, server, c.args...)
+			got = runLocal(t, thisHost(), server, c.args...)
 		}
 
 		if c.json {
@@ -348,7 +348,7 @@ func TestWriteCommandsRefuseDotDotAfterLink(t *testing.T) {
 	routes := filesystemRoutes(t, work)
 	routes["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{ok(`{"storage_id": "` + work.ID + `", "path": "pick", "registered_at": "2026-11-24T03:10:00.000000000Z"}`)}
 	server, stand := serveRoutes(t, routes)
-	runLocal(t, server, "show", word).check(t, commandRun{stdout: "Path:           work:pick\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  never\n"})
+	runLocal(t, thisHost(), server, "show", word).check(t, commandRun{stdout: "Path:           work:pick\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  never\n"})
 	if sent := stand.queries("GET /api/v1/storage/" + work.ID + "/path"); !slices.Equal(sent, []string{"path=pick"}) {
 		t.Errorf("show %s sent %q, want the path pick", word, sent)
 	}
@@ -408,7 +408,6 @@ func TestDisplayWord(t *testing.T) {
 // byte not printed as typed. A mistake of the command line exits 2 before
 // any request.
 func TestRefusalPrintsTheTypedWord(t *testing.T) {
-	usePOSIXTargetGrammar(t)
 	t.Setenv("VARVE_OUTPUT", "")
 
 	for _, c := range []struct {
@@ -442,10 +441,10 @@ func TestRefusalPrintsTheTypedWord(t *testing.T) {
 			"GET /api/v1/storage": {ok(`{"items": [], "total": 0, "next_cursor": null}`)},
 		})
 
-		got := runAgainst(t, server, c.args...)
+		got := runAgainstOn(t, posixHost(), server, c.args...)
 		got.check(t, c.want)
 
-		gotJSON := runAgainst(t, server, append(c.args, "-o", "json")...)
+		gotJSON := runAgainstOn(t, posixHost(), server, append(c.args, "-o", "json")...)
 		sentence, _, _ := strings.Cut(strings.TrimPrefix(c.want.stderr, "error: "), "\n")
 		wantJSON := `{"error": {"code": "INVALID_REQUEST", "message": ` + strconv.Quote(sentence) + `, "details": {}, "request_id": null}}`
 		if c.storage != "" {

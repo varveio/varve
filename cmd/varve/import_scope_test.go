@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storagepath"
@@ -103,7 +104,7 @@ func TestScopedBucketImportCLI(t *testing.T) {
 		location := filepath.Join(t.TempDir(), "listing")
 		if _, err := command.List(t.Context(), command.ListOptions{
 			Source: "s3://scope-fixture/" + scope, Output: location,
-			EndpointURL: provider.URL, S3Region: "us-east-1", Anonymous: true,
+			Connection: &source.Options{Endpoint: provider.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}},
 		}); err != nil {
 			t.Fatal(err)
 		}

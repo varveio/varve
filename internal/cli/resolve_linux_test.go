@@ -43,7 +43,7 @@ func TestTargetNotUTF8IsAMistake(t *testing.T) {
 		t.Chdir(c.from)
 		t.Setenv("VARVE_PATH_MAP", c.pathMap)
 		server, stand := serveRoutes(t, nil)
-		runLocal(t, server, "register", c.word, "-t", "review=wrong-row").check(t, commandRun{exit: 2, stderr: refused(c.word)})
+		runLocal(t, thisHost(), server, "register", c.word, "-t", "review=wrong-row").check(t, commandRun{exit: 2, stderr: refused(c.word)})
 		if len(stand.sent) != 0 {
 			t.Errorf("register %q sent %d requests, want none", c.word, len(stand.sent))
 		}
@@ -54,7 +54,7 @@ func TestTargetNotUTF8IsAMistake(t *testing.T) {
 		"GET /api/v1/record": {ok(`{"home_path": "/srv/record", "own_machine": null, "server": {"read_only": false},
 			"status": {"here": {"state": "outside_recorded_filesystem"}, "counts": {"filesystem_count": 0, "bucket_count": 0, "registered_path_count": 0}}}`)},
 	})
-	runLocal(t, server, "status").check(t, commandRun{stdout: "Record:   /srv/record\nMachine:  none yet\nHere:     not in a recorded Filesystem\n" +
+	runLocal(t, thisHost(), server, "status").check(t, commandRun{stdout: "Record:   /srv/record\nMachine:  none yet\nHere:     not in a recorded Filesystem\n" +
 		"Record contains 0 Filesystems, 0 Buckets, 0 registered paths\nTo see this machine's disks, run varve machine mounts.\n"})
 	const location = `view=status&location=%7B%22path%22%3A%22good%22%2C%22storage_id%22%3A%22fs_d6jc2s8fctc5g3p2m7g0%22%7D`
 	if sent := stand.queries("GET /api/v1/record"); !slices.Contains(sent, location) {

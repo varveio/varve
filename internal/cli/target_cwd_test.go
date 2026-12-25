@@ -23,7 +23,7 @@ func TestRelativeTargetFromLinkedWorkingDirectory(t *testing.T) {
 	t.Chdir(link)
 	t.Setenv("PWD", link)
 
-	parsed, err := hostGrammar().read("42")
+	parsed, err := thisHost().grammar().read("42")
 	if err != nil {
 		t.Fatal(err)
 	}

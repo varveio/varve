@@ -27,7 +27,7 @@ func TestStepsAreEscaped(t *testing.T) {
 	var out bytes.Buffer
 	writeMessage(&out, "error", "x", []step{
 		{"a path \x1b[31m", "work:\x1b[2Jatlas"},
-		{"to add it", commandLine("varve storage add", "/mnt/a b\x07")},
+		{"to add it", thisHost().commandLine("varve storage add", "/mnt/a b\x07")},
 	})
 
 	want := "error: x\n  a path \\u{1B}[31m: work:\\u{1B}[2Jatlas\n  to add it: varve storage add $'/mnt/a b\\007'\n"

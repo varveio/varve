@@ -257,11 +257,32 @@ func TestBucketObserverLeavesARefusedProbeToTheWalk(t *testing.T) {
 // the walk refuses: the container is not listable, as the walk answers.
 func TestBucketObserverLeavesTheAzureNamespaceToTheWalk(t *testing.T) {
 	denied := fmt.Errorf("container listing: %w", listing.ErrAuth)
-	hierarchical := &walkLister{pageErr: denied, walkErr: fmt.Errorf("%w: Azure Blob: account media has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported)}
+	hierarchical := &walkLister{pageErr: denied, walkErr: refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account media has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported))}
 	observer := &bucketObserver{lister: hierarchical, provider: storage.BucketProviderAzure, version: "test"}
 	results, err := observation.ObserveMany(context.Background(), observer, observation.Target{Path: "scope/"}, []string{"scope/"}, observation.Limits{})
 	if results != nil || !errors.Is(err, storage.ErrNotListable) {
 		t.Fatalf("ObserveMany() = (%#v, %v), want not listable", results, err)
+	}
+}
+
+// TestAzureNotListableByReason takes swath's refusals of an Azure
+// namespace or of a level's order by their reason, not their words: a
+// provider's refusal that holds the words is not one of them.
+func TestAzureNotListableByReason(t *testing.T) {
+	const unordered = "Azure Blob container \"images\" lists the level of \"deep/\" in an order that is not byte order"
+	for _, test := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"unordered level", refusedFor(listing.ErrUnorderedLevel, fmt.Errorf("%w: %s", listing.ErrUnsupported, unordered)), true},
+		{"not flat", refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account media has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported)), true},
+		{"the words alone", fmt.Errorf("%w: 400 InvalidQueryParameterValue: %s", listing.ErrUnsupported, unordered), false},
+		{"another refusal", fmt.Errorf("%w: 400 InvalidQueryParameterValue", listing.ErrUnsupported), false},
+	} {
+		if got := azureNotListable(test.err); got != test.want {
+			t.Errorf("%s: azureNotListable(%v) = %t, want %t", test.name, test.err, got, test.want)
+		}
 	}
 }
 

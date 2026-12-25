@@ -33,7 +33,7 @@ func TestAddDiskStepUntypable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := addDiskStep(t.Context(), folder), (step{"to add its disk", untypable}); got != want {
+	if got, want := addDiskStep(t.Context(), thisHost(), folder), (step{"to add its disk", untypable}); got != want {
 		t.Errorf("step = %+v, want %+v", got, want)
 	}
 }
@@ -42,7 +42,7 @@ func TestAddDiskStepUntypable(t *testing.T) {
 // mounts' PATH print a space at the end of a component as \u{20}.
 func TestPathLinesShowEdgeSpaces(t *testing.T) {
 	const machine = "mch_d6jc2rofctc5g3p2m7f0"
-	s := &session{app: &app{}, machines: map[string]apiv1.Machine{machine: {Slug: "devbox"}}}
+	s := &session{app: &app{host: thisHost()}, machines: map[string]apiv1.Machine{machine: {Slug: "devbox"}}}
 	disk := apiv1.Storage{Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: machine, Path: "/mnt/disk "})}
 	if got := storageDetails(t.Context(), s, disk, "", false); !slices.Contains(got, field{"Path", `/mnt/disk\u{20}`}) {
 		t.Errorf("storage show lines = %v, want Path /mnt/disk\\u{20}", got)

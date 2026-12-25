@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/source"
 )
 
 // StoredObject is one object of a fake S3 listing. Objects of no length
@@ -37,7 +38,7 @@ func StoredListing(t *testing.T, objects []StoredObject) string {
 	}))
 	defer provider.Close()
 	location := filepath.Join(t.TempDir(), "listing")
-	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-kept", EndpointURL: provider.URL, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: os.Stderr}); err != nil {
+	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-kept", Connection: &source.Options{Endpoint: provider.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Output: location, Stderr: os.Stderr}); err != nil {
 		t.Fatalf("fixture listing: %v", err)
 	}
 	return location

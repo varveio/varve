@@ -25,7 +25,7 @@ func (a *app) newStorageRemove() *cobra.Command {
 	command.Flags().BoolVar(&force, "force", false, "Remove it with its registered paths and inventories")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		storage, err := parseOperand(operandStorage, args[0])
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}
@@ -110,7 +110,7 @@ func (a *app) newStorageWriteMarker() *cobra.Command {
 	command.Flags().BoolVar(&force, "force", false, "Write it although the Filesystem requires one and the disk has none")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		storage, err := parseOperand(operandStorage, args[0])
+		storage, err := parseOperand(a.host, operandStorage, args[0])
 		if err != nil {
 			return err
 		}

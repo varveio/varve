@@ -33,7 +33,7 @@ func (a *app) newMachineRefresh() *cobra.Command {
 		if noWait && a.endpointValue(command) == "" {
 			return mistake("--no-wait needs a server (--endpoint)")
 		}
-		machine, err := machineOperand(args)
+		machine, err := machineOperand(a.host, args)
 		if err != nil {
 			return err
 		}

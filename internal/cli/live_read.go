@@ -70,7 +70,7 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 	if writer == nil || s.app.format == formatTSV {
 		return ctx, func() time.Duration { return 0 }
 	}
-	progress := &rowsProgress{writer: writer, color: color, now: s.app.now, line: &s.app.screen.listLine}
+	progress := &rowsProgress{writer: writer, color: color, now: s.app.now, after: s.app.after, line: &s.app.screen.listLine}
 	progress.start(printableTarget(at.address())+" live", true)
 	if s.endpoint == "" {
 		progress.updateLive(storage.LiveProgress{Phase: "listing"})
@@ -122,7 +122,7 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 		if s.app.format == formatTSV {
 			spell = at.at
 		}
-		text := missingPathText("on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)))
+		text := missingPathText(s.app.host, "on disk", printableTarget(spell(at.path)), spell(duParent(at.storage.Kind, at.path)))
 		return explained(failure, text)
 	}
 	if failure.Code() != apierr.CodeInventoryNotUsable || failure.Details()["reason"] != "outside_prefix" ||
@@ -147,7 +147,7 @@ func (s *session) liveReadRefusal(at resolved, word string, err error) error {
 	return explained(failure, failureText{
 		sentence: shown + " is not covered by the inventory in use (scope: " +
 			printableTarget(at.at(failureDetails(failure.Details()).text("scope_prefix"))) + ")",
-		steps: []step{{"to read it live", commandLine(prefix, word)}},
+		steps: []step{{"to read it live", s.app.commandLine(prefix, word)}},
 	})
 }
 

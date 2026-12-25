@@ -135,7 +135,7 @@ func TestInventoryAgeKeepsNonFolderRecovery(t *testing.T) {
 		`"listing":{"source":"inventory","inventory_id":"` + standInInventoryID + `","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`)}
 	server, _ := serveRoutes(t, routes)
 
-	runAged(t, connectHandler(t, server.Config.Handler), "", listed.Add(8*24*time.Hour), true, "ls", "work:data/sub").check(t, commandRun{
+	runAged(t, thisHost(), connectHandler(t, server.Config.Handler), "", listed.Add(8*24*time.Hour), true, "ls", "work:data/sub").check(t, commandRun{
 		stdout: "Inventory as of 2026-12-01 09:04 UTC · 8d ago\nNAME  KIND  FILES  ON DISK  MODIFIED  REGISTERED\nold   file      1  4.0 KiB  —         \n",
 		stderr: "note: the inventory is at least 7 days old\n  to take an inventory: varve inventory create work\n",
 	})

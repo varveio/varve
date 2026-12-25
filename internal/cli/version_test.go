@@ -37,14 +37,13 @@ func TestVersionOutput(t *testing.T) {
 		{"TSV without its header", "v0.0.0-20261129002544-2f36aba415cc+dirty", released, []string{"version", "-o", "tsv", "--no-header"}, "v0.1.0\t2f36aba\t2026-11-30T03:59:09.000000000Z\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			original := readBuildInfo
-			t.Cleanup(func() { readBuildInfo = original })
-			readBuildInfo = func() (*debug.BuildInfo, bool) {
+			h := thisHost()
+			h.readBuildInfo = func() (*debug.BuildInfo, bool) {
 				return &debug.BuildInfo{Main: debug.Module{Version: tc.module}}, true
 			}
 
 			var stdout, stderr bytes.Buffer
-			exit := Run(t.Context(), New(nil, nil, &stdout, &stderr, tc.build, Runners{}), tc.args)
+			exit := Run(t.Context(), newRoot(h, nil, nil, &stdout, &stderr, tc.build, Runners{}), tc.args)
 			got := commandRun{stdout.String(), stderr.String(), exit}
 			if strings.HasPrefix(tc.want, "{") {
 				if exit != 0 || stderr.Len() != 0 || !sameJSON(t, got.stdout, tc.want) {

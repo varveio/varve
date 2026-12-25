@@ -255,7 +255,7 @@ func newRowStreamWithProgress[R any](a *app, command *cobra.Command, all bool, c
 	}
 	if showProgress && !(stream.streaming && a.screen.outTerminal) {
 		stream.progress.writer, stream.progress.color = a.progressWriter()
-		stream.progress.now = a.now
+		stream.progress.now, stream.progress.after = a.now, a.after
 		stream.progress.line = &a.screen.listLine
 	}
 	if showProgress && all {
@@ -312,6 +312,7 @@ type rowsProgress struct {
 	writer  io.Writer
 	color   bool
 	now     func() time.Time
+	after   func(time.Duration) <-chan time.Time
 	started bool
 	began   time.Time
 	stop    chan struct{}
@@ -355,11 +356,8 @@ func (p *rowsProgress) run() {
 
 	p.stop = make(chan struct{})
 	p.done = make(chan struct{})
-	go p.draw(progressAfter(max(0, firstFrame-p.now().Sub(p.began))))
+	go p.draw(p.after(max(0, firstFrame-p.now().Sub(p.began))))
 }
-
-// progressAfter is time.After, which a test replaces with its clock.
-var progressAfter = time.After
 
 // draw shows a frame when frame fires and every second after, and removes
 // it when end stops it.
@@ -372,7 +370,7 @@ func (p *rowsProgress) draw(frame <-chan time.Time) {
 			return
 		case now := <-frame:
 			p.line.draw(p.writer, p.fields(now), p.color)
-			frame = progressAfter(redrawEvery)
+			frame = p.after(redrawEvery)
 		}
 	}
 }

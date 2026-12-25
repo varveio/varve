@@ -181,7 +181,7 @@ func TestContractSteps(t *testing.T) {
 			if err := c.command.ParseFlags([]string{"fxlink"}); err != nil {
 				t.Fatal(err)
 			}
-			s := session{command: c.command, storageProvider: c.provider}
+			s := session{app: &app{host: thisHost()}, command: c.command, storageProvider: c.provider}
 			if got := describedText(t, &s, c.failure); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
@@ -300,7 +300,7 @@ func TestHostNotFound(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := session{command: commandAt(t, "ls", nil), client: client, storages: map[string]apiv1.Storage{}}
+			s := session{app: &app{host: thisHost()}, command: commandAt(t, "ls", nil), client: client, storages: map[string]apiv1.Storage{}}
 			failure := apierr.New(apierr.CodeStorageUnreachable, "the Bucket cannot be reached", map[string]any{
 				"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
 				"reason":     "host_not_found",
@@ -455,8 +455,6 @@ func TestCloudAccountOfAnotherProvider(t *testing.T) {
 // step to register it on a server that is not read-only; JSON, by -o or
 // VARVE_OUTPUT, is the server's error.
 func TestNotRegisteredSteps(t *testing.T) {
-	usePOSIXTargetGrammar(t)
-
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
 	const body = `{"error":{"code":"PATH_NOT_REGISTERED","message":"atlas[redacted] is not registered in ` + id + `","details":{"storage_id":"` + id + `","path":"atlas[redacted]","nearest_registered_path":null},"request_id":null}}`
 	routes := unnamedWorkRoutes(t)
@@ -473,7 +471,7 @@ func TestNotRegisteredSteps(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("VARVE_OUTPUT", tc.env)
-			got := runAgainst(t, server, append([]string{"show", "file:///work/atlas[redacted]"}, tc.args...)...)
+			got := runAgainstOn(t, posixHost(), server, append([]string{"show", "file:///work/atlas[redacted]"}, tc.args...)...)
 			if tc.name == "text" {
 				got.check(t, commandRun{
 					exit: 1,
@@ -574,9 +572,12 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	record := newTestRecord(t)
 	home, connect := record.home, record.connect
 	readRecord, writeRecord := connect(service.OpenReadBackend), connect(service.OpenBackend)
-	run := func(args ...string) (int, string, string) {
-		got := runConnected(t, "", readRecord, writeRecord, args...)
+	runOn := func(h host, args ...string) (int, string, string) {
+		got := runConnectedOn(t, h, "", readRecord, writeRecord, args...)
 		return got.exit, got.stdout, got.stderr
+	}
+	run := func(args ...string) (int, string, string) {
+		return runOn(thisHost(), args...)
 	}
 	must := func(args ...string) string {
 		t.Helper()
@@ -740,15 +741,16 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	server := readOnly()
 	readFolders := func(state string, terminal bool, reads [][]string, check func(args []string, status int, stderr string)) {
 		t.Helper()
+		h := thisHost()
 		if terminal {
 			// A step is pasted on the terminal it was printed on.
-			defer useTerminal(100, 40)()
+			h = terminalHost(100, 40)
 		}
 		for _, args := range reads {
-			status, _, stderr := run(append(slices.Clone(server), args...)...)
+			status, _, stderr := runOn(h, append(slices.Clone(server), args...)...)
 			check(args, status, stderr)
 			for _, hint := range hintLine.FindAllStringSubmatch(stderr, -1) {
-				if status, _, out := run(strings.Fields(hint[1])[1:]...); status != 0 {
+				if status, _, out := runOn(h, strings.Fields(hint[1])[1:]...); status != 0 {
 					t.Errorf("%s: %v prints %q, which exits %d: %s", state, args, hint[1], status, out)
 				}
 			}
@@ -756,7 +758,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 				if !strings.Contains(stderr, words) {
 					continue
 				}
-				if status, _, out := run(append(slices.Clone(server), read(args)...)...); status != 0 {
+				if status, _, out := runOn(h, append(slices.Clone(server), read(args)...)...); status != 0 {
 					t.Errorf("%s: %v advises %q, and %v exits %d: %s", state, args, words, read(args), status, out)
 				}
 			}

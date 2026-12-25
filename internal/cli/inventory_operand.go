@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-func inventoryStorageOperand(word string) (string, error) {
-	if err := hostGrammar().refuseSignature(word); err != nil {
+func inventoryStorageOperand(h host, word string) (string, error) {
+	if err := h.grammar().refuseSignature(word); err != nil {
 		return "", err
 	}
 
 	form := storageAddForm(word)
 	if form == addPath {
-		return parseOperand(operandStorage, word)
+		return parseOperand(h, operandStorage, word)
 	}
 
 	parts := 1
