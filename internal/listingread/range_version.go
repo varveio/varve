@@ -101,10 +101,7 @@ type versionObserver struct {
 	versionRanges
 	inventories *inventoryBrowser
 	limits      *settings
-	// beforeWalk runs as an armed read starts its walk
-	// (resolverOptions.beforeWalk); nil for none, and nil outside tests.
-	beforeWalk func()
-	binding    storage.RefreshBinding
+	binding     storage.RefreshBinding
 
 	// client is true for a client's refresh patch (OfferInventoryBase or
 	// PatchWriter), where group-2 I/O failures return an error instead of
@@ -134,15 +131,12 @@ type versionCapture struct {
 	// AdmitRead, whose deadline bounds the capture's work.
 	admission func()
 	admitted  context.Context
-	// beforeWalk runs as the read starts its walk
-	// (resolverOptions.beforeWalk); nil for none, and nil outside tests.
-	beforeWalk func()
-	id         extid.StorageID
-	path       string
-	inventory  storage.InventoryInUse
-	handle     storage.InventoryHandleRecord
-	source     inventorySource
-	lease      *inventoryLease
+	id        extid.StorageID
+	path      string
+	inventory storage.InventoryInUse
+	handle    storage.InventoryHandleRecord
+	source    inventorySource
+	lease     *inventoryLease
 
 	// elsewhere is whether the storage is a Filesystem of another machine: its
 	// root is never opened here.
@@ -287,7 +281,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 		return nil, err
 	}
 	elsewhere := observer.binding.Kind() == storage.RefreshBindingFilesystem && !observer.binding.OnThisMachine()
-	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, elsewhere: elsewhere, versions: versions, limits: observer.limits, admission: release, admitted: readCtx, beforeWalk: observer.beforeWalk}
+	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, elsewhere: elsewhere, versions: versions, limits: observer.limits, admission: release, admitted: readCtx}
 	if err := capture.open(readCtx, observer.versionRanges, mode); err != nil {
 		if readCtx.Err() != nil && ctx.Err() == nil {
 			return nil, admissionFailure{err: context.Cause(readCtx)}
@@ -323,14 +317,13 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, m
 	capture.listed = listed
 
 	capture.version = &rangePrepare{
-		location:   capture.handle.Location,
-		base:       strings.ToLower(capture.handle.ManifestSHA256),
-		limits:     capture.limits,
-		volumeID:   capture.handle.VolumeID,
-		unlock:     capture.unlockVersions,
-		required:   mode != storage.CaptureWhole,
-		ownOutput:  ownOutput,
-		beforeWalk: capture.beforeWalk,
+		location:  capture.handle.Location,
+		base:      strings.ToLower(capture.handle.ManifestSHA256),
+		limits:    capture.limits,
+		volumeID:  capture.handle.VolumeID,
+		unlock:    capture.unlockVersions,
+		required:  mode != storage.CaptureWhole,
+		ownOutput: ownOutput,
 	}
 	capture.version.allowUnread, capture.version.allowOtherDevice = recordedPlaces(mode, capture.source.kind == "local")
 	capture.captured, err = ranges.arm(ctx, capture.path, listed, capture.version)

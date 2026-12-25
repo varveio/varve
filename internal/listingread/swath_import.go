@@ -95,7 +95,7 @@ func (listings importListings) read(ctx context.Context, binding storage.Refresh
 		if err != nil {
 			return storage.ImportedListing{}, err
 		}
-		return opened.readParts(ctx, manifest, nil, listings.limits.linkedFileLimit())
+		return opened.readParts(ctx, manifest, nil, listings.limits.linkedFileLimit(), rootVolumeReader{})
 	})
 }
 
@@ -137,11 +137,15 @@ func readOpenedFolder(ctx context.Context, source inventorySource, open func() (
 // full only when it left nothing out (listingCoverage). A nonempty runFolder
 // names the output folder of a listing made here.
 func readOpenedListing(ctx context.Context, opened *swathListing, source inventorySource, runFolder string, onThisMachine bool, volumeID *storage.VolumeID, linkedFiles int) (storage.ImportedListing, error) {
+	return readOpenedListingWith(ctx, opened, source, runFolder, onThisMachine, volumeID, linkedFiles, rootVolumeReader{})
+}
+
+func readOpenedListingWith(ctx context.Context, opened *swathListing, source inventorySource, runFolder string, onThisMachine bool, volumeID *storage.VolumeID, linkedFiles int, probe rootVolumeReader) (storage.ImportedListing, error) {
 	manifest, err := opened.importManifest(ctx, source, runFolder, onThisMachine)
 	if err != nil {
 		return storage.ImportedListing{}, err
 	}
-	return opened.readParts(ctx, manifest, volumeID, linkedFiles)
+	return opened.readParts(ctx, manifest, volumeID, linkedFiles, probe)
 }
 
 // importedManifest is what an import learns from a listing's manifest, and
@@ -228,7 +232,7 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 
 // readParts checks every part of the listing of manifest, and then reads its
 // rows for the members the manifest does not settle.
-func (listing *swathListing) readParts(ctx context.Context, manifest importedManifest, volumeID *storage.VolumeID, linkedFiles int) (storage.ImportedListing, error) {
+func (listing *swathListing) readParts(ctx context.Context, manifest importedManifest, volumeID *storage.VolumeID, linkedFiles int, probe rootVolumeReader) (storage.ImportedListing, error) {
 	source, metadata, madeHere := manifest.source, manifest.metadata, manifest.madeHere()
 	filesystem := source.kind == "local"
 	if !manifest.taken {
@@ -252,7 +256,7 @@ func (listing *swathListing) readParts(ctx context.Context, manifest importedMan
 		read.OfStorage, read.ScopePrefix = scope.ofStorage, scope.prefix
 	}
 
-	figures, err := listing.importFigures(ctx, manifest, scope, linkedFiles)
+	figures, err := listing.importFigures(ctx, manifest, scope, linkedFiles, probe)
 	if err != nil {
 		return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
 	}
@@ -270,7 +274,7 @@ func (listing *swathListing) readParts(ctx context.Context, manifest importedMan
 		// Such a listing of another machine's Filesystem stopped where the
 		// Filesystem does: it is the top of its mount there.
 		ownBoundary := madeHere || filesystem && !manifest.onThisMachine && read.OfStorage && read.Whole
-		read.Full, read.UnreadEntriesOnly, err = versionListingCoverage(ctx, metadata, figures, source, ownBoundary, scope.prefix != "", volumeID)
+		read.Full, read.UnreadEntriesOnly, err = versionListingCoverageWith(ctx, metadata, figures, source, ownBoundary, scope.prefix != "", volumeID, probe)
 		if err != nil {
 			return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
 		}
@@ -281,7 +285,7 @@ func (listing *swathListing) readParts(ctx context.Context, manifest importedMan
 // importFigures are the figures of the listing of manifest, whose scope,
 // checked, is scope. For a whole Bucket listing in an object store they are
 // statedFigures, else of every row.
-func (listing *swathListing) importFigures(ctx context.Context, manifest importedManifest, scope filesystemImportScope, linkedFiles int) (listingFigures, error) {
+func (listing *swathListing) importFigures(ctx context.Context, manifest importedManifest, scope filesystemImportScope, linkedFiles int, probe rootVolumeReader) (listingFigures, error) {
 	source, metadata := manifest.source, manifest.metadata
 	filesystem := source.kind == "local"
 	switch {
@@ -309,7 +313,7 @@ func (listing *swathListing) importFigures(ctx context.Context, manifest importe
 		// Every reader of the folder counts its own directory as unmeasured.
 		rootBlocks = nil
 	}
-	return walkFigures(ctx, listing.dataset, listing.walkWorkers, filesystem, manifest.prefix, root, rootBlocks, linkedFiles)
+	return walkFiguresWith(ctx, listing.dataset, listing.walkWorkers, filesystem, manifest.prefix, root, rootBlocks, linkedFiles, probe)
 }
 
 // managedRunCoverage omits the verified output folder for coverage
@@ -392,6 +396,10 @@ func statedComplete(coverage *reader.Coverage) bool {
 // that kept a Filesystem's listing to one filesystem filtered nothing out of it
 // when ownBoundary says the Filesystem stops where the filter did.
 func listingCoverage(ctx context.Context, coverage reader.Coverage, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
+	return listingCoverageWith(ctx, coverage, figures, source, ownBoundary, scopedFilesystem, volumeID, rootVolumeReader{})
+}
+
+func listingCoverageWith(ctx context.Context, coverage reader.Coverage, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID, probe rootVolumeReader) (bool, *int64, error) {
 	if !figures.whole || !reachedScopeEnd(coverage) {
 		return false, nil, nil
 	}
@@ -405,7 +413,7 @@ func listingCoverage(ctx context.Context, coverage reader.Coverage, figures list
 	}
 
 	if filtered && !scopedFilesystem && volumeID != nil {
-		_, liveID, err := openedRootVolume(ctx, source.root, true)
+		_, liveID, err := probe.read(ctx, source.root, true)
 		if err != nil || storage.DifferentVolumeID(volumeID, liveID) {
 			return false, nil, err
 		}
@@ -417,13 +425,13 @@ func listingCoverage(ctx context.Context, coverage reader.Coverage, figures list
 	return filtered || scopedFilesystem || figures.complete, nil, nil
 }
 
-// versionListingCoverage is listingCoverage of metadata, a version of a
+// versionListingCoverageWith is listingCoverageWith of metadata, a version of a
 // listing, with its partial ranges counted (versionCoverage). When the
 // version's count of unread entries is not exact (listingUnread.counted)
 // it is a lower bound: no figure may say they are the only reason, and
 // how many, so the count is nil.
-func versionListingCoverage(ctx context.Context, metadata reader.Metadata, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
-	full, unreadOnly, err := listingCoverage(ctx, *versionCoverage(metadata), figures, source, ownBoundary, scopedFilesystem, volumeID)
+func versionListingCoverageWith(ctx context.Context, metadata reader.Metadata, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID, probe rootVolumeReader) (bool, *int64, error) {
+	full, unreadOnly, err := listingCoverageWith(ctx, *versionCoverage(metadata), figures, source, ownBoundary, scopedFilesystem, volumeID, probe)
 	if !versionUnread(metadata).counted {
 		unreadOnly = nil
 	}
@@ -435,26 +443,25 @@ func versionListingCoverage(ctx context.Context, metadata reader.Metadata, figur
 // refresh opens a Filesystem's root; nil when it cannot be opened or its
 // device is not known.
 func openedRootDevice(ctx context.Context, root string) *uint64 {
-	device, _, _ := openedRootVolume(ctx, root, false)
+	return (rootVolumeReader{}).readDevice(ctx, root)
+}
+
+// rootVolumeReader reads the two kinds of evidence available on an opened
+// root: its filesystem device and its platform volume ID. The zero value uses
+// the platform's own device and volume observations.
+type rootVolumeReader struct {
+	device func(*os.File) (uint64, bool)
+	id     func(context.Context, *os.File) (*storage.VolumeID, error)
+}
+
+func (probe rootVolumeReader) readDevice(ctx context.Context, root string) *uint64 {
+	device, _, _ := probe.read(ctx, root, false)
 	return device
 }
 
-// rootVolumeProbe reads the two kinds of evidence available on an opened
-// root. Tests can substitute the platform's device and volume observations.
-var rootVolumeProbe = struct {
-	device func(*os.File) (uint64, bool)
-	id     func(context.Context, *os.File) (*storage.VolumeID, error)
-}{
-	device: openedDirectoryDevice,
-	id: func(ctx context.Context, opened *os.File) (*storage.VolumeID, error) {
-		var probe swathlocal.VolumeProbe
-		return probe.ReadVolumeID(ctx, opened)
-	},
-}
-
-// openedRootVolume reads the device and, when requested, the volume ID
-// independently from one opened root. Each is nil when unknown.
-func openedRootVolume(ctx context.Context, root string, probeID bool) (*uint64, *storage.VolumeID, error) {
+// read reads the device and, when requested, the volume ID independently from
+// one opened root. Each is nil when unknown.
+func (probe rootVolumeReader) read(ctx context.Context, root string, probeID bool) (*uint64, *storage.VolumeID, error) {
 	if root == "" {
 		return nil, nil, nil
 	}
@@ -464,8 +471,12 @@ func openedRootVolume(ctx context.Context, root string, probeID bool) (*uint64, 
 	}
 	defer func() { _ = opened.Close() }()
 
+	deviceFn := probe.device
+	if deviceFn == nil {
+		deviceFn = openedDirectoryDevice
+	}
 	var device *uint64
-	if found, known := rootVolumeProbe.device(opened); known {
+	if found, known := deviceFn(opened); known {
 		device = &found
 	}
 
@@ -473,7 +484,12 @@ func openedRootVolume(ctx context.Context, root string, probeID bool) (*uint64, 
 		return device, nil, nil
 	}
 
-	volumeID, err := rootVolumeProbe.id(ctx, opened)
+	if probe.id != nil {
+		volumeID, err := probe.id(ctx, opened)
+		return device, volumeID, err
+	}
+	var native swathlocal.VolumeProbe
+	volumeID, err := native.ReadVolumeID(ctx, opened)
 	return device, volumeID, err
 }
 
@@ -594,6 +610,10 @@ type listingFigures struct {
 // unmeasured. Its walks use at most workers workers, zero for the
 // reader's default (swathsource.OpenBoundedInventory).
 func walkFigures(ctx context.Context, dataset *reader.Dataset, workers int, filesystem bool, prefix []byte, root string, rootBlocks *int64, linkedFiles int) (listingFigures, error) {
+	return walkFiguresWith(ctx, dataset, workers, filesystem, prefix, root, rootBlocks, linkedFiles, rootVolumeReader{})
+}
+
+func walkFiguresWith(ctx context.Context, dataset *reader.Dataset, workers int, filesystem bool, prefix []byte, root string, rootBlocks *int64, linkedFiles int, probe rootVolumeReader) (listingFigures, error) {
 	inventory, err := swathsource.OpenBoundedInventory(dataset, workers)
 	if err != nil {
 		return listingFigures{}, err
@@ -610,7 +630,7 @@ func walkFigures(ctx context.Context, dataset *reader.Dataset, workers int, file
 			return listingFigures{}, deviceErr
 		}
 		if device == nil {
-			device = openedRootDevice(ctx, root)
+			device = probe.readDevice(ctx, root)
 		}
 		figures, err = tallyFilesystemScope(ctx, inventory, committedRows(metadata), prefix, device, linkedFiles)
 	} else {

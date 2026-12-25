@@ -296,8 +296,8 @@ func folderOnOwnDevice(parent, folder *localfs.Folder) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	outerDevice, outerKnown := folderDevice(outer)
-	innerDevice, innerKnown := folderDevice(inner)
+	outerDevice, outerKnown := fileDevice(outer)
+	innerDevice, innerKnown := fileDevice(inner)
 	return !outerKnown || !innerKnown || outerDevice == innerDevice, nil
 }
 

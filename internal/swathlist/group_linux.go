@@ -13,19 +13,37 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// linuxProcessGroup signals and observes a child's Linux process group
+// directly via syscall.Kill and waitid(WNOWAIT).
+type linuxProcessGroup struct{}
+
+// kill sends signal to the process group whose ID is group.
+func (linuxProcessGroup) kill(group int, signal syscall.Signal) error {
+	return syscall.Kill(-group, signal)
+}
+
+// awaitExit returns once the child whose ID is pid has exited, leaving it
+// to be reaped: waitid with WNOWAIT, as os.Process waits on Linux before
+// it reaps. Only a nil error says the child has exited and is not yet
+// reaped.
+func (linuxProcessGroup) awaitExit(pid int) error {
+	for {
+		var info unix.Siginfo
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
+		if !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}
+
 // ownProcessGroup starts command in a process group of its own
-// (Command.OwnProcessGroup), and reports that it does.
-func ownProcessGroup(command *exec.Cmd) bool {
+// (Command.OwnProcessGroup), and returns the Linux process-group seam.
+func ownProcessGroup(command *exec.Cmd) processGroup {
 	if command.SysProcAttr == nil {
 		command.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	command.SysProcAttr.Setpgid = true
-	return true
-}
-
-// killGroup sends signal to the process group whose ID is group.
-var killGroup = func(group int, signal syscall.Signal) error {
-	return syscall.Kill(-group, signal)
+	return linuxProcessGroup{}
 }
 
 // signalGroup sends signal to the child's process group, whose ID is the
@@ -45,7 +63,7 @@ func (child *InventoryChild) signalGroup(signal syscall.Signal) error {
 		}
 		return err
 	}
-	err := killGroup(child.command.Process.Pid, signal)
+	err := child.group.kill(child.command.Process.Pid, signal)
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
@@ -72,7 +90,7 @@ func (child *InventoryChild) signalGroup(signal syscall.Signal) error {
 // returned (ObservationErr).
 func (child *InventoryChild) observeExit() error {
 	pid := child.command.Process.Pid
-	err := awaitExit(pid)
+	err := child.group.awaitExit(pid)
 
 	child.signals.Lock()
 	defer child.signals.Unlock()
@@ -80,21 +98,7 @@ func (child *InventoryChild) observeExit() error {
 		child.ungrouped = true
 		return fmt.Errorf("observe the listing child's exit: %w", err)
 	}
-	_ = killGroup(pid, syscall.SIGKILL)
+	_ = child.group.kill(pid, syscall.SIGKILL)
 	child.exited = true
 	return nil
-}
-
-// awaitExit returns once the child whose ID is pid has exited, leaving it
-// to be reaped: waitid with WNOWAIT, as os.Process waits on Linux before
-// it reaps. Only a nil error says the child has exited and is not yet
-// reaped.
-var awaitExit = func(pid int) error {
-	for {
-		var info unix.Siginfo
-		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
-		if !errors.Is(err, unix.EINTR) {
-			return err
-		}
-	}
 }

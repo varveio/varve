@@ -124,6 +124,10 @@ func readTop(ctx context.Context, opened *os.File, top storage.TopMarker) (stora
 // which nothing reads. A failed publication sync leaves the named marker,
 // which a later call syncs before it takes it for the Filesystem's own.
 func (disk MarkerDisk) CreateMarker(ctx context.Context, directory, mount, id string) (storage.TopMarker, error) {
+	return disk.createMarker(ctx, directory, mount, id, markerOps{})
+}
+
+func (disk MarkerDisk) createMarker(ctx context.Context, directory, mount, id string, ops markerOps) (storage.TopMarker, error) {
 	opened, top, err := disk.open(ctx, directory)
 	if err != nil {
 		return top, err
@@ -139,13 +143,13 @@ func (disk MarkerDisk) CreateMarker(ctx context.Context, directory, mount, id st
 	}
 
 	parent := int(opened.Fd())
-	staged, err := stageMarker(parent, content)
+	staged, err := stageMarker(parent, content, ops)
 	if err != nil {
 		return top, fmt.Errorf("write a temporary marker in %s: %w", top.Directory, err)
 	}
 	defer staged.remove()
-	if beforeMarkerPublish != nil {
-		beforeMarkerPublish(staged.path())
+	if ops.beforePublish != nil {
+		ops.beforePublish(staged.path())
 	}
 	err = staged.publish(MarkerName)
 	if errors.Is(err, fs.ErrExist) {
@@ -154,7 +158,7 @@ func (disk MarkerDisk) CreateMarker(ctx context.Context, directory, mount, id st
 	if err != nil {
 		return top, fmt.Errorf("create %s: %w", top.Marker, err)
 	}
-	if err := syncPublishedMarker(staged.file, parent); err != nil {
+	if err := ops.flushPublished(staged.file, parent); err != nil {
 		return top, fmt.Errorf("sync %s: %w", top.Directory, err)
 	}
 
@@ -163,17 +167,36 @@ func (disk MarkerDisk) CreateMarker(ctx context.Context, directory, mount, id st
 	return top, nil
 }
 
-// beforeMarkerPublish, when set by a test, runs when a new marker's staged
-// file is complete and synced, before the marker takes its name. It is
-// given the staged file's path relative to the top.
-var beforeMarkerPublish func(staged string)
+// markerOps holds optional durability and publish-ordering seams for marker
+// creation and syncing. The zero value uses the platform's own file and
+// directory sync steps.
+type markerOps struct {
+	beforePublish func(staged string)
+	syncFile      func(*os.File) error
+	syncDirectory func(int) error
+	syncPublished func(*os.File, int) error
+}
 
-// The sync hooks let tests observe or fail the durability steps.
-var (
-	syncFile            = flushMarkerFile
-	syncDirectory       = syncDirectoryAt
-	syncPublishedMarker = flushPublishedMarker
-)
+func (ops markerOps) flushFile(file *os.File) error {
+	if ops.syncFile != nil {
+		return ops.syncFile(file)
+	}
+	return flushMarkerFile(file)
+}
+
+func (ops markerOps) flushDirectory(parent int) error {
+	if ops.syncDirectory != nil {
+		return ops.syncDirectory(parent)
+	}
+	return syncDirectoryAt(parent)
+}
+
+func (ops markerOps) flushPublished(file *os.File, parent int) error {
+	if ops.syncPublished != nil {
+		return ops.syncPublished(file, parent)
+	}
+	return flushPublishedMarker(file, parent, ops)
+}
 
 // SyncMarker opens directory, requires its marker to name id, and syncs
 // its contents and publication, so that a marker another call
@@ -182,6 +205,10 @@ var (
 // failed sync, EROFS included, is returned, so a marker whose name may not
 // last is not adopted.
 func (disk MarkerDisk) SyncMarker(ctx context.Context, directory, id string) error {
+	return disk.syncMarker(ctx, directory, id, markerOps{})
+}
+
+func (disk MarkerDisk) syncMarker(ctx context.Context, directory, id string, ops markerOps) error {
 	opened, _, err := disk.openUnlocated(ctx, directory, OpenSearchDirectory)
 	if err != nil {
 		return err
@@ -201,7 +228,7 @@ func (disk MarkerDisk) SyncMarker(ctx context.Context, directory, id string) err
 		return storage.ErrMarkerChanged
 	}
 
-	return syncExistingMarker(file, int(opened.Fd()))
+	return syncExistingMarker(file, int(opened.Fd()), ops)
 }
 
 // OpenTop opens directory, finds its mount and reads its marker when it is

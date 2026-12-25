@@ -28,7 +28,7 @@ type stagedMarker struct {
 // stageMarker writes content to a new file with an unpredictable name in
 // top, created exclusively, and syncs it. A file it cannot complete it
 // removes.
-func stageMarker(top int, content string) (*stagedMarker, error) {
+func stageMarker(top int, content string, ops markerOps) (*stagedMarker, error) {
 	name, err := temporaryMarkerName()
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func stageMarker(top int, content string) (*stagedMarker, error) {
 
 	_, err = io.WriteString(staged.file, content)
 	if err == nil {
-		err = syncFile(staged.file)
+		err = ops.flushFile(staged.file)
 	}
 	if err != nil {
 		staged.remove()
@@ -113,10 +113,10 @@ func flushMarkerFile(file *os.File) error {
 
 // flushPublishedMarker flushes file metadata after the held-handle rename,
 // as well as data on retry. The traversal handle cannot do this.
-func flushPublishedMarker(file *os.File, _ int) error {
-	return syncFile(file)
+func flushPublishedMarker(file *os.File, _ int, ops markerOps) error {
+	return ops.flushFile(file)
 }
 
-func syncExistingMarker(file *os.File, parent int) error {
-	return syncPublishedMarker(file, parent)
+func syncExistingMarker(file *os.File, parent int, ops markerOps) error {
+	return ops.flushPublished(file, parent)
 }

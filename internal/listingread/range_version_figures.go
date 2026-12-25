@@ -337,6 +337,10 @@ func (measure versionMeasure) hasRootAllocation() bool {
 // judges whether it left something out, and whether only entries it
 // could not read did, as when a listing is first read.
 func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFigures) error {
+	return measure.walkTotalsWith(ctx, figures, rootVolumeReader{})
+}
+
+func (measure versionMeasure) walkTotalsWith(ctx context.Context, figures *versionFigures, probe rootVolumeReader) error {
 	source := measure.capture.source
 	handle := measure.capture.handle
 	root, volumeID := source.root, handle.VolumeID
@@ -344,7 +348,7 @@ func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFi
 		root, volumeID = "", nil
 	}
 	metadata := measure.metadata
-	walked, err := walkFigures(ctx, measure.next, measure.workers, source.kind == "local", nil, root, manifestRootAllocatedBytes(metadata), measure.capture.limits.linkedFileLimit())
+	walked, err := walkFiguresWith(ctx, measure.next, measure.workers, source.kind == "local", nil, root, manifestRootAllocatedBytes(metadata), measure.capture.limits.linkedFileLimit(), probe)
 	if err != nil {
 		return err
 	}
@@ -360,7 +364,7 @@ func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFi
 	if handle.Managed && source.kind == "local" && wholeScope(metadata.Scope) {
 		metadata = managedRunCoverage(metadata, source.root, handle.Location)
 	}
-	full, unreadOnly, err := versionListingCoverage(ctx, metadata, walked, source, true, false, volumeID)
+	full, unreadOnly, err := versionListingCoverageWith(ctx, metadata, walked, source, true, false, volumeID, probe)
 	if err != nil {
 		return err
 	}

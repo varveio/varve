@@ -21,9 +21,6 @@ import (
 // folder than the one held open.
 var ErrNotFolder = errors.New("not a folder, or a link to one")
 
-// settlePause sleeps between Windows delete-pending retries. Tests may swap it.
-var settlePause = time.Sleep
-
 // Folder is an open folder owned by Varve. Every single-component name is
 // resolved relative to the held descriptor, regardless of path renames.
 // Links at member names are never followed.
@@ -347,12 +344,16 @@ func (folder *Folder) Publish(name string, other *Folder, to string) error {
 // RemoveFolder removes the empty folder name when it matches held. If name
 // refers to a different entry, it fails with ErrNotFolder.
 func (folder *Folder) RemoveFolder(name string, held *Folder) error {
+	return folder.removeFolder(name, held, time.Sleep)
+}
+
+func (folder *Folder) removeFolder(name string, held *Folder, pause func(time.Duration)) error {
 	err := folder.settled(func() error {
 		if err := folder.checkHeld(name, held); err != nil {
 			return err
 		}
 		return folder.removeEmpty(name)
-	})
+	}, pause)
 	if beingRemoved(err) {
 		return fmt.Errorf("%w: %w", ErrNotFolder, err)
 	}
@@ -362,7 +363,7 @@ func (folder *Folder) RemoveFolder(name string, held *Folder) error {
 // RemoveEmptyFolder removes the empty folder name. Non-empty folders fail, and
 // non-folder entries fail with ErrNotFolder.
 func (folder *Folder) RemoveEmptyFolder(name string) error {
-	return folder.settled(func() error { return folder.removeEmpty(name) })
+	return folder.settled(func() error { return folder.removeEmpty(name) }, time.Sleep)
 }
 
 func (folder *Folder) removeEmpty(name string) error {
@@ -378,7 +379,7 @@ func (folder *Folder) removeEmpty(name string) error {
 // settled retries remove across transient Windows delete-pending refusals up to
 // about one second. If the parent folder itself was removed, it returns
 // fs.ErrNotExist immediately.
-func (folder *Folder) settled(remove func() error) error {
+func (folder *Folder) settled(remove func() error, pause func(time.Duration)) error {
 	for wait := time.Millisecond; ; wait *= 2 {
 		err := remove()
 		if !beingRemoved(err) || wait > 512*time.Millisecond {
@@ -387,7 +388,7 @@ func (folder *Folder) settled(remove func() error) error {
 		if folder.leaving("") {
 			return fs.ErrNotExist
 		}
-		settlePause(wait)
+		pause(wait)
 	}
 }
 
@@ -419,7 +420,11 @@ func (folder *Folder) leaving(name string) bool {
 
 // Remove removes the file or link name. Removing a folder fails.
 func (folder *Folder) Remove(name string) error {
-	return folder.settled(func() error { return folder.removeFile(name) })
+	return folder.remove(name, time.Sleep)
+}
+
+func (folder *Folder) remove(name string, pause func(time.Duration)) error {
+	return folder.settled(func() error { return folder.removeFile(name) }, pause)
 }
 
 func (folder *Folder) removeFile(name string) error {
@@ -432,7 +437,11 @@ func (folder *Folder) removeFile(name string) error {
 // It holds one descriptor per directory depth while descending. Trees deeper
 // than the process descriptor limit fail and leave deeper entries intact.
 func (folder *Folder) RemoveAll(name string) error {
-	err := folder.settled(func() error { return folder.removeAll(name) })
+	return folder.removeAllSettled(name, time.Sleep)
+}
+
+func (folder *Folder) removeAllSettled(name string, pause func(time.Duration)) error {
+	err := folder.settled(func() error { return folder.removeAll(name) }, pause)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

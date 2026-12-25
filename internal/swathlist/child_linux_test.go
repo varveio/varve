@@ -126,16 +126,27 @@ func requireThreadGone(t *testing.T, thread int) {
 // delivered, so it reaches the child's own group, never one that took its
 // ID once the child was reaped. No group is signaled once its child is
 // found reaped.
-func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
-	awaitExitBefore, killGroupBefore := awaitExit, killGroup
-	t.Cleanup(func() { awaitExit, killGroup = awaitExitBefore, killGroupBefore })
-	exited := make(chan struct{})
-	awaitExit = func(pid int) error {
-		err := awaitExitBefore(pid)
-		// The waiter takes the signals' lock next (observeExit).
-		close(exited)
-		return err
+type testProcessGroup struct {
+	killFn      func(group int, signal syscall.Signal) error
+	awaitExitFn func(pid int) error
+}
+
+func (group testProcessGroup) kill(pgid int, signal syscall.Signal) error {
+	if group.killFn != nil {
+		return group.killFn(pgid, signal)
 	}
+	return (linuxProcessGroup{}).kill(pgid, signal)
+}
+
+func (group testProcessGroup) awaitExit(pid int) error {
+	if group.awaitExitFn != nil {
+		return group.awaitExitFn(pid)
+	}
+	return (linuxProcessGroup{}).awaitExit(pid)
+}
+
+func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
+	exited := make(chan struct{})
 	var (
 		child      *InventoryChild
 		inFlight   atomic.Bool
@@ -145,33 +156,41 @@ func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
 		var info unix.Siginfo
 		return unix.Waitid(unix.P_PID, group, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil) != nil
 	}
-	killGroup = func(group int, signal syscall.Signal) error {
-		if signal != syscall.SIGTERM {
-			if inFlight.Load() {
-				violations <- fmt.Sprintf("the waiter sent %v to the group while a stop's signal was in flight", signal)
+	group := testProcessGroup{
+		awaitExitFn: func(pid int) error {
+			err := (linuxProcessGroup{}).awaitExit(pid)
+			// The waiter takes the signals' lock next (observeExit).
+			close(exited)
+			return err
+		},
+		killFn: func(group int, signal syscall.Signal) error {
+			if signal != syscall.SIGTERM {
+				if inFlight.Load() {
+					violations <- fmt.Sprintf("the waiter sent %v to the group while a stop's signal was in flight", signal)
+				}
+				if reaped(group) {
+					violations <- fmt.Sprintf("the waiter sent %v to the group of a reaped child", signal)
+					return nil
+				}
+				return (linuxProcessGroup{}).kill(group, signal)
+			}
+
+			inFlight.Store(true)
+			defer inFlight.Store(false)
+			if err := child.command.Process.Kill(); err != nil {
+				violations <- fmt.Sprintf("kill the child: %v", err)
+			}
+			<-exited
+			if child.signals.TryLock() {
+				child.signals.Unlock()
+				violations <- "a stop's signal to the group was in flight without the lock the waiter takes before it reaps the child"
 			}
 			if reaped(group) {
-				violations <- fmt.Sprintf("the waiter sent %v to the group of a reaped child", signal)
+				violations <- "the child was reaped while a stop's signal to its group was in flight"
 				return nil
 			}
-			return killGroupBefore(group, signal)
-		}
-
-		inFlight.Store(true)
-		defer inFlight.Store(false)
-		if err := child.command.Process.Kill(); err != nil {
-			violations <- fmt.Sprintf("kill the child: %v", err)
-		}
-		<-exited
-		if child.signals.TryLock() {
-			child.signals.Unlock()
-			violations <- "a stop's signal to the group was in flight without the lock the waiter takes before it reaps the child"
-		}
-		if reaped(group) {
-			violations <- "the child was reaped while a stop's signal to its group was in flight"
-			return nil
-		}
-		return killGroupBefore(group, signal)
+			return (linuxProcessGroup{}).kill(group, signal)
+		},
 	}
 
 	dir := t.TempDir()
@@ -179,7 +198,7 @@ func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child = startChildInGroup(t, "deaf", dir, owner, true)
+	child = startChildInGroupWith(t, "deaf", dir, owner, true, group)
 	requireFile(t, filepath.Join(dir, "child-ready"))
 
 	if err := child.Stop(); err != nil {
@@ -200,13 +219,13 @@ func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
 // whose IDs nothing then keeps theirs, yet each ends, and the failure is
 // ObservationErr's.
 func TestAChildWhoseExitCannotBeObservedIsSignaledAlone(t *testing.T) {
-	awaitExitBefore, killGroupBefore := awaitExit, killGroup
-	t.Cleanup(func() { awaitExit, killGroup = awaitExitBefore, killGroupBefore })
-	awaitExit = func(int) error { return unix.ENOSYS }
 	var groupSignals atomic.Int32
-	killGroup = func(group int, signal syscall.Signal) error {
-		groupSignals.Add(1)
-		return killGroupBefore(group, signal)
+	group := testProcessGroup{
+		awaitExitFn: func(int) error { return unix.ENOSYS },
+		killFn: func(group int, signal syscall.Signal) error {
+			groupSignals.Add(1)
+			return (linuxProcessGroup{}).kill(group, signal)
+		},
 	}
 
 	for _, test := range []struct {
@@ -227,7 +246,7 @@ func TestAChildWhoseExitCannotBeObservedIsSignaledAlone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			child := startChildInGroup(t, test.role, dir, owner, true)
+			child := startChildInGroupWith(t, test.role, dir, owner, true, group)
 			requireUngrouped(t, child)
 			// The child acts on SIGTERM, or ignores it, once it is ready.
 			requireFile(t, filepath.Join(dir, "child-ready"))
@@ -272,9 +291,9 @@ func requireUngrouped(t *testing.T, child *InventoryChild) {
 // source, one completing it on a known volume. Each child's end is as it
 // said, with no error: the failure is ObservationErr's alone.
 func TestAChildsEndOutlivesAFailedExitObservation(t *testing.T) {
-	awaitExitBefore := awaitExit
-	t.Cleanup(func() { awaitExit = awaitExitBefore })
-	awaitExit = func(int) error { return unix.ENOSYS }
+	group := testProcessGroup{
+		awaitExitFn: func(int) error { return unix.ENOSYS },
+	}
 
 	for _, test := range []struct {
 		role  string
@@ -293,7 +312,7 @@ func TestAChildsEndOutlivesAFailedExitObservation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			child := startChildInGroup(t, test.role, dir, owner, true)
+			child := startChildInGroupWith(t, test.role, dir, owner, true, group)
 
 			end, err := waitChild(t, child)
 			if err != nil || !test.check(end) {
