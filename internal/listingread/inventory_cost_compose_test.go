@@ -31,17 +31,17 @@ const classesFixture = "s3-classes"
 // totals.
 func TestBrowseClassBandsOnlyForWhatWasCounted(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, classesFixture))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, classesFixture))
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
 	request := explore.BucketChildrenRequest{ID: id, Limit: 200, Classes: &explore.ClassSplit{SizeBounds: []int64{131072}}}
 
-	listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return stalledSubtrees{inventory}, err
 	})
 	request.MaxDuration = 200 * time.Millisecond
-	page, err := harness.source.ListBucketChildren(context.Background(), bucket, request)
+	page, err := harness.Source.ListBucketChildren(context.Background(), bucket, request)
 	if err != nil || page.Truncated {
 		t.Fatalf("page = (%+v, %v)", page, err)
 	}
@@ -71,12 +71,12 @@ func TestBrowseClassBandsOnlyForWhatWasCounted(t *testing.T) {
 // only under the price line its rows were priced at.
 func TestInventoryCursorKeepsItsPriceLine(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, classesFixture))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, classesFixture))
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
 	priced := &explore.ClassSplit{SizeBounds: []int64{131072}, Pricing: "aws-s3 us-east-1"}
 
-	first, err := harness.source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Classes: priced})
+	first, err := harness.Source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Classes: priced})
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("first page = (%+v, %v)", first, err)
 	}
@@ -93,13 +93,13 @@ func TestInventoryCursorKeepsItsPriceLine(t *testing.T) {
 		"another price line": {SizeBounds: []int64{131072}, Pricing: "aws-s3 eu-west-1"},
 		"no price line":      nil,
 	} {
-		_, err := harness.source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Cursor: first.NextCursor, Classes: split})
+		_, err := harness.Source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Cursor: first.NextCursor, Classes: split})
 		var portable *apierr.Error
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidCursor {
 			t.Fatalf("%s continuation = %v, want INVALID_CURSOR", name, err)
 		}
 	}
-	if _, err := harness.source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Cursor: first.NextCursor, Classes: priced}); err != nil {
+	if _, err := harness.Source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Limit: 2, Cursor: first.NextCursor, Classes: priced}); err != nil {
 		t.Fatalf("continuation under the same price line = %v", err)
 	}
 }

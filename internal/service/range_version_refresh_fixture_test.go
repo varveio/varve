@@ -6,7 +6,6 @@
 package service
 
 import (
-	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -29,56 +28,27 @@ type refreshOptions struct {
 	paths storage.RefreshSupport
 }
 
-// offeringStore is the record's store as a composition's refresher
-// publishes through it (currentKeeping), keeping the versions it is
-// offered; refuse, when set, answers each instead of publishing it.
-type offeringStore struct {
-	currentKeeping
-	offered []storage.InventoryVersionUpdate
-	refuse  error
-}
-
-// PublishInventoryVersion keeps update and publishes it, or refuses it.
-func (store *offeringStore) PublishInventoryVersion(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (storage.PathRefreshResult, error) {
-	store.offered = append(store.offered, update)
-	if store.refuse != nil {
-		return storage.PathRefreshResult{}, store.refuse
-	}
-	return store.currentKeeping.PublishInventoryVersion(ctx, id, update)
-}
-
 // refreshInto refreshes path in the storage id of lister through a
 // Refresher over the record, with a resolver built as the composition
 // builds it (listingread.Reads.Resolver). It fails the test on an error
 // unless options refuse the version.
-func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path string, options refreshOptions) swathtest.VersionRefresh {
+func refreshInto(t *testing.T, lister *swathtest.ListerRecord, id extid.StorageID, path string, options refreshOptions) swathtest.VersionRefresh {
 	t.Helper()
 	var log strings.Builder
-	reads := listingread.New(lister.store, listingread.Options{Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	reads := listingread.New(lister.Store, listingread.Options{Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	t.Cleanup(func() { _ = reads.Close() })
 
-	store := &offeringStore{currentKeeping: currentKeeping{lister.store}, refuse: options.refuse}
-	var paths storage.RefreshSupport = lister.backend.Service
+	var paths storage.RefreshSupport = lister.Backend.Service
 	if options.paths != nil {
 		paths = options.paths
 	}
-	refresher := storage.NewRefresher(store, reads.Resolver("test"), paths, nil)
-
-	result, err := refresher.RefreshPath(t.Context(), id, path, options.request)
-	if err != nil && options.refuse == nil {
-		t.Fatalf("refresh %s: %v", path, err)
-	}
-	refreshed := swathtest.VersionRefresh{Result: result, Err: err, Log: log.String()}
-	if len(store.offered) > 0 {
-		refreshed.Version = &store.offered[len(store.offered)-1]
-	}
-	return refreshed
+	return swathtest.RefreshInto(t, currentKeeping{lister.Store}, reads.Resolver("test"), paths, id, path, options.request, options.refuse, &log)
 }
 
 // refreshInto is refreshInto of path in the record's Filesystem.
 func (record versionedRecord) refreshInto(t *testing.T, path string, options refreshOptions) swathtest.VersionRefresh {
 	t.Helper()
-	return refreshInto(t, record.lister, record.id, path, options)
+	return refreshInto(t, record.Lister, record.ID, path, options)
 }
 
 // settledFromSaved is, for each path above the read that update prepared,

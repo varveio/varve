@@ -296,8 +296,8 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 	parent := t.TempDir()
 	earlyFinish := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
 	lateFinish := earlyFinish.AddDate(0, 0, 8)
-	early := importMachineListing(t, record, parent, "early", earlyFinish, lateFinish.Add(time.Hour), false)
-	late := importMachineListing(t, record, parent, "late", lateFinish, lateFinish, false)
+	early := record.ImportMachineListing(t, parent, "early", earlyFinish, lateFinish.Add(time.Hour), false)
+	late := record.ImportMachineListing(t, parent, "late", lateFinish, lateFinish, false)
 
 	scope := storagepath.NativeMachinePath(parent)
 	response, err := record.Client.GetMachineUsageWithResponse(t.Context(), swathtest.FilesystemSettings(t, early).MachineID, &apiv1.GetMachineUsageParams{Path: &scope})
@@ -406,32 +406,6 @@ type emptyMachineScanner struct{}
 
 func (emptyMachineScanner) ScanBatches(ctx context.Context, _ []byte, _ int, _ func(usage.Batch) error) error {
 	return ctx.Err()
-}
-
-func importMachineListing(t *testing.T, record *v1Record, parent, name string, finish, published time.Time, partial bool) apiv1.Storage {
-	t.Helper()
-	path := filepath.Join(parent, name)
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	filesystem := record.AddFilesystem(t, path)
-	dataset := swathtest.OneFilesystemListing(t, path)
-	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
-		extension := swathtest.Extension(manifest)
-		extension["published_at"] = published
-		coverage := extension["coverage"].(map[string]any)
-		coverage["listing_started_at"] = finish.Add(-time.Minute)
-		coverage["listing_finished_at"] = finish
-		if partial {
-			coverage["complete"] = false
-			coverage["unreadable"] = 2
-		}
-	})
-	if err := record.ImportInUse(t.Context(), filesystem.ID, dataset); err != nil {
-		t.Fatal(err)
-	}
-
-	return filesystem
 }
 
 func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, place string) explore.UsageMount {

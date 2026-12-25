@@ -4,6 +4,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -89,28 +90,11 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 // puts it in use, and for a Bucket counts its stored totals.
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
-	ctx := t.Context()
-	store := swathtest.RecordStore(t, backend)
-	binding, err := store.InventoryAttachmentBinding(ctx, selected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := checkInventory(ctx, binding, location)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listing, err := readListing(ctx, listingread.New(nil, listingread.Options{}), binding, location)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := swathtest.RecordResultInUse(ctx, store, selected, handle, swathtest.ResultOf(listing)); err != nil {
-		t.Fatal(err)
-	}
-	if selected.Type == extid.Bucket {
-		if _, err := backend.Service.AnalyzeInventory(ctx, selected, storage.FiguresOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	swathtest.SeedGroupInventory(t, backend, selected, location, checkInventory, func(ctx context.Context, binding storage.RefreshBinding, loc string) (storage.ImportedListing, error) {
+		reads := listingread.New(nil, listingread.Options{})
+		defer func() { _ = reads.Close() }()
+		return readListing(ctx, reads, binding, loc)
+	})
 }
 
 func TestQueryGroupsFilesystemSizes(t *testing.T) {

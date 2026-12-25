@@ -30,7 +30,7 @@ import (
 // path, and "complete" with whether the stamp is complete.
 func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+record.Lister.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,17 +184,17 @@ func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
 		paths  func(record bucketRecord) storage.RefreshSupport
 		counts bool
 	}{
-		{"the record's service", func(record bucketRecord) storage.RefreshSupport { return record.lister.backend.Service }, true},
+		{"the record's service", func(record bucketRecord) storage.RefreshSupport { return record.Lister.Backend.Service }, true},
 		{"a service with no inventory reader", func(record bucketRecord) storage.RefreshSupport {
-			return teststorage.New(record.lister.store, storage.Machine{}, storage.Readers{}, nil, nil)
+			return teststorage.New(record.Lister.Store, storage.Machine{}, storage.Readers{}, nil, nil)
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/")
 			record.count(t)
-			record.store.Put("a/b/more", 53, "STANDARD")
+			record.Store.Put("a/b/more", 53, "STANDARD")
 
-			refreshed := refreshInto(t, record.lister, record.id, "a/b/", refreshOptions{paths: test.paths(record)})
+			refreshed := refreshInto(t, record.Lister, record.ID, "a/b/", refreshOptions{paths: test.paths(record)})
 			if refreshed.Version == nil {
 				t.Fatal("the read was written into no version")
 			}
@@ -216,7 +216,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 	// Past the limit the root is not read again, and b/ holds its newest
 	// object.
 	withScanLimit(t, 0)
-	record.register(t, "b/")
+	record.Register(t, "b/")
 	if _, ok := ownCounts(record.storedRows(t))["b/"]; ok {
 		t.Fatal("b/ has own totals; want a registration that could not count them")
 	}
@@ -230,7 +230,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 		{``, 1, 0, float64(2)},
 		{`, "under_path": "b/"`, 0, 1, nil},
 	} {
-		answer := record.queryAnswer(t, `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]`+test.scope+`}}`)
+		answer := record.queryAnswer(t, `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.ID.String()+`"]`+test.scope+`}}`)
 		values := map[string]map[string]any{}
 		for _, value := range swathtest.At(answer, "groups.team.values").([]any) {
 			row := value.(map[string]any)
@@ -266,18 +266,18 @@ func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
 		size := objects[test.newest].Size
 		delete(objects, test.newest)
 		record := newBucketRecord(t, objects, "old/", "d/")
-		record.store.Put(test.newest, size, "STANDARD")
-		record.list(t)
+		record.Store.Put(test.newest, size, "STANDARD")
+		record.List(t)
 		record.count(t)
-		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/relink?path=old/", `{"to_path": "p/b/"}`); status != http.StatusOK {
+		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/path/relink?path=old/", `{"to_path": "p/b/"}`); status != http.StatusOK {
 			t.Fatalf("relink = %d %v", status, answer)
 		}
 		if _, ok := ownCounts(record.storedRows(t))["p/b/"]; ok {
 			t.Fatal("p/b/ has figures after its relink; want none")
 		}
 
-		record.store.Put("p/b/c/y.dat", 30, "STANDARD")
-		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK && status != http.StatusAccepted {
+		record.Store.Put("p/b/c/y.dat", 30, "STANDARD")
+		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK && status != http.StatusAccepted {
 			t.Fatalf("refresh %q = %d %v", test.prefix, status, answer)
 		}
 		got := record.storedRows(t)

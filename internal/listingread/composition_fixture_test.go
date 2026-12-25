@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/compose"
 	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/extid"
@@ -22,7 +21,6 @@ import (
 	"github.com/varveio/varve/internal/listingrun"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -61,7 +59,19 @@ func thisMachine() storage.Machine {
 
 // apiHandler is the v1 API over backend, logging nothing.
 func apiHandler(backend server.Backend) http.Handler {
-	return server.NewLoggedHandler(backend, slog.New(slog.DiscardHandler))
+	return swathtest.APIHandler(backend)
+}
+
+// wiredServer serves backend through the handler the command line builds and
+// answers each request's status and decoded body.
+func wiredServer(t *testing.T, backend server.Backend) func(method, target, body string) (int, map[string]any) {
+	return swathtest.WiredServer(t, swathtest.APIHandler(backend))
+}
+
+// openTestBackend opens a composed record backend at home for swathtest
+// harnesses.
+func openTestBackend(ctx context.Context, home string) (server.Backend, func() error, error) {
+	return openBackend(ctx, Home(home), "test")
 }
 
 // composition is the domain wired by compose.Build over one SQLite store, with
@@ -228,11 +238,7 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 // v1Over is the v1 record over a backend the caller opened and closes.
 func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
 	t.Helper()
-	client, err := apiclient.Local(responsecheck.Handler(t, apiHandler(backend)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &v1Record{Record: &swathtest.Record{Client: client}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
+	return &v1Record{Record: &swathtest.Record{Client: swathtest.V1Client(t, backend)}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
 }
 
 func stringPointer(value string) *string { return &value }

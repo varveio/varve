@@ -82,12 +82,12 @@ func TestASettlementWhoseReaderLeavesIsLeftForTheNextReader(t *testing.T) {
 			defer leave(nil)
 			hook.arm(at, leave)
 			response := httptest.NewRecorder()
-			apiHandler(record.backend).ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/inventories/"+extid.NewInventoryID(id).String(), http.NoBody))
+			apiHandler(record.Backend).ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/inventories/"+extid.NewInventoryID(id).String(), http.NoBody))
 			if !hook.disarm() {
 				t.Fatalf("the reader never read the listing: %d %s", response.Code, response.Body)
 			}
 
-			stored, err := record.store.GetInventoryRecord(t.Context(), id)
+			stored, err := record.Store.GetInventoryRecord(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,11 +110,11 @@ func (record *listerRecord) orphanedListing(t *testing.T) extid.Payload {
 	completed, _ := record.CompletedListing(t)
 	workID := record.WorkID(t)
 	id := extid.Payload{0xa0, 1}
-	if _, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: workID, RequestedAt: time.Now().UTC()}); err != nil || !created {
+	if _, created, err := record.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: workID, RequestedAt: time.Now().UTC()}); err != nil || !created {
 		t.Fatalf("insert pending inventory = (%t, %v)", created, err)
 	}
-	from := swathlist.NewInventoryFiles(record.home.InventoriesDirectory(), workID.String(), completed)
-	to := swathlist.NewInventoryFiles(record.home.InventoriesDirectory(), workID.String(), extid.NewInventoryID(id).String())
+	from := swathlist.NewInventoryFiles(record.InventoriesDirectory(), workID.String(), completed)
+	to := swathlist.NewInventoryFiles(record.InventoriesDirectory(), workID.String(), extid.NewInventoryID(id).String())
 	if err := os.CopyFS(to.Folder(), os.DirFS(from.Folder())); err != nil {
 		t.Fatal(err)
 	}

@@ -19,18 +19,18 @@ func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 	inventory := record.CompletedInventory(t)
 	inventoryID := inventory["id"].(string)
 
-	store, err := sqlite.Open(t.Context(), record.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), record.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	composed := composeRecord(store, record.home, "test", nil)
+	composed := composeRecord(store, Home(record.Home), "test", nil)
 	t.Cleanup(func() { _ = composed.close() })
-	backend := record.backend
+	backend := record.Backend
 	backend.Refresher = composed.Refresher
 	serve := wiredServer(t, backend)
 
-	db, err := sql.Open("sqlite", record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", record.DatabasePath()+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

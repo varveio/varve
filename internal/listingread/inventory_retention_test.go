@@ -20,16 +20,6 @@ import (
 	"github.com/varveio/varve/internal/teststorage"
 )
 
-// closeLister stops the record's lister and waits until every listing it
-// carried has settled and what that settlement left to do after its
-// commit is done.
-func (record *listerRecord) closeLister(t *testing.T) {
-	t.Helper()
-	if err := record.backend.Lister.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestLatestRetentionWhilePaging holds the reader before it opens the
 // inventory view. Its lease must survive replacement and cache eviction
 // long enough to finish the page with a cursor for the retired listing.
@@ -45,7 +35,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	record.useLatestRetention(t)
 
 	// Give the paging reader its own browser over the already configured store.
-	store := record.store
+	store := record.Store
 	source := listingread.New(store, listingread.Options{})
 	defer source.Close()
 	service := teststorage.NewExplore(store, explore.Readers{Buckets: source}, nil)
@@ -79,12 +69,12 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	}
 
 	second, _ := record.CompletedListing(t)
-	record.closeLister(t)
+	record.CloseLister(t)
 	if got := record.ManagedIDs(t); !slices.Equal(got, []string{second}) {
 		t.Errorf("inventories after replacement = %v, want only %s", got, second)
 	}
 	record.WantDropped(t, storageID, first)
-	if files := swathtest.FilesOf(record.inventoryFiles(t), first); len(files) != 0 {
+	if files := swathtest.FilesOf(record.InventoryFiles(t), first); len(files) != 0 {
 		t.Errorf("retired listing still has files: %v", files)
 	}
 
@@ -108,7 +98,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 
 func (record *listerRecord) useLatestRetention(t *testing.T) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+record.DatabasePath()+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +120,10 @@ func TestLatestRetentionDuringAdmission(t *testing.T) {
 	}
 	record.useLatestRetention(t)
 
-	err = listingread.AcquireLocalWithCheckHookForTest(t, t.Context(), record.store, id, folder, func() {
+	err = listingread.AcquireLocalWithCheckHookForTest(t, t.Context(), record.Store, id, folder, func() {
 		// Hold admission here until replacement has retired the row and files.
 		record.CompletedListing(t)
-		record.closeLister(t)
+		record.CloseLister(t)
 		record.WantDropped(t, storageID, first)
 	})
 	if !swathtest.HasCode(err, apierr.CodeInvalidCursor) {

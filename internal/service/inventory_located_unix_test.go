@@ -25,11 +25,11 @@ import (
 func TestLocatedListingIsTruncatedOnlyWhereAPlaceLies(t *testing.T) {
 	folder := newPartialFolderLocked(t, true)
 
-	sibling := folder.listerRecord.Get(t, "/api/v1/storage/work/entries?path=data/sub/open")
+	sibling := folder.ListerRecord.Get(t, "/api/v1/storage/work/entries?path=data/sub/open")
 	if listing := sibling["listing"].(map[string]any); listing["coverage"] != "full" || sibling["warnings"] != nil && len(sibling["warnings"].([]any)) > 0 {
 		t.Fatalf("sibling page = %v, want full with no warning", sibling)
 	}
-	status, parent := folder.serve(http.MethodGet, "/api/v1/storage/work/entries?path=data/sub", "")
+	status, parent := folder.Serve(http.MethodGet, "/api/v1/storage/work/entries?path=data/sub", "")
 	if status != http.StatusOK {
 		t.Fatalf("parent page: %d %v", status, parent)
 	}
@@ -48,13 +48,13 @@ func TestLocatedListingIsTruncatedOnlyWhereAPlaceLies(t *testing.T) {
 		}
 	}
 
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data/sub/open"), "full", 0)
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data/sub/open"), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data/sub/open"), "full", 0)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data"), "truncated", 1)
 
-	_, storage := folder.serve(http.MethodGet, "/api/v1/storage/work", "")
-	_, query := folder.serve(http.MethodPost, "/api/v1/paths/query", `{"include":["groups"],"group_by":["owner"],"filter":{"storage_ids":["`+storage["id"].(string)+`"]}}`)
+	_, storage := folder.Serve(http.MethodGet, "/api/v1/storage/work", "")
+	_, query := folder.Serve(http.MethodPost, "/api/v1/paths/query", `{"include":["groups"],"group_by":["owner"],"filter":{"storage_ids":["`+storage["id"].(string)+`"]}}`)
 	group := query["groups"].(map[string]any)["owner"].(map[string]any)["values"].([]any)[0].(map[string]any)
 	if group["path_count"] != float64(4) || group["truncated_count"] != float64(4) {
 		t.Fatalf("group = %v, want 4 paths, all truncated", group)
@@ -69,10 +69,10 @@ func TestLocatedListingIsTruncatedOnlyWhereAPlaceLies(t *testing.T) {
 // figure of data are still truncated by that one entry.
 func TestRefreshBelowALocatedPlaceKeepsIt(t *testing.T) {
 	folder := newPartialFolderLocked(t, true)
-	if err := os.Chmod(folder.locked, 0o755); err != nil {
+	if err := os.Chmod(folder.Locked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder.locked, "new.bin"), make([]byte, 100), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder.Locked, "new.bin"), make([]byte, 100), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if status, raw, _ := folder.refresh(t, "data/sub/locked/inner", `{}`); status != http.StatusOK {
@@ -80,8 +80,8 @@ func TestRefreshBelowALocatedPlaceKeepsIt(t *testing.T) {
 	}
 
 	swathtest.AssertUnreadCoverage(t, folder.result(t), "truncated", 1)
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
-	page := folder.listerRecord.Get(t, "/api/v1/storage/work/entries?path=data/sub/locked")
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
+	page := folder.ListerRecord.Get(t, "/api/v1/storage/work/entries?path=data/sub/locked")
 	swathtest.AssertUnreadCoverage(t, page["listing"].(map[string]any), "truncated", 1)
 	if status, raw, _ := folder.refresh(t, "data", `{"source":"inventory"}`); status != http.StatusOK {
 		t.Fatalf("refresh data: %d %s", status, raw)
@@ -102,12 +102,12 @@ func TestLocatedListingLeavesVarvesOwnFolderOut(t *testing.T) {
 	}
 
 	swathtest.AssertUnreadCoverage(t, folder.result(t), "truncated", 1)
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data/home"), "full", 0)
-	page := folder.listerRecord.Get(t, "/api/v1/storage/work/entries?path=data/home")
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data/home"), "full", 0)
+	page := folder.ListerRecord.Get(t, "/api/v1/storage/work/entries?path=data/home")
 	swathtest.AssertUnreadCoverage(t, page["listing"].(map[string]any), "full", 0)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data/home"), "full", 0)
 
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
-	swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path="), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path="), "truncated", 1)
 	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data"), "truncated", 1)
 }

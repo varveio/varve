@@ -58,7 +58,7 @@ func productLake(t *testing.T) bucketRecord {
 		`{"path": "plain/"}`,
 	} {
 		body := registration[:len(registration)-1] + `, "refresh": false}`
-		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", body); status != http.StatusCreated {
+		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s = %d %v", body, status, answer)
 		}
 	}
@@ -77,7 +77,7 @@ func (record bucketRecord) filterTotals(t *testing.T, filter, key string) (float
 	if key != "" {
 		body = `{"include": ["summary", "groups"], "group_by": [` + fmt.Sprintf("%q", key) + `], "filter": {` + filter + `}}`
 	}
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 	if status != http.StatusOK {
 		t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 	}
@@ -161,7 +161,7 @@ func TestFilterGroupsEverythingInsideAMatch(t *testing.T) {
 // queryAnswer is lake's answer to a queryPaths body.
 func (record bucketRecord) queryAnswer(t *testing.T, body string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 	if status != http.StatusOK {
 		t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 	}
@@ -209,7 +209,7 @@ func TestFilterGroupsOfPathsInsideAMatch(t *testing.T) {
 // counted never refreshed.
 func TestFilterInsideAMatchAddsNoZeroOfAnUnlistedPath(t *testing.T) {
 	record := productLake(t)
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", `{"path": "prod/ghost/", "refresh": false}`); status != http.StatusCreated {
+	if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths", `{"path": "prod/ghost/", "refresh": false}`); status != http.StatusCreated {
 		t.Fatalf("register prod/ghost/ = %d %v", status, answer)
 	}
 	record.build(t, `{"register_min_objects": 4}`)

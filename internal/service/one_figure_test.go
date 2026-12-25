@@ -57,30 +57,23 @@ var figureFixtures = []figureFixture{
 	{name: "bucket prefix import", bucket: true, files: bucketObjects, scope: "data/", targets: []string{"", "data/", "data/sub/"}},
 }
 
-// figureProbe is a fixture's record with its inventory in use.
-type figureProbe struct {
-	*v1Record
-	storage       string
-	root, machine string
-	receipt       *apiv1.InventoryResult
-}
-
-func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
+func openFigureFixture(t *testing.T, f figureFixture) *swathtest.FigureProbe {
 	t.Helper()
-	p := &figureProbe{v1Record: openV1Record(t)}
+	opened := openV1Record(t)
+	p := &swathtest.FigureProbe{Record: opened.Record}
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if f.bucket {
 		created, err := p.AddStorage(t.Context(), apiv1.CreateStorageRequest{URI: new("gs://fixture-gcs"), LiveListing: new(false)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.storage = created.Storage.ID
+		p.Storage = created.Storage.ID
 		listGCSObjects(t, f.scope, f.files, dataset)
 	} else {
 		root := t.TempDir()
 		writeFigureTree(t, root, f)
 		disk := p.AddFilesystem(t, root)
-		p.storage, p.root, p.machine = disk.ID, swathtest.FilesystemSettings(t, disk).Path, swathtest.FilesystemSettings(t, disk).MachineID
+		p.Storage, p.Root, p.Machine = disk.ID, swathtest.FilesystemSettings(t, disk).Path, swathtest.FilesystemSettings(t, disk).MachineID
 		_, err := command.List(t.Context(), command.ListOptions{Source: filepath.Join(root, filepath.FromSlash(f.scope)),
 			Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true})
 		if _, written := os.Stat(filepath.Join(dataset, "manifest.json")); err != nil && (f.locked == "" || written != nil) {
@@ -89,22 +82,22 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 	}
 	for _, path := range f.targets {
 		tag := "p:" + path
-		if _, err := p.Register(t.Context(), p.storage, apiv1.CreatePathRequest{Path: path, Refresh: new(false),
+		if _, err := p.Register(t.Context(), p.Storage, apiv1.CreatePathRequest{Path: path, Refresh: new(false),
 			Tags: wire.Of(map[string]*string{"probe": &tag})}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	imported, err := p.ImportListing(t.Context(), p.storage, swathtest.Import{Location: dataset})
+	imported, err := p.ImportListing(t.Context(), p.Storage, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import = %+v, %v, want it in use", swathtest.AsJSON(t, imported.Inventory.UseError), err)
 	}
-	p.receipt = imported.Inventory.Result
+	p.Receipt = imported.Inventory.Result
 	if f.bucket && f.scope == "" {
-		id, err := extid.Parse(p.storage)
+		id, err := extid.Parse(p.Storage)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.backend.Service.AnalyzeInventory(t.Context(), extid.StorageID{ID: id}, storage.FiguresOptions{}); err != nil {
+		if _, err := opened.backend.Service.AnalyzeInventory(t.Context(), extid.StorageID{ID: id}, storage.FiguresOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -168,131 +161,9 @@ func listGCSObjects(t *testing.T, prefix string, objects map[string]int64, datas
 	}
 }
 
-func (p *figureProbe) usageAt(t *testing.T, path string) apiv1.PathUsage {
-	t.Helper()
-	got, err := p.Usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path, View: new(apiv1.UsageViewLargest)})
-	if err != nil {
-		t.Fatalf("getUsage at %q: %v", path, err)
-	}
-	return got
-}
-
-// summaryAt is the usage at path with no view, which a Bucket inventory
-// with usage.SummaryTargetRows objects for each target counts with
-// Summarize instead of reading each object; a fixture's few are read.
-func (p *figureProbe) summaryAt(t *testing.T, path string) apiv1.PathUsage {
-	t.Helper()
-	got, err := p.Usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path})
-	if err != nil {
-		t.Fatalf("getUsage summary at %q: %v", path, err)
-	}
-	return got
-}
-
-// machineUsage is the machine's usage at path, or of the whole machine.
-func (p *figureProbe) machineUsage(t *testing.T, path *string) *swathtest.Figures {
-	response, err := p.Client.GetMachineUsageWithResponse(t.Context(), p.machine, &apiv1.GetMachineUsageParams{Path: path})
-	if err != nil || response.JSON200 == nil {
-		t.Fatalf("getMachineUsage at %v = %v, %s", swathtest.Deref(path), err, response.Body)
-	}
-	return swathtest.OfMeasure(response.JSON200.Subtree)
-}
-
-// figureReaders are the readers of a path's figures, each named by its
-// operation and the part of the answer read; getUsage, first, is the one
-// the others are compared with. refreshPath is last: it republishes.
-type figureReader struct {
-	name string
-	read func(t *testing.T, p *figureProbe, path string) *swathtest.Figures
-}
-
-var figureReaders = []figureReader{
-	{"getUsage", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		return swathtest.OfMeasure(p.usageAt(t, path).Subtree)
-	}},
-	{"getUsage summary", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		return swathtest.OfMeasure(p.summaryAt(t, path).Subtree)
-	}},
-	{"getUsage summary registered", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		items := p.summaryAt(t, path).Registered
-		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
-			return swathtest.OfMeasure(items[at].Subtree)
-		}
-		return nil
-	}},
-	{"getUsage registered", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		items := p.usageAt(t, path).Registered
-		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
-			return swathtest.OfMeasure(items[at].Subtree)
-		}
-		return nil
-	}},
-	{"getUsage largest", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		if largest := p.usageAt(t, path).Largest; largest != nil && len(*largest) > 0 && (*largest)[0].Path == path {
-			return swathtest.OfMeasure((*largest)[0].Subtree)
-		}
-		return nil
-	}},
-	{"getUsage child of parent", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		children := p.usageAt(t, swathtest.ParentOf(path)).Children
-		if at := slices.IndexFunc(children, func(child apiv1.UsageChild) bool { return child.Path != nil && *child.Path == path }); at >= 0 {
-			return swathtest.OfMeasure(children[at].Subtree)
-		}
-		return nil
-	}},
-	{"listEntries of parent", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		page, err := p.Entries(t.Context(), p.storage, apiv1.ListEntriesParams{Path: new(swathtest.ParentOf(path)), Limit: new(1000)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if at := slices.IndexFunc(page.Items, func(item apiv1.Entry) bool { return item.Path != nil && *item.Path == path }); at >= 0 {
-			return swathtest.OfFacts(page.Items[at].Subtree)
-		}
-		return nil
-	}},
-	{"getPath", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		registered, err := p.Path(t.Context(), p.storage, path)
-		if err != nil || registered.Observation == nil {
-			t.Fatalf("getPath %q = %+v, %v, want an observation", path, registered, err)
-		}
-		return swathtest.OfFacts(registered.Observation.Subtree)
-	}},
-	{"getPathPatterns", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		response, err := p.Client.GetPathPatternsWithResponse(t.Context(), p.storage, &apiv1.GetPathPatternsParams{Path: &path})
-		if err != nil || response.JSON200 == nil {
-			t.Fatalf("getPathPatterns at %q = %v, %v", path, err, string(response.Body))
-		}
-		return swathtest.OfMeasure(response.JSON200.Subtree)
-	}},
-	{"queryPaths group", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		result, err := p.Query(t.Context(), apiv1.PathQuery{Filter: &apiv1.PathFilter{StorageIds: new([]string{p.storage})},
-			GroupBy: new([]apiv1.Key{"probe"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups})})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, row := range result.Groups["probe"].Values {
-			if row.Value != nil && *row.Value == "p:"+path {
-				return &swathtest.Figures{Files: row.FileCount, Size: row.SizeBytes, Allocated: row.AllocatedBytes, Unsized: row.UnsizedFiles, Unmeasured: row.UnmeasuredEntries}
-			}
-		}
-		return nil
-	}},
-	{"commitInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		r := p.receipt
-		return &swathtest.Figures{Files: &r.FileCount, Size: r.SizeBytes, Allocated: r.AllocatedBytes, Unsized: *r.UnsizedFiles, Unmeasured: r.UnmeasuredEntries}
-	}},
-	{"getMachineUsage", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		return p.machineUsage(t, new(filepath.Join(p.root, filepath.FromSlash(path))))
-	}},
-	{"getMachineUsage of the machine", func(t *testing.T, p *figureProbe, _ string) *swathtest.Figures { return p.machineUsage(t, nil) }},
-	{"refreshPath", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
-		result, err := p.Refresh(t.Context(), p.storage, path, apiv1.RefreshRequest{Source: new(apiv1.SourceInventory), RequireFull: new(false)})
-		if err != nil || result.Registration == nil || result.Registration.Observation == nil {
-			t.Fatalf("refreshPath %q = %+v, %v, want the registered path's observation", path, result, err)
-		}
-		return swathtest.OfFacts(result.Registration.Observation.Subtree)
-	}},
-}
+// figureReaders are the readers of a path's figures, with getUsage first as
+// the baseline and refreshPath last.
+var figureReaders = swathtest.FigureReaders("commitInventory result")
 
 // figureExemptions are the readers that report another scope than the
 // path's figures, with the contract clause that says so.
@@ -381,8 +252,8 @@ func TestEveryReaderGivesAPathOneFigure(t *testing.T) {
 					if got[path] == nil {
 						got[path] = map[string]*swathtest.Figures{}
 					}
-					if figureExemption(f, reader.name, path) == "" {
-						got[path][reader.name] = reader.read(t, p, path)
+					if figureExemption(f, reader.Name, path) == "" {
+						got[path][reader.Name] = reader.Read(t, p, path)
 					}
 				}
 			}
@@ -390,27 +261,27 @@ func TestEveryReaderGivesAPathOneFigure(t *testing.T) {
 				t.Run(strconv.Quote(path), func(t *testing.T) {
 					want := got[path]["getUsage"]
 					for _, reader := range figureReaders[1:] {
-						t.Run(reader.name, func(t *testing.T) {
-							if why := figureExemption(f, reader.name, path); why != "" {
+						t.Run(reader.Name, func(t *testing.T) {
+							if why := figureExemption(f, reader.Name, path); why != "" {
 								t.Skip(why)
 							}
-							have := got[path][reader.name]
+							have := got[path][reader.Name]
 							agrees := have.String() == want.String()
-							gap, known := knownGaps[figureCell{f.name, path, reader.name}]
+							gap, known := knownGaps[figureCell{f.name, path, reader.Name}]
 							shows := !agrees
 							// Wherever its figures show it the zero gap is tolerated, and
 							// the fixtures built for it must show it.
-							if slices.Contains(zeroGapReaders, reader.name) && (f.zeroGap || zeroGap(want, have)) {
+							if slices.Contains(zeroGapReaders, reader.Name) && (f.zeroGap || zeroGap(want, have)) {
 								gap, known, shows = zeroGapReason, true, zeroGap(want, have)
 							}
 							switch {
 							case known && !shows:
 								t.Errorf("%s at %q: %s gives %s, getUsage gives %s, without its known gap %q: remove the gap once fixed",
-									f.name, path, reader.name, have, want, gap)
+									f.name, path, reader.Name, have, want, gap)
 							case known:
-								t.Skipf("known gap, %s: %s gives %s, getUsage gives %s", gap, reader.name, have, want)
+								t.Skipf("known gap, %s: %s gives %s, getUsage gives %s", gap, reader.Name, have, want)
 							case !agrees:
-								t.Errorf("%s at %q: %s gives %s, getUsage gives %s", f.name, path, reader.name, have, want)
+								t.Errorf("%s at %q: %s gives %s, getUsage gives %s", f.name, path, reader.Name, have, want)
 							}
 						})
 					}

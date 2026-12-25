@@ -29,14 +29,14 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 		"top.bin":      {Size: 5, Class: "STANDARD"},
 	}, "runs/")
 	hook := new(leavingIn)
-	record.lister.limits.SetAdmission(hook)
-	handler := apiHandler(record.lister.backend)
-	lists := record.store.Lists
+	record.limits.SetAdmission(hook)
+	handler := apiHandler(record.Lister.Backend)
+	lists := record.Store.Lists
 	path := func(path string) (int, map[string]any) {
-		return record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path="+url.QueryEscape(path), "")
+		return record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path?path="+url.QueryEscape(path), "")
 	}
 	complete := func() bool {
-		source, err := record.lister.store.FiguresSource(t.Context(), record.id)
+		source, err := record.Lister.Store.FiguresSource(t.Context(), record.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +79,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 			name: "registration figures", frame: "registrationFigures",
 			method: http.MethodPost, target: "/api/v1/storage/lake/paths", body: `{"path": "runs/2/", "refresh": false}`,
 			before: func() {
-				if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{}`); status != http.StatusOK || !complete() {
+				if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{}`); status != http.StatusOK || !complete() {
 					t.Fatalf("analyzeInventory = %d %v", status, answer)
 				}
 			},
@@ -95,7 +95,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 				test.before()
 			}
 			_, runs := path("runs/")
-			_, storage := record.lister.serve(http.MethodGet, "/api/v1/storage/lake", "")
+			_, storage := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake", "")
 			listed := lists()
 
 			if after := serveLeaving(t, handler, hook, test.frame, test.method, test.target, test.body); after != 0 {
@@ -107,7 +107,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 			if _, now := path("runs/"); encoded(t, now) != encoded(t, runs) {
 				t.Errorf("runs/ = %v, was %v", now, runs)
 			}
-			if _, now := record.lister.serve(http.MethodGet, "/api/v1/storage/lake", ""); encoded(t, now) != encoded(t, storage) {
+			if _, now := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake", ""); encoded(t, now) != encoded(t, storage) {
 				t.Errorf("lake = %v, was %v", now, storage)
 			}
 			if test.check != nil {
@@ -124,16 +124,16 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 func TestACallerWhoLeavesDuringAReadOfAListingNamedChangesNothing(t *testing.T) {
 	record := newNamedRecord(t, true)
 	hook := new(leavingIn)
-	record.lister.limits.SetAdmission(hook)
-	before := map[string]string{"data": record.snapshot(t, "data")}
-	selected := record.selection(t)
+	record.limits.SetAdmission(hook)
+	before := map[string]string{"data": record.Snapshot(t, "data")}
+	selected := record.Selection(t)
 
-	serveLeaving(t, apiHandler(record.lister.backend), hook, "ResolveNamedListing", http.MethodPost, "/api/v1/storage/work/path/refresh?path=data", `{"inventory_id": "`+record.scoped+`"}`)
+	serveLeaving(t, apiHandler(record.Lister.Backend), hook, "ResolveNamedListing", http.MethodPost, "/api/v1/storage/work/path/refresh?path=data", `{"inventory_id": "`+record.Scoped+`"}`)
 	record.unchanged(t, before)
-	if now := record.selection(t); now != selected {
+	if now := record.Selection(t); now != selected {
 		t.Errorf("in use %v, was %v", now, selected)
 	}
-	if named := record.lister.Inventory(t, record.scoped); named["use_error"] != nil {
+	if named := record.Lister.Inventory(t, record.Scoped); named["use_error"] != nil {
 		t.Errorf("the listing named has use_error %v, want none", named["use_error"])
 	}
 }

@@ -4,15 +4,20 @@
 package swathtest
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/swath/source"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // StoredObject is one object of a fake S3 listing. Objects of no length
@@ -73,4 +78,88 @@ var StoredPaths = []string{
 	`{"path":"a/x.txt","tags":{"tier":"warm"},"refresh":false}`,
 	`{"path":"e/","description":"empty","refresh":false}`,
 	`{"path":"n/m/","tags":{"owner":"bo"},"refresh":false}`,
+}
+
+// UseStoredListing puts the listing at location in use for bucket as the
+// inventory id, recorded as whole and holding files files, as an import of a
+// whole Bucket records it: no sum of lengths, every file unsized.
+func UseStoredListing(t *testing.T, store *sqlite.Store, bucket extid.StorageID, location string, id byte, files int64, check CheckInventoryFunc) {
+	t.Helper()
+	ctx := t.Context()
+	binding, err := store.InventoryAttachmentBinding(ctx, bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := check(ctx, binding, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := extid.Payload{id}
+	// The listing ends after every object's time, whatever the clock says,
+	// so that the ages and the timeline count every object of the test.
+	now := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	handle.ListingFinishedAt = &now
+	_, _, err = store.InsertExternalInventory(ctx, storage.ExternalInventory{
+		ID: inventory, StorageID: bucket, Location: location, ImportedAt: now,
+		Result: storage.InventoryResult{
+			Coverage: storage.InventoryCoverageFull, ListingStartedAt: &now, ListingFinishedAt: now,
+			ManifestSHA256: handle.ManifestSHA256, FileCount: &files,
+			LeftOut: storage.LeftOut{UnsizedFiles: files},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PutInventoryInUse(ctx, store, bucket, inventory, handle, now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// NewStoredRecord opens a record with the S3 Bucket priced of StoredObjects,
+// its StoredPaths registered, the listing in use, and its figures counted.
+func NewStoredRecord(t *testing.T, open OpenBackend, check CheckInventoryFunc) (*ListerRecord, extid.StorageID) {
+	t.Helper()
+	record := NewListerRecord(t, open)
+	status, answer := record.Serve(http.MethodPost, "/api/v1/storage", `{"slug":"priced","uri":"s3://example-kept","options":{"region":"us-east-1"}}`)
+	if status != http.StatusCreated {
+		t.Fatalf("add bucket: %d %v", status, answer)
+	}
+	typed, err := extid.Parse(answer["storage"].(map[string]any)["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucket := extid.StorageID{ID: typed}
+	UseStoredListing(t, record.Store, bucket, StoredListing(t, StoredObjects), 1, int64(len(StoredObjects)), check)
+	for _, body := range StoredPaths {
+		if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
+			t.Fatalf("register %s: %d %v", body, status, answer)
+		}
+	}
+	CountFigures(t, record)
+	return record, bucket
+}
+
+// CountFigures triggers inventory analysis on the Bucket priced of record.
+func CountFigures(t *testing.T, record *ListerRecord) {
+	t.Helper()
+	if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
+		t.Fatalf("inventory analyze: %d %v", status, answer)
+	}
+}
+
+// LeaveFiguresIncomplete clears the stamp of the stored totals of priced, as a
+// new version of its inventory in use does: they are no longer complete, while
+// every figure stays stored.
+func LeaveFiguresIncomplete(t *testing.T, record *ListerRecord) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+record.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	_, err = db.Exec(`UPDATE inventory_handles SET figures_manifest_sha256 = NULL, figures_registration_generation = NULL
+WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE slug = 'priced')`)
+	if err != nil {
+		t.Fatal(err)
+	}
 }

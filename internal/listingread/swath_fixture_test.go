@@ -10,7 +10,6 @@ import (
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -84,21 +83,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 // attachBucketHandle records the dataset at location as an external
 // inventory and puts it in use on id, returning the stored handle.
 func attachBucketHandle(ctx context.Context, databasePath string, id extid.StorageID, location string) (storage.InventoryHandleRecord, error) {
-	store, err := sqlite.Open(ctx, databasePath)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	defer func() { _ = store.Close() }()
-
-	binding, err := store.InventoryAttachmentBinding(ctx, id)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	handle, err := checkInventory(ctx, binding, location)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	return swathtest.RecordInUse(ctx, store, id, handle)
+	return swathtest.AttachBucketHandle(ctx, databasePath, id, location, checkInventory)
 }
 
 type sizedFile struct {
@@ -112,13 +97,4 @@ func (file sizedFile) Size() int64 {
 
 func folderAt(path string) func() (*os.Root, error) {
 	return func() (*os.Root, error) { return os.OpenRoot(path) }
-}
-
-func swathFixtureKeys(t *testing.T, directory string) []string {
-	t.Helper()
-	var keys []string
-	for _, object := range swathtest.Objects(t, directory) {
-		keys = append(keys, string(object.Key))
-	}
-	return keys
 }

@@ -51,7 +51,7 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 	record := childFolders(t, 400)
 	usageOf := func(query string) (int, map[string]any) {
 		t.Helper()
-		return record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?path=&"+query, "")
+		return record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/usage?path=&"+query, "")
 	}
 
 	withFolderLimit(t, 300)
@@ -92,7 +92,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = explore.UsageLimits{Rows: 30, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
+	readOnly, err := OpenReadOnlyServer(t.Context(), Home(record.Lister.Home), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	serve := wiredServer(t, readOnly.backend)
 
 	const filtered = "/api/v1/storage/lake/usage?path=&depth=1&query=ext%3Adat"
-	if status, answer := record.lister.serve(http.MethodGet, filtered, ""); status != http.StatusOK {
+	if status, answer := record.Lister.Serve(http.MethodGet, filtered, ""); status != http.StatusOK {
 		t.Fatalf("a filtered level of 40 objects on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := serve(http.MethodGet, filtered, "")
@@ -108,7 +108,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
 	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
-	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
+	readOnly, err = OpenReadOnlyServer(t.Context(), Home(record.Lister.Home), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +133,14 @@ func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
+	readOnly, err := OpenReadOnlyServer(t.Context(), Home(record.Lister.Home), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
 
 	const sorted = "/api/v1/storage/lake/entries?path=&sort=size"
-	if status, answer := record.lister.serve(http.MethodGet, sorted, ""); status != http.StatusOK {
+	if status, answer := record.Lister.Serve(http.MethodGet, sorted, ""); status != http.StatusOK {
 		t.Fatalf("a level of 40 entries by size on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, sorted, "")
@@ -159,7 +159,7 @@ func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
+	readOnly, err := OpenReadOnlyServer(t.Context(), Home(record.Lister.Home), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

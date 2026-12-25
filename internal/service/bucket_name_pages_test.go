@@ -45,11 +45,11 @@ func namePages(t *testing.T, service *explore.Service, id extid.StorageID, path 
 // counts past itself for a level of a few entries.
 func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
 
 	for _, path := range []string{"", "p007/", "kept/", "x/", "a/", "e/"} {
-		whole, err := harness.inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Sort: explore.EntrySortName, Descending: true, Limit: 1000})
+		whole, err := harness.Inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Sort: explore.EntrySortName, Descending: true, Limit: 1000})
 		if err != nil || whole.NextCursor != nil || whole.Total == nil {
 			t.Fatalf("whole level %q = %+v, %v", path, whole, err)
 		}
@@ -58,7 +58,7 @@ func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 
 		for _, limit := range []int{1, 7, 1000} {
 			var got []explore.Entry
-			pages := namePages(t, harness.inventories, id, path, limit)
+			pages := namePages(t, harness.Inventories, id, path, limit)
 			for index, page := range pages {
 				got = append(got, page.Items...)
 				if (page.Total != nil) != (index == 0) || index == 0 && *page.Total != *whole.Total {
@@ -72,7 +72,7 @@ func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 	}
 
 	kinds := map[string]explore.EntryKind{}
-	for _, entry := range namePages(t, harness.inventories, id, "", 1000)[0].Items {
+	for _, entry := range namePages(t, harness.Inventories, id, "", 1000)[0].Items {
 		kinds[string(entry.Key)] = entry.Kind
 		if (entry.Kind == explore.EntryKindPrefix || entry.Kind == explore.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
 			t.Errorf("small prefix %q is not sized", entry.Key)
@@ -103,10 +103,10 @@ func TestBucketNamePageTotalOfALevelOfAFewEntries(t *testing.T) {
 			sizes[fmt.Sprintf("k%05d", index)] = 1
 		}
 		harness := newBrowseHarness(t)
-		id := harness.bucket(t, "fixture-bucket")
-		harness.importSwath(t, id, swathtest.KeyListing(t, sizes))
+		id := harness.Bucket(t, "fixture-bucket")
+		harness.ImportSwath(t, id, swathtest.KeyListing(t, sizes))
 
-		page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 100})
+		page, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 100})
 		if err != nil || len(page.Items) != 100 || page.NextCursor == nil {
 			t.Fatalf("%d entries: first page = %d items, %v", entries, len(page.Items), err)
 		}

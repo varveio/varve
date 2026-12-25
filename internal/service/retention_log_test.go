@@ -40,8 +40,7 @@ func TestAServerLogsARetentionFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = selected.Close() })
-	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
-	record.Lister = swathtest.Lister{Served: record}
+	record := wrapListerRecord(&swathtest.ListerRecord{Backend: selected.backend, Store: selected.store, ServeFunc: wiredServer(t, selected.backend), Home: string(home), Work: work})
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(work)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}

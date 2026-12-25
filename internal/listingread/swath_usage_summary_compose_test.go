@@ -33,15 +33,15 @@ func (inventory countedSummaries) Summarize(ctx context.Context, targets []listi
 // included; a panel's is scanned without a Summarize.
 func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.offlineBucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	id := harness.OfflineBucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 	calls := 0
-	listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return countedSummaries{inventory, &calls}, err
 	})
 
-	summary, err := harness.inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1})
+	summary, err := harness.Inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	}
 
 	calls = 0
-	if _, err := harness.inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1, Parts: usage.PartSizes}); err != nil {
+	if _, err := harness.Inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1, Parts: usage.PartSizes}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 0 {

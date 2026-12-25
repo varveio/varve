@@ -45,14 +45,14 @@ func (inventory rawKeyLevel) Page(ctx context.Context, request listing.PageReque
 // left out of a level the listing reports whole.
 func TestEntriesFromAnInventoryKeepAKeyThatIsNotUTF8(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
-	listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return rawKeyLevel{inventory}, err
 	})
 
-	page, err := harness.inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Limit: 10})
+	page, err := harness.Inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +73,8 @@ func TestEntriesFromAnInventoryKeepAKeyThatIsNotUTF8(t *testing.T) {
 
 func TestListEntriesInventoryBucketKeyLookup(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.offlineBucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	id := harness.OfflineBucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 	for _, test := range swathtest.BucketKeyLookupCases {
 		t.Run(test.Name, func(t *testing.T) {
 			key := "missing-object"
@@ -82,7 +82,7 @@ func TestListEntriesInventoryBucketKeyLookup(t *testing.T) {
 				key = "deep/one/two/file.txt"
 			}
 			var keys []string
-			listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+			listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 				inventory, err := swathsource.OpenInventory(dataset)
 				return bucketKeyInventory{Inventory: inventory, lookup: func(ctx context.Context, key []byte) (listing.LookupResult, error) {
 					keys = append(keys, string(key))
@@ -94,7 +94,7 @@ func TestListEntriesInventoryBucketKeyLookup(t *testing.T) {
 			})
 
 			request := explore.EntriesRequest{Limit: 10, MaxDuration: test.Budget}
-			_, err := harness.inventories.ListEntries(t.Context(), id, key, request)
+			_, err := harness.Inventories.ListEntries(t.Context(), id, key, request)
 			swathtest.AssertBucketKeyRefusal(t, err, key, test.Present, test.Name == "absent")
 			if !reflect.DeepEqual(keys, []string{key}) {
 				t.Errorf("looked up %q, want one exact lookup of %q", keys, key)
@@ -105,9 +105,9 @@ func TestListEntriesInventoryBucketKeyLookup(t *testing.T) {
 
 func TestListEntriesInventoryBucketMarker(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.offlineBucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
-	listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	id := harness.OfflineBucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	listingread.SetOpenInventoryForTest(harness.Source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return bucketKeyInventory{Inventory: inventory, lookup: func(_ context.Context, key []byte) (listing.LookupResult, error) {
 			t.Errorf("unexpected lookup of %q while listing a level", key)
@@ -115,7 +115,7 @@ func TestListEntriesInventoryBucketMarker(t *testing.T) {
 		}}, err
 	})
 
-	page, err := harness.inventories.ListEntries(t.Context(), id, "object/", explore.EntriesRequest{Limit: 10})
+	page, err := harness.Inventories.ListEntries(t.Context(), id, "object/", explore.EntriesRequest{Limit: 10})
 	if err != nil || page.Source != storage.EntrySourceInventory || page.Truncated || page.Total == nil || *page.Total != 0 || len(page.Items) != 0 {
 		t.Fatalf("entries of object/ = %+v, %v, want a complete empty inventory level", page, err)
 	}
@@ -142,22 +142,22 @@ func TestEntriesAndSummaryReadTheInventoryTheyName(t *testing.T) {
 	ctx := context.Background()
 	harness := newBrowseHarness(t)
 	inventories := usageingService(t, harness)
-	id := harness.bucket(t, "fixture-bucket")
+	id := harness.Bucket(t, "fixture-bucket")
 
 	// B holds the first part of A's rows alone, cut inside bulk/.
 	smaller := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
 	swathtest.KeepParts(t, smaller, 1)
-	if _, err := listingread.AttachBucketHandleForTest(ctx, harness.database, id, smaller); err != nil {
+	if _, err := listingread.AttachBucketHandleForTest(ctx, harness.Database, id, smaller); err != nil {
 		t.Fatal(err)
 	}
-	b, _, err := listingread.GetBrowserHandleForTest(ctx, harness.source, id)
+	b, _, err := listingread.GetBrowserHandleForTest(ctx, harness.Source, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := listingread.AttachBucketHandleForTest(ctx, harness.database, id, swathtest.Dataset(t, swathtest.S3Objects)); err != nil {
+	if _, err := listingread.AttachBucketHandleForTest(ctx, harness.Database, id, swathtest.Dataset(t, swathtest.S3Objects)); err != nil {
 		t.Fatal(err)
 	}
-	listingread.SetBrowserStaticHandleForTest(harness.source, b)
+	listingread.SetBrowserStaticHandleForTest(harness.Source, b)
 	expected := swathtest.LoadExpectation(t, swathtest.S3Objects)
 	bulkFiles, _ := expected.PrefixTotals(t, "bulk/")
 
@@ -189,13 +189,13 @@ func TestEntriesAndSummaryReadTheInventoryTheyName(t *testing.T) {
 // usages and summaries of attached inventories from it.
 func usageingService(t *testing.T, harness browseHarness) *explore.Service {
 	t.Helper()
-	store, found, err := storesqlite.OpenRead(context.Background(), harness.database)
+	store, found, err := storesqlite.OpenRead(context.Background(), harness.Database)
 	if err != nil || !found {
 		t.Fatalf("open store = (%t, %v)", found, err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	readers := explore.Readers{Children: localfs.NewSource("1"), Buckets: harness.source, Usages: harness.source}
+	readers := explore.Readers{Children: localfs.NewSource("1"), Buckets: harness.Source, Usages: harness.Source}
 
 	return teststorage.NewExplore(store, readers, nil)
 }

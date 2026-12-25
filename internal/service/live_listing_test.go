@@ -20,12 +20,12 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
 	providerCalls := 0
-	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return liveObjectLister(), nil
 	})
 
-	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{LiveListing: new(false), URI: new("s3://fixture-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
+	created, err := harness.Record.AddStorage(ctx, apiv1.CreateStorageRequest{LiveListing: new(false), URI: new("s3://fixture-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
 	if err != nil || created.Storage.LiveListing {
 		t.Fatalf("create Bucket = (%+v, %v), want live listing off", created.Storage, err)
 	}
@@ -33,18 +33,18 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 
 	_, err = contentsPage(harness, id, "", 10, nil)
 	assertLiveListingOff(t, err)
-	_, err = harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
+	_, err = harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
 	assertLiveListingOff(t, err)
 	if providerCalls != 0 {
 		t.Fatalf("a Bucket with live listing off was listed live %d times", providerCalls)
 	}
 
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 	page, err := contentsPage(harness, id, "", 10, nil)
 	if err != nil || page.Source != storage.EntrySourceInventory {
 		t.Fatalf("inventory page = (%+v, %v)", page, err)
 	}
-	entries, err := harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
+	entries, err := harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil || entries.Source != storage.EntrySourceInventory {
 		t.Fatalf("inventory entries = (%+v, %v)", entries, err)
 	}
@@ -52,7 +52,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 		t.Fatalf("a Bucket with an inventory was listed live %d times", providerCalls)
 	}
 
-	live := harness.bucket(t, "live-bucket")
+	live := harness.Bucket(t, "live-bucket")
 	page, err = contentsPage(harness, live, "", 10, nil)
 	if err != nil || page.Source != storage.EntrySourceLive || providerCalls != 1 {
 		t.Fatalf("live page = (%+v, %v), provider calls %d", page, err, providerCalls)
@@ -62,19 +62,19 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 func TestFilesystemLiveListingIsOnUntilTurnedOff(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
-	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: t.TempDir()}})
+	created, err := harness.Record.AddStorage(ctx, apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: t.TempDir()}})
 	if err != nil || !created.Storage.LiveListing {
 		t.Fatalf("create Filesystem = (%+v, %v), want live listing on", created.Storage, err)
 	}
 	id := swathtest.StorageIDOf(t, created.Storage)
 
 	live := storage.EntrySourceLive
-	if _, err := harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10}); err != nil {
+	if _, err := harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10}); err != nil {
 		t.Fatalf("live entries = %v", err)
 	}
 
-	harness.setLiveListing(t, id, false)
-	_, err = harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10})
+	harness.SetLiveListing(t, id, false)
+	_, err = harness.Inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10})
 	assertLiveListingOff(t, err)
 }
 

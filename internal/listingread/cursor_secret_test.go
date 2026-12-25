@@ -21,15 +21,15 @@ import (
 func TestReadsGivenOneSecretTakeEachOthersCursors(t *testing.T) {
 	ctx := t.Context()
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
-	bucket, err := harness.record.store.GetBucketByID(ctx, id.Payload)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	bucket, err := harness.Store.GetBucketByID(ctx, id.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
 	secret := bytes.Repeat([]byte{7}, storage.MinCursorSecret)
 	page := func(options listingread.Options, cursor *string) (explore.BucketChildrenResult, error) {
-		reads := listingread.New(harness.record.store, options)
+		reads := listingread.New(harness.Store, options)
 		defer func() { _ = reads.Close() }()
 		return reads.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: id, Limit: 1, Cursor: cursor})
 	}

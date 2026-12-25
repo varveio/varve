@@ -56,8 +56,8 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	}
 
 	v1 := opened.Client
-	harness := refreshHarness{v1: v1, id: id, root: root, home: home}
-	harness.register(t, "top", "top/pair")
+	harness := refreshHarness{RefreshHarness: swathtest.RefreshHarness{V1: v1, ID: id, Root: root, Home: string(home)}}
+	harness.Register(t, "top", "top/pair")
 	if _, err := v1.UpdateStorageWithBodyWithResponse(ctx, id.String(), nil, "application/merge-patch+json", strings.NewReader(`{"slug": "work"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	if inventory == "" {
 		t.Fatalf("storage = %s, want an inventory in use", described.Body)
 	}
-	status, body := harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "`+inventory+`"}`)
+	status, body := harness.Refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "`+inventory+`"}`)
 	if status != http.StatusOK || swathtest.At(body, "source") != "inventory" || swathtest.At(body, "inventory_id") != inventory || swathtest.At(body, "updated_count") != 2.0 {
 		t.Fatalf("refresh from the inventory = %d %v", status, body)
 	}
@@ -79,7 +79,7 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	read := map[string]any{}
 	for _, level := range []string{"", "top"} {
 		source := apiv1.SourceInventory
-		response, err := harness.v1.ListEntriesWithResponse(ctx, id.String(), &apiv1.ListEntriesParams{Path: &level, Source: &source})
+		response, err := harness.V1.ListEntriesWithResponse(ctx, id.String(), &apiv1.ListEntriesParams{Path: &level, Source: &source})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +92,7 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"top", "top/pair"} {
-		observation := swathtest.At(harness.path(t, path), "observation")
+		observation := swathtest.At(harness.Path(t, path), "observation")
 		if swathtest.At(observation, "source") != "inventory" || swathtest.At(observation, "inventory_id") != inventory || swathtest.At(observation, "observed_at") != observedAt {
 			t.Fatalf("%s observation = %v, want it from %s", path, observation, inventory)
 		}
@@ -103,11 +103,11 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 			}
 		}
 	}
-	if pairFiles := swathtest.At(harness.path(t, "top/pair"), "observation.subtree.file_count"); pairFiles != 2.0 {
+	if pairFiles := swathtest.At(harness.Path(t, "top/pair"), "observation.subtree.file_count"); pairFiles != 2.0 {
 		t.Fatalf("top/pair holds %v files, want the hard-linked one once", pairFiles)
 	}
 
-	status, body = harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`)
+	status, body = harness.Refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_CONFLICT" || swathtest.At(body, "error.details.inventory_id") != inventory {
 		t.Fatalf("expecting another inventory = %d %v", status, body)
 	}
@@ -135,7 +135,7 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		t.Fatal(err)
 	}
 	swathtest.ReencodeManifest(t, handle.Location)
-	status, body = harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory"}`)
+	status, body = harness.Refresh(t, ctx, id.String(), "top", `{"source": "inventory"}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_NOT_USABLE" || swathtest.At(body, "error.details.reason") != "unreadable" {
 		t.Fatalf("a replaced manifest = %d %v", status, body)
 	}
@@ -160,18 +160,18 @@ func TestRefreshPathOfARootThatCannotBeOpened(t *testing.T) {
 		t.Skip("root opens any folder")
 	}
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6})
-	harness.register(t, "data")
-	if err := os.Chmod(harness.root, 0); err != nil {
+	harness.Write(t, map[string]int{"data/a.txt": 6})
+	harness.Register(t, "data")
+	if err := os.Chmod(harness.Root, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(harness.root, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(harness.Root, 0o700) })
 
-	status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
+	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.code") != "STORAGE_UNREACHABLE" || swathtest.At(body, "error.details.reason") != "not_a_mount" {
 		t.Fatalf("a root that cannot be opened = %d %v", status, body)
 	}
-	if data := harness.path(t, "data"); swathtest.At(data, "observation") != nil {
+	if data := harness.Path(t, "data"); swathtest.At(data, "observation") != nil {
 		t.Fatalf("an unreachable read published %v", swathtest.At(data, "observation"))
 	}
 }

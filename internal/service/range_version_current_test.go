@@ -29,10 +29,10 @@ import (
 // a version of the inventory in use, and answers that version's digest.
 func (record versionedRecord) refreshVersion(t *testing.T, name string, size int) string {
 	t.Helper()
-	before := record.handle(t).ManifestSHA256
-	record.write(t, name, size)
-	record.refresh(t, "data", storage.PathRefreshRequest{})
-	after := record.handle(t).ManifestSHA256
+	before := record.Handle(t).ManifestSHA256
+	record.Write(t, name, size)
+	record.Refresh(t, "data", storage.PathRefreshRequest{})
+	after := record.Handle(t).ManifestSHA256
 	if after == before {
 		t.Fatalf("the refresh of data after writing %s wrote no version", name)
 	}
@@ -69,7 +69,7 @@ func openedVersion(t *testing.T, location string) string {
 // between them.
 func TestRefreshesPointCurrentAtTheRecordsVersion(t *testing.T) {
 	record := newVersionedRecord(t)
-	location := record.handle(t).Location
+	location := record.Handle(t).Location
 	first := record.refreshVersion(t, "data/new.txt", 3)
 	second := record.refreshVersion(t, "data/two.txt", 4)
 
@@ -79,8 +79,8 @@ func TestRefreshesPointCurrentAtTheRecordsVersion(t *testing.T) {
 	if opened := openedVersion(t, location); opened != second {
 		t.Fatalf("swath opens version %s, want the record's %s", opened, second)
 	}
-	if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"].(float64); !ok || stored <= 0 {
-		t.Fatalf("stored bytes with CURRENT present = %v, want them measured", record.lister.Inventory(t, record.current)["stored_bytes"])
+	if stored, ok := record.Lister.Inventory(t, record.Current)["stored_bytes"].(float64); !ok || stored <= 0 {
+		t.Fatalf("stored bytes with CURRENT present = %v, want them measured", record.Lister.Inventory(t, record.Current)["stored_bytes"])
 	}
 
 	if err := refresh.Prune(t.Context(), location, nil); err != nil {
@@ -107,7 +107,7 @@ func TestRefreshesPointCurrentAtTheRecordsVersion(t *testing.T) {
 // CURRENT stays one version behind.
 func TestAPointerThatDoesNotMoveLeavesTheRefresh(t *testing.T) {
 	record := newVersionedRecord(t)
-	location := record.handle(t).Location
+	location := record.Handle(t).Location
 	first := record.refreshVersion(t, "data/new.txt", 3)
 
 	moved := setCurrent
@@ -121,7 +121,7 @@ func TestAPointerThatDoesNotMoveLeavesTheRefresh(t *testing.T) {
 		t.Fatalf("CURRENT = %q, want it one version behind, at %s", current, first)
 	}
 	var keys []string
-	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, "data", 10) {
+	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.Lister.Backend}, record.ID, "data", 10) {
 		keys = append(keys, entryKey(entry))
 	}
 	if !slices.Contains(keys, "data/two.txt") {
@@ -135,7 +135,7 @@ func TestAPointerThatDoesNotMoveLeavesTheRefresh(t *testing.T) {
 // inventory removes it with every other file of the inventory.
 func TestAMalformedCurrentBlocksNeitherRefreshNorRemoval(t *testing.T) {
 	record := newVersionedRecord(t)
-	location := record.handle(t).Location
+	location := record.Handle(t).Location
 	pointer := filepath.Join(location, "CURRENT")
 	if err := os.WriteFile(pointer, []byte("malformed\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -146,8 +146,8 @@ func TestAMalformedCurrentBlocksNeitherRefreshNorRemoval(t *testing.T) {
 		t.Fatalf("CURRENT after the refresh = %q, %v, want it as it was", held, err)
 	}
 
-	record.list(t)
-	if status, answer := record.lister.serve(http.MethodDelete, "/api/v1/inventories/"+record.current, ""); status != http.StatusOK {
+	record.List(t)
+	if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/inventories/"+record.Current, ""); status != http.StatusOK {
 		t.Fatalf("deleteInventory = %d %v", status, answer)
 	}
 	if _, err := os.Lstat(location); !errors.Is(err, fs.ErrNotExist) {

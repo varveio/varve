@@ -508,7 +508,7 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedGroupInventory(t, record.backend, id, listing)
-	refreshPaths(ctx, t, record, id, swathtest.From(storage.EntrySourceInventory), "dir")
+	swathtest.RefreshPaths(ctx, t, record.backend.Refresher, id, swathtest.From(storage.EntrySourceInventory), "dir")
 	resource, err := record.GetStorage(ctx, disk.ID)
 	if err != nil || resource.InventoryID == nil {
 		t.Fatalf("storage = (%+v, %v), want an inventory in use", resource, err)

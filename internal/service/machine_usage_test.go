@@ -187,8 +187,8 @@ func TestMachineUsageQueryKeepsFilesDatedAfterTheOldestListing(t *testing.T) {
 	// The fixture's files were modified on 18 November.
 	earlyFinish := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
 	lateFinish := earlyFinish.AddDate(0, 0, 8)
-	early := importMachineListing(t, record, parent, "early", earlyFinish, earlyFinish, false)
-	importMachineListing(t, record, parent, "late", lateFinish, lateFinish, false)
+	early := record.ImportMachineListing(t, parent, "early", earlyFinish, earlyFinish, false)
+	record.ImportMachineListing(t, parent, "late", lateFinish, lateFinish, false)
 
 	scope := storagepath.NativeMachinePath(parent)
 	for _, query := range []string{"modified:*", "modified:>=2026-11-18", "(modified:* OR file_size:<0)"} {
@@ -205,7 +205,7 @@ func TestMachineUsageQueryKeepsFilesDatedAfterTheOldestListing(t *testing.T) {
 func TestMachineUsageIncludesPartialInventoryWithNoRows(t *testing.T) {
 	record, _ := openInventoryTestRecord(t)
 	finish := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
-	filesystem := importMachineListing(t, record, t.TempDir(), "partial", finish, finish, true)
+	filesystem := record.ImportMachineListing(t, t.TempDir(), "partial", finish, finish, true)
 	path := storagepath.NativeMachinePath(swathtest.FilesystemSettings(t, filesystem).Path) + "/missing"
 	response, err := record.Client.GetMachineUsageWithResponse(t.Context(), swathtest.FilesystemSettings(t, filesystem).MachineID, &apiv1.GetMachineUsageParams{Path: &path})
 	if err != nil || response.JSON200 == nil {
@@ -266,30 +266,4 @@ func TestMachineUsageTakesTheMachinesOwnPaths(t *testing.T) {
 			}
 		})
 	}
-}
-
-func importMachineListing(t *testing.T, record *v1Record, parent, name string, finish, published time.Time, partial bool) apiv1.Storage {
-	t.Helper()
-	path := filepath.Join(parent, name)
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	filesystem := record.AddFilesystem(t, path)
-	dataset := swathtest.OneFilesystemListing(t, path)
-	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
-		extension := swathtest.Extension(manifest)
-		extension["published_at"] = published
-		coverage := extension["coverage"].(map[string]any)
-		coverage["listing_started_at"] = finish.Add(-time.Minute)
-		coverage["listing_finished_at"] = finish
-		if partial {
-			coverage["complete"] = false
-			coverage["unreadable"] = 2
-		}
-	})
-	if err := record.ImportInUse(t.Context(), filesystem.ID, dataset); err != nil {
-		t.Fatal(err)
-	}
-
-	return filesystem
 }

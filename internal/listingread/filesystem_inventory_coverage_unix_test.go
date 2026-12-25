@@ -23,14 +23,13 @@ import (
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// wiredHarness is a refreshHarness of the Filesystem id at root, over the
+// wiredHarness is a RefreshHarness of the Filesystem id at root, over the
 // production backend of the record at home.
-func wiredHarness(t *testing.T, home Home, id extid.StorageID, root string) refreshHarness {
+func wiredHarness(t *testing.T, home Home, id extid.StorageID, root string) swathtest.RefreshHarness {
 	t.Helper()
-	v1 := openWired(t, func() (server.Backend, func() error, error) {
+	return swathtest.WiredRefreshHarness(t, string(home), id, root, func() (server.Backend, func() error, error) {
 		return openBackend(t.Context(), home, "test")
 	})
-	return refreshHarness{v1: v1, id: id, root: root, home: home}
 }
 
 // TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary settles a
@@ -42,7 +41,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 	record := openListerRecord(t, home, root)
 	id := record.WorkID(t)
 	harness := wiredHarness(t, home, id, root)
-	harness.register(t, "data", "data/mount", "data/mount/kept", "data/missing")
+	harness.Register(t, "data", "data/mount", "data/mount/kept", "data/missing")
 	kept := filepath.Join(root, "data", "mount", "kept")
 	if err := os.MkdirAll(filepath.Dir(kept), 0o700); err != nil {
 		t.Fatal(err)
@@ -50,7 +49,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 	if err := os.WriteFile(kept, []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := harness.refresh(t, ctx, id.String(), "data/mount/kept", `{"source":"live"}`); status != http.StatusOK {
+	if status, body := harness.Refresh(t, ctx, id.String(), "data/mount/kept", `{"source":"live"}`); status != http.StatusOK {
 		t.Fatalf("initial live observation = %d %v", status, body)
 	}
 
@@ -60,7 +59,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	handle := storage.InventoryHandleRecord{InventoryID: &inventoryID, Location: t.TempDir(), AttachedAt: finished, PublishedAt: finished, ManifestSHA256: digest}
 	inUse := storage.InventoryInUse{ID: inventoryID, Completed: true, ListingStartedAt: &started, ListingFinishedAt: &finished}
-	_, _, err := record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
+	_, _, err := record.Store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventoryID, StorageID: id, Location: handle.Location, ImportedAt: started,
 		Result: storage.InventoryResult{
 			Coverage: storage.InventoryCoverageFull, ListingStartedAt: &started,
@@ -71,31 +70,31 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := swathtest.PutInventoryInUse(ctx, record.store, id, inventoryID, handle, finished); err != nil {
+	if err := swathtest.PutInventoryInUse(ctx, record.Store, id, inventoryID, handle, finished); err != nil {
 		t.Fatal(err)
 	}
 
 	resolver := boundaryInventoryResolver{inventory: localfs.Inventory{Lister: listingread.InventoryRowsWithBoundaryForTest(), ListedAt: finished}}
-	refresher := storage.NewRefresher(record.store, resolver, record.backend.Service, nil)
+	refresher := storage.NewRefresher(record.Store, resolver, record.Backend.Service, nil)
 	read, err := refresher.ReadInventory(ctx, id, "data", inUse, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settled, err := record.store.PublishPathRefresh(ctx, id, read)
+	settled, err := record.Store.PublishPathRefresh(ctx, id, read)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind := swathtest.At(harness.path(t, "data/missing"), "observation.kind"); kind != "absent" {
+	if kind := swathtest.At(harness.Path(t, "data/missing"), "observation.kind"); kind != "absent" {
 		t.Fatalf("missing sibling kind = %v, want absent", kind)
 	}
 	unchanged := settled.Unchanged
 	if len(unchanged) != 1 || unchanged[0].Path != "data/mount/kept" || unchanged[0].Reason != storage.UnchangedNotReached {
 		t.Fatalf("hidden descendant must stay not_reached: %+v", settled)
 	}
-	if kind := swathtest.At(harness.path(t, "data/mount/kept"), "observation.kind"); kind != "file" {
+	if kind := swathtest.At(harness.Path(t, "data/mount/kept"), "observation.kind"); kind != "file" {
 		t.Fatalf("hidden descendant's prior kind = %v, want file", kind)
 	}
-	boundary := swathtest.At(harness.path(t, "data/mount"), "observation")
+	boundary := swathtest.At(harness.Path(t, "data/mount"), "observation")
 	if swathtest.At(boundary, "kind") != "directory" || swathtest.At(boundary, "coverage") != "full" ||
 		swathtest.At(boundary, "subtree.allocated_bytes") != 0.0 || swathtest.At(boundary, "exclusions.nested_mount") != 1.0 {
 		t.Fatalf("boundary observation = %v, want full directory with zero blocks and one nested_mount", boundary)

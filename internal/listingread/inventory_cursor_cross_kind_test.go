@@ -21,10 +21,10 @@ import (
 func TestInventoryCursorAcrossKinds(t *testing.T) {
 	ctx := t.Context()
 	harness := newBrowseHarness(t)
-	backend := harness.record.backend
-	bucketID := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, bucketID, swathtest.Dataset(t, swathtest.S3Objects))
-	fsID, root := harness.record.InventoryFilesystemID(t)
+	backend := harness.Backend
+	bucketID := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, bucketID, swathtest.Dataset(t, swathtest.S3Objects))
+	fsID, root := harness.Record.InventoryFilesystemID(t)
 	seedGroupInventory(t, backend, fsID, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 
 	bucket, err := backend.Store.GetBucketByID(ctx, bucketID.Payload)
@@ -37,7 +37,7 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 	handle := func(id extid.StorageID) storage.InventoryHandleRecord {
 		t.Helper()
-		value, found, err := harness.record.store.GetInventoryHandle(ctx, id)
+		value, found, err := harness.Store.GetInventoryHandle(ctx, id)
 		if err != nil || !found {
 			t.Fatalf("inventory handle for %s: found %t, error %v", id, found, err)
 		}
@@ -45,14 +45,14 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 	bucketHandle, fsHandle := handle(bucketID), handle(fsID)
 	bucketPage := func(cursor *string) (explore.BucketChildrenResult, error) {
-		return harness.source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
+		return harness.Source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
 	}
 	fsPage := func(scope string, cursor *string) (storage.FilesystemContentsResult, error) {
-		return harness.source.ListFilesystemInventoryChildren(ctx, filesystem, fsHandle, storage.FilesystemContentsRequest{ID: fsID, Scope: scope, Limit: 1, Cursor: cursor})
+		return harness.Source.ListFilesystemInventoryChildren(ctx, filesystem, fsHandle, storage.FilesystemContentsRequest{ID: fsID, Scope: scope, Limit: 1, Cursor: cursor})
 	}
 
 	opens := 0
-	listingread.WrapOpenInventoryForTest(harness.source, func(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.WrapOpenInventoryForTest(harness.Source, func(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error) {
 		return func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 			opens++
 			return open(dataset)

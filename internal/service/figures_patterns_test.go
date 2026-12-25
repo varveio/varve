@@ -49,9 +49,9 @@ func patternLake(t *testing.T, auto int) bucketRecord {
 		store.Put(name, 10, "")
 	}
 
-	record := bucketRecord{lister: newListerRecord(t), store: store}
+	record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: swathtest.NewListerRecord(t, openListerBackend), Store: store}}
 	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
+	status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
@@ -59,18 +59,18 @@ func patternLake(t *testing.T, auto int) bucketRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.id = id
+	record.ID = id
 	for _, path := range []string{"runs/", "runs/r-0001/", "logs/"} {
-		record.register(t, path)
+		record.Register(t, path)
 	}
-	record.list(t)
+	record.List(t)
 	return record
 }
 
 // patterns is getPathPatterns of path in lake.
 func (record bucketRecord) patterns(t *testing.T, path string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	if status != http.StatusOK {
 		t.Fatalf("getPathPatterns %q = %d %v", path, status, answer)
 	}
@@ -80,7 +80,7 @@ func (record bucketRecord) patterns(t *testing.T, path string) map[string]any {
 // storedPatterns are the summaries stored beside lake's profiles, by path.
 func (record bucketRecord) storedPatterns(t *testing.T) map[string]string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+record.Lister.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	// A registration leaves the patterns stored, and the figures of the
 	// storage complete, and stores those of the path it registers.
 	before := lake.storedPatterns(t)
-	lake.register(t, "auto/")
+	lake.Register(t, "auto/")
 	if after := lake.storedPatterns(t); !reflect.DeepEqual(after["runs/"], before["runs/"]) || after["auto/"] == "" {
 		t.Fatalf("a registration changed the stored patterns, or stored none of its path")
 	}
@@ -277,9 +277,9 @@ func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 func TestStoredPatternsReadNoListing(t *testing.T) {
 	lake := patternLake(t, 3000)
 	lake.build(t, "")
-	location := lake.handle(t).Location
+	location := lake.Handle(t).Location
 	if !filepath.IsAbs(location) {
-		location = filepath.Join(string(lake.lister.home), location)
+		location = filepath.Join(string(lake.Lister.Home), location)
 	}
 	if err := os.Rename(location, location+".gone"); err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestStoredPatternsReadNoListing(t *testing.T) {
 		wantEstimate(t, path, lake.patterns(t, path))
 	}
 	wantCounted(t, "runs/r-0001/", lake.patterns(t, "runs/r-0001/"))
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/", ""); status == http.StatusOK {
+	if status, answer := lake.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/", ""); status == http.StatusOK {
 		t.Fatalf("auto/ answered without its listing: %v", answer)
 	}
 }
@@ -346,7 +346,7 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 // files, the count, -1 for none.
 func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files int64) {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	details, _ := swathtest.At(answer, "error.details").(map[string]any)
 	count, counted := details["file_count"]
 	if status != http.StatusUnprocessableEntity || swathtest.At(answer, "error.code") != "PATH_PATTERNS_READ_LIMIT" ||
@@ -375,11 +375,11 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 	lake.refusedAsLarge(t, "", "not_analyzed", 14004)
 	wantCounted(t, "auto/day-0001/", lake.patterns(t, "auto/day-0001/"))
 
-	status, large := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")
+	status, large := lake.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")
 	if status != http.StatusOK || large["read_stopped"] != nil || !reflect.DeepEqual(large, read) {
 		t.Fatalf("read_large of auto/ = %d\n%v\nread with no limit\n%v", status, large, read)
 	}
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || swathtest.At(answer, "error.details.field") != "read_large" {
+	if status, answer := lake.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || swathtest.At(answer, "error.details.field") != "read_large" {
 		t.Fatalf("read_large of a live read = %d %v", status, answer)
 	}
 
@@ -390,7 +390,7 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 	wantCounted(t, "runs/", lake.patterns(t, "runs/"))
 	lake.refusedAsLarge(t, "auto/", "not_registered", 3000)
 
-	lake.register(t, "auto/")
+	lake.Register(t, "auto/")
 	if stored := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
 		t.Fatalf("stored logs/ after a registration answers\n%v\nread\n%v", stored, logs)
 	}

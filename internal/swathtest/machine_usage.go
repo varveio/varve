@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/varveio/swath/command"
@@ -78,4 +79,32 @@ func ListingWithRootAllocation(t *testing.T, root string, allocated *int64) stri
 		facts["allocated_bytes"] = allocated
 	})
 	return dataset
+}
+
+// ImportMachineListing creates directory name under parent, adds it as a
+// Filesystem on record, and imports a listing of it in use with finish,
+// published, and optional partial coverage.
+func (record *Record) ImportMachineListing(t *testing.T, parent, name string, finish, published time.Time, partial bool) apiv1.Storage {
+	t.Helper()
+	path := filepath.Join(parent, name)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	filesystem := record.AddFilesystem(t, path)
+	dataset := OneFilesystemListing(t, path)
+	EditManifest(t, dataset, func(manifest map[string]any) {
+		extension := Extension(manifest)
+		extension["published_at"] = published
+		coverage := extension["coverage"].(map[string]any)
+		coverage["listing_started_at"] = finish.Add(-time.Minute)
+		coverage["listing_finished_at"] = finish
+		if partial {
+			coverage["complete"] = false
+			coverage["unreadable"] = 2
+		}
+	})
+	if err := record.ImportInUse(t.Context(), filesystem.ID, dataset); err != nil {
+		t.Fatal(err)
+	}
+	return filesystem
 }
