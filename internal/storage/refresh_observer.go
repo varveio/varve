@@ -61,9 +61,8 @@ type BucketRefreshBinding struct {
 	Anonymous bool
 }
 
-// Record is the Bucket the binding reads, as swathsource takes it, with the
-// profile that reads it as its own. It leaves Anonymous out: the read or
-// listing states its own access mode, which can differ from the Bucket's.
+// Record is the Bucket the binding reads, with the profile that reads it as
+// its own.
 func (binding BucketRefreshBinding) Record() BucketRecord {
 	return BucketRecord{
 		Provider:     binding.Provider,
@@ -73,6 +72,7 @@ func (binding BucketRefreshBinding) Record() BucketRecord {
 		EndpointURL:  binding.EndpointURL,
 		UsePathStyle: binding.UsePathStyle,
 		AWSProfile:   binding.AWSProfile,
+		Anonymous:    binding.Anonymous,
 	}
 }
 

@@ -47,11 +47,13 @@ func FilesystemListing(root string) Listing {
 // BucketListing lists the whole bucket through the address and options
 // swathsource opens it live by (swathsource.BucketSource), a GCS Bucket at the
 // emulator gcsEmulatorHost (STORAGE_EMULATOR_HOST's value) names, which
-// takes no credentials. anonymous lists without credentials. The binding's own
-// Anonymous is not read: an inventory is listed in the mode it records, and the
-// Bucket's can have changed since.
+// takes no credentials. anonymous alone says whether to list without
+// credentials: an inventory is listed in the mode it records, and the Bucket's
+// can have changed since.
 func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, anonymous bool) (Listing, error) {
-	address, options, err := swathsource.BucketSource(bucket.Record(), anonymous, gcsEmulatorHost)
+	record := bucket.Record()
+	record.Anonymous = false
+	address, options, err := swathsource.BucketSource(record, anonymous, gcsEmulatorHost)
 	if err != nil {
 		return Listing{}, err
 	}
