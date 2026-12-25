@@ -101,8 +101,11 @@ func (d errorDoer) Do(r *http.Request) (*http.Response, error) {
 	defer resp.Body.Close()
 
 	// A redirect that reaches here is one the client did not follow.
-	if resp.StatusCode < 400 {
+	if isRedirectStatus(resp.StatusCode) {
 		return nil, apierr.New(apierr.CodeInternal, "the server answered with a redirect, which is not followed: "+status, nil).WithHTTPStatus(resp.StatusCode)
+	}
+	if resp.StatusCode < 400 {
+		return nil, d.foreignAnswer(resp)
 	}
 
 	const maxErrorBytes = 1 << 20
@@ -125,6 +128,21 @@ func (d errorDoer) Do(r *http.Request) (*http.Response, error) {
 		failure = failure.WithRequestID(redact(*body.RequestID, token))
 	}
 	return nil, failure
+}
+
+// isRedirectStatus reports whether code is an HTTP redirect status that
+// net/http follows unless CheckRedirect refuses it.
+func isRedirectStatus(code int) bool {
+	switch code {
+	case http.StatusMovedPermanently,
+		http.StatusFound,
+		http.StatusSeeOther,
+		http.StatusTemporaryRedirect,
+		http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
+	}
 }
 
 // A GET the server, or a proxy in front, answers 429 is asked again at
