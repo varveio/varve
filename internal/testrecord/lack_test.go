@@ -229,10 +229,12 @@ func openTags(keys func(*storage.TagKeyPage) error, values func(*storage.TagValu
 // openPartial opens a new partialStore.
 func openPartial(t *testing.T) partialStore {
 	t.Helper()
-	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "varve.db"))
+	dir := t.TempDir()
+	store, err := sqlite.Open(t.Context(), filepath.Join(dir, "varve.db"))
 	if err != nil {
 		t.Fatalf("Open = %v", err)
 	}
+	store.SetListingHome(dir)
 	t.Cleanup(func() { _ = store.Close() })
 	return partialStore{Store: store}
 }
@@ -292,7 +294,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 132
+	const core = 135
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress

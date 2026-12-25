@@ -51,8 +51,9 @@ type Store interface {
 	server.Store
 }
 
-// Open returns a new store that holds nothing, for t alone. It fails t when
-// it cannot, and closes the store when t ends.
+// Open returns a new store that holds nothing, for t alone, with an absolute
+// listing home so handles of managed and received inventories in use can be
+// read. It fails t when it cannot, and closes the store when t ends.
 type Open func(t *testing.T) Store
 
 // Run runs every rule of the suite against stores that open returns, each

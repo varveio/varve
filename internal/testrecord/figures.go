@@ -398,11 +398,12 @@ func testFiguresAcrossRegistrations(t *testing.T, s *suite) {
 		if previous := f.readInventory(f.listed.ID); previous.InUse {
 			t.Errorf("the inventory in use before reads %s, want it not in use", format(previous))
 		}
-		// The suite's stores have no home, which FiguresSource of a managed
-		// inventory in use needs. StoredFigures does not.
 		stored := f.stored("", false)
 		if stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &listing.ID) || stored.ManifestSHA256 != manifest(2) {
 			t.Errorf("StoredFigures after the settlement = %s, want it incomplete with no own totals, of the listing settled", format(stored))
+		}
+		if source := f.source(); source.Complete || !same(source.Handle.InventoryID, &listing.ID) || source.Handle.ManifestSHA256 != manifest(2) {
+			t.Errorf("FiguresSource after the settlement = %s, want it incomplete of the listing settled", format(source))
 		}
 	})
 }

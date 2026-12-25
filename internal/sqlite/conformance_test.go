@@ -15,10 +15,12 @@ import (
 // record in a folder of each test's own.
 func TestConformance(t *testing.T) {
 	testrecord.Run(t, func(t *testing.T) testrecord.Store {
-		store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "varve.db"))
+		dir := t.TempDir()
+		store, err := sqlite.Open(t.Context(), filepath.Join(dir, "varve.db"))
 		if err != nil {
 			t.Fatalf("Open = %v", err)
 		}
+		store.SetListingHome(dir)
 		t.Cleanup(func() { _ = store.Close() })
 		return store
 	})

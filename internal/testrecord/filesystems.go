@@ -349,14 +349,19 @@ func testFilesystemOrder(t *testing.T, s *suite) {
 // (storage.BootVolumeGroup) and reads the group back as it was written.
 // The placement check of a second Filesystem is shown the first, its place
 // and its group (storage.PlacementCheck), and its refusal writes nothing. A
-// repeat at the first's place with the same group writes nothing. One with no
-// group, whose judge reports the marker its own, expects the marker and clears
-// the group, which a store with NoOwnMachine keeps (storage.FilesystemAddition).
+// repeat at the first's place with the same group writes nothing. One with a
+// different group replaces the recorded group and moves the update time. One
+// with no group, whose judge reports the marker its own, expects the marker
+// and clears the group, which a store with NoOwnMachine keeps
+// (storage.FilesystemAddition).
 func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{
 		{MachinePath: "/Users", FilesystemPath: "Users"},
 		{MachinePath: "/usr/local", FilesystemPath: "usr/local"},
+	}}
+	otherGroup := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{
+		{MachinePath: "/Library", FilesystemPath: "Library"},
 	}}
 	addition := r.filesystemAddition("file:///System/Volumes/Data", new("data"))
 	addition.Record.BootVolumeGroup = group
@@ -391,20 +396,28 @@ func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
 		name      string
 		group     *storage.BootVolumeGroup
 		ownMarker bool
+		minutes   int
 		want      storage.FilesystemRecord
 	}{
-		{"SameGroup", group, false, read},
-		{"NoGroupAndItsMarker", nil, true, func() storage.FilesystemRecord {
+		{"SameGroup", group, false, 1, read},
+		{"DifferentGroup", otherGroup, false, 1, func() storage.FilesystemRecord {
+			repeated := read
+			repeated.BootVolumeGroup, repeated.UpdatedAt = otherGroup, at(1)
+			return repeated
+		}()},
+		{"NoGroupAndItsMarker", nil, true, 2, func() storage.FilesystemRecord {
 			repeated := read
 			repeated.MarkerExpected, repeated.UpdatedAt = true, at(2)
-			if !s.lacking(NoOwnMachine) {
+			if s.lacking(NoOwnMachine) {
+				repeated.BootVolumeGroup = otherGroup
+			} else {
 				repeated.BootVolumeGroup = nil
 			}
 			return repeated
 		}()},
 	} {
 		repeat := r.filesystemAddition("file:///System/Volumes/Data", new("data"))
-		repeat.Record.BootVolumeGroup, repeat.Now = test.group, at(2)
+		repeat.Record.BootVolumeGroup, repeat.Now = test.group, at(test.minutes)
 		repeat.Judge = func(*storage.Resource, storage.FilesystemByID) (bool, error) { return test.ownMarker, nil }
 		again, err := r.store.AddFilesystem(r.ctx(), repeat)
 		if err != nil || again.Created || again.Resource.Filesystem == nil {
