@@ -147,6 +147,15 @@ CreateStorageRequestFolder:
     kind: filesystem
     settings:
       path: /mnt/work/atlas
+CreateStorageRequestOtherMachine:
+  summary: Add a disk of another machine, which the server does not read
+  description: '`/workspace` is the top of a mount on the machine `sandbox` (`addMachine`). The server reads none of it, and registers nothing but the root.'
+  value:
+    slug: scratch
+    kind: filesystem
+    settings:
+      path: /workspace
+      machine_id: mch_d6jc2v8fctc5g3p2m7j0
 CreateStorageRequestBucket:
   summary: Add an S3 bucket that belongs to a cloud account
   value:

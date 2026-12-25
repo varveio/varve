@@ -57,3 +57,11 @@ it("keeps a locator name that is not UTF-8 apart from every typed name, and give
   expect(placement.resolve(pathComponents("/Users/\u0000%FF/x"))).toBeUndefined();
   expect(placement.spellings(odd, "x")).toEqual([]);
 });
+
+it("reads a locator of a server's own machine by the path that machine shows", () => {
+  const folder = { ...macFilesystem("fs_00000000000000009000", "/C:/x"), path: "/C:/x" };
+  const drive = { ...macFilesystem("fs_0000000000000000a000", "/c:/x"), path: "C:\\x" };
+  expect(placementOf([folder], "mac").resolve(["c:", "x"])).toBeUndefined();
+  expect(placementOf([folder], "mac").resolve(["C:", "x", "a"])).toEqual({ filesystem: folder, relativePath: "a" });
+  expect(placementOf([drive], "mac").resolve(["c:", "x", "a"])).toEqual({ filesystem: drive, relativePath: "a" });
+});

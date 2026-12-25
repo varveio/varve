@@ -9,8 +9,7 @@ import "net/url"
 
 // FromPath encodes an absolute native path as a file URI.
 func FromPath(path string) string {
-	u := url.URL{Scheme: "file", Path: path}
-	return u.String()
+	return FromPOSIXPath(path)
 }
 
 // NativePath decodes the path and authority of a parsed file URI. Callers

@@ -13,7 +13,6 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/storagepath"
 )
 
 // GetMachineUsage reads the selected machine's combined inventory tree,
@@ -121,7 +120,7 @@ func machineUsageFromDomain(id extid.MachineID, summary explore.MachineUsageSumm
 	if len(summary.Uncounted) > 0 {
 		omissions := make([]apiv1.UncountedFilesystem, 0, len(summary.Uncounted))
 		for _, omission := range summary.Uncounted {
-			path, _ := storagepath.LocatorMachinePath(omission.Mount.Filesystem.CurrentLocator)
+			path, _ := omission.Mount.Filesystem.MachinePath()
 			omissions = append(omissions, apiv1.UncountedFilesystem{
 				StorageID: omission.Mount.ID().String(),
 				Path:      path,

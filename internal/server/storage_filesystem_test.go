@@ -299,8 +299,7 @@ func TestMarkerConflictNamesAFilesystemWithoutASlugByItsRoot(t *testing.T) {
 		http.StatusConflict, "MARKER_CONFLICT", `{"reason": "recorded_elsewhere", "marker_path": `+quote(marker)+`,
 		"marker_id": "`+id+`", "found_path": `+quote(two)+`, "storage_id": "`+id+`", "slug": null, "machine_id": "`+machineID+`",
 		"recorded_path": `+quote(one)+`}`)
-	machinePath := "/" + strings.TrimPrefix(filepath.ToSlash(one), "/")
-	want := "the marker " + marker + " names the Filesystem " + machine["slug"].(string) + ":" + machinePath + ", which is recorded at " + one
+	want := "the marker " + marker + " names the Filesystem " + machine["slug"].(string) + ":" + one + ", which is recorded at " + one
 	if message := failure["message"].(string); message != want {
 		t.Fatalf("message = %q, want %q", message, want)
 	}

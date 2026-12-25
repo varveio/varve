@@ -61,11 +61,11 @@ export function namedStorage(resource: Filesystem | ListedBucket, filesystems?: 
   return { filesystems, id: filesystem.id, locator: filesystem.locator, mountedAt: filesystemMountedAt(filesystem), slug: filesystem.slug };
 }
 
-/** locatorPath decodes a `file://` locator to its path; any other locator is shown as written. */
+/** locatorPath decodes a `file://` locator to its path, a network share's beginning with its server; any other locator is shown as written. */
 export function locatorPath(locator: string) {
   if (!locator.startsWith("file://")) return locator;
 
   let url: URL;
-  try { url = new URL(locator); } catch { return locator; }
+  try { url = new URL(locator.startsWith("file:///") ? locator : `file:///${locator.slice("file://".length)}`); } catch { return locator; }
   try { return url.pathname.split("/").map(decodeURIComponent).join("/"); } catch { return url.pathname; }
 }

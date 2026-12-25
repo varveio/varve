@@ -68,3 +68,15 @@ func CleanWindowsPath(path string) string {
 func WindowsComponents(path string) []string {
 	return strings.FieldsFunc(path, IsWindowsSeparator)
 }
+
+// FoldVolume spells the ASCII letters of a Windows volume, or of a server or
+// share in it, in lower case. Two are one when these are equal: case does
+// not matter for those letters alone.
+func FoldVolume(volume string) string {
+	return strings.Map(func(letter rune) rune {
+		if letter >= 'A' && letter <= 'Z' {
+			return letter + ('a' - 'A')
+		}
+		return letter
+	}, volume)
+}

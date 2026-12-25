@@ -13,6 +13,8 @@ import (
 
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/loopback"
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // host is what the command line asks of the machine it runs on. thisHost is
@@ -34,6 +36,8 @@ type host struct {
 	// spellPath spells a path inside a Filesystem whose top is the folder root
 	// as its disk does.
 	spellPath func(ctx context.Context, root, filesystemID, path string) string
+	// bootDisk reads the running machine's macOS boot disk, when it has one.
+	bootDisk storage.BootDisk
 }
 
 // thisHost is the machine this process runs on.
@@ -47,6 +51,7 @@ func thisHost() host {
 		readBuildInfo:   debug.ReadBuildInfo,
 		lookupLocalhost: net.DefaultResolver.LookupNetIP,
 		spellPath:       localfs.SpellPath,
+		bootDisk:        mounts.ThisBootDisk{},
 	}
 }
 

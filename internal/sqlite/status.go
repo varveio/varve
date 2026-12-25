@@ -193,7 +193,8 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 	if err != nil {
 		return storagepath.Machine{}, nil, classify(err)
 	}
-	windows, err := windowsMachinePaths(ctx, queries, id)
+
+	own, err := isRecordMachine(ctx, queries, id)
 	if err != nil {
 		return storagepath.Machine{}, nil, err
 	}
@@ -204,7 +205,7 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 		if err != nil {
 			return storagepath.Machine{}, nil, err
 		}
-		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, windows, group)
+		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, own, group)
 	}
 
 	return storagepath.NewMachine(filesystems), rows, nil

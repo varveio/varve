@@ -39,3 +39,16 @@ func TestValidWindowsPathSharesTheFileURIShareRule(t *testing.T) {
 		t.Error("refused an ordinary administrative share")
 	}
 }
+
+func TestFoldVolume(t *testing.T) {
+	for input, want := range map[string]string{
+		"D:":        "d:",
+		"NAS/Lab":   "nas/lab",
+		"École/DON": "École/don",
+		"İ/\u212A":  "İ/\u212A",
+	} {
+		if got := FoldVolume(input); got != want {
+			t.Errorf("FoldVolume(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

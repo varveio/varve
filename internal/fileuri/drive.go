@@ -56,3 +56,15 @@ func IsWindowsAbsoluteDrive(path string) bool {
 func BackslashPath(path string) string {
 	return strings.ReplaceAll(path, "/", "\\")
 }
+
+// FromPOSIXPath encodes an absolute POSIX path as a file URI. A first
+// component that is a drive designator, as in /C:/x, has its colon escaped:
+// file:///C:/x is the Windows path C:\x.
+func FromPOSIXPath(path string) string {
+	u := url.URL{Scheme: "file", Path: path}
+	if first, ok := strings.CutPrefix(path, "/"); ok && HasWindowsDrive(first) && (len(first) == 2 || first[2] == '/') {
+		u.RawPath = "/" + first[:1] + "%3A" + (&url.URL{Path: first[2:]}).EscapedPath()
+	}
+
+	return u.String()
+}

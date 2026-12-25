@@ -245,7 +245,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 105
+	const core = 111
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress
@@ -482,7 +482,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   openBroken(func(addition *storage.FilesystemAddition) { addition.Record.BootVolumeGroup = nil }, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/BootVolumeGroup"},
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere", "Filesystems/PlacementCheckElsewhere"},
 			says:   "GetFilesystemByID group =\n        null\n",
 		},
 		{

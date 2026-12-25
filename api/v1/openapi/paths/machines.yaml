@@ -4,9 +4,9 @@ get:
   summary: List recorded machines
   description: >-
     Varve reads machines from the record in slug order. The list can include
-    the server's own machine and machines whose Filesystems were brought
-    into the record. The API has no dedicated operation to add or remove a
-    machine.
+    the server's own machine, machines added with `addMachine`, and
+    machines whose Filesystems were brought into the record. The API has
+    no operation to remove a machine.
   parameters:
     - $ref: '../components/parameters.yaml#/LimitParam'
     - $ref: '../components/parameters.yaml#/CursorParam'
@@ -20,5 +20,46 @@ get:
           examples:
             one:
               $ref: '../components/examples/machines.yaml#/MachinePageStory'
+    default:
+      $ref: '../components/responses.yaml#/Error'
+post:
+  operationId: addMachine
+  tags: [machines]
+  summary: Add a machine to the record
+  description: |
+    Varve records a machine other than the one the server runs on, such as
+    a sandbox or a container, so you can add its Filesystems. It reads no
+    disk and contacts nothing. The machine is never the record's own. A
+    repeat checks the supplied values against the existing machine.
+
+    The full rules are in spec/api/addMachine.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CreateMachineRequest.yaml'
+        examples:
+          sandbox:
+            $ref: '../components/examples/machines.yaml#/CreateMachineRequestSandbox'
+  responses:
+    '200':
+      description: The machine was already recorded.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateMachineResult.yaml'
+          examples:
+            repeat:
+              $ref: '../components/examples/machines.yaml#/CreateMachineResultRepeat'
+    '201':
+      description: The machine was added by this call.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/CreateMachineResult.yaml'
+          examples:
+            added:
+              $ref: '../components/examples/machines.yaml#/CreateMachineResultAdded'
     default:
       $ref: '../components/responses.yaml#/Error'

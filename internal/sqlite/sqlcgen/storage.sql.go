@@ -408,6 +408,79 @@ func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator int
 	return i, err
 }
 
+const getFilesystemByMachineLocator = `-- name: GetFilesystemByMachineLocator :one
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.machine_pk = ?1
+  AND fs.current_locator = ?2
+`
+
+type GetFilesystemByMachineLocatorParams struct {
+	MachinePk      sql.NullInt64 `db:"machine_pk"`
+	CurrentLocator interface{}   `db:"current_locator"`
+}
+
+type GetFilesystemByMachineLocatorRow struct {
+	StorageID          []byte      `db:"storage_id"`
+	InventoryID        []byte      `db:"inventory_id"`
+	Slug               interface{} `db:"slug"`
+	DeclaredLocator    string      `db:"declared_locator"`
+	CurrentLocator     string      `db:"current_locator"`
+	MachineID          []byte      `db:"machine_id"`
+	MachineName        string      `db:"machine_name"`
+	OnRecordMachine    int64       `db:"on_record_machine"`
+	LiveListing        int64       `db:"live_listing"`
+	InventoryRetention string      `db:"inventory_retention"`
+	MarkerExpected     int64       `db:"marker_expected"`
+	BootVolumeGroup    interface{} `db:"boot_volume_group"`
+	VolumeIDKind       interface{} `db:"volume_id_kind"`
+	VolumeIDValue      interface{} `db:"volume_id_value"`
+	CreatedAt          string      `db:"created_at"`
+	UpdatedAt          string      `db:"updated_at"`
+}
+
+func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFilesystemByMachineLocatorParams) (GetFilesystemByMachineLocatorRow, error) {
+	row := q.db.QueryRowContext(ctx, getFilesystemByMachineLocator, arg.MachinePk, arg.CurrentLocator)
+	var i GetFilesystemByMachineLocatorRow
+	err := row.Scan(
+		&i.StorageID,
+		&i.InventoryID,
+		&i.Slug,
+		&i.DeclaredLocator,
+		&i.CurrentLocator,
+		&i.MachineID,
+		&i.MachineName,
+		&i.OnRecordMachine,
+		&i.LiveListing,
+		&i.InventoryRetention,
+		&i.MarkerExpected,
+		&i.BootVolumeGroup,
+		&i.VolumeIDKind,
+		&i.VolumeIDValue,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getFilesystemBySlug = `-- name: GetFilesystemBySlug :one
 SELECT
   fs.storage_id,
@@ -832,6 +905,48 @@ func (q *Queries) ListFilesystemLocators(ctx context.Context) ([]string, error) 
 	return items, nil
 }
 
+const listFilesystemPlaces = `-- name: ListFilesystemPlaces :many
+SELECT
+  fs.storage_id,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.boot_volume_group
+FROM storage_resources AS fs
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.machine_pk = COALESCE(?1, (SELECT record_machine.machine_pk FROM record_machine))
+ORDER BY fs.storage_id
+`
+
+type ListFilesystemPlacesRow struct {
+	StorageID       []byte      `db:"storage_id"`
+	CurrentLocator  string      `db:"current_locator"`
+	BootVolumeGroup interface{} `db:"boot_volume_group"`
+}
+
+// The Filesystems of the machine with the key given, or without one of the
+// record's own machine.
+func (q *Queries) ListFilesystemPlaces(ctx context.Context, machinePk sql.NullInt64) ([]ListFilesystemPlacesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFilesystemPlaces, machinePk)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesystemPlacesRow{}
+	for rows.Next() {
+		var i ListFilesystemPlacesRow
+		if err := rows.Scan(&i.StorageID, &i.CurrentLocator, &i.BootVolumeGroup); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesystems = `-- name: ListFilesystems :many
 SELECT
   fs.storage_id,
@@ -904,46 +1019,6 @@ func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, er
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listOwnMachineFilesystemPlaces = `-- name: ListOwnMachineFilesystemPlaces :many
-SELECT
-  storage_id,
-  CAST(current_locator AS TEXT) AS current_locator,
-  boot_volume_group
-FROM storage_resources
-WHERE resource_kind = 'filesystem'
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
-ORDER BY storage_id
-`
-
-type ListOwnMachineFilesystemPlacesRow struct {
-	StorageID       []byte      `db:"storage_id"`
-	CurrentLocator  string      `db:"current_locator"`
-	BootVolumeGroup interface{} `db:"boot_volume_group"`
-}
-
-func (q *Queries) ListOwnMachineFilesystemPlaces(ctx context.Context) ([]ListOwnMachineFilesystemPlacesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listOwnMachineFilesystemPlaces)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListOwnMachineFilesystemPlacesRow{}
-	for rows.Next() {
-		var i ListOwnMachineFilesystemPlacesRow
-		if err := rows.Scan(&i.StorageID, &i.CurrentLocator, &i.BootVolumeGroup); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1359,7 +1434,6 @@ SET
   updated_at = ?3
 WHERE resource_kind = 'filesystem'
   AND storage_id = ?4
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
   AND current_locator = ?5
   AND (
     boot_volume_group IS NOT ?1

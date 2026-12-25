@@ -89,6 +89,44 @@ A key after the bucket or container is [a command-line mistake](#check-flags-aga
 Any other word is a PATH (including `file://`).
 Send `kind: filesystem` and absolute `settings.path`, with no provider.
 
+## A disk of another machine
+
+`--machine MACHINE` names the machine PATH is on. The command reads it with `getMachine` and sends its ID as `settings.machine_id`.
+A `--machine` that is empty is a mistake of the command line, with exit 2 and no request. So is a value that, without one `:` at its end, is `.`, `..` or `-` or holds a `/` or a `:`.
+Any other value goes to `getMachine`, even one that is no slug or ID, such as `bad name`. When the record has no such machine, the command fails with `MACHINE_NOT_FOUND` and exit 1.
+When MACHINE is the record's own machine (`own_machine` of `getRecord`), the command checks nothing of the disk itself: it sends the request its other flags make, with that ID.
+
+For any other machine the server reads nothing of the disk, so the command checks it on the machine it runs on, before `addStorage`:
+
+1. Read PATH as a folder reached through no symbolic link, opened one component at a time. A PATH that names no folder so, or one through a symbolic link, is `INVALID_REQUEST` with `field` `settings.path`; one that is there and cannot be opened, as for want of permission, is `UNAVAILABLE`. Where this machine cannot look up mounts, the failure is `NOT_IMPLEMENTED` with `mount_check_skipped: true`.
+2. PATH must be the top of its mount. Otherwise the failure is `NOT_A_MOUNT`, with `path`, `mount_path` and `path_in_mount`.
+3. Read the marker `.varveio-fs` at PATH. With none, go on.
+   A marker that names the Filesystem of MACHINE recorded at PATH, read with `getStorage`, is that disk's own: go on.
+   Any other is `MARKER_CONFLICT` with the details [`addStorage`](../../api/addStorage.md#the-marker-at-the-mount-top) gives. The reason is `unreadable`, `unknown_id`, `other_machine` for a Filesystem of another machine than MACHINE, or `recorded_elsewhere` for one of MACHINE at another path.
+
+Each of these failures is made by the command line, with exit 1, and nothing is sent to `addStorage`.
+When PATH is the top of a Mac's boot disk, the command also reads that disk's [boot volume group](../../../openapi/components/schemas/BootVolumeGroup.yaml) and sends it as `settings.boot_volume_group`. A group it cannot read or verify is `UNAVAILABLE`, and nothing is sent to `addStorage`.
+The command sends PATH as `settings.path` as the steps read it, and sends no `settings.write_marker`, no `settings.mount_only` and no `refresh`: such a Filesystem registers nothing.
+`--machine` and `--no-refresh` exclude each other, whichever machine MACHINE is: one rule, checked before any request says whose machine it is.
+A disk of another machine has no first reading to leave out. To add a folder of the server's own machine without its first reading, leave `--machine` out.
+
+With `--write-marker`, after `addStorage` answers, the command writes the marker of the Filesystem it answered at PATH.
+It writes it as [`writeStorageMarker`](../../api/writeStorageMarker.md) does on the server: staged and synced, then published without replacing any file, on the mount step 2 found.
+The marker line reports what it did as [The marker line](#the-marker-line) says, from a `marker` it makes:
+
+| What it found or did | `outcome` |
+|---|---|
+| Step 3 found that Filesystem's own marker | `present` |
+| It created the marker | `written` |
+| A file took the name first that holds that Filesystem's ID | `present` |
+| Anything else stopped the write: another file took the name, PATH is no longer the top of that mount, or the file could not be created | `failed`, with `error` a `MARKER_CONFLICT` of the reason `not_writable` |
+
+A `failed` outcome leaves the Filesystem added and exits 1. The record is not changed by the write: `marker_required` stays false.
+With `-o json` the command prints the answer of `addStorage` with that `marker` in place of the null one.
+
+A later command run on this machine with an endpoint places a path on this disk by the marker, whichever machine the Filesystem is of ([*Place an unmapped local path through a server*](../targets-scope.md#place-an-unmapped-local-path-through-a-server)).
+A Filesystem of another machine is placed by its marker only; restore its disk at the same PATH.
+
 ## The Added line
 
 For an existing storage, print `Filesystem STORAGE is already added` or `Bucket STORAGE is already added`, according to its kind.

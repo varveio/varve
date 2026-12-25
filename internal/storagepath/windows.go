@@ -15,7 +15,7 @@ import (
 func WindowsRelative(base, path string) (string, bool) {
 	baseVolume, baseRest := fileuri.WindowsVolume(base)
 	volume, rest := fileuri.WindowsVolume(path)
-	if baseVolume == "" || !strings.EqualFold(baseVolume, volume) {
+	if baseVolume == "" || fileuri.FoldVolume(baseVolume) != fileuri.FoldVolume(volume) {
 		return "", false
 	}
 

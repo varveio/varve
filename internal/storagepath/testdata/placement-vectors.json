@@ -239,7 +239,7 @@
       "scopes": []
     },
     {
-      "name": "a Filesystem whose locator names a host is no boot Data volume and has no place",
+      "name": "a Filesystem on a network share is no boot Data volume, and is placed by its server and share",
       "filesystems": [
         {"id": "fs_remote", "locator": "file://remote/Other", "boot_volume_group": {"root": "/", "firmlinks": [
           {"machine_path": "/Library", "filesystem_path": "Library"}
@@ -252,15 +252,80 @@
         {"path": "/", "row": {"filesystem": "fs_data", "path": ""}},
         {"path": "/Residents/alice", "row": {"filesystem": "fs_data", "path": "Residents/alice"}},
         {"path": "/Library/x", "row": null},
-        {"path": "/Other/x", "row": null}
+        {"path": "/Other/x", "row": null},
+        {"path": "/remote/other/x", "row": {"filesystem": "fs_remote", "path": "x"}}
       ],
       "print": [
         {"row": {"filesystem": "fs_data", "path": ""}, "spellings": ["/", "/System/Volumes/Data"], "printed": "/"},
-        {"row": {"filesystem": "fs_remote", "path": "x"}, "spellings": [], "printed": null}
+        {"row": {"filesystem": "fs_remote", "path": "x"}, "spellings": ["/remote/other/x"], "printed": "/remote/other/x"}
       ],
       "scopes": [
-        {"path": "/Other", "rows": {}}
+        {"path": "/Other", "rows": {}},
+        {"path": "/remote", "rows": {"fs_remote": [{"path": ""}]}}
       ]
+    },
+    {
+      "name": "a drive, a server and a share are read in either case on a Windows machine",
+      "filesystems": [
+        {"id": "fs_drive", "locator": "file:///d:/data"},
+        {"id": "fs_share", "locator": "file://nas/lab"}
+      ],
+      "resolve": [
+        {"path": "/D:/data/a", "row": {"filesystem": "fs_drive", "path": "a"}},
+        {"path": "/d:/data", "row": {"filesystem": "fs_drive", "path": ""}},
+        {"path": "/d:/Data", "row": null},
+        {"path": "/NAS/Lab/A", "row": {"filesystem": "fs_share", "path": "A"}},
+        {"path": "/nas/lab2", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_drive", "path": "a"}, "spellings": ["/D:/data/a"], "printed": "/D:/data/a"},
+        {"row": {"filesystem": "fs_share", "path": ""}, "spellings": ["/nas/lab"], "printed": "/nas/lab"}
+      ],
+      "scopes": [
+        {"path": "/d:", "rows": {"fs_drive": [{"path": ""}]}},
+        {"path": "/NAS", "rows": {"fs_share": [{"path": ""}]}}
+      ]
+    },
+    {
+      "name": "a folder named as a drive or a share is read as written on any other machine",
+      "filesystems": [
+        {"id": "fs_drive", "locator": "file:///e%3A/data"},
+        {"id": "fs_nas", "locator": "file:///nas/lab"}
+      ],
+      "resolve": [
+        {"path": "/e:/data/a", "row": {"filesystem": "fs_drive", "path": "a"}},
+        {"path": "/E:/data", "row": null},
+        {"path": "/NAS/lab", "row": null}
+      ],
+      "print": [
+        {"row": {"filesystem": "fs_drive", "path": "a"}, "spellings": ["/e:/data/a"], "printed": "/e:/data/a"}
+      ],
+      "scopes": [
+        {"path": "/E:", "rows": {}}
+      ]
+    },
+    {
+      "name": "only the letters A to Z of a server and a share are read in either case",
+      "filesystems": [
+        {"id": "fs_i", "locator": "file://nas/i"},
+        {"id": "fs_k", "locator": "file://nas/k"},
+        {"id": "fs_sigma", "locator": "file://nas/%CF%83"},
+        {"id": "fs_server", "locator": "file://%C4%B0/lab"}
+      ],
+      "resolve": [
+        {"path": "/Nas/I/a", "row": {"filesystem": "fs_i", "path": "a"}},
+        {"path": "/nas/\u0131", "row": null},
+        {"path": "/nas/\u0130", "row": null},
+        {"path": "/nas/K", "row": {"filesystem": "fs_k", "path": ""}},
+        {"path": "/nas/\u212a", "row": null},
+        {"path": "/nas/\u03c3", "row": {"filesystem": "fs_sigma", "path": ""}},
+        {"path": "/nas/\u03c2", "row": null},
+        {"path": "/nas/\u03a3", "row": null},
+        {"path": "/\u0130/LAB", "row": {"filesystem": "fs_server", "path": ""}},
+        {"path": "/i/lab", "row": null}
+      ],
+      "print": [],
+      "scopes": []
     },
     {
       "name": "two Filesystems at one place name no row",

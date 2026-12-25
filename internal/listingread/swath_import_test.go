@@ -229,7 +229,7 @@ func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
 // lister reads it so is listingrun's TestManagedListingReadsItsWorkspace.
 func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 	root := t.TempDir()
-	source, err := filesystemInventorySource(fileuri.FromPath(root))
+	source, err := filesystemInventorySource(fileuri.FromPath(root), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 		}
 
 		dataset := files.Folder()
-		source, err := filesystemInventorySource(locator)
+		source, err := filesystemInventorySource(locator, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -390,7 +390,7 @@ func TestManagedListingChecksVolumeIDWithoutDevice(t *testing.T) {
 		t.Fatalf("canonical locator = %q, want %q", registration.CurrentLocator, locator)
 	}
 
-	source, err := filesystemInventorySource(registration.CurrentLocator)
+	source, err := filesystemInventorySource(registration.CurrentLocator, true)
 	if err != nil {
 		t.Fatal(err)
 	}

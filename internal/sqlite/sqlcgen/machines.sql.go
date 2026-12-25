@@ -143,27 +143,35 @@ const insertMachine = `-- name: InsertMachine :execresult
 INSERT INTO machines (
   machine_id,
   name,
+  description,
+  tags,
   created_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
+  ?1,
+  ?2,
+  ?3,
+  ?4,
+  ?5,
+  ?6
 )
 `
 
 type InsertMachineParams struct {
-	MachineID []byte `db:"machine_id"`
-	Name      string `db:"name"`
-	CreatedAt string `db:"created_at"`
-	UpdatedAt string `db:"updated_at"`
+	MachineID   []byte         `db:"machine_id"`
+	Name        string         `db:"name"`
+	Description sql.NullString `db:"description"`
+	Tags        string         `db:"tags"`
+	CreatedAt   string         `db:"created_at"`
+	UpdatedAt   string         `db:"updated_at"`
 }
 
 func (q *Queries) InsertMachine(ctx context.Context, arg InsertMachineParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, insertMachine,
 		arg.MachineID,
 		arg.Name,
+		arg.Description,
+		arg.Tags,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

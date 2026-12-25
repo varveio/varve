@@ -5,11 +5,14 @@ package testrecord
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // filesystemRules are the rules of the record's Filesystems
@@ -23,6 +26,12 @@ var filesystemRules = []rule{
 	{"Order", testFilesystemOrder, core},
 	{"BootVolumeGroup", testFilesystemBootVolumeGroup, core},
 	{"AddAfterAMove", testFilesystemAddAfterAMove, core},
+	{"RepeatOnAnotherMachine", testFilesystemRepeatOnAnotherMachine, core},
+	{"WindowsMachine", testFilesystemsOfAWindowsMachine, core},
+	{"BootVolumeGroupElsewhere", testFilesystemBootVolumeGroupElsewhere, core},
+	{"PlacementCheckElsewhere", testFilesystemPlacementCheckElsewhere, core},
+	{"OnePathFormOfAMachine", testFilesystemOnePathFormOfAMachine, core},
+	{"DriveNamedPlaceOfTheHost", testFilesystemDriveNamedPlaceOfTheHost, core},
 }
 
 // testFilesystemReadsOfNone reads Filesystems the record does not hold: by
@@ -447,4 +456,371 @@ func testFilesystemAddAfterAMove(t *testing.T, s *suite) {
 		t.Fatalf("GetFilesystemByID = %v", err)
 	}
 	wantSame(t, "the moved Filesystem that requires its marker", after, want)
+}
+
+// testFilesystemRepeatOnAnotherMachine adds a Filesystem on lab, another
+// machine, at the path of one on ownMachine: it is a new one. A repeat that
+// names no slug, description or tags answers lab's and leaves both as they were
+// (addStorage in the HTTP contract).
+func testFilesystemRepeatOnAnotherMachine(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addFilesystem("file:///mnt/a", new("disk"))
+	lab := storage.MachineRecord{ID: r.payload('m'), Name: "lab", CreatedAt: base, UpdatedAt: base}
+	if _, _, err := r.store.AddMachine(r.ctx(), lab, func(storage.MachineRecord) error { return nil }); err != nil {
+		t.Fatalf("AddMachine(lab) = %v", err)
+	}
+	addition := func(slug *string, minutes int) storage.FilesystemAddition {
+		addition := r.filesystemAddition("file:///mnt/a", slug)
+		addition.Machine, addition.Own, addition.Now = &lab.ID, storage.OwnMachine{}, at(minutes)
+		return addition
+	}
+	filesystems := func() []storage.FilesystemRecord {
+		t.Helper()
+		listed, err := r.store.ListFilesystems(r.ctx())
+		if err != nil {
+			t.Fatalf("ListFilesystems = %v", err)
+		}
+		return listed
+	}
+
+	first := addition(new("lab-disk"), 0)
+	first.Description, first.Tags = new("scratch disk"), tags("team", "ops")
+	added, err := r.store.AddFilesystem(r.ctx(), first)
+	if err != nil || !added.Created || added.Resource.ID().Payload != first.Record.ID {
+		t.Fatalf("AddFilesystem on lab = (%s, %v), want a new Filesystem", format(added), err)
+	}
+	recorded := filesystems()
+	if len(recorded) != 2 {
+		t.Fatalf("ListFilesystems = %s, want host's and lab's", format(recorded))
+	}
+
+	again, err := r.store.AddFilesystem(r.ctx(), addition(nil, 1))
+	if err != nil || again.Created {
+		t.Fatalf("repeated AddFilesystem = (%s, %v), want lab's Filesystem, not created", format(again), err)
+	}
+	wantSame(t, "repeated AddFilesystem", again.Resource, added.Resource)
+	wantSame(t, "ListFilesystems after the repeat", filesystems(), recorded)
+}
+
+// testFilesystemsOfAWindowsMachine adds folders of two drives and a network
+// share on lab, another machine, on any system the store runs on. A repeat in
+// another case finds each, which keeps the locator it was declared by
+// (addStorage in the HTTP contract, The path on another machine). The status
+// read and a path query place a path of lab on each.
+func testFilesystemsOfAWindowsMachine(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addFilesystem("file:///mnt/a", new("disk"))
+	lab := storage.MachineRecord{ID: r.payload('m'), Name: "lab", CreatedAt: base, UpdatedAt: base}
+	if _, _, err := r.store.AddMachine(r.ctx(), lab, func(storage.MachineRecord) error { return nil }); err != nil {
+		t.Fatalf("AddMachine(lab) = %v", err)
+	}
+	add := func(declared, current string) storage.FilesystemAdded {
+		t.Helper()
+		addition := r.filesystemAddition(current, nil)
+		addition.Machine, addition.Own, addition.Record.DeclaredLocator = &lab.ID, storage.OwnMachine{}, declared
+		added, err := r.store.AddFilesystem(r.ctx(), addition)
+		if err != nil {
+			t.Fatalf("AddFilesystem(%s) = %v", current, err)
+		}
+		return added
+	}
+
+	drive := add("file:///D:/data", "file:///D:/data")
+	share := add("file://NAS/Lab/data", "file://nas/lab/data")
+	typed := add("file:///e:/data", "file:///e:/data")
+	if again := add("file:///E:/data", "file:///E:/data"); again.Created || again.Resource.ID() != typed.Resource.ID() {
+		t.Errorf("AddFilesystem of a drive recorded in lower case = %s, want the one recorded", format(again))
+	}
+	if again := add("file://nas/LAB/data", "file://nas/lab/data"); again.Created || again.Resource.ID() != share.Resource.ID() {
+		t.Errorf("AddFilesystem of the share again = %s, want the one recorded", format(again))
+	}
+	for _, test := range []struct {
+		added storage.FilesystemAdded
+		want  string
+	}{
+		{drive, `D:\data`},
+		{share, `\\NAS\Lab\data`},
+		{typed, `E:\data`},
+	} {
+		record, err := r.store.GetFilesystemByID(r.ctx(), test.added.Resource.ID().Payload)
+		if err != nil {
+			t.Fatalf("GetFilesystemByID = %v", err)
+		}
+		if path, ok := record.MachinePath(); !test.added.Created || !ok || path != test.want {
+			t.Errorf("the Filesystem added at %s is at (%q, %v), created %v, want a new one", test.want, path, ok, test.added.Created)
+		}
+	}
+
+	for _, test := range []struct {
+		scope, address string
+		id             extid.StorageID
+	}{
+		{"/D:/data/runs", `lab:D:\data\runs`, drive.Resource.ID()},
+		{"/e:/data/runs", `lab:E:\data\runs`, typed.Resource.ID()},
+		{"/nas/lab/data/runs", `lab:\\NAS\Lab\data\runs`, share.Resource.ID()},
+	} {
+		r.register(test.id, "runs", storage.RegisterPathInput{}, at(1))
+		scope := &storage.MachineScope{ID: extid.NewMachineID(lab.ID), Path: test.scope}
+		status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: scope})
+		if err != nil {
+			t.Fatalf("ReadStatus(%s) = %v", test.scope, err)
+		}
+		wantSame(t, "ReadStatus place", status.Place, &storage.StatusPlace{StorageID: test.id, Path: "runs"})
+		wantSame(t, "ReadStatus place address", status.PlaceAddress, &test.address)
+		result, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{Filter: storage.PathFilter{Machine: scope}, Limit: 10})
+		if err != nil {
+			t.Fatalf("QueryPaths(%s) = %v", test.scope, err)
+		}
+		if len(result.Records) != 1 || storageID(result.Records[0].StorageID.Type, result.Records[0].StorageID.Payload) != test.id || result.Records[0].Path != "runs" {
+			t.Errorf("QueryPaths(%s) = %s, want runs alone", test.scope, format(result.Records))
+		}
+	}
+}
+
+// testFilesystemBootVolumeGroupElsewhere repeats the add of a Mac's boot disk
+// on lab, another machine. One that gives another group records it, places
+// lab's paths by it and moves the update time. One that gives none, or the
+// same, changes nothing (addStorage in the HTTP contract, The marker at the
+// mount top).
+func testFilesystemBootVolumeGroupElsewhere(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addFilesystem("file:///mnt/a", new("disk"))
+	lab := storage.MachineRecord{ID: r.payload('m'), Name: "lab", CreatedAt: base, UpdatedAt: base}
+	if _, _, err := r.store.AddMachine(r.ctx(), lab, func(storage.MachineRecord) error { return nil }); err != nil {
+		t.Fatalf("AddMachine(lab) = %v", err)
+	}
+	group := func(names ...string) *storage.BootVolumeGroup {
+		group := &storage.BootVolumeGroup{}
+		for _, name := range names {
+			group.Firmlinks = append(group.Firmlinks, storagepath.Firmlink{MachinePath: "/" + name, FilesystemPath: name})
+		}
+		return group
+	}
+
+	for _, test := range []struct {
+		name        string
+		given, want *storage.BootVolumeGroup
+		minutes     int
+		updated     int
+		placed      bool
+	}{
+		{"the first add, with none", nil, nil, 0, 0, false},
+		{"a group", group("Users"), group("Users"), 1, 1, true},
+		{"the same group", group("Users"), group("Users"), 2, 1, true},
+		{"none", nil, group("Users"), 3, 1, true},
+		{"another group", group("Library"), group("Library"), 4, 4, false},
+	} {
+		addition := r.filesystemAddition("file:///System/Volumes/Data", nil)
+		addition.Machine, addition.Own, addition.Now = &lab.ID, storage.OwnMachine{}, at(test.minutes)
+		addition.Record.BootVolumeGroup = test.given
+		added, err := r.store.AddFilesystem(r.ctx(), addition)
+		if err != nil || added.Created != (test.minutes == 0) {
+			t.Fatalf("%s: AddFilesystem = (%s, %v), want one Filesystem", test.name, format(added), err)
+		}
+		id := added.Resource.ID()
+		record, err := r.store.GetFilesystemByID(r.ctx(), id.Payload)
+		if err != nil {
+			t.Fatalf("%s: GetFilesystemByID = %v", test.name, err)
+		}
+		wantSame(t, test.name+": boot volume group", record.BootVolumeGroup, test.want)
+		wantSame(t, test.name+": update time", record.UpdatedAt, at(test.updated))
+
+		var want *storage.StatusPlace
+		if test.placed {
+			want = &storage.StatusPlace{StorageID: id, Path: "Users/dana"}
+		}
+		status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: &storage.MachineScope{ID: extid.NewMachineID(lab.ID), Path: "/Users/dana"}})
+		if err != nil {
+			t.Fatalf("%s: ReadStatus = %v", test.name, err)
+		}
+		wantSame(t, test.name+": the place of /Users/dana", status.Place, want)
+	}
+}
+
+// testFilesystemPlacementCheckElsewhere runs the placement check of an add on
+// lab, another machine: it is shown lab's other Filesystems with their groups,
+// and none of ownMachine's. Its refusal writes nothing. A repeat that gives no
+// group runs no check (storage.FilesystemAddition).
+func testFilesystemPlacementCheckElsewhere(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addFilesystem("file:///mnt/a", new("disk"))
+	lab := storage.MachineRecord{ID: r.payload('m'), Name: "lab", CreatedAt: base, UpdatedAt: base}
+	if _, _, err := r.store.AddMachine(r.ctx(), lab, func(storage.MachineRecord) error { return nil }); err != nil {
+		t.Fatalf("AddMachine(lab) = %v", err)
+	}
+	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{{MachinePath: "/Users", FilesystemPath: "Users"}}}
+	addition := func(locator string, group *storage.BootVolumeGroup, check storage.PlacementCheck) storage.FilesystemAddition {
+		addition := r.filesystemAddition(locator, nil)
+		addition.Machine, addition.Own, addition.Now = &lab.ID, storage.OwnMachine{}, at(1)
+		addition.Record.BootVolumeGroup, addition.Check = group, check
+		return addition
+	}
+	filesystems := func() []storage.FilesystemRecord {
+		t.Helper()
+		listed, err := r.store.ListFilesystems(r.ctx())
+		if err != nil {
+			t.Fatalf("ListFilesystems = %v", err)
+		}
+		return listed
+	}
+
+	first, err := r.store.AddFilesystem(r.ctx(), addition("file:///mnt/b", group, nil))
+	if err != nil {
+		t.Fatalf("AddFilesystem on lab = %v", err)
+	}
+	second, err := r.store.AddFilesystem(r.ctx(), addition("file:///mnt/c", nil, nil))
+	if err != nil {
+		t.Fatalf("AddFilesystem on lab = %v", err)
+	}
+	places := []storage.FilesystemPlace{
+		{ID: first.Resource.ID().Payload, Locator: "file:///mnt/b", BootVolumeGroup: group},
+		{ID: second.Resource.ID().Payload, Locator: "file:///mnt/c"},
+	}
+	before := filesystems()
+	for _, test := range []struct {
+		name    string
+		locator string
+		group   *storage.BootVolumeGroup
+		shown   []storage.FilesystemPlace
+	}{
+		{"a new Filesystem", "file:///mnt/d", nil, places},
+		{"a repeat that gives a group", "file:///mnt/c", group, places[:1]},
+	} {
+		var shown []storage.FilesystemPlace
+		held := r.everything()
+		_, err := r.store.AddFilesystem(r.ctx(), addition(test.locator, test.group, func(others []storage.FilesystemPlace) error {
+			shown = others
+			return errRefused
+		}))
+		wantIs(t, test.name+": AddFilesystem", err, errRefused)
+		wantSameSet(t, test.name+": the check was shown", shown, test.shown, func(place storage.FilesystemPlace) string { return place.Locator })
+		wantSame(t, test.name+": ListFilesystems", filesystems(), before)
+		wantHeld(t, test.name+": after the refusal", r.everything(), held)
+	}
+
+	repeat, err := r.store.AddFilesystem(r.ctx(), addition("file:///mnt/c", nil, func([]storage.FilesystemPlace) error { return errRefused }))
+	if err != nil || repeat.Created {
+		t.Errorf("a repeat that gives no group = (%s, %v), want it to run no check", format(repeat), err)
+	}
+}
+
+// testFilesystemDriveNamedPlaceOfTheHost records a Filesystem of ownMachine at
+// a locator named as a drive. It is a folder of that name on a POSIX system,
+// and a Windows drive on Windows. Only a drive is read in either case.
+func testFilesystemDriveNamedPlaceOfTheHost(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	id := r.addFilesystem("file:///C:/x", nil)
+	windows := storagepath.NativeWindows
+
+	path, address := "/C:/x", "host:/C:/x/run"
+	var lower *storage.StatusPlace
+	if windows {
+		path, address = `C:\x`, `host:C:\x\run`
+		lower = &storage.StatusPlace{StorageID: id, Path: "run"}
+	}
+	record, err := r.store.GetFilesystemByID(r.ctx(), id.Payload)
+	if err != nil {
+		t.Fatalf("GetFilesystemByID = %v", err)
+	}
+	if got, ok := record.MachinePath(); !ok || got != path {
+		t.Errorf("the path recorded = (%q, %v), want %q", got, ok, path)
+	}
+	r.register(id, "run", storage.RegisterPathInput{}, at(1))
+	for _, test := range []struct {
+		scope string
+		want  *storage.StatusPlace
+	}{
+		{"/C:/x/run", &storage.StatusPlace{StorageID: id, Path: "run"}},
+		{"/c:/x/run", lower},
+	} {
+		scope := &storage.MachineScope{ID: extid.NewMachineID(ownMachine.ID), Path: test.scope}
+		status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: scope})
+		if err != nil {
+			t.Fatalf("ReadStatus(%s) = %v", test.scope, err)
+		}
+		wantSame(t, "ReadStatus place of "+test.scope, status.Place, test.want)
+		if test.want != nil {
+			wantSame(t, "ReadStatus address of "+test.scope, status.PlaceAddress, &address)
+		}
+		result, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{Filter: storage.PathFilter{Machine: scope}, Limit: 10})
+		if err != nil {
+			t.Fatalf("QueryPaths(%s) = %v", test.scope, err)
+		}
+		if found := len(result.Records) == 1; found != (test.want != nil) {
+			t.Errorf("QueryPaths(%s) = %s, want run found %v", test.scope, format(result.Records), test.want != nil)
+		}
+	}
+}
+
+// addingRepository is a Store as storage.Service adds a Filesystem of
+// another machine with it, which calls nothing else.
+type addingRepository struct {
+	storage.Repository
+	store Store
+}
+
+func (r addingRepository) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
+	return r.store.AddFilesystem(ctx, addition)
+}
+
+// testFilesystemOnePathFormOfAMachine adds Filesystems of two other machines
+// through storage.Service, whose placement check the store runs in the add's
+// transaction. A machine's first Filesystem says whether its paths are Windows
+// paths, for that machine alone. One of the other form is refused, naming the
+// first (addStorage in the HTTP contract, The path on another machine).
+func testFilesystemOnePathFormOfAMachine(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	r.addFilesystem("file:///mnt/a", new("disk"))
+	service := teststorage.New(addingRepository{store: r.store}, storage.Machine{}, storage.Readers{}, nil, nil)
+	machines := map[string]extid.Payload{}
+	for _, name := range []string{"pc", "box"} {
+		machine := storage.MachineRecord{ID: r.payload('m'), Name: name, CreatedAt: base, UpdatedAt: base}
+		if _, _, err := r.store.AddMachine(r.ctx(), machine, func(storage.MachineRecord) error { return nil }); err != nil {
+			t.Fatalf("AddMachine(%s) = %v", name, err)
+		}
+		machines[name] = machine.ID
+	}
+
+	first := map[string]string{}
+	for _, test := range []struct {
+		machine, path string
+		taken         bool
+	}{
+		{"pc", `C:\x`, true},
+		{"pc", "/C:/x", false},
+		{"pc", "/mnt/work", false},
+		{"pc", `\\nas\lab`, true},
+		{"box", "/C:/x", true},
+		{"box", `C:\x`, false},
+		{"box", `\\nas\lab`, false},
+		{"box", "/nas/lab", true},
+	} {
+		before, err := r.store.ListFilesystems(r.ctx())
+		if err != nil {
+			t.Fatalf("ListFilesystems = %v", err)
+		}
+		held := r.everything()
+		added, err := service.AddOtherMachineFilesystem(r.ctx(), storage.OtherMachineFilesystem{Machine: machines[test.machine], Path: test.path})
+		if test.taken {
+			if err != nil || !added.Created {
+				t.Fatalf("add %s on %s = (%s, %v), want a new Filesystem", test.path, test.machine, format(added), err)
+			}
+			if first[test.machine] == "" {
+				first[test.machine] = added.Resource.ID().String()
+			}
+			continue
+		}
+		var refused *apierr.Error
+		if !errors.As(err, &refused) || refused.Code() != apierr.CodeFilesystemConflict {
+			t.Errorf("add %s on %s = (%s, %v), want FILESYSTEM_CONFLICT", test.path, test.machine, format(added), err)
+			continue
+		}
+		wantSame(t, "the refusal of "+test.path, refused.Details(), map[string]any{"storage_id": first[test.machine], "reason": "other_path_form"})
+		after, err := r.store.ListFilesystems(r.ctx())
+		if err != nil {
+			t.Fatalf("ListFilesystems = %v", err)
+		}
+		wantSame(t, "ListFilesystems after the refusal", after, before)
+		wantHeld(t, "after the refusal of "+test.path, r.everything(), held)
+	}
 }

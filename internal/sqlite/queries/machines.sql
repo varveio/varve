@@ -2,13 +2,17 @@
 INSERT INTO machines (
   machine_id,
   name,
+  description,
+  tags,
   created_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
+  sqlc.arg(machine_id),
+  sqlc.arg(name),
+  sqlc.narg(description),
+  sqlc.arg(tags),
+  sqlc.arg(created_at),
+  sqlc.arg(updated_at)
 );
 
 -- name: GetMachineByID :one

@@ -243,13 +243,10 @@ func (summary MachineUsageSummary) AbsolutePath(key string) string {
 var ErrNoUsableInventory = errors.New("no mount has a usable inventory")
 
 // SummarizeMachine counts the selected machine's inventory tree at path,
-// with the panels and filters query asks for in the same read. What it
-// gives of each inventory is of one version, as in Summarize.
+// with the panels and filters query asks for in the same read. path is
+// absolute as that machine spells it, whatever system this program runs
+// on. What it gives of each inventory is of one version, as in Summarize.
 func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path string, query UsageQuery) (MachineUsageSummary, error) {
-	scope, valid := storagepath.MachineScopePath(path)
-	if !valid {
-		return MachineUsageSummary{}, apierr.New(apierr.CodeInvalidPath, "invalid absolute machine path", map[string]any{"path": path})
-	}
 	if s.usages == nil {
 		return MachineUsageSummary{}, apierr.New(apierr.CodeUnavailable, "machine usage report producer is unavailable", nil)
 	}
@@ -257,7 +254,7 @@ func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path
 	operationCtx, cancel := context.WithTimeout(ctx, UsageTimeout)
 	defer cancel()
 	summary, err := summarizeOneVersion(func() (MachineUsageSummary, error) {
-		return s.summarizeMachine(operationCtx, id, scope, query)
+		return s.summarizeMachine(operationCtx, id, path, query)
 	})
 	if ctx.Err() != nil {
 		return MachineUsageSummary{}, ctx.Err()
@@ -269,10 +266,14 @@ func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path
 	return summary, err
 }
 
-func (s *Service) summarizeMachine(ctx context.Context, id extid.MachineID, absolute string, query UsageQuery) (MachineUsageSummary, error) {
+func (s *Service) summarizeMachine(ctx context.Context, id extid.MachineID, named string, query UsageQuery) (MachineUsageSummary, error) {
 	tree, err := s.machineUsageTree(ctx, id)
 	if err != nil {
 		return MachineUsageSummary{}, err
+	}
+	absolute, valid := tree.machine.ScopePath(named)
+	if !valid {
+		return MachineUsageSummary{}, apierr.New(apierr.CodeInvalidPath, "invalid absolute machine path", map[string]any{"path": named})
 	}
 	path := tree.relativePath(absolute)
 	mounts := takingPart(tree.mounts, path)
@@ -380,10 +381,7 @@ func (s *Service) machineUsageTree(ctx context.Context, id extid.MachineID) (mac
 		if filesystem.Machine.ID != id.Payload {
 			continue
 		}
-		place := storage.MachineFilesystemFromLocator(filesystem.CurrentLocator, storagepath.NativeWindows, filesystem.BootVolumeGroup)
-		if scope, ok := storagepath.MachineScopePath(place.Root); ok {
-			place.Root = scope
-		}
+		place := storage.MachineFilesystemFromLocator(filesystem.CurrentLocator, filesystem.OnRecordMachine, filesystem.BootVolumeGroup)
 		filesystems = append(filesystems, filesystem)
 		places = append(places, place)
 	}

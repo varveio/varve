@@ -310,7 +310,7 @@ func machineScopeStorages(ctx context.Context, tx *sql.Tx, scope storage.Machine
 		return nil, classify(err)
 	}
 
-	windows, err := windowsMachinePaths(ctx, queries, scope.ID.Payload)
+	own, err := isRecordMachine(ctx, queries, scope.ID.Payload)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +321,7 @@ func machineScopeStorages(ctx context.Context, tx *sql.Tx, scope storage.Machine
 		if err != nil {
 			return nil, err
 		}
-		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, windows, group)
+		filesystems[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, own, group)
 	}
 
 	result := []selectedStorage{}

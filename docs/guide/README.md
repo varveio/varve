@@ -35,6 +35,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 
 - [Add a bucket](add-a-bucket.md)
 - [Add a disk](add-a-disk.md)
+- [Add a disk of another machine](add-a-disk-of-another-machine.md)
 - [List a whole storage](list-a-storage.md)
 
 ## Read sizes and costs

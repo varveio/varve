@@ -163,7 +163,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		return message
 	case apierr.CodeNotAMount:
 		text := failureText{sentence: fmt.Sprintf("%s is not the top of a mount; its disk is mounted at %s", details.text("path"), details.text("mount_path"))}
-		if s.command.CommandPath() == programName+" storage add" && s.command.Flags().Changed("mount-only") {
+		if s.command.CommandPath() == programName+" storage add" && s.command.Flags().Changed("mount-only") && !s.command.Flags().Changed("machine") {
 			text.steps = []step{{"to add that disk and register the folder", "leave out --mount-only"}}
 		}
 		return text
@@ -790,6 +790,7 @@ var memberFlags = map[string]string{
 	"max_entry_count":          "max-entries",
 	"pattern_counts":           "pattern-counts",
 	"provider_account_id":      "account-id",
+	"refresh":                  "no-refresh",
 	"register_limit":           "register-limit",
 	"register_min_objects":     "register-min-objects",
 	"require_full":             "require-full",

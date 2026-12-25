@@ -16,7 +16,7 @@ import (
 // binding is made of the storage's row, a lookup reads by another name a row
 // the snapshot has, and a derived read answers from values it has.
 var storeMethods = map[string]string{
-	"write": `AddBucket AddCloudAccount AddFilesystem ApplyRegistrations ApplyRegistrationsAtomically
+	"write": `AddBucket AddCloudAccount AddFilesystem AddMachine ApplyRegistrations ApplyRegistrationsAtomically
 		DeleteInventory EditCloudAccount InsertExternalInventory InsertPendingInventory
 		MarkInventoryStarting PublishFigures PublishInventoryVersion PublishNamedRefresh
 		PublishPassedOverObservation PublishPathRefresh PublishRegistrationFigures PublishRegistrationObservation

@@ -429,7 +429,7 @@ func recordLookup(ctx context.Context, queries *sqlcgen.Queries) storage.RecordL
 			return filesystemByID(ctx, queries, id)
 		},
 		FilesystemAt: func(locator string) (storage.FilesystemRecord, bool, error) {
-			found, ok, err := filesystemAtPlace(ctx, queries, locator)
+			found, ok, err := filesystemAtPlace(ctx, queries, nil, locator)
 			if err != nil || !ok {
 				return storage.FilesystemRecord{}, false, err
 			}

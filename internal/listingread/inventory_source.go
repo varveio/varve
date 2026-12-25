@@ -6,7 +6,6 @@ package listingread
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathrun"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -74,15 +74,11 @@ func recordInventorySource(bucket storage.BucketRecord) inventorySource {
 	return bucketInventorySource(bucket.Provider, bucket.Namespace, bucket.Name)
 }
 
-// filesystemInventorySource is a Filesystem's: the local tree at the
-// registered root, the path of its current file: locator. The root is
+// filesystemInventorySource is of the tree at locator, a Filesystem's current
+// file: locator. With own that is one of the record's own machine. The root is
 // compared lexically; nothing is resolved or mapped.
-func filesystemInventorySource(locator string) (inventorySource, error) {
-	parsed, err := url.Parse(locator)
-	if err != nil || parsed.Scheme != "file" || parsed.Path == "" {
-		return inventorySource{}, errors.New("inventory source: invalid filesystem locator")
-	}
-	path, ok := fileuri.LocatorPath(parsed)
+func filesystemInventorySource(locator string, own bool) (inventorySource, error) {
+	path, ok := storagepath.LocatorNativePath(locator, own)
 	if !ok {
 		return inventorySource{}, errors.New("inventory source: invalid filesystem locator")
 	}
@@ -93,7 +89,7 @@ func filesystemInventorySource(locator string) (inventorySource, error) {
 // its current file: locator, compared lexically, as
 // filesystemInventorySource reads it; an invalid locator is an error.
 func FilesystemRoot(locator string) (string, error) {
-	source, err := filesystemInventorySource(locator)
+	source, err := filesystemInventorySource(locator, true)
 	return source.root, err
 }
 
@@ -101,7 +97,7 @@ func FilesystemRoot(locator string) (string, error) {
 // attachment binding.
 func bindingInventorySource(binding storage.RefreshBinding) (inventorySource, error) {
 	if locator, ok := binding.FilesystemLocator(); ok {
-		return filesystemInventorySource(locator)
+		return filesystemInventorySource(locator, binding.OnThisMachine())
 	}
 	bucket, ok := binding.Bucket()
 	if !ok {
@@ -297,8 +293,7 @@ func filterNames(filters []reader.Filter) []string {
 
 // acceptSource checks that the manifest's source is this one: a bucket by
 // its kind and name, an Azure container also by the storage account its
-// source.uri names, and a Filesystem by its kind and root, where one
-// trailing separator on either root is ignored.
+// source.uri names, and a Filesystem by its kind and root (sameRoot).
 func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
 	var info reader.SourceInfo
 	if listed != nil {
@@ -319,7 +314,7 @@ func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
 		return nil
 	case info.URI == nil || *info.URI == "":
 		return missingMember("source.uri")
-	case trimSeparator(*info.URI) != trimSeparator(source.root):
+	case !sameRoot(source.root, *info.URI):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.root)
 	}
 	return nil
@@ -347,6 +342,17 @@ func (source inventorySource) acceptAzureURI(uri *string) error {
 		return refuseInventory("source.uri %q, not %q", *uri, want)
 	}
 	return nil
+}
+
+// sameRoot reports whether a listing's root is the Filesystem at root, both as
+// the Filesystem's machine spells paths. A Windows drive, server and share are
+// compared without case. One trailing separator on either is ignored.
+func sameRoot(root, listed string) bool {
+	if fileuri.HasWindowsVolume(root) {
+		inside, ok := storagepath.WindowsRelative(root, listed)
+		return ok && inside == ""
+	}
+	return strings.TrimSuffix(root, "/") == strings.TrimSuffix(listed, "/")
 }
 
 // trimSeparator removes one trailing path separator from a root path.

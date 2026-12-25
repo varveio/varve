@@ -34,3 +34,32 @@ MachinePatchDescribe:
     description: The lab's shared dev box
     tags:
       owner: dana
+CreateMachineRequestSandbox:
+  summary: Record the build sandbox, whose disks the server does not reach
+  value:
+    slug: sandbox
+    description: The build sandbox
+CreateMachineResultAdded:
+  summary: The machine was added
+  value:
+    machine:
+      id: mch_d6jc2v8fctc5g3p2m7j0
+      slug: sandbox
+      description: The build sandbox
+      tags: {}
+      filesystem_count: 0
+      created_at: '2026-11-20T09:12:40.118204553Z'
+      updated_at: '2026-11-20T09:12:40.118204553Z'
+    created: true
+CreateMachineResultRepeat:
+  summary: The same request again changes nothing
+  value:
+    machine:
+      id: mch_d6jc2v8fctc5g3p2m7j0
+      slug: sandbox
+      description: The build sandbox
+      tags: {}
+      filesystem_count: 1
+      created_at: '2026-11-20T09:12:40.118204553Z'
+      updated_at: '2026-11-20T09:12:40.118204553Z'
+    created: false

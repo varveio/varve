@@ -13,6 +13,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/pathcond"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -137,6 +138,12 @@ type FilesystemRecord struct {
 	BootVolumeGroup *BootVolumeGroup
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+// MachinePath is the absolute path the Filesystem is recorded at, as its
+// machine spells it. It reports false for a locator with no such path.
+func (record FilesystemRecord) MachinePath() (string, bool) {
+	return storagepath.RecordedMachinePath(record.DeclaredLocator, record.CurrentLocator, record.OnRecordMachine)
 }
 
 // BucketRecord is the adapter-neutral persisted Bucket and provider binding.

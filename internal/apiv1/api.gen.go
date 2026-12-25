@@ -279,6 +279,7 @@ const (
 	ErrorCodeCLOUDACCOUNTCONFLICT  ErrorCode = "CLOUD_ACCOUNT_CONFLICT"
 	ErrorCodeCLOUDACCOUNTINUSE     ErrorCode = "CLOUD_ACCOUNT_IN_USE"
 	ErrorCodeCLOUDACCOUNTNOTFOUND  ErrorCode = "CLOUD_ACCOUNT_NOT_FOUND"
+	ErrorCodeFILESYSTEMCONFLICT    ErrorCode = "FILESYSTEM_CONFLICT"
 	ErrorCodeFORBIDDEN             ErrorCode = "FORBIDDEN"
 	ErrorCodeINCOMPLETECOVERAGE    ErrorCode = "INCOMPLETE_COVERAGE"
 	ErrorCodeINTERNAL              ErrorCode = "INTERNAL"
@@ -295,6 +296,7 @@ const (
 	ErrorCodeINVENTORYNOTUSABLE    ErrorCode = "INVENTORY_NOT_USABLE"
 	ErrorCodeINVENTORYREQUIRED     ErrorCode = "INVENTORY_REQUIRED"
 	ErrorCodeLISTINGFAILED         ErrorCode = "LISTING_FAILED"
+	ErrorCodeMACHINECONFLICT       ErrorCode = "MACHINE_CONFLICT"
 	ErrorCodeMACHINENOTFOUND       ErrorCode = "MACHINE_NOT_FOUND"
 	ErrorCodeMARKERCONFLICT        ErrorCode = "MARKER_CONFLICT"
 	ErrorCodeNOTAMOUNT             ErrorCode = "NOT_A_MOUNT"
@@ -333,6 +335,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeCLOUDACCOUNTNOTFOUND:
 		return true
+	case ErrorCodeFILESYSTEMCONFLICT:
+		return true
 	case ErrorCodeFORBIDDEN:
 		return true
 	case ErrorCodeINCOMPLETECOVERAGE:
@@ -364,6 +368,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeINVENTORYREQUIRED:
 		return true
 	case ErrorCodeLISTINGFAILED:
+		return true
+	case ErrorCodeMACHINECONFLICT:
 		return true
 	case ErrorCodeMACHINENOTFOUND:
 		return true
@@ -2016,7 +2022,7 @@ type AzureBlobSettings struct {
 // Example: LRS
 type AzureRedundancy string
 
-// BootVolumeGroup On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. It is written by the server when the Filesystem is added and never by a request.
+// BootVolumeGroup On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. For a Filesystem of its own machine the server reads it from the disk when the Filesystem is added, when that add is repeated and when the Filesystem is moved. For one of another machine the client on that machine reads it, and sends it with `addStorage`.
 //
 // Example: {"firmlinks":[{"filesystem_path":"Users","machine_path":"/Users"}]}
 type BootVolumeGroup struct {
@@ -2189,6 +2195,33 @@ type CreateInventoryResult struct {
 	//
 	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
+}
+
+// CreateMachineRequest A machine to add, known by its slug.
+//
+// Example: {"description":"The build sandbox","slug":"sandbox"}
+type CreateMachineRequest struct {
+	// Description Free text about the machine.
+	Description *string `json:"description,omitempty"`
+
+	// Slug The machine's slug, which also says which machine the request is about. One that a Filesystem or a Bucket has is `SLUG_IN_USE`.
+	Slug Slug `json:"slug"`
+
+	// Tags Tags to set on the machine. They apply to the machine alone.
+	Tags *Tags `json:"tags,omitempty"`
+}
+
+// CreateMachineResult What adding a machine did, with the stored state.
+//
+// Example: {"created":true,"machine":{"created_at":"2026-11-20T09:12:40.118204553Z","description":"The build sandbox","filesystem_count":0,"id":"mch_d6jc2v8fctc5g3p2m7j0","slug":"sandbox","tags":{},"updated_at":"2026-11-20T09:12:40.118204553Z"}}
+type CreateMachineResult struct {
+	// Created True when this call added the machine; false when it was already recorded.
+	Created bool `json:"created"`
+
+	// Machine A machine: an environment in which the paths of its Filesystems are valid. It may be a container, and it is neither a host name nor a piece of hardware. It is a plain resource, not a storage: it has no paths, and its description and tags are its own. Nothing inherits a machine's tags, not its Filesystems and not their paths.
+	//
+	// Example: {"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"}
+	Machine Machine `json:"machine"`
 }
 
 // CreatePathRequest A path to register and, optionally, what to write on it. `description`, `tags` and `attributes` are the members of a `PathPatch` and mean the same, null for a whole member included: on a repeat they set and remove what is given and leave the rest. The path is registered whatever they hold.
@@ -2499,11 +2532,13 @@ type ErrorBody struct {
 	// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 	// | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
 	// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+	// | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
 	// | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 	// | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 	// | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
 	// | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 	// | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
+	// | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
@@ -2564,11 +2599,13 @@ type ErrorBody struct {
 // | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 // | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
 // | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+// | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
 // | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
 // | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
 // | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
 // | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
 // | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
+// | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
@@ -3576,17 +3613,23 @@ type NewAzureBlobContainer struct {
 	StorageAccount string           `json:"storage_account"`
 }
 
-// NewFilesystem A folder on the server's machine whose Filesystem is to be added.
+// NewFilesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
 //
 // Example: {"path":"/mnt/work/atlas"}
 type NewFilesystem struct {
-	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder.
+	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
+	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
+
+	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.
+	MachineID *MachineID `json:"machine_id,omitempty"`
+
+	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
 	MountOnly *bool `json:"mount_only,omitempty"`
 
-	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one.
+	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md).
 	Path string `json:"path"`
 
-	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why.
+	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
 	WriteMarker *bool `json:"write_marker,omitempty"`
 }
 
@@ -7092,6 +7135,9 @@ type AddCloudAccountJSONRequestBody = CreateCloudAccountRequest
 // UpdateCloudAccountApplicationMergePatchPlusJSONRequestBody defines body for UpdateCloudAccount for application/merge-patch+json ContentType.
 type UpdateCloudAccountApplicationMergePatchPlusJSONRequestBody = CloudAccountPatch
 
+// AddMachineJSONRequestBody defines body for AddMachine for application/json ContentType.
+type AddMachineJSONRequestBody = CreateMachineRequest
+
 // UpdateMachineApplicationMergePatchPlusJSONRequestBody defines body for UpdateMachine for application/merge-patch+json ContentType.
 type UpdateMachineApplicationMergePatchPlusJSONRequestBody = MachinePatch
 
@@ -7878,10 +7924,38 @@ type ClientInterface interface {
 
 	// ListMachines List recorded machines
 	//
-	// Varve reads machines from the record in slug order. The list can include the server's own machine and machines whose Filesystems were brought into the record. The API has no dedicated operation to add or remove a machine.
+	// Varve reads machines from the record in slug order. The list can include the server's own machine, machines added with `addMachine`, and machines whose Filesystems were brought into the record. The API has no operation to remove a machine.
 	//
 	// Corresponds with GET /machines (the `ListMachines` operationId).
 	ListMachines(ctx context.Context, params *ListMachinesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddMachineWithBody Add a machine to the record
+	//
+	// Varve records a machine other than the one the server runs on, such as
+	// a sandbox or a container, so you can add its Filesystems. It reads no
+	// disk and contacts nothing. The machine is never the record's own. A
+	// repeat checks the supplied values against the existing machine.
+	//
+	// The full rules are in spec/api/addMachine.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /machines (the `AddMachine` operationId).
+	AddMachineWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddMachine Add a machine to the record
+	//
+	// Varve records a machine other than the one the server runs on, such as
+	// a sandbox or a container, so you can add its Filesystems. It reads no
+	// disk and contacts nothing. The machine is never the record's own. A
+	// repeat checks the supplied values against the existing machine.
+	//
+	// The full rules are in spec/api/addMachine.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /machines (the `AddMachine` operationId).
+	AddMachine(ctx context.Context, body AddMachineJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMachine Get a recorded machine
 	//
@@ -8041,7 +8115,9 @@ type ClientInterface interface {
 	// Choose `settings` for the storage kind and, for a Bucket, its
 	// protocol. For a Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
-	// observation unless you set `refresh` to false.
+	// observation unless you set `refresh` to false. For a Filesystem of
+	// another machine (`settings.machine_id`), Varve reads nothing and
+	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
@@ -8059,7 +8135,9 @@ type ClientInterface interface {
 	// Choose `settings` for the storage kind and, for a Bucket, its
 	// protocol. For a Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
-	// observation unless you set `refresh` to false.
+	// observation unless you set `refresh` to false. For a Filesystem of
+	// another machine (`settings.machine_id`), Varve reads nothing and
+	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
@@ -8807,11 +8885,59 @@ func (c *Client) ResumeInventory(ctx context.Context, inventory InventoryParam, 
 
 // ListMachines List recorded machines
 //
-// Varve reads machines from the record in slug order. The list can include the server's own machine and machines whose Filesystems were brought into the record. The API has no dedicated operation to add or remove a machine.
+// Varve reads machines from the record in slug order. The list can include the server's own machine, machines added with `addMachine`, and machines whose Filesystems were brought into the record. The API has no operation to remove a machine.
 //
 // Corresponds with GET /machines (the `ListMachines` operationId).
 func (c *Client) ListMachines(ctx context.Context, params *ListMachinesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMachinesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddMachineWithBody Add a machine to the record
+//
+// Varve records a machine other than the one the server runs on, such as
+// a sandbox or a container, so you can add its Filesystems. It reads no
+// disk and contacts nothing. The machine is never the record's own. A
+// repeat checks the supplied values against the existing machine.
+//
+// The full rules are in spec/api/addMachine.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /machines (the `AddMachine` operationId).
+func (c *Client) AddMachineWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddMachineRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddMachine Add a machine to the record
+//
+// Varve records a machine other than the one the server runs on, such as
+// a sandbox or a container, so you can add its Filesystems. It reads no
+// disk and contacts nothing. The machine is never the record's own. A
+// repeat checks the supplied values against the existing machine.
+//
+// The full rules are in spec/api/addMachine.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /machines (the `AddMachine` operationId).
+func (c *Client) AddMachine(ctx context.Context, body AddMachineJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddMachineRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9150,7 +9276,9 @@ func (c *Client) ListStorage(ctx context.Context, params *ListStorageParams, req
 // Choose `settings` for the storage kind and, for a Bucket, its
 // protocol. For a Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
-// observation unless you set `refresh` to false.
+// observation unless you set `refresh` to false. For a Filesystem of
+// another machine (`settings.machine_id`), Varve reads nothing and
+// records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
@@ -9178,7 +9306,9 @@ func (c *Client) AddStorageWithBody(ctx context.Context, contentType string, bod
 // Choose `settings` for the storage kind and, for a Bucket, its
 // protocol. For a Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
-// observation unless you set `refresh` to false.
+// observation unless you set `refresh` to false. For a Filesystem of
+// another machine (`settings.machine_id`), Varve reads nothing and
+// records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
@@ -10498,6 +10628,46 @@ func NewListMachinesRequest(server string, params *ListMachinesParams) (*http.Re
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewAddMachineRequest calls the generic AddMachine builder with application/json body
+func NewAddMachineRequest(server string, body AddMachineJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddMachineRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewAddMachineRequestWithBody constructs an http.Request for the AddMachine method, with any body, and a specified content type
+func NewAddMachineRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/machines"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -13553,12 +13723,40 @@ type ClientWithResponsesInterface interface {
 
 	// ListMachinesWithResponse List recorded machines
 	//
-	// Varve reads machines from the record in slug order. The list can include the server's own machine and machines whose Filesystems were brought into the record. The API has no dedicated operation to add or remove a machine.
+	// Varve reads machines from the record in slug order. The list can include the server's own machine, machines added with `addMachine`, and machines whose Filesystems were brought into the record. The API has no operation to remove a machine.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /machines (the `ListMachines` operationId).
 	ListMachinesWithResponse(ctx context.Context, params *ListMachinesParams, reqEditors ...RequestEditorFn) (*ListMachinesResponse, error)
+
+	// AddMachineWithBodyWithResponse Add a machine to the record
+	//
+	// Varve records a machine other than the one the server runs on, such as
+	// a sandbox or a container, so you can add its Filesystems. It reads no
+	// disk and contacts nothing. The machine is never the record's own. A
+	// repeat checks the supplied values against the existing machine.
+	//
+	// The full rules are in spec/api/addMachine.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /machines (the `AddMachine` operationId).
+	AddMachineWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddMachineResponse, error)
+
+	// AddMachineWithResponse Add a machine to the record
+	//
+	// Varve records a machine other than the one the server runs on, such as
+	// a sandbox or a container, so you can add its Filesystems. It reads no
+	// disk and contacts nothing. The machine is never the record's own. A
+	// repeat checks the supplied values against the existing machine.
+	//
+	// The full rules are in spec/api/addMachine.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /machines (the `AddMachine` operationId).
+	AddMachineWithResponse(ctx context.Context, body AddMachineJSONRequestBody, reqEditors ...RequestEditorFn) (*AddMachineResponse, error)
 
 	// GetMachineWithResponse Get a recorded machine
 	//
@@ -13740,7 +13938,9 @@ type ClientWithResponsesInterface interface {
 	// Choose `settings` for the storage kind and, for a Bucket, its
 	// protocol. For a Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
-	// observation unless you set `refresh` to false.
+	// observation unless you set `refresh` to false. For a Filesystem of
+	// another machine (`settings.machine_id`), Varve reads nothing and
+	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
@@ -13758,7 +13958,9 @@ type ClientWithResponsesInterface interface {
 	// Choose `settings` for the storage kind and, for a Bucket, its
 	// protocol. For a Filesystem, Varve checks the mount and marker. It can
 	// register a new folder below the mount point and take a first
-	// observation unless you set `refresh` to false.
+	// observation unless you set `refresh` to false. For a Filesystem of
+	// another machine (`settings.machine_id`), Varve reads nothing and
+	// records the top of its mount.
 	//
 	// Varve writes a marker only on request. Adding a Bucket contacts the
 	// provider only for a requested location lookup. A repeat checks the
@@ -14809,6 +15011,61 @@ func (r ListMachinesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListMachinesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AddMachineResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CreateMachineResult
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *CreateMachineResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AddMachineResponse) GetJSON200() *CreateMachineResult {
+	return r.JSON200
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r AddMachineResponse) GetJSON201() *CreateMachineResult {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AddMachineResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AddMachineResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AddMachineResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddMachineResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AddMachineResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16744,7 +17001,7 @@ func (c *ClientWithResponses) ResumeInventoryWithResponse(ctx context.Context, i
 
 // ListMachinesWithResponse List recorded machines
 //
-// Varve reads machines from the record in slug order. The list can include the server's own machine and machines whose Filesystems were brought into the record. The API has no dedicated operation to add or remove a machine.
+// Varve reads machines from the record in slug order. The list can include the server's own machine, machines added with `addMachine`, and machines whose Filesystems were brought into the record. The API has no operation to remove a machine.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16755,6 +17012,46 @@ func (c *ClientWithResponses) ListMachinesWithResponse(ctx context.Context, para
 		return nil, err
 	}
 	return ParseListMachinesResponse(rsp)
+}
+
+// AddMachineWithBodyWithResponse Add a machine to the record
+//
+// Varve records a machine other than the one the server runs on, such as
+// a sandbox or a container, so you can add its Filesystems. It reads no
+// disk and contacts nothing. The machine is never the record's own. A
+// repeat checks the supplied values against the existing machine.
+//
+// The full rules are in spec/api/addMachine.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /machines (the `AddMachine` operationId).
+func (c *ClientWithResponses) AddMachineWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddMachineResponse, error) {
+	rsp, err := c.AddMachineWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddMachineResponse(rsp)
+}
+
+// AddMachineWithResponse Add a machine to the record
+//
+// Varve records a machine other than the one the server runs on, such as
+// a sandbox or a container, so you can add its Filesystems. It reads no
+// disk and contacts nothing. The machine is never the record's own. A
+// repeat checks the supplied values against the existing machine.
+//
+// The full rules are in spec/api/addMachine.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /machines (the `AddMachine` operationId).
+func (c *ClientWithResponses) AddMachineWithResponse(ctx context.Context, body AddMachineJSONRequestBody, reqEditors ...RequestEditorFn) (*AddMachineResponse, error) {
+	rsp, err := c.AddMachine(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddMachineResponse(rsp)
 }
 
 // GetMachineWithResponse Get a recorded machine
@@ -17039,7 +17336,9 @@ func (c *ClientWithResponses) ListStorageWithResponse(ctx context.Context, param
 // Choose `settings` for the storage kind and, for a Bucket, its
 // protocol. For a Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
-// observation unless you set `refresh` to false.
+// observation unless you set `refresh` to false. For a Filesystem of
+// another machine (`settings.machine_id`), Varve reads nothing and
+// records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
@@ -17063,7 +17362,9 @@ func (c *ClientWithResponses) AddStorageWithBodyWithResponse(ctx context.Context
 // Choose `settings` for the storage kind and, for a Bucket, its
 // protocol. For a Filesystem, Varve checks the mount and marker. It can
 // register a new folder below the mount point and take a first
-// observation unless you set `refresh` to false.
+// observation unless you set `refresh` to false. For a Filesystem of
+// another machine (`settings.machine_id`), Varve reads nothing and
+// records the top of its mount.
 //
 // Varve writes a marker only on request. Adding a Bucket contacts the
 // provider only for a requested location lookup. A repeat checks the
@@ -18127,6 +18428,46 @@ func ParseListMachinesResponse(rsp *http.Response) (*ListMachinesResponse, error
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAddMachineResponse parses an HTTP response from a AddMachineWithResponse call
+func ParseAddMachineResponse(rsp *http.Response) (*AddMachineResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddMachineResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CreateMachineResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreateMachineResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -19365,6 +19706,9 @@ type ServerInterface interface {
 	// ListMachines List recorded machines
 	// (GET /machines)
 	ListMachines(w http.ResponseWriter, r *http.Request, params ListMachinesParams)
+	// AddMachine Add a machine to the record
+	// (POST /machines)
+	AddMachine(w http.ResponseWriter, r *http.Request)
 	// GetMachine Get a recorded machine
 	// (GET /machines/{machine})
 	GetMachine(w http.ResponseWriter, r *http.Request, machine MachineParam)
@@ -19832,6 +20176,20 @@ func (siw *ServerInterfaceWrapper) ListMachines(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMachines(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddMachine operation middleware
+func (siw *ServerInterfaceWrapper) AddMachine(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddMachine(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22241,6 +22599,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/inventories/{inventory}/cancel", wrapper.CancelInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/inventories/{inventory}/resume", wrapper.ResumeInventory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines", wrapper.ListMachines)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/machines", wrapper.AddMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}", wrapper.GetMachine)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/machines/{machine}", wrapper.UpdateMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/machines/{machine}/filesystem-check", wrapper.CheckMachineFilesystemMarkers)
@@ -22715,6 +23074,59 @@ type ListMachinesdefaultJSONResponse struct {
 }
 
 func (response ListMachinesdefaultJSONResponse) VisitListMachinesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddMachineRequestObject struct {
+	Body *AddMachineJSONRequestBody
+}
+
+type AddMachineResponseObject interface {
+	VisitAddMachineResponse(w http.ResponseWriter) error
+}
+
+type AddMachine200JSONResponse CreateMachineResult
+
+func (response AddMachine200JSONResponse) VisitAddMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddMachine201JSONResponse CreateMachineResult
+
+func (response AddMachine201JSONResponse) VisitAddMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddMachinedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AddMachinedefaultJSONResponse) VisitAddMachineResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24221,6 +24633,9 @@ type StrictServerInterface interface {
 	// ListMachines List recorded machines
 	// (GET /machines)
 	ListMachines(ctx context.Context, request ListMachinesRequestObject) (ListMachinesResponseObject, error)
+	// AddMachine Add a machine to the record
+	// (POST /machines)
+	AddMachine(ctx context.Context, request AddMachineRequestObject) (AddMachineResponseObject, error)
 	// GetMachine Get a recorded machine
 	// (GET /machines/{machine})
 	GetMachine(ctx context.Context, request GetMachineRequestObject) (GetMachineResponseObject, error)
@@ -24661,6 +25076,37 @@ func (sh *strictHandler) ListMachines(w http.ResponseWriter, r *http.Request, pa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMachinesResponseObject); ok {
 		if err := validResponse.VisitListMachinesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddMachine operation middleware
+func (sh *strictHandler) AddMachine(w http.ResponseWriter, r *http.Request) {
+	var request AddMachineRequestObject
+
+	var body AddMachineJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddMachine(ctx, request.(AddMachineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddMachine")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddMachineResponseObject); ok {
+		if err := validResponse.VisitAddMachineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

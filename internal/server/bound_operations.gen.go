@@ -58,6 +58,10 @@ func (boundOperations) ListMachines(ctx context.Context, request apiv1.ListMachi
 	return boundOps(ctx).ListMachines(ctx, request)
 }
 
+func (boundOperations) AddMachine(ctx context.Context, request apiv1.AddMachineRequestObject) (apiv1.AddMachineResponseObject, error) {
+	return boundOps(ctx).AddMachine(ctx, request)
+}
+
 func (boundOperations) GetMachine(ctx context.Context, request apiv1.GetMachineRequestObject) (apiv1.GetMachineResponseObject, error) {
 	return boundOps(ctx).GetMachine(ctx, request)
 }

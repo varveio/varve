@@ -4,7 +4,7 @@
 package storagepath
 
 import (
-	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -19,28 +19,28 @@ type Firmlink struct {
 // MachineFilesystem is one Filesystem of a machine as addresses on that
 // machine see it: the decoded path of its registration locator, "" when it
 // has none, and whether it is the boot Data volume, with its firmlinks.
+//
+// Windows says that Root is a Windows path in a machine scope's spelling.
 type MachineFilesystem struct {
 	Root      string
+	Windows   bool
 	Boot      bool
 	Firmlinks []Firmlink
 }
 
-// MachineFilesystemFromLocator prepares a locator for placement. Only a
-// hostless locator can supply the Mac boot Data volume.
-func MachineFilesystemFromLocator(locator string, windows, boot bool, firmlinks []Firmlink) MachineFilesystem {
-	parsed, err := url.Parse(locator)
-	if err != nil {
-		return MachineFilesystem{}
-	}
-	root, ok := parsedLocatorMachinePath(parsed, windows)
+// MachineFilesystemFromLocator prepares a locator for placement, of the
+// record's own machine when own. Only a POSIX path can be the Mac boot Data
+// volume's.
+func MachineFilesystemFromLocator(locator string, own, boot bool, firmlinks []Firmlink) MachineFilesystem {
+	path, ok := parseMachineLocator(locator, own)
 	if !ok {
 		return MachineFilesystem{}
 	}
-	if !boot || parsed.Host != "" {
-		return MachineFilesystem{Root: root}
+	if !boot || path.windows() {
+		return MachineFilesystem{Root: path.tree(), Windows: path.windows()}
 	}
 
-	return MachineFilesystem{Root: root, Boot: true, Firmlinks: firmlinks}
+	return MachineFilesystem{Root: path.tree(), Boot: true, Firmlinks: firmlinks}
 }
 
 // Subtree is part of one Filesystem's rows: those at or below Path, "" for
@@ -69,6 +69,16 @@ type Machine struct {
 	// firmlinks.
 	data      string
 	firmlinks []Firmlink
+
+	// windows says that the machine's paths are Windows paths.
+	windows bool
+}
+
+// TakesWindowsPaths reports whether a machine with filesystems reads a path
+// as a Windows path: none of them is at a path of the other form, as
+// windows tells of each. A machine with none takes either (addStorage).
+func TakesWindowsPaths[T any](filesystems []T, windows func(T) bool) bool {
+	return !slices.ContainsFunc(filesystems, func(filesystem T) bool { return !windows(filesystem) })
 }
 
 // NewMachine prepares the Filesystems of one machine for resolution. Only
@@ -76,7 +86,8 @@ type Machine struct {
 // a firmlink without the grammar of a machine path and a Filesystem path is
 // ignored.
 func NewMachine(filesystems []MachineFilesystem) Machine {
-	machine := Machine{filesystems: filesystems, boot: -1}
+	windows := TakesWindowsPaths(filesystems, func(filesystem MachineFilesystem) bool { return filesystem.Windows })
+	machine := Machine{filesystems: filesystems, boot: -1, windows: windows}
 	for index, filesystem := range filesystems {
 		if !filesystem.Boot || !validMachineBytes(filesystem.Root) {
 			continue
@@ -101,6 +112,14 @@ func NewMachine(filesystems []MachineFilesystem) Machine {
 	return machine
 }
 
+// ScopePath validates an absolute path as the machine spells it, a Windows
+// path when its Filesystems are at Windows paths, and returns its
+// slash-separated spelling in a machine scope. A machine with no Filesystem
+// takes either form.
+func (machine Machine) ScopePath(value string) (string, bool) {
+	return machineScopePath(value, machine.windows)
+}
+
 // HasBootVolumeGroup reports whether the machine has a boot volume group.
 func (machine Machine) HasBootVolumeGroup() bool {
 	return machine.boot >= 0
@@ -109,8 +128,13 @@ func (machine Machine) HasBootVolumeGroup() bool {
 // DataSpelling writes an absolute path in its Data spelling: a path at or
 // below a firmlink's machine path becomes, through the deepest such
 // firmlink, the boot Filesystem's locator joined with the firmlink's
-// Filesystem path and the rest; any other path is returned unchanged.
+// Filesystem path and the rest; any other path is returned unchanged. A
+// path of a Windows machine is written in the one case of its volume.
 func (machine Machine) DataSpelling(path string) string {
+	if machine.windows {
+		return windowsTree(path)
+	}
+
 	found := -1
 	rest := ""
 	for index, firmlink := range machine.firmlinks {

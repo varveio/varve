@@ -3,7 +3,7 @@ import { type Machine, machineListQuery } from "../api/v1/machines";
 import { type Storage, storageListQuery } from "../api/v1/storage";
 import { machineAddressPath, type MountedAt, parseMachinePathname, parseStoragePathname, pathComponents, StoragePathURLParseError, type RecordSearch, resourceHref, type StorageAddress } from "../navigation";
 import { type Filesystem, recordFilesystems } from "./machines";
-import { locatorComponents, placementOf } from "./placement";
+import { locatorComponents, placementOf, rootOf } from "./placement";
 import { filesystemMountedAt, locatorPath, namedStorage } from "./storageLabels";
 
 /** KnownMachine is a machine the browser can name and address. */
@@ -222,7 +222,7 @@ export function placeFilesystems(filesystems: Filesystem[]): PlacedFilesystem[] 
   return filesystems
     .map((filesystem) => filesystem.boot_volume_group
       ? { components: [], filesystem, path: filesystem.boot_volume_group.root }
-      : { components: locatorComponents(filesystem.locator), filesystem, path: locatorPath(filesystem.locator) })
+      : { components: rootOf(filesystem)?.components ?? locatorComponents(filesystem.locator), filesystem, path: locatorPath(filesystem.locator) })
     .sort((left, right) => comparePaths(left.components, right.components) || left.filesystem.id.localeCompare(right.filesystem.id));
 }
 

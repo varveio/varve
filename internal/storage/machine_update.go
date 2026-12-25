@@ -157,7 +157,7 @@ func machineSlugProblem(candidate string) string {
 // returns it with its tag values trimmed, as they are stored.
 func checkMachineUpdate(update MachineUpdate) (MachineUpdate, error) {
 	if update.Slug != nil {
-		if err := checkMachineSlug(*update.Slug); err != nil {
+		if err := CheckMachineSlug(*update.Slug); err != nil {
 			return MachineUpdate{}, err
 		}
 	}
@@ -167,7 +167,7 @@ func checkMachineUpdate(update MachineUpdate) (MachineUpdate, error) {
 
 	tags := make(map[string]*string, len(update.Tags))
 	for key, value := range update.Tags {
-		if err := checkMachineTagKey(key); err != nil {
+		if err := CheckMachineTagKey(key); err != nil {
 			return MachineUpdate{}, err
 		}
 		if value == nil {
@@ -185,7 +185,9 @@ func checkMachineUpdate(update MachineUpdate) (MachineUpdate, error) {
 	return update, nil
 }
 
-func checkMachineSlug(slug string) error {
+// CheckMachineSlug refuses a slug a machine cannot take: outside the
+// grammar, the shape of an ID, or reserved.
+func CheckMachineSlug(slug string) error {
 	if !ValidSlug(slug) {
 		return machineInvalidMember("slug", "is not a slug: lowercase letters, digits, '.', '_' and '-', starting and ending with a letter or digit, and not the shape of an ID")
 	}
@@ -196,9 +198,9 @@ func checkMachineSlug(slug string) error {
 	return nil
 }
 
-// checkMachineTagKey refuses a key outside the grammar (reason grammar)
+// CheckMachineTagKey refuses a machine tag key outside the grammar (reason grammar)
 // and one in Varve's namespace (reason reserved).
-func checkMachineTagKey(key string) error {
+func CheckMachineTagKey(key string) error {
 	if !machineKeyGrammar.MatchString(key) || len(key) > maxMachineKeyLength {
 		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, maxMachineKeyLength), map[string]any{
 			"key":    key,

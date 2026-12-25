@@ -86,7 +86,7 @@ func (s *Service) markAddedPlace(ctx context.Context, current Resource, mounted 
 		return MarkerWrite{
 			Path:    markerPath(mounted.top.Directory),
 			Outcome: MarkerWriteFailed,
-			Err:     markerNotWritable(mounted.top, errors.New("the Filesystem was moved from there while it was added")),
+			Err:     MarkerNotWritable(mounted.top, errors.New("the Filesystem was moved from there while it was added")),
 		}
 	}
 
@@ -110,7 +110,7 @@ func (s *Service) createMarker(ctx context.Context, record FilesystemRecord, top
 	case errors.Is(err, ErrMarkerExists) && found.State == MarkerNamed && found.ID == id:
 		if err := s.markers.SyncMarker(ctx, top.Directory, id); err != nil {
 			write.Outcome = MarkerWriteFailed
-			write.Err = markerNotWritable(top, err)
+			write.Err = MarkerNotWritable(top, err)
 			return write
 		}
 		write.Outcome = MarkerPresent
@@ -122,7 +122,7 @@ func (s *Service) createMarker(ctx context.Context, record FilesystemRecord, top
 	}
 
 	write.Outcome = MarkerWriteFailed
-	write.Err = markerNotWritable(top, err)
+	write.Err = MarkerNotWritable(top, err)
 	return write
 }
 
@@ -139,7 +139,7 @@ func foundMarkerRefusal(found TopMarker, record FilesystemRecord, named Filesyst
 		return refusal
 	}
 
-	return markerNotWritable(found, ErrMarkerExists)
+	return MarkerNotWritable(found, ErrMarkerExists)
 }
 
 // WriteStorageMarker writes the marker of the Filesystem ref names at the
@@ -212,7 +212,7 @@ func (s *Service) markRecordedPlace(ctx context.Context, current Resource, recor
 	}
 	if own {
 		if err := s.markers.SyncMarker(ctx, top.Directory, top.ID); err != nil {
-			return MarkerWrite{}, markerNotWritable(top, err)
+			return MarkerWrite{}, MarkerNotWritable(top, err)
 		}
 		return MarkerWrite{Path: markerPath(top.Directory), Outcome: MarkerPresent}, nil
 	}

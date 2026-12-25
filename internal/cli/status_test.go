@@ -287,10 +287,6 @@ func TestStatusRequest(t *testing.T) {
 func TestStatusExamplesFromTheRecord(t *testing.T) {
 	root := testtemp.ResolvedDir(t)
 	t.Chdir(root)
-	machinePath := filepath.ToSlash(root)
-	if filepath.VolumeName(root) != "" {
-		machinePath = "/" + machinePath
-	}
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 	backend := openRecord(t)
@@ -327,8 +323,8 @@ func TestStatusExamplesFromTheRecord(t *testing.T) {
 			t.Fatalf("record machine = %v, error %v", machine, err)
 		}
 		here := status(t).Here
-		if here.Address == nil || *here.Address != machine.Name+":"+machinePath || here.Target == nil || here.Target.StorageID != work.ID {
-			t.Errorf("here = %+v, want the address %s:%s in %s", here, machine.Name, machinePath, work.ID)
+		if here.Address == nil || *here.Address != machine.Name+":"+root || here.Target == nil || here.Target.StorageID != work.ID {
+			t.Errorf("here = %+v, want the address %s:%s in %s", here, machine.Name, root, work.ID)
 		}
 	})
 

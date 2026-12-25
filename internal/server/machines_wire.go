@@ -116,9 +116,10 @@ func filesystemMarkerCheck(id string, report storage.MachineMarkerReport) (apiv1
 	return check, nil
 }
 
-// checkedPath is a Filesystem's recorded place, its settings.path.
+// checkedPath is the recorded place of a Filesystem of the record's own
+// machine, its settings.path.
 func checkedPath(id, locator string) (string, error) {
-	path, ok := storagepath.LocatorNativePath(locator)
+	path, ok := storagepath.LocatorNativePath(locator, true)
 	if !ok {
 		return "", apierr.New(apierr.CodeInternal, fmt.Sprintf("the record holds %s at a place it cannot show", id), nil)
 	}

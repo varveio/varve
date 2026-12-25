@@ -1,5 +1,8 @@
 type: object
-description: A folder on the server's machine whose Filesystem is to be added.
+description: >-
+  A folder on the server's machine whose Filesystem is to be added; or,
+  with `machine_id` naming another machine, the top of a mount on that
+  machine, which the server does not read.
 additionalProperties: false
 required: [path]
 properties:
@@ -9,14 +12,28 @@ properties:
     description: >-
       An absolute path of an existing folder on the machine the
       server runs on. Never a symbolic link, and never reached
-      through one.
+      through one. For a Filesystem of another machine, the top of a
+      mount on that machine, spelled as `FilesystemSettings.path`
+      requires (*A Filesystem of another machine* in
+      spec/api/addStorage.md).
+  machine_id:
+    allOf:
+      - $ref: 'MachineID.yaml'
+    description: >-
+      The machine `path` is on. Absent, or the ID of the machine the
+      server runs on, `path` is a folder there. The ID of another
+      machine of the record (`addMachine`) adds a Filesystem of that
+      machine, and the server reads none of it. An ID no machine has
+      is `MACHINE_NOT_FOUND`.
   mount_only:
     type: boolean
     default: false
     description: >-
       Refuse a folder that is not the top of its mount, with
       `NOT_A_MOUNT`, instead of adding the mount that holds it and
-      registering the folder.
+      registering the folder. For a Filesystem of another machine
+      `path` is always the top of its mount: `true` is taken, and
+      `false` is refused with `INVALID_REQUEST`.
   write_marker:
     type: boolean
     default: false
@@ -25,6 +42,16 @@ properties:
       `writeStorageMarker` does without `force`. A marker in the way
       refuses the whole request, as `addStorage` says; a file
       that cannot be created leaves the Filesystem added, and
-      `marker` in the answer says why.
+      `marker` in the answer says why. For a Filesystem of another
+      machine, whose disk the server does not reach, `true` is
+      refused with `INVALID_REQUEST`.
+  boot_volume_group:
+    allOf:
+      - $ref: 'BootVolumeGroup.yaml'
+    description: >-
+      The boot volume group the client read on another machine, when
+      `path` is the top of a Mac's boot disk. The server records it.
+      For a folder of the server's machine, where the server reads
+      the group itself, it is refused with `INVALID_REQUEST`.
 example:
   path: /mnt/work/atlas

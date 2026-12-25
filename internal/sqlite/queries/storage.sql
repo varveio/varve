@@ -36,6 +36,30 @@ WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
   AND fs.current_locator = ?;
 
+-- name: GetFilesystemByMachineLocator :one
+SELECT
+  fs.storage_id,
+  fs.inventory_id,
+  fs.slug,
+  CAST(fs.declared_locator AS TEXT) AS declared_locator,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+JOIN machines ON machines.machine_pk = fs.machine_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.machine_pk = sqlc.arg(machine_pk)
+  AND fs.current_locator = sqlc.arg(current_locator);
+
 -- name: GetFilesystemBySlug :one
 SELECT
   fs.storage_id,
@@ -354,22 +378,23 @@ SET
   updated_at = sqlc.arg(updated_at)
 WHERE resource_kind = 'filesystem'
   AND storage_id = sqlc.arg(storage_id)
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
   AND current_locator = sqlc.arg(current_locator)
   AND (
     boot_volume_group IS NOT sqlc.narg(boot_volume_group)
     OR marker_expected < sqlc.arg(marker_expected)
   );
 
--- name: ListOwnMachineFilesystemPlaces :many
+-- The Filesystems of the machine with the key given, or without one of the
+-- record's own machine.
+-- name: ListFilesystemPlaces :many
 SELECT
-  storage_id,
-  CAST(current_locator AS TEXT) AS current_locator,
-  boot_volume_group
-FROM storage_resources
-WHERE resource_kind = 'filesystem'
-  AND machine_pk = (SELECT machine_pk FROM record_machine)
-ORDER BY storage_id;
+  fs.storage_id,
+  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.boot_volume_group
+FROM storage_resources AS fs
+WHERE fs.resource_kind = 'filesystem'
+  AND fs.machine_pk = COALESCE(sqlc.narg(machine_pk), (SELECT record_machine.machine_pk FROM record_machine))
+ORDER BY fs.storage_id;
 
 -- name: ListRecordMachineFilesystemPlaces :many
 SELECT

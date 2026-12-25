@@ -4,8 +4,11 @@ description: >-
   boot disk is two volumes shown as one tree. The Filesystem is the
   Data volume, recorded at its own mount point, and this says which
   folders of `/` are really folders of it, so that a path a person
-  types under `/` can be placed in the Filesystem. It is written by
-  the server when the Filesystem is added and never by a request.
+  types under `/` can be placed in the Filesystem. For a Filesystem of
+  its own machine the server reads it from the disk when the
+  Filesystem is added, when that add is repeated and when the
+  Filesystem is moved. For one of another machine the client on that
+  machine reads it, and sends it with `addStorage`.
 required: [firmlinks]
 properties:
   firmlinks:

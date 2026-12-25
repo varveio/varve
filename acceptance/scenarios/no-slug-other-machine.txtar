@@ -21,9 +21,9 @@ stdin stdout
 exec jq -r '.items[] | select(.kind == "filesystem") | .id'
 capture ID stdout '\A(fs_[0-9a-v]{19}[0g])\n\z'
 
-# No command adds a machine, and only a machine's own varve adds its disk,
-# so other.py writes a second machine, other, and its Filesystem with no
-# slug at /srv/other into the record. Its disk is never read.
+# other.py writes a second machine, other, and its Filesystem with no slug
+# at /srv/other straight into the record, as a record kept elsewhere holds
+# them. Its disk is never read.
 exec python3 other.py $VARVE_HOME/db/varve.db
 varve storage list -o json
 cp stdout list.json

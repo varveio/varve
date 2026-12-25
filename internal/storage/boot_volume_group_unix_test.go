@@ -80,7 +80,7 @@ func TestAddingTheDataVolumeRecordsItsGroupAndARepeatRecordsItAgain(t *testing.T
 
 	disk.err = &mounts.FirmlinkError{MachinePath: short, Reason: "hidden", Conflict: true}
 	_, err = service.AddFilesystem(ctx, storage.NewFilesystem{Folder: data, MountOnly: true})
-	portableDetails(t, err, apierr.CodeFilesystemConflict)
+	portableDetails(t, err, apierr.CodeUnavailable)
 }
 
 func TestTheSealedSystemIsNotAdded(t *testing.T) {
@@ -117,7 +117,7 @@ func TestTwoFilesystemsAreNeverAtOnePlace(t *testing.T) {
 	}
 
 	_, err = service.AddFilesystem(ctx, storage.NewFilesystem{Folder: filepath.Join(short, "me", "proj"), MountOnly: true})
-	if details := portableDetails(t, err, apierr.CodeFilesystemConflict); details["existing_id"] != long.Resource.ID().String() {
+	if details := portableDetails(t, err, apierr.CodeFilesystemConflict); details["storage_id"] != long.Resource.ID().String() {
 		t.Fatalf("details = %v, want the Filesystem at the other spelling named", details)
 	}
 }

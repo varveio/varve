@@ -28,3 +28,20 @@ func TestWindowsDrivePathRejectsEscapedSeparator(t *testing.T) {
 		t.Errorf("WindowsDrivePath accepted an escaped separator as %q", got)
 	}
 }
+
+func TestFromPOSIXPath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/":          "file:///",
+		"/mnt/work":  "file:///mnt/work",
+		"/C:":        "file:///C%3A",
+		"/C:/x":      "file:///C%3A/x",
+		"/c:/a b":    "file:///c%3A/a%20b",
+		"/C:x":       "file:///C:x",
+		"/a/C:/x":    "file:///a/C:/x",
+		"/mnt/a%20b": "file:///mnt/a%2520b",
+	} {
+		if got := FromPOSIXPath(path); got != want {
+			t.Errorf("FromPOSIXPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

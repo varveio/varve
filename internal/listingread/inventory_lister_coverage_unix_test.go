@@ -69,7 +69,7 @@ func TestInventoryVersionRecountWithOnlyEmptyDirectories(t *testing.T) {
 	}
 	defer release()
 
-	source, err := filesystemInventorySource((&url.URL{Scheme: "file", Path: root}).String())
+	source, err := filesystemInventorySource((&url.URL{Scheme: "file", Path: root}).String(), true)
 	if err != nil {
 		t.Fatal(err)
 	}

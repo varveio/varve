@@ -34,6 +34,13 @@ sense there. In Varve, a machine means the environment that can reach
 the disk at that path. It can be a container with its own mount paths.
 Two machines can each have a disk mounted at `/mnt/work`.
 
+A record can hold a disk of a machine its server does not run on, such as
+a sandbox. Add the machine with `varve machine add`, then add the disk from
+that machine with `varve storage add --machine`. Varve on that machine checks
+the mount and writes its marker, and the server reads none of the disk. A
+disk keeps the path its own machine uses, such as `D:\` on Windows.
+See [Add a disk of another machine](../guide/add-a-disk-of-another-machine.md).
+
 A Bucket belongs to no machine. Its address stays the same when Varve
 runs on a different computer. The record can link it to a cloud account.
 

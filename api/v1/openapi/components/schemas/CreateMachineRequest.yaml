@@ -1,0 +1,22 @@
+type: object
+description: A machine to add, known by its slug.
+additionalProperties: false
+required: [slug]
+properties:
+  slug:
+    allOf:
+      - $ref: 'Slug.yaml'
+    description: >-
+      The machine's slug, which also says which machine the request is
+      about. One that a Filesystem or a Bucket has is `SLUG_IN_USE`.
+  description:
+    type: string
+    minLength: 1
+    description: Free text about the machine.
+  tags:
+    allOf:
+      - $ref: 'Tags.yaml'
+    description: Tags to set on the machine. They apply to the machine alone.
+example:
+  slug: sandbox
+  description: The build sandbox

@@ -46,7 +46,7 @@ func (s *Service) move(ctx context.Context, current, changed Resource, target st
 		return Resource{}, err
 	}
 	if !mounted.location.Top() {
-		return Resource{}, notAMount(mounted.folder, mounted.location)
+		return Resource{}, NotAMount(mounted.folder, mounted.location)
 	}
 	locator := mounted.locator()
 	if locator == moving.CurrentLocator {

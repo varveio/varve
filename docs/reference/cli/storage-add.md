@@ -17,6 +17,11 @@ Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
 marker.
 
+With --machine, run Varve on that machine against a server
+elsewhere with --endpoint. PATH must be the top of a mount on that
+machine. Varve records it as a disk of that machine without the
+server reading it, and --write-marker writes the marker there.
+
 For an S3-compatible endpoint, use HTTPS with a certificate Varve
 trusts. Anyone on the network path can read or change requests
 over plain HTTP.
@@ -50,6 +55,7 @@ varve storage add PATH|URI
 | `--inventory-retention RETENTION` | Set retention for inventories Varve makes (latest, two by default, or all). |
 | `--live-listing` | Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests. |
 | `--lookup-location` | Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave. For a `a URI` operand. |
+| `--machine MACHINE` | The machine this command runs on, where PATH is, when it is not the server's. For a `PATH` operand. |
 | `--mount-only` | Require the folder to be a mount point. For a `PATH` operand. |
 | `--no-live-listing` | Require inventory reads for browsing and non-root refreshes. |
 | `--no-refresh` | Register the folder without a first size reading. For a `PATH` operand. |
@@ -65,6 +71,7 @@ varve storage add PATH|URI
 - `--s3-path-style` and `--no-s3-path-style` cannot be used together.
 - `--anonymous` and `--s3-profile` cannot be used together.
 - `--anonymous` and `--cloud-account` cannot be used together.
+- `--machine` and `--no-refresh` cannot be used together.
 
 ## Global flags
 
@@ -84,6 +91,7 @@ varve storage add PATH|URI
 It calls [`addStorage`](../api.md#addstorage).
 
 - `PATH|URI`: A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path.
+- `--machine`: settings.machine_id, the ID of the machine named (read with `getMachine`).
 
 ## Output
 
@@ -93,6 +101,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - The storage details follow the receipt, including the connection settings for a Bucket.
 - When Varve also registers a path, print its registration receipt after the storage details.
 - When the answer includes a marker result, report whether Varve wrote a marker, found one there, or could not write it.
+- With --machine for another machine, the marker result is the command's own write.
 - With `location_lookup_skipped: true`, then print `Location lookup skipped`.
 
 Columns of `row`: the row of `storage list` for `storage`, the Filesystem or Bucket as it was added or as it already was
@@ -106,6 +115,7 @@ It exits 1 when `marker.outcome` is `failed`, as well as for an error ([exit cod
 ```text
 varve storage add /mnt/work/atlas --slug work
 varve storage add D:/Projects/Atlas --slug work
+varve storage add /workspace --machine sandbox --slug scratch --write-marker
 varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
 varve storage add az://mediastore/images --slug media
 varve storage add gs://example-public --anonymous --slug open-data

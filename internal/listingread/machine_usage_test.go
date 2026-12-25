@@ -130,7 +130,7 @@ func TestMachineUsageCombinesItsFilesystems(t *testing.T) {
 	}
 	checkMachineMeasure(t, machineRegistered(t, combined.Registered, path.Join(scopeRoot, "workspaces")).Subtree, machineRegistered(t, volume.Registered, "").Subtree)
 
-	wantOmission := apiv1.UncountedFilesystem{StorageID: unlistedID, Path: scopeRoot + "/none", Reason: apiv1.UncountedFilesystemReasonNoInventory}
+	wantOmission := apiv1.UncountedFilesystem{StorageID: unlistedID, Path: filepath.Join(root, "none"), Reason: apiv1.UncountedFilesystemReasonNoInventory}
 	if combined.Coverage != apiv1.CoverageFull || len(combined.UncountedFilesystems) != 1 || combined.UncountedFilesystems[0] != wantOmission {
 		t.Fatalf("coverage %s, omissions %+v, want full with %+v", combined.Coverage, combined.UncountedFilesystems, wantOmission)
 	}
