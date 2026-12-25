@@ -544,10 +544,10 @@ func TestReadGroupInventoriesRefusals(t *testing.T) {
 		}}
 	}
 	errLimit := errors.New("the server's limit")
-	limited := func(ctx context.Context) (context.Context, func(), error) {
+	limited := storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 		admitted, cancel := context.WithTimeoutCause(ctx, time.Millisecond, errLimit)
 		return admitted, cancel, nil
-	}
+	})
 
 	stalled := &Service{bucketSource: groupReader{read: func(ctx context.Context) error {
 		<-ctx.Done()

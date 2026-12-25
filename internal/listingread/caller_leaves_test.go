@@ -43,20 +43,22 @@ func (hook *leavingIn) disarm() (bool, int) {
 	return hook.left, hook.after
 }
 
-func (hook *leavingIn) admit(ctx context.Context) (func(), error) {
+func (hook *leavingIn) AdmitRead(ctx context.Context) (context.Context, func(), error) {
 	hook.mu.Lock()
 	defer hook.mu.Unlock()
 	switch {
 	case hook.left:
 		hook.after++
-		return func() {}, nil
+		return ctx, func() {}, nil
 	case hook.frame == "" || !calledFrom(hook.frame):
-		return func() {}, nil
+		return ctx, func() {}, nil
 	}
 	hook.left = true
 	hook.leave(errGone)
-	return nil, context.Cause(ctx)
+	return nil, nil, context.Cause(ctx)
 }
+
+func (*leavingIn) AdmitWrite(context.Context) error { return nil }
 
 // calledFrom reports whether a function whose name holds frame is among
 // the callers.

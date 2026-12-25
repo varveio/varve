@@ -56,13 +56,13 @@ func (listings importListings) ReadListing(ctx context.Context, location string,
 	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
 		return storage.ImportedListing{}, remoteRefusal(nil)
 	}
-	return listings.read(ctx, binding, check, func(limits seekparquet.Limits) (*swathListing, func(), error) {
+	return listings.read(ctx, binding, check, func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error) {
 		return openImportListing(ctx, location, limits)
 	})
 }
 
 func (listings importListings) readReceived(ctx context.Context, folder func() (*os.Root, error), binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
-	return listings.read(ctx, binding, check, func(seekparquet.Limits) (*swathListing, func(), error) {
+	return listings.read(ctx, binding, check, func(ctx context.Context, _ seekparquet.Limits) (*swathListing, func(), error) {
 		root, err := folder()
 		if err != nil {
 			return nil, nil, err
@@ -71,14 +71,14 @@ func (listings importListings) readReceived(ctx context.Context, folder func() (
 	})
 }
 
-func (listings importListings) read(ctx context.Context, binding storage.RefreshBinding, check storage.ManifestCheck, open func(limits seekparquet.Limits) (*swathListing, func(), error)) (storage.ImportedListing, error) {
+func (listings importListings) read(ctx context.Context, binding storage.RefreshBinding, check storage.ManifestCheck, open func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error)) (storage.ImportedListing, error) {
 	source, err := bindingInventorySource(binding)
 	if err != nil {
 		return storage.ImportedListing{}, err
 	}
-	return admitted(ctx, listings.limits, func() (storage.ImportedListing, error) {
+	return admitted(ctx, listings.limits, func(ctx context.Context) (storage.ImportedListing, error) {
 		limits := listings.limits.datasetLimits(listings.limits.importIndexLimit())
-		opened, release, err := open(limits)
+		opened, release, err := open(ctx, limits)
 		if err != nil {
 			return storage.ImportedListing{}, unopenedPlace(ctx, err)
 		}
@@ -110,7 +110,7 @@ func readFolderListing(ctx context.Context, binding storage.RefreshBinding, open
 	if err != nil {
 		return storage.ImportedListing{}, err
 	}
-	return admitted(ctx, limits, func() (storage.ImportedListing, error) {
+	return admitted(ctx, limits, func(ctx context.Context) (storage.ImportedListing, error) {
 		return readOpenedFolder(ctx, source, open, beginImport, volumeID, limits)
 	})
 }

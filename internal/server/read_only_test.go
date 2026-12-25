@@ -946,12 +946,17 @@ func TestReadOnlyRefusesAtOnceWhenTooManyWait(t *testing.T) {
 // TestReadOnlyEndsAnInventoryReadAtItsLimit holds a read of an inventory
 // that never ends of itself, as one whose store stalls would, asking for a
 // time limit of its own: past InventoryReadLimit its context ends, it is
-// answered UNAVAILABLE and its turn is free.
+// answered UNAVAILABLE and its turn is free. The gate also refuses writes
+// through storage.Admission.AdmitWrite with READ_ONLY.
 func TestReadOnlyEndsAnInventoryReadAtItsLimit(t *testing.T) {
 	previous := InventoryReadLimit
 	InventoryReadLimit = 50 * time.Millisecond
 	t.Cleanup(func() { InventoryReadLimit = previous })
 	gate := newScanGate(1, 1)
+	var writeRefusal *apierr.Error
+	if err := gate.AdmitWrite(t.Context()); !errors.As(err, &writeRefusal) || writeRefusal.Code() != apierr.CodeReadOnly {
+		t.Fatalf("gate.AdmitWrite = %v, want READ_ONLY", err)
+	}
 	middleware := readOnlyMiddleware(gate)
 	stuck := func(ctx context.Context, _ http.ResponseWriter, _ *http.Request, _ any) (any, error) {
 		<-ctx.Done()

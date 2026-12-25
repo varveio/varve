@@ -228,22 +228,22 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// refused names what the hook keeps to itself, which no answer carries.
+	// refused names what the admission keeps to itself, which no answer carries.
 	refused := errors.New("queue-7 at 10.0.0.1 is busy")
 	for _, mode := range []string{"leaves", "fails", "admits"} {
 		var asked, released atomic.Int32
 		admit := &struct{ leave context.CancelCauseFunc }{}
-		hook := func(ctx context.Context) (func(), error) {
+		hook := storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 			asked.Add(1)
 			switch mode {
 			case "leaves":
 				admit.leave(errGone)
-				return nil, context.Cause(ctx)
+				return nil, nil, context.Cause(ctx)
 			case "fails":
-				return nil, refused
+				return nil, nil, refused
 			}
-			return func() { released.Add(1) }, nil
-		}
+			return ctx, func() { released.Add(1) }, nil
+		})
 		reads := New(record.store, Options{RecordHome: string(record.home), Admit: hook})
 		t.Cleanup(func() { _ = reads.Close() })
 		resolver := reads.Resolver("test")

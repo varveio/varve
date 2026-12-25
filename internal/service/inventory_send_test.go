@@ -372,15 +372,17 @@ type failingHost struct {
 	asked  int
 }
 
-func (host *failingHost) admit(context.Context) (func(), error) {
+func (host *failingHost) AdmitRead(ctx context.Context) (context.Context, func(), error) {
 	host.mu.Lock()
 	defer host.mu.Unlock()
 	host.asked++
 	if host.asked == host.failAt {
-		return nil, errors.New("the host lost its admission table")
+		return nil, nil, errors.New("the host lost its admission table")
 	}
-	return func() {}, nil
+	return ctx, func() {}, nil
 }
+
+func (*failingHost) AdmitWrite(context.Context) error { return nil }
 
 // TestAHostsFailureIsNotTheListings commits a listing on a server whose host
 // (listingread.Options.Admit) fails to admit one of the reads of the listing,
@@ -389,7 +391,7 @@ func (host *failingHost) admit(context.Context) (func(), error) {
 // inventory recorded, whose use did not finish, and updateStorage uses it.
 func TestAHostsFailureIsNotTheListings(t *testing.T) {
 	counting := &failingHost{}
-	fixture := newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: counting.admit}))
+	fixture := newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: counting}))
 	fixture.send(t, fixture.list(t), true)
 	reads := counting.asked
 	// The manifest and the whole copy are read before the record's write.
@@ -401,7 +403,7 @@ func TestAHostsFailureIsNotTheListings(t *testing.T) {
 	for failAt := 1; failAt <= reads; failAt++ {
 		t.Run(fmt.Sprintf("read %d of %d", failAt, reads), func(t *testing.T) {
 			host := &failingHost{failAt: failAt}
-			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: host.admit}))}
+			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: host}))}
 			at := fixture.drop(t, "scratch", "upload", "client", fixture.list(t))
 			if failAt <= before {
 				status, answer := commit(t.Context(), t, fixture.record.Handler, at, nil)

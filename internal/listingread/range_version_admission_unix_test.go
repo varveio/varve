@@ -7,6 +7,7 @@ package listingread
 
 import (
 	"context"
+	"errors"
 	"os"
 	"runtime"
 	"strings"
@@ -33,18 +34,20 @@ func newOneAtATime() *oneAtATime {
 	return &oneAtATime{turn: make(chan struct{}, 1)}
 }
 
-func (hook *oneAtATime) admit(ctx context.Context) (func(), error) {
+func (hook *oneAtATime) AdmitRead(ctx context.Context) (context.Context, func(), error) {
 	select {
 	case hook.turn <- struct{}{}:
 	case <-ctx.Done():
-		return nil, context.Cause(ctx)
+		return nil, nil, context.Cause(ctx)
 	}
 	hook.held.Add(1)
-	return func() {
+	return ctx, func() {
 		hook.held.Add(-1)
 		<-hook.turn
 	}, nil
 }
+
+func (*oneAtATime) AdmitWrite(context.Context) error { return nil }
 
 // TestACaptureWaitsForTheVersionsLockWithNoAdmission arms a capture of a
 // managed inventory whose owner lock a listing's process holds exclusive,
@@ -77,7 +80,7 @@ func TestACaptureWaitsForTheVersionsLockWithNoAdmission(t *testing.T) {
 		versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
 		inventories:   browser,
 		binding:       binding,
-		limits:        &settings{admission: hook.admit},
+		limits:        &settings{admission: hook},
 	}
 
 	// The worker holds the owner lock exclusive.
@@ -103,7 +106,7 @@ func TestACaptureWaitsForTheVersionsLockWithNoAdmission(t *testing.T) {
 	// The worker's read is admitted, and then it lets go of the lock.
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()
-	release, err := hook.admit(ctx)
+	_, release, err := hook.AdmitRead(ctx)
 	if err != nil {
 		t.Fatalf("the worker's read while the capture waits = %v, want it admitted", err)
 	}
@@ -168,10 +171,10 @@ func TestACaptureOfAReceivedInventoryIsAdmitted(t *testing.T) {
 		versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
 		inventories:   browser,
 		binding:       binding,
-		limits: &settings{admission: func(ctx context.Context) (func(), error) {
+		limits: &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 			asked.Add(1)
-			return hook.admit(ctx)
-		}},
+			return hook.AdmitRead(ctx)
+		})},
 	}
 
 	captured, err := observer.CaptureRange(t.Context(), id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureFolder)
@@ -239,9 +242,9 @@ func TestACaptureWhoseRequestEndedDisarmsTheLiveObserverWhenItsReleasePanics(t *
 		versionRanges: endedOnArm{versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}}, end: end, disarmed: &disarmed},
 		inventories:   browser,
 		binding:       binding,
-		limits: &settings{admission: func(context.Context) (func(), error) {
-			return func() { panic(admissionPanic("the host failed to take the read back")) }, nil
-		}},
+		limits: &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
+			return ctx, func() { panic(admissionPanic("the host failed to take the read back")) }, nil
+		})},
 	}
 
 	var captured bool
@@ -254,4 +257,104 @@ func TestACaptureWhoseRequestEndedDisarmsTheLiveObserverWhenItsReleasePanics(t *
 	if !disarmed {
 		t.Fatal("the live observer is still armed after a capture whose request ended")
 	}
+}
+
+// TestAdmittedContextEndsCaptureAndPrepare checks that when the context
+// returned by AdmitRead expires while the caller's context is still live,
+// neither CaptureRange nor PrepareVersion swallows the admitted cause as a
+// capture decline, and both release their admission.
+func TestAdmittedContextEndsCaptureAndPrepare(t *testing.T) {
+	errAdmittedLimit := errors.New("admitted read limit reached")
+
+	setup := func(t *testing.T) (storage.InventoryHandleRecord, storage.RefreshBinding, *inventoryBrowser) {
+		t.Helper()
+		id := testBucketStorageID()
+		files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_test")
+		if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		handle := fixtureHandle(t, files.Folder())
+		handle.Managed = true
+		binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		browser := newInventoryBrowser(staticHandleReader{handle: handle})
+		t.Cleanup(func() { _ = browser.Close() })
+		return handle, binding, browser
+	}
+
+	for _, clientMode := range []bool{false, true} {
+		name := "capture_server"
+		if clientMode {
+			name = "capture_client"
+		}
+		t.Run(name, func(t *testing.T) {
+			id := testBucketStorageID()
+			handle, binding, browser := setup(t)
+			var cancelAdmitted context.CancelCauseFunc
+			released := false
+			disarmed := false
+			observer := &versionObserver{
+				versionRanges: endedOnArm{
+					versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
+					end:           func() { cancelAdmitted(errAdmittedLimit) },
+					disarmed:      &disarmed,
+				},
+				inventories: browser,
+				binding:     binding,
+				client:      clientMode,
+				limits: &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
+					var readCtx context.Context
+					readCtx, cancelAdmitted = context.WithCancelCause(ctx)
+					return readCtx, func() { released = true }, nil
+				})},
+			}
+
+			captured, err := observer.CaptureRange(t.Context(), id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureWhole)
+			if captured || !errors.Is(err, errAdmittedLimit) {
+				t.Fatalf("CaptureRange = (%t, %v), want (false, %v)", captured, err, errAdmittedLimit)
+			}
+			if !released {
+				t.Error("CaptureRange leaked the admission release")
+			}
+		})
+	}
+
+	t.Run("prepare_after_admitted_deadline", func(t *testing.T) {
+		id := testBucketStorageID()
+		handle, binding, browser := setup(t)
+		var cancelAdmitted context.CancelCauseFunc
+		released := false
+		observer := &versionObserver{
+			versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
+			inventories:   browser,
+			binding:       binding,
+			limits: &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
+				var readCtx context.Context
+				readCtx, cancelAdmitted = context.WithCancelCause(ctx)
+				return readCtx, func() { released = true }, nil
+			})},
+		}
+
+		captured, err := observer.CaptureRange(t.Context(), id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureWhole)
+		if !captured || err != nil {
+			t.Fatalf("CaptureRange = (%t, %v), want (true, nil)", captured, err)
+		}
+		cancelAdmitted(errAdmittedLimit)
+
+		update, err := observer.PrepareVersion(t.Context(), storage.PathRead{StorageID: id, Path: "bulk/"}, nil)
+		if update != nil || !errors.Is(err, errAdmittedLimit) {
+			t.Fatalf("PrepareVersion = (%v, %v), want (nil, %v)", update, err, errAdmittedLimit)
+		}
+		if !released {
+			t.Error("PrepareVersion leaked the admission release")
+		}
+	})
 }

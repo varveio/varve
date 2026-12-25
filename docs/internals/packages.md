@@ -164,10 +164,10 @@ and file URI parsing have their own packages. [winhandle](../../internal/winhand
 
 ## Reads that wait for admission
 
-The hook `Options.Admit` of `listingread.New` decides when the reads of a saved listing listed below start.
-The reads call it before they open anything, with the read's context. They call the release it
-returned once when the read is over, however often its source is closed. A nil hook admits every
-read at once.
+`Options.Admit` of `listingread.New` takes a `storage.Admission` that decides when the reads of a
+saved listing listed below start. The reads call `AdmitRead` before they open anything, with the
+read's context, run under the context it returned, and call its release once when the read is over,
+however often its source is closed. A nil admission admits every read at once.
 
 Each of these calls asks once:
 
@@ -193,17 +193,18 @@ Four reads of a saved listing are outside `Options.Datasets`, and three of them 
 - A runner's `ReachedEnd` reads only the manifest's JSON, at most 64 MiB, and takes no context to
   be admitted with.
 
-The hook keeps these rules:
+The admission keeps these rules:
 
-- It blocks until the read may start, and then returns the release.
+- `AdmitRead` blocks until the read may start, and then returns the context the read runs under
+  (which may carry the server's limit of a read) and the release.
 - On cancellation it returns the context's cause (`context.Cause`). The read then fails as with any
   end of its caller's context, which records nothing.
 - An error while the context is live is an internal failure, answered with a fixed message. No
-  answer carries the hook's error, so the hook reports it itself.
-- A read may ask while another of the same request still holds its admission. A hook that bounds how
-  many run at once must not make the one wait for the other.
+  answer carries the admission's error, so the host reports it itself.
+- A read may ask while another of the same request still holds its admission. An admission that
+  bounds how many run at once must not make the one wait for the other.
 
-The read runs under its caller's context, whose deadline bounds it. A read holds its admission
+The read runs under the admitted context, whose deadline bounds it. A read holds its admission
 only while it runs:
 
 - Varve takes the locks a read needs, such as an inventory's versions lock, before it asks. An

@@ -130,8 +130,10 @@ type versionCapture struct {
 	// admission gives back the capture's turn (Options.Admit), held from
 	// before the listing is read until the capture is released, so that
 	// the figures of its version are measured in it
-	// (versionCapture.figures).
+	// (versionCapture.figures). admitted is the context returned by
+	// AdmitRead, whose deadline bounds the capture's work.
 	admission func()
+	admitted  context.Context
 	// beforeWalk runs as the read starts its walk
 	// (resolverOptions.beforeWalk); nil for none, and nil outside tests.
 	beforeWalk func()
@@ -270,17 +272,30 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 			return nil, err
 		}
 	}
-	if release, err = observer.limits.admit(ctx); err != nil {
+	var readCtx context.Context
+	if readCtx, release, err = observer.limits.admit(ctx); err != nil {
 		return nil, admissionFailure{err: err}
 	}
-	lease, err := observer.inventories.acquire(ctx, source, id, handle)
+	if readCtx.Err() != nil && ctx.Err() == nil {
+		return nil, admissionFailure{err: context.Cause(readCtx)}
+	}
+	lease, err := observer.inventories.acquire(readCtx, source, id, handle)
 	if err != nil {
+		if readCtx.Err() != nil && ctx.Err() == nil {
+			return nil, admissionFailure{err: context.Cause(readCtx)}
+		}
 		return nil, err
 	}
 	elsewhere := observer.binding.Kind() == storage.RefreshBindingFilesystem && !observer.binding.OnThisMachine()
-	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, elsewhere: elsewhere, versions: versions, limits: observer.limits, admission: release, beforeWalk: observer.beforeWalk}
-	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
+	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, elsewhere: elsewhere, versions: versions, limits: observer.limits, admission: release, admitted: readCtx, beforeWalk: observer.beforeWalk}
+	if err := capture.open(readCtx, observer.versionRanges, mode); err != nil {
+		if readCtx.Err() != nil && ctx.Err() == nil {
+			return nil, admissionFailure{err: context.Cause(readCtx)}
+		}
 		return nil, err
+	}
+	if readCtx.Err() != nil && ctx.Err() == nil {
+		return nil, admissionFailure{err: context.Cause(readCtx)}
 	}
 	armed = true
 	return capture, nil
@@ -367,12 +382,30 @@ func (observer *versionObserver) PrepareVersion(ctx context.Context, read storag
 	defer capture.release()
 	capture.count = count
 
+	readCtx := ctx
+	if capture.admitted != nil && capture.admitted != ctx {
+		if capture.admitted.Err() != nil && ctx.Err() == nil {
+			return nil, context.Cause(capture.admitted)
+		}
+		var cancel context.CancelCauseFunc
+		readCtx, cancel = context.WithCancelCause(ctx)
+		stop := context.AfterFunc(capture.admitted, func() {
+			cancel(context.Cause(capture.admitted))
+		})
+		defer func() {
+			stop()
+			cancel(nil)
+		}()
+	}
+
 	start := time.Now()
-	prepared, err := capture.prepare(ctx, read, ancestors, observer.versionRanges)
+	prepared, err := capture.prepare(readCtx, read, ancestors, observer.versionRanges)
 	observer.inventories.logVersion(ctx, prepared, capture.totalsSummed, time.Since(start))
 	switch {
 	case ctx.Err() != nil:
 		return nil, context.Cause(ctx)
+	case capture.admitted != nil && capture.admitted.Err() != nil:
+		return nil, context.Cause(capture.admitted)
 	case errors.Is(err, storage.ErrInventoryVersionChanged):
 		return nil, err
 	case err != nil && observer.client:

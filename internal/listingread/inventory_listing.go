@@ -496,7 +496,7 @@ func datasetPrefixRows(dataset *reader.Dataset) prefixRows {
 // rows, and refuses an inventory the browser does not read
 // (inventoryBrowser.refusal). It is one read admitted (Options.Admit).
 func (source *listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
-	_, err := admitted(ctx, source.limits, func() (struct{}, error) {
+	_, err := admitted(ctx, source.limits, func(ctx context.Context) (struct{}, error) {
 		if err := source.inventories.recheck(ctx, id, handle); err != nil {
 			outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
 			return struct{}{}, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
@@ -526,7 +526,7 @@ func (source *listingSource) readInventory(ctx context.Context, inventory invent
 // is never joined to another's rows. It is the one read of a listing of a
 // browsing call, admitted (Options.Admit).
 func (source *listingSource) readInventoryVersion(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, budget time.Duration, exact bool, read inventoryRead) (bool, error) {
-	return admitted(ctx, source.limits, func() (bool, error) {
+	return admitted(ctx, source.limits, func(ctx context.Context) (bool, error) {
 		return source.readAdmittedVersion(ctx, inventory, id, handle, budget, exact, read)
 	})
 }

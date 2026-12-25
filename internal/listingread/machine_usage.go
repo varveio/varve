@@ -17,7 +17,7 @@ import (
 // (Options.Admit). The machine path is used only to scope their recorded
 // keys.
 func (source *listingSource) MachineUsage(ctx context.Context, mounts []explore.UsageMount, request usage.Request, panelPath func(string) string) (explore.MachineUsageRead, error) {
-	return admitted(ctx, source.limits, func() (explore.MachineUsageRead, error) {
+	return admitted(ctx, source.limits, func(ctx context.Context) (explore.MachineUsageRead, error) {
 		return source.machineUsage(ctx, mounts, request, panelPath)
 	})
 }

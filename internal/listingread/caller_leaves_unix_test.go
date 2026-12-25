@@ -29,7 +29,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 		"top.bin":      {Size: 5, Class: "STANDARD"},
 	}, "runs/")
 	hook := new(leavingIn)
-	record.lister.limits.admission = hook.admit
+	record.lister.limits.admission = hook
 	handler := apiHandler(record.lister.backend)
 	lists := record.store.Lists
 	path := func(path string) (int, map[string]any) {
@@ -124,7 +124,7 @@ func TestACallerWhoLeavesDuringAReadOfABucketsListingChangesNothing(t *testing.T
 func TestACallerWhoLeavesDuringAReadOfAListingNamedChangesNothing(t *testing.T) {
 	record := newNamedRecord(t, true)
 	hook := new(leavingIn)
-	record.lister.limits.admission = hook.admit
+	record.lister.limits.admission = hook
 	before := map[string]string{"data": record.snapshot(t, "data")}
 	selected := record.selection(t)
 
