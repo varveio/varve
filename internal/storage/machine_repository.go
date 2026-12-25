@@ -26,7 +26,8 @@ type MachineRepository interface {
 	// AddMachine adds record, never the record's own machine, or finds the one
 	// with record.Name, in one write transaction. For one found it returns
 	// compare's error, or that machine and false. A name a Filesystem or a Bucket
-	// holds is *SlugConflictError.
+	// holds is *SlugConflictError. compare may run more than once on transaction
+	// retry and must be safe to rerun.
 	AddMachine(ctx context.Context, record MachineRecord, compare func(recorded MachineRecord) error) (MachineRecord, bool, error)
 
 	// UpdateRecordMachine is UpdateMachine on the record's own machine,

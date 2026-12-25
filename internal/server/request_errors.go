@@ -30,14 +30,6 @@ func requestDetails(err error) map[string]any {
 }
 
 func requestField(err error) string {
-	var null *apiv1.NullMemberError
-	if errors.As(err, &null) {
-		return null.Field
-	}
-	var missing *apiv1.MissingMemberError
-	if errors.As(err, &missing) {
-		return missing.Field
-	}
 	var wrongType *json.UnmarshalTypeError
 	if errors.As(err, &wrongType) {
 		return wrongType.Field

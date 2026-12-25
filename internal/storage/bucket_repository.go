@@ -35,5 +35,9 @@ type BucketRepository interface {
 	// StorageBeingListed, and nothing is written. The same transaction makes
 	// that check, serialized with InsertPendingInventory and ResumeListing,
 	// so that no listing starts between the check and the commit.
+	//
+	// Because a store may retry the transaction on serialization failure or
+	// lock contention, change (and options.CopyAzurePricing, if set) may run
+	// more than once and must be safe to rerun.
 	UpdateStorage(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, options UpdateStorageOptions) (Resource, error)
 }

@@ -18,16 +18,19 @@ type CloudAccountRepository interface {
 	GetCloudAccountByID(context.Context, extid.Payload) (CloudAccountRecord, error)
 	// AddCloudAccount runs decide over every cloud account in slug order in
 	// one transaction and stores the record it returns when create is true.
-	// decide must not call the repository.
+	// decide must not call the repository, may run more than once on
+	// transaction retry, and must be safe to rerun.
 	AddCloudAccount(ctx context.Context, decide func(accounts []CloudAccountRecord) (record CloudAccountRecord, create bool, err error)) (CloudAccountRecord, bool, error)
 	// EditCloudAccount applies edit to the cloud account ref names, read
 	// in the same transaction, with every cloud account in slug order
 	// beside it, and returns what it stored; an unchanged result keeps the
-	// update time. edit must not call the repository.
+	// update time. edit must not call the repository, may run more than once
+	// on transaction retry, and must be safe to rerun.
 	EditCloudAccount(ctx context.Context, ref CloudAccountRef, now time.Time, edit func(current CloudAccountRecord, accounts []CloudAccountRecord) (CloudAccountRecord, error)) (CloudAccountRecord, error)
 	// RemoveCloudAccount deletes the row of the cloud account ref names,
 	// read in the same transaction, once check allows it, and returns it
-	// as it was. check gets the cloud account and must not call the repository.
+	// as it was. check gets the cloud account, must not call the repository,
+	// may run more than once on transaction retry, and must be safe to rerun.
 	// One a Bucket belongs to, although check allows it, is
 	// ErrCloudAccountInUse, and nothing is deleted.
 	RemoveCloudAccount(ctx context.Context, ref CloudAccountRef, check func(account CloudAccountRecord) error) (CloudAccountRecord, error)

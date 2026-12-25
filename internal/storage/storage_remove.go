@@ -79,8 +79,9 @@ type RemovalPlan struct {
 }
 
 // StorageRemovalJudge decides a removal from what its transaction read,
-// or refuses it. It runs inside that transaction and must not call the
-// repository.
+// or refuses it. It runs inside that transaction, must not call the
+// repository, may run more than once on transaction retry, and must be safe
+// to rerun.
 type StorageRemovalJudge func(RemovalSnapshot) (RemovalPlan, error)
 
 // StorageRemovalRepository removes a storage from the record.

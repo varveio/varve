@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/wire"
 )
 
 // The applyPathBatch body and each of its items take a member only under
@@ -19,11 +18,27 @@ import (
 // member names it in details.field, an item's member after the item's
 // index, as items[0].zebra; any other refusal of an item names items.
 
+var pathBatchItemMembers = []objectMember{
+	{name: "path", nullable: true},
+	{name: "description", nullable: true},
+	{name: "tags", nullable: true},
+	{name: "attributes", nullable: true},
+	{name: "refresh"},
+}
+
+var pathBatchItemRequiredMembers = []objectMember{
+	{name: "path", required: true},
+	{name: "description", nullable: true},
+	{name: "tags", nullable: true},
+	{name: "attributes", nullable: true},
+	{name: "refresh"},
+}
+
 // UnmarshalJSON requires a non-null items and refuses any other member
-// than items, atomic and dry_run, and any other member of an item than
-// path, description, tags, attributes and refresh. The members are checked
-// in the order sent, an item's members when the scan reaches items, so the
-// one named is the first at fault as sent.
+// than items, atomic, dry_run and anonymous, and any other member of an item
+// than path, description, tags, attributes and refresh. The members are
+// checked in the order sent, an item's members when the scan reaches items,
+// so the one named is the first at fault as sent.
 func (request *PathBatchRequest) UnmarshalJSON(data []byte) error {
 	members, names, err := readMembersInOrder(data, "")
 	if err != nil {
@@ -32,33 +47,26 @@ func (request *PathBatchRequest) UnmarshalJSON(data []byte) error {
 	for _, name := range names {
 		switch name {
 		case "items":
+			if isJSONNull(members[name]) {
+				return memberError("items", "cannot be null")
+			}
 			if err := readBatchItems(members[name]); err != nil {
 				return err
 			}
 		case "atomic", "dry_run", "anonymous":
+			if isJSONNull(members[name]) {
+				return memberError(name, "cannot be null")
+			}
 		default:
 			return memberError(name, "is not a member")
 		}
 	}
+	if _, present := members["items"]; !present {
+		return memberError("items", "is required")
+	}
 
 	type closed PathBatchRequest
-	body := struct {
-		*closed
-		Items     wire.Field[[]PathBatchItem] `json:"items"`
-		Anonymous optionalMember              `json:"anonymous"`
-		Atomic    optionalMember              `json:"atomic"`
-		DryRun    optionalMember              `json:"dry_run"`
-	}{
-		closed:    (*closed)(request),
-		Anonymous: optionalMember{"anonymous", &request.Anonymous},
-		Atomic:    optionalMember{"atomic", &request.Atomic},
-		DryRun:    optionalMember{"dry_run", &request.DryRun},
-	}
-	if err := wire.UnmarshalClosed(data, &body); err != nil {
-		return err
-	}
-
-	return assignRequired("items", body.Items, &request.Items)
+	return decodeObject(data, (*closed)(request), "")
 }
 
 // readBatchItems refuses a member of an item in items that is not path,
@@ -70,18 +78,11 @@ func readBatchItems(items json.RawMessage) error {
 		return nil
 	}
 
-	declared := []objectMember{
-		{name: "path", nullable: true},
-		{name: "description", nullable: true},
-		{name: "tags", nullable: true},
-		{name: "attributes", nullable: true},
-		{name: "refresh"},
-	}
 	for index, item := range raw {
-		if !bytes.HasPrefix(item, []byte("{")) {
+		if !bytes.HasPrefix(bytes.TrimSpace(item), []byte("{")) {
 			continue
 		}
-		if _, err := readObject(item, fmt.Sprintf("items[%d]", index), declared); err != nil {
+		if _, err := readObject(item, fmt.Sprintf("items[%d]", index), pathBatchItemMembers); err != nil {
 			return err
 		}
 	}
@@ -91,15 +92,7 @@ func readBatchItems(items json.RawMessage) error {
 // UnmarshalJSON requires a non-null path. Every refusal names items.
 func (request *PathBatchItem) UnmarshalJSON(data []byte) error {
 	type closed PathBatchItem
-	body := struct {
-		*closed
-		Path wire.Field[string] `json:"path"`
-	}{closed: (*closed)(request)}
-	if err := wire.UnmarshalClosed(data, &body); err != nil {
-		return batchItemError(err)
-	}
-
-	if err := assignRequired("path", body.Path, &request.Path); err != nil {
+	if err := decodeClosed(data, (*closed)(request), "", pathBatchItemRequiredMembers); err != nil {
 		return batchItemError(err)
 	}
 	return nil

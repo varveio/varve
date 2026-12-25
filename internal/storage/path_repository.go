@@ -66,12 +66,14 @@ type PathRepository interface {
 	// UnregisterPath returns the path's state with ErrPathHasMetadata, so
 	// the refusal can say what the path holds. It calls answer with the
 	// state before the delete, in its transaction: an error from answer
-	// deletes nothing and is returned as it is.
+	// deletes nothing and is returned as it is. answer may run more than
+	// once on transaction retry and must be safe to rerun.
 	UnregisterPath(context.Context, NamedStorage, string, bool, func(MetadataState) error) (MetadataState, error)
 	// RelinkSources reads the registered path and those under it, as
 	// RelinkPath moves them. RelinkPath reads them again inside its
 	// transaction and calls check with them before it writes: an error from
-	// check writes nothing and is returned as it is.
+	// check writes nothing and is returned as it is. check may run more
+	// than once on transaction retry and must be safe to rerun.
 	RelinkSources(context.Context, NamedStorage, string) ([]RelinkSource, error)
 	RelinkPath(context.Context, NamedStorage, []RelinkMove, time.Time, func([]RelinkSource) error) ([]RelinkedPath, error)
 }
