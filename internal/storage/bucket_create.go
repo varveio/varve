@@ -61,8 +61,9 @@ type BucketAddition struct {
 	// Repeat judges the Bucket the record already holds at Record's
 	// identity; that Bucket is answered as it is unless Repeat refuses it.
 	// Admit refuses a Bucket the record does not hold yet before it is
-	// added. Both run inside the repository's transaction and must not call
-	// the repository.
+	// added. Both run inside the repository's transaction, must not call
+	// the repository, may run more than once on transaction retry, and must
+	// be safe to rerun.
 	Repeat func(Resource) error
 	Admit  func() error
 }
