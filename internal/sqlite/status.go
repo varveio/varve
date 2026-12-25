@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
@@ -35,23 +36,41 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 	}
 
 	result := storage.StatusSnapshot{OwnMachine: own}
-	counts, err := queries.ReadStatusCounts(ctx, jsonArgument(folders))
+	ownFoldersArg := jsonArgument(folders)
+	counts, err := queries.ReadStatusCounts(ctx, ownFoldersArg)
 	if err != nil {
 		return storage.StatusSnapshot{}, classify(err)
 	}
 	result.Counts = storage.StatusCounts{
-		FilesystemCount:              counts.FilesystemCount,
-		BucketCount:                  counts.BucketCount,
-		RegisteredPathCount:          counts.RegisteredPathCount,
-		NeverRefreshedPathCount:      counts.NeverRefreshedPathCount,
-		NewerObservationStorageCount: counts.NewerObservationStorageCount,
+		FilesystemCount:         counts.FilesystemCount,
+		BucketCount:             counts.BucketCount,
+		RegisteredPathCount:     counts.RegisteredPathCount,
+		NeverRefreshedPathCount: counts.NeverRefreshedPathCount,
 	}
-	if counts.NewerObservationStorageCount > 0 {
-		id, err := storage.StorageIDOfKind(counts.ExampleStorageKind, counts.ExampleStorageID)
+	observations, err := queries.ListStatusLatestOtherObservations(ctx, ownFoldersArg)
+	if err != nil {
+		return storage.StatusSnapshot{}, classify(err)
+	}
+	for _, row := range observations {
+		latest, err := parseStoredTime(row.LatestObservedAt)
 		if err != nil {
-			return storage.StatusSnapshot{}, err
+			return storage.StatusSnapshot{}, fmt.Errorf("parse status observation time: %w", err)
 		}
-		result.ExampleStorage = &id
+		listed, err := parseNullTime(row.ObservedThrough)
+		if err != nil {
+			return storage.StatusSnapshot{}, fmt.Errorf("parse status inventory time: %w", err)
+		}
+		if storage.CompareTimes(latest, listed) != storage.TimeLater {
+			continue
+		}
+		result.Counts.NewerObservationStorageCount++
+		if result.ExampleStorage == nil {
+			id, err := storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
+			if err != nil {
+				return storage.StatusSnapshot{}, err
+			}
+			result.ExampleStorage = &id
+		}
 	}
 	activity, err := queries.ReadStatusActivity(ctx)
 	if err != nil {

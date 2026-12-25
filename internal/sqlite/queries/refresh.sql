@@ -86,14 +86,7 @@ SET
   END
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path)
-  AND refresh_generation = sqlc.arg(refresh_generation)
-  AND (
-    observed_at IS NULL
-    OR (
-      CAST(sqlc.arg(replace_observation) AS BOOLEAN)
-      AND observed_at <= sqlc.arg(observed_at)
-    )
-  );
+  AND refresh_generation = sqlc.arg(refresh_generation);
 
 -- name: GetRefreshInventory :one
 SELECT

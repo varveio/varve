@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -100,13 +101,22 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 	if err != nil {
 		return false, err
 	}
-	if err := requireClaimedRegistration(ctx, queries, storagePK, path, claim); err != nil {
+	row, err := requireClaimedRegistration(ctx, queries, storagePK, path, claim)
+	if err != nil {
 		return false, err
 	}
 	if handle {
 		if err := requireClaimedHandle(ctx, queries, id, storagePK, claim, store.listingHome); err != nil {
 			return false, err
 		}
+	}
+
+	storedObservedAt, err := parseStoredTime(row.ObservedAt)
+	if err != nil {
+		return false, fmt.Errorf("parse observation time: %w", err)
+	}
+	if !storage.FirstObservationReplaces(storedObservedAt, record.ObservedAt, replace) {
+		return false, nil
 	}
 
 	params := firstObservationParams(storagePK, path, claim.Generation, record)
@@ -126,21 +136,21 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 	return published, nil
 }
 
-// requireClaimedRegistration reports storage.ErrRegistrationGone unless
-// path still has the row found by the claim. SQLite assigns a new key
+// requireClaimedRegistration returns path's row, or storage.ErrRegistrationGone
+// unless path still has the row found by the claim. SQLite assigns a new key
 // on each insert, even when the registration timestamps tie.
-func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, claim storage.FirstObservationClaim) error {
+func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, claim storage.FirstObservationClaim) (sqlcgen.GetRegisteredPathRow, error) {
 	row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: path})
 	if errors.Is(err, sql.ErrNoRows) {
-		return storage.ErrRegistrationGone
+		return sqlcgen.GetRegisteredPathRow{}, storage.ErrRegistrationGone
 	}
 	if err != nil {
-		return classify(err)
+		return sqlcgen.GetRegisteredPathRow{}, classify(err)
 	}
 	if storage.RegistrationKey(row.RegistrationPk) != claim.RegistrationKey {
-		return storage.ErrRegistrationGone
+		return sqlcgen.GetRegisteredPathRow{}, storage.ErrRegistrationGone
 	}
-	return nil
+	return row, nil
 }
 
 // requireClaimedHandle reports storage.ErrInventoryHandleChanged unless the
