@@ -5,8 +5,8 @@ The command prints what the operation returns and replaces nothing itself.
 
 ## Refresh a root
 
-A root is a whole storage, and its refresh calls [`createInventory`](../../api/createInventory.md) in place of `refreshPath`.
-It starts a listing of the whole storage or joins the listing already on its way, whatever the storage is.
+A root is a whole storage, and its refresh does what [`inventory create`](inventory-create.md) does.
+The server starts a listing or joins the one already on its way ([`createInventory`](../../api/createInventory.md)), or [the client lists the storage](../one-command-one-operation.md#the-listing-of-a-storage-on-the-client).
 
 `--inventory`, `--max-entries`, `--max-duration` and `--require-full` on a root are a mistake, exit 2, with nothing listed.
 The message names the first one given, in that order: `--max-entries applies only to paths below the storage root`.

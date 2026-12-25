@@ -290,7 +290,7 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 
 // TestRefreshPathRefusals answers each refusal the checks give before any
 // read, in the contract's order: the body, the storage, the path, the
-// members the source or the root refuses, and the source's own checks.
+// members the source refuses, and the source's own checks.
 func TestRefreshPathRefusals(t *testing.T) {
 	harness := newRefreshHarness(t)
 	harness.write(t, map[string]int{"data/a.txt": 6})

@@ -306,7 +306,7 @@ var figureExemptions = []struct {
 	{[]string{"commitInventory result"}, func(f figureFixture, path string) bool { return path != f.scope },
 		"InventoryResult: the figures of the path the inventory lists, the root or scope_prefix"},
 	{[]string{"getUsage child of parent", "listEntries of parent"}, isRoot, "the root has no parent"},
-	{[]string{"refreshPath"}, isRoot, "refreshPath-checks, check 4: source inventory is refused for the root"},
+	{[]string{"refreshPath"}, isRoot, "refreshPath-checks, check 3: the root is refused"},
 	{[]string{"queryPaths group"}, func(f figureFixture, path string) bool {
 		return slices.ContainsFunc(f.targets, func(other string) bool { return other != path && within(other, path) })
 	}, "PathGroup, *Partition files among registered paths*: a path adds its own, less the registered paths below it"},

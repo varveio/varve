@@ -10,8 +10,9 @@ with a lower bound. Below the root, use --require-full to prevent
 that.
 
 At the root, Varve starts or joins a whole-storage listing and
-waits. --no-wait returns at once when a server lists it. Putting the new inventory in use
-can change shared figures and delete older managed listings.
+waits. With --no-wait, a listing that the server makes goes on
+without the command. Putting the new inventory in use can change
+shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
 live read and an inventory in use it can update. It saves what it

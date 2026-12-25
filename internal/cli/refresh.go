@@ -64,7 +64,6 @@ func (a *app) newRefresh() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			at = s.writeTarget(ctx, at, flags.exact)
 			if at.path == "" {
 				if err := refuseRootFlags(command); err != nil {
 					return err
@@ -73,6 +72,7 @@ func (a *app) newRefresh() *cobra.Command {
 			if err := storage.CheckEntryLimit(body.MaxEntryCount); err != nil {
 				return err
 			}
+			at = s.writeTarget(ctx, at, flags.exact)
 			reader, err := s.refreshesOnClient(ctx, at, body)
 			if err != nil {
 				return err
