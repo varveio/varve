@@ -118,7 +118,7 @@ func TestInventoryAnalyze(t *testing.T) {
 				route:                         {test.answer},
 				"GET /api/v1/storage/archive": {ok(standInArchive)},
 				"GET /api/v1/storage/" + "bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)},
-				"GET /api/v1/record":                               {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, test.readOnly))},
+				"GET /api/v1/record": {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, test.readOnly))},
 			})
 
 			runAgainst(t, server, append([]string{"inventory", "analyze", "archive"}, test.args...)...).check(t, test.want)
