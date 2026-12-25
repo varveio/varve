@@ -54,7 +54,7 @@ func main() {
 
 func newRoot(stdout, stderr io.Writer, stop context.CancelFunc) *cobra.Command {
 	build := cli.BuildInfo(releaseStamp())
-	runners := cli.Runners{Serve: serve, UI: runUI, Swath: swathRunner(stop), OpenBucket: listingread.OpenLiveBucket, ArmPatch: listingread.ArmPatch}
+	runners := cli.Runners{Serve: serve, UI: runUI, Swath: swathRunner(stop), OpenBucket: listingread.OpenLiveBucket, CheckBucket: listingread.CheckLiveBucket, ArmPatch: listingread.ArmPatch}
 	return cli.New(readLocal, connectLocal, stdout, stderr, build, runners)
 }
 

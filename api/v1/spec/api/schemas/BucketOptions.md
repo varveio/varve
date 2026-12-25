@@ -82,4 +82,4 @@ looks it up. A read-only server leaves these options out of what it shows.
 
 An option with `ProtocolOption.costs`, such as `requester_pays` or
 `billing_project`, can charge the requests to the reader's own account.
-A read of a Bucket the record does not hold takes none of them.
+A public read of a Bucket the record does not hold takes none of them.

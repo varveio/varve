@@ -104,6 +104,25 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 	return decodeObject(data, (*closed)(request), "")
 }
 
+// UnmarshalJSON decodes a checkNewStorage body.
+func (request *CheckStorageRequest) UnmarshalJSON(data []byte) error {
+	members, err := readObject(data, "", []objectMember{
+		{name: "uri", required: true},
+		{name: "options"},
+		{name: "cloud_account_id"},
+		{name: "anonymous"},
+	})
+	if err != nil {
+		return err
+	}
+	if err := checkOptionValues(members, false); err != nil {
+		return err
+	}
+
+	type closed CheckStorageRequest
+	return decodeObject(data, (*closed)(request), "")
+}
+
 // OptionValues are a Bucket's options on the wire, by name: each a string or
 // a bool, and in a patch nil for one to remove.
 type OptionValues map[string]any

@@ -1,10 +1,10 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-// Command optiongen writes the flags of storage add and storage edit that
-// give a Bucket's options into the command-line contract, from the protocols
+// Command optiongen writes the flags of storage add, storage check and
+// storage edit that give a Bucket's options into the command-line contract, from the protocols
 // this binary has (storage.Protocols). It replaces what is between the
-// "# options:begin" and "# options:end" lines of the two commands' files.
+// "# options:begin" and "# options:end" lines of those commands' files.
 //
 // Usage: optiongen [-check] api/v1/cli/commands
 package main
@@ -60,7 +60,7 @@ func run(commands string, protocols []storage.BucketProtocol, check bool) error 
 // render returns the regions of each command's file, by the file's name.
 // Two options that take one flag are refused.
 func render(protocols []storage.BucketProtocol) (map[string]map[string]string, error) {
-	var addFlags, addExcludes, editFlags, editExcludes strings.Builder
+	var addFlags, addExcludes, checkFlags, editFlags, editExcludes strings.Builder
 	seen := map[string]string{}
 	for _, protocol := range protocols {
 		for _, option := range protocol.Options {
@@ -72,6 +72,9 @@ func render(protocols []storage.BucketProtocol) (map[string]map[string]string, e
 
 			for _, form := range option.AddFlags() {
 				writeFlag(&addFlags, protocol, option, form, true)
+				optional := option
+				optional.Required = false
+				writeFlag(&checkFlags, protocol, optional, form, true)
 			}
 			writeExcludes(&addExcludes, protocol, option, option.AddFlags())
 			for _, form := range option.EditFlags() {
@@ -81,8 +84,9 @@ func render(protocols []storage.BucketProtocol) (map[string]map[string]string, e
 		}
 	}
 	return map[string]map[string]string{
-		"storage-add.yaml":  {"flags": addFlags.String(), "excludes": addExcludes.String()},
-		"storage-edit.yaml": {"flags": editFlags.String(), "excludes": editExcludes.String()},
+		"storage-add.yaml":   {"flags": addFlags.String(), "excludes": addExcludes.String()},
+		"storage-check.yaml": {"flags": checkFlags.String(), "excludes": addExcludes.String()},
+		"storage-edit.yaml":  {"flags": editFlags.String(), "excludes": editExcludes.String()},
 	}, nil
 }
 

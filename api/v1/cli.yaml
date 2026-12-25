@@ -1221,10 +1221,10 @@ commands:
     group: things
     summary: Manage Filesystems and Buckets in the record
     usage: varve storage COMMAND
-    commands: [add, list, show, edit, remove, write-marker]
+    commands: [add, list, show, check, edit, remove, write-marker]
     description: |
       Use these commands to record a Filesystem or Bucket, inspect it,
-      change its settings or remove it from the record.
+      check a Bucket, change its settings or remove it from the record.
 
   - name: storage add
     summary: Add a Filesystem or Bucket to the record
@@ -1555,6 +1555,129 @@ commands:
       - 'Updated: `updated_at`'
     examples:
       - varve storage show work
+
+  - name: storage check
+    summary: Check that Varve can read a Bucket
+    usage: varve storage check STORAGE|URI
+    operation: checkStorage
+    operation_when:
+      - 'with STORAGE: `checkStorage`'
+      - 'with a URI: `checkNewStorage`'
+      - 'for a Bucket the client reads: no read by the server; the command reads the Bucket itself and answers as the server does.'
+    formats: [table, json]
+    description: |
+      Varve lists one short page of the Bucket and waits up to five
+      seconds. It changes nothing in the record. The provider can charge
+      for the request.
+
+      Use a URI for a Bucket you have not added, with the flags that say
+      how to read it. For s3:// without --s3-region, Varve asks
+      us-east-1 and prints the region to use. Use STORAGE to check a
+      recorded Bucket with its own settings. For a disk, use `varve machine check`.
+    arguments:
+      - name: STORAGE|URI
+        help: A Bucket's slug or ID, or the URI of a bucket or container
+        sends: '`uri` for a URI'
+    flags:
+      - name: anonymous
+        for: a URI
+        sends: 'anonymous: true'
+        help: Read a public Bucket without credentials
+      - name: cloud-account
+        value: CLOUD_ACCOUNT
+        for: a URI
+        sends: 'cloud_account_id, the ID of the cloud account named (read with `getCloudAccount`)'
+        help: Read an S3 Bucket with the AWS profile of a cloud account
+# options:begin flags
+      - name: s3-compat
+        value: COMPAT
+        for: 's3://'
+        sends: 'options.compat'
+        help: 'The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)'
+      - name: s3-dualstack
+        for: 's3://'
+        sends: 'options.dualstack: true'
+        help: 'Use AWS''s dual-stack (IPv6) endpoint'
+      - name: no-s3-dualstack
+        for: 's3://'
+        sends: 'options.dualstack: false'
+        help: 'Turn off --s3-dualstack'
+      - name: endpoint-url
+        value: URL
+        for: 's3://'
+        sends: 'options.endpoint_url'
+        help: 'The URL of an S3-compatible store'
+      - name: s3-fips
+        for: 's3://'
+        sends: 'options.fips: true'
+        help: 'Use AWS''s FIPS endpoint'
+      - name: no-s3-fips
+        for: 's3://'
+        sends: 'options.fips: false'
+        help: 'Turn off --s3-fips'
+      - name: s3-path-style
+        for: 's3://'
+        sends: 'options.path_style: true'
+        help: 'Address the bucket in the URL''s path, not its host name; the default with an endpoint URL'
+      - name: no-s3-path-style
+        for: 's3://'
+        sends: 'options.path_style: false'
+        help: 'Turn off --s3-path-style'
+      - name: s3-profile
+        value: PROFILE
+        for: 's3://'
+        sends: 'options.profile'
+        help: 'A profile in the AWS shared configuration, for its credentials'
+      - name: s3-region
+        value: REGION
+        for: 's3://'
+        sends: 'options.region'
+        help: 'The bucket''s region'
+      - name: s3-requester-pays
+        for: 's3://'
+        sends: 'options.requester_pays: true'
+        help: 'Accept the request charges of a requester-pays bucket'
+      - name: no-s3-requester-pays
+        for: 's3://'
+        sends: 'options.requester_pays: false'
+        help: 'Turn off --s3-requester-pays'
+      - name: gcs-billing-project
+        value: PROJECT
+        for: 'gs://'
+        sends: 'options.billing_project'
+        help: 'The project billed for the requests, which a requester-pays bucket needs'
+      - name: azure-assume-flat
+        for: 'az://'
+        sends: 'options.assume_flat: true'
+        help: 'Take the namespace for flat when the storage account does not say'
+      - name: no-azure-assume-flat
+        for: 'az://'
+        sends: 'options.assume_flat: false'
+        help: 'Turn off --azure-assume-flat'
+      - name: vercel-token-env
+        value: ENV
+        for: 'vercel://'
+        sends: 'options.token_env'
+        help: 'The environment variable that holds the store''s token, such as MEDIA_READ_WRITE_TOKEN'
+# options:end flags
+    excludes:
+# options:begin excludes
+      - [s3-dualstack, no-s3-dualstack]
+      - [s3-fips, no-s3-fips]
+      - [s3-path-style, no-s3-path-style]
+      - [anonymous, s3-profile]
+      - [s3-requester-pays, no-s3-requester-pays]
+      - [azure-assume-flat, no-azure-assume-flat]
+# options:end excludes
+      - [anonymous, cloud-account]
+    prints:
+      - 'One line that says whether the Bucket can be read, and why not. [Rules](spec/cli/commands/storage-check.md#the-check-line).'
+      - 'When the answer suggests options, the flags that set them. [Rules](spec/cli/commands/storage-check.md#the-suggested-options-step).'
+    exit_1_when: '`reachable` is false'
+    examples:
+      - varve storage check archive
+      - varve storage check s3://example-archive
+      - varve storage check gs://example-public --anonymous
 
   - name: storage edit
     summary: Edit a Filesystem or Bucket in the record

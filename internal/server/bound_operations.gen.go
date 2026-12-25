@@ -126,6 +126,10 @@ func (boundOperations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 	return boundOps(ctx).AddStorage(ctx, request)
 }
 
+func (boundOperations) CheckNewStorage(ctx context.Context, request apiv1.CheckNewStorageRequestObject) (apiv1.CheckNewStorageResponseObject, error) {
+	return boundOps(ctx).CheckNewStorage(ctx, request)
+}
+
 func (boundOperations) RemoveStorage(ctx context.Context, request apiv1.RemoveStorageRequestObject) (apiv1.RemoveStorageResponseObject, error) {
 	return boundOps(ctx).RemoveStorage(ctx, request)
 }
@@ -140,6 +144,10 @@ func (boundOperations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 
 func (boundOperations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
 	return boundOps(ctx).AnalyzeInventory(ctx, request)
+}
+
+func (boundOperations) CheckStorage(ctx context.Context, request apiv1.CheckStorageRequestObject) (apiv1.CheckStorageResponseObject, error) {
+	return boundOps(ctx).CheckStorage(ctx, request)
 }
 
 func (boundOperations) ReserveDropOff(ctx context.Context, request apiv1.ReserveDropOffRequestObject) (apiv1.ReserveDropOffResponseObject, error) {

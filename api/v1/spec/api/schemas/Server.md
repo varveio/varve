@@ -123,10 +123,11 @@ An operation refused whose method is not `GET` is refused once
 it is routed, before its body is read; a `GET` of an operation
 refused that is malformed may be refused with `INVALID_REQUEST`
 first. The operations refused are every
-operation that writes, and eight that only read: five that read
+operation that writes, and ten that only read: seven that read
 outside the record, `listPublicBucketEntries`,
 `getPublicBucketUsage` and `getPublicBucketPathPatterns`, which read a
-Bucket the record does not hold, and `listMachineMounts` and
+Bucket the record does not hold, `checkNewStorage` and `checkStorage`,
+which ask a Bucket's provider, and `listMachineMounts` and
 `checkMachineFilesystemMarkers`, which read the server's machine;
 and three that show its machine, `listCloudAccounts` and
 `getCloudAccount`, which show the AWS accounts and profiles it

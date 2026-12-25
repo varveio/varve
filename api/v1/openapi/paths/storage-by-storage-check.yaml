@@ -1,0 +1,21 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: checkStorage
+  tags: [storage]
+  summary: Check that a recorded Bucket can be read
+  description: |
+    Varve lists one short page of the Bucket with its recorded settings,
+    as `checkNewStorage` does, and changes nothing in the record. For a
+    Filesystem, use `checkMachineFilesystemMarkers`.
+
+    The full rules are in spec/api/checkStorage.md, beside this file.
+  responses:
+    '200':
+      description: Whether the Bucket can be read.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/StorageCheck.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

@@ -32,6 +32,10 @@ type LiveReader interface {
 	// LiveBucketPatterns lists the prefix path.
 	LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, LiveRead, error)
 	LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, LiveRead, error)
+
+	// CheckBucket asks a Bucket's provider for one name, for a few seconds
+	// at most, and says whether it answered.
+	CheckBucket(ctx context.Context, bucket storage.BucketRecord) (storage.BucketCheck, error)
 }
 
 // LiveRead holds facts about a read that did not use an inventory in the record.
@@ -124,6 +128,26 @@ func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path
 	}
 
 	return s.usages.LivePatterns(ctx, root, filesystem, id, path, budget)
+}
+
+// CheckBucket says whether bucket, which the record need not hold, can be read.
+func (s *Service) CheckBucket(ctx context.Context, bucket storage.BucketRecord) (storage.BucketCheck, error) {
+	source, err := s.bucketWalkSource()
+	if err != nil {
+		return storage.BucketCheck{}, err
+	}
+	return source.CheckBucket(ctx, bucket)
+}
+
+// CheckRecordedBucket is CheckBucket of the Bucket id, refused where a live
+// read of it is.
+func (s *Service) CheckRecordedBucket(ctx context.Context, id extid.StorageID) (storage.BucketRecord, storage.BucketCheck, error) {
+	source, bucket, err := s.liveBucketReader(ctx, id, false)
+	if err != nil {
+		return bucket, storage.BucketCheck{}, err
+	}
+	check, err := source.CheckBucket(ctx, bucket)
+	return bucket, check, err
 }
 
 func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (LiveReader, storage.BucketRecord, error) {

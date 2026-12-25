@@ -91,7 +91,7 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 	bucket.Options = maps.Clone(options)
 	if region, needed := protocol.Option(storage.OptionRegion); needed && region.Required {
 		if !read.regionGiven {
-			bucket.Options = map[string]string{storage.OptionRegion: "us-east-1"}
+			bucket.Options = map[string]string{storage.OptionRegion: storage.FirstRegion}
 			maps.Copy(bucket.Options, options)
 		}
 		if !storage.ValidAWSRegion(bucket.Options[storage.OptionRegion]) {

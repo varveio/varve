@@ -56,6 +56,7 @@ Each shared section has an entry file in `spec/cli/`. Individual command rules l
 - [`varve storage add`](cli/commands/storage-add.md)
 - [`varve storage list`](cli/commands/storage-list.md)
 - [`varve storage show`](cli/commands/storage-show.md)
+- [`varve storage check`](cli/commands/storage-check.md)
 - [`varve storage edit`](cli/commands/storage-edit.md)
 - [`varve storage remove`](cli/commands/storage-remove.md)
 - [`varve machine list`](cli/commands/machine-list.md)

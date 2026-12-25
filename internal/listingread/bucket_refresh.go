@@ -311,10 +311,10 @@ func noMeaningfulBucketBudget() error {
 
 // failure is bucketProviderFailure of the observer's operation. For an
 // Azure container a walk swath's lister refuses for the storage account's
-// namespace (azureNotListable) is also storage.ErrNotListable: never an
+// namespace (notListable) is also storage.ErrNotListable: never an
 // empty or partial answer.
 func (observer *bucketObserver) failure(operation string, cause error) error {
-	if observer.provider == storage.BucketProviderAzure && azureNotListable(cause) {
+	if observer.provider == storage.BucketProviderAzure && notListable(cause) {
 		cause = errors.Join(storage.ErrNotListable, cause)
 	}
 	return bucketProviderFailure(observer.provider, operation, cause)
@@ -341,10 +341,10 @@ func AzureNotFlat(message string) bool {
 	return azureNotFlat.MatchString(message)
 }
 
-// azureNotListable reports whether err is swath's refusal of an Azure
-// container's namespace (listing.ErrNotFlat) or of a level for its order
-// (listing.ErrUnorderedLevel).
-func azureNotListable(err error) bool {
+// notListable reports whether err is swath's refusal of an Azure container's
+// namespace (listing.ErrNotFlat), or of a level for its order
+// (listing.ErrUnorderedLevel), which any store can answer.
+func notListable(err error) bool {
 	return errors.Is(err, listing.ErrNotFlat) || errors.Is(err, listing.ErrUnorderedLevel)
 }
 
