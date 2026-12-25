@@ -52,7 +52,7 @@ type settings struct {
 	datasets seekparquet.Limits
 	// admission admits the reads of a saved listing that ask
 	// (Options.Admit, admit); nil admits every read at once.
-	admission func(context.Context) (func(), error)
+	admission storage.Admission
 }
 
 // datasetLimits are the reader's limits of a listing that limits' reads

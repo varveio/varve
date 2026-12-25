@@ -98,7 +98,7 @@ func (source *listingSource) LargeBucketPatterns(ctx context.Context, bucket sto
 // counts the version handle names alone: where that version is gone, it
 // refuses with explore.ErrInventoryMoved.
 func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error) {
-	return admitted(ctx, source.limits, func() (*int64, error) {
+	return admitted(ctx, source.limits, func(ctx context.Context) (*int64, error) {
 		return source.bucketFiles(ctx, bucket, id, handle, path)
 	})
 }
@@ -132,12 +132,13 @@ func (source *listingSource) bucketFiles(ctx context.Context, bucket storage.Buc
 // its first pass may stop (patternScan): stopped says so. It is one read
 // admitted (Options.Admit).
 func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (pathshape.Summary, bool, error) {
-	release, err := source.limits.admit(ctx)
+	readCtx, release, err := source.limits.admit(ctx)
 	if err != nil {
 		return pathshape.Summary{}, false, err
 	}
 	defer release()
-	return source.scanBucketPatterns(ctx, bucket, id, handle, path, limit, early)
+	summary, stopped, err := source.scanBucketPatterns(readCtx, bucket, id, handle, path, limit, early)
+	return summary, stopped, admittedCause(ctx, readCtx, err)
 }
 
 // scanBucketPatterns is bucketPatterns, admitted.

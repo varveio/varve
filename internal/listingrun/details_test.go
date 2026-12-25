@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -40,7 +41,9 @@ func TestStoredBytesAreReadWithTheReadsLimits(t *testing.T) {
 // unknown.
 func TestStoredBytesAreAReadTheReadsAdmit(t *testing.T) {
 	home, storageID, inventory, digest := managedInventory(t)
-	refuse := func(context.Context) (func(), error) { return nil, errors.New("not admitted") }
+	refuse := storage.ReadAdmission(func(context.Context) (context.Context, func(), error) {
+		return nil, nil, errors.New("not admitted")
+	})
 	reads := listingread.New(nil, listingread.Options{Admit: refuse})
 	runner := newRunner(t, Options{Home: home, Reads: reads, StopAllowance: time.Second})
 	if size := runner.InventoryStoredBytes(t.Context(), storageID, inventory, digest); size != nil {

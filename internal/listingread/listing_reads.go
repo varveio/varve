@@ -84,15 +84,17 @@ type Options struct {
 	CursorSecret []byte
 	// Admit, when not nil, is called for the reads of a saved listing that
 	// these reads make, with the read's context and before the read opens
-	// anything; the reads outside it are listed above. It blocks until
-	// the read may start, and returns the release, called once when the read
-	// is over. When ctx ends first, it returns the cause (context.Cause). An
-	// error while ctx is live is an internal failure: the read fails with a
-	// fixed message, and only Admit can report its own error. It must not make
-	// a read wait for another of the same request that is still admitted. Nil
-	// admits every read at once. Which reads ask, and what they hold:
+	// anything; the reads outside it are listed above. AdmitRead blocks until
+	// the read may start, and returns the context the read runs under (which
+	// may end at the server's limit of a read) and the release, called once
+	// when the read is over. When ctx ends first, it returns the cause
+	// (context.Cause). An error while ctx is live is an internal failure:
+	// the read fails with a fixed message, and only Admit can report its own
+	// error. It must not make a read wait for another of the same request
+	// that is still admitted. Nil admits every read at once. Which reads
+	// ask, and what they hold:
 	// docs/internals/packages.md#reads-that-wait-for-admission.
-	Admit func(ctx context.Context) (release func(), err error)
+	Admit storage.Admission
 }
 
 // Reads is what services read storages through (storage.Readers.Figures,
@@ -165,9 +167,9 @@ func (reads Reads) DatasetLimits() seekparquet.Limits {
 }
 
 // Admit admits a read of a saved listing that the reads' host makes
-// itself, as the reads admit their own (Options.Admit): the read runs
-// under ctx, and the func returned gives its turn back.
-func (reads Reads) Admit(ctx context.Context) (func(), error) {
+// itself, as the reads admit their own (Options.Admit): it returns the
+// context the read runs under and the func that gives its turn back.
+func (reads Reads) Admit(ctx context.Context) (context.Context, func(), error) {
 	return reads.settings().admit(ctx)
 }
 

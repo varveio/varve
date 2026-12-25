@@ -25,12 +25,13 @@ import (
 // The coverage facts report the unread count and whether anything else was omitted.
 // recorded is as BucketPatterns has it.
 func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
-	release, err := source.limits.admit(ctx)
+	readCtx, release, err := source.limits.admit(ctx)
 	if err != nil {
 		return pathshape.Summary{}, 0, false, err
 	}
 	defer release()
-	return source.filesystemPatterns(ctx, filesystem, id, handle, path, recorded)
+	summary, unread, omitted, err := source.filesystemPatterns(readCtx, filesystem, id, handle, path, recorded)
+	return summary, unread, omitted, admittedCause(ctx, readCtx, err)
 }
 
 // filesystemPatterns is FilesystemPatterns, admitted.

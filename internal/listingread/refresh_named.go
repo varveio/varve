@@ -29,7 +29,7 @@ import (
 // root device information comes from the listing itself. A failure for
 // the index limit is marked so (markIndexLimit).
 func (resolver *inventoryResolver) ResolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
-	return admittedSource(ctx, resolver.limits, func(release func()) (observation.MultiSource, error) {
+	return admittedSource(ctx, resolver.limits, func(ctx context.Context, release func()) (observation.MultiSource, error) {
 		observer, err := resolver.resolveNamedListing(ctx, id, binding, handle, release)
 		return observer, markIndexLimit(err)
 	})

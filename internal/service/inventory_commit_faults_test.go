@@ -336,18 +336,18 @@ func TestACommitThatEndsAsItsCopyIsReadRecordsNothing(t *testing.T) {
 			ctx, leave := context.WithCancel(t.Context())
 			defer leave()
 			var reads atomic.Int32
-			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: func(ctx context.Context) (func(), error) {
+			fixture := commitFixture{sendFixture: newSendFixtureOver(t, newWiredRecordReading(t, listingread.Options{Admit: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 				if reads.Add(1) != lastRead {
-					return func() {}, nil
+					return ctx, func() {}, nil
 				}
-				return func() {
+				return ctx, func() {
 					if test.panics {
 						panic("the host's release")
 					}
 					leave()
 					<-ctx.Done()
 				}, nil
-			}}))}
+			})}))}
 			at := fixture.listing(t, "run")
 			status, answer := commit(ctx, t, fixture.record.Handler, at, nil)
 			wantRefusal(t, status, answer, test.status, test.code, nil)
