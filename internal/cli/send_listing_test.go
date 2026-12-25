@@ -4,23 +4,18 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -33,148 +28,13 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-// The tests here exercise sending a listing folder via inventory import. The
+// The tests here send the listing of the Bucket lake of bucketHereRecord. The
 // rules are in api/v1/spec/cli/sending-a-listing.md.
-
-type requestLog struct {
-	mu      sync.Mutex
-	lines   []string
-	queries []string
-}
-
-func (log *requestLog) add(line string) {
-	log.mu.Lock()
-	defer log.mu.Unlock()
-	log.lines = append(log.lines, line)
-}
-
-func (log *requestLog) take() []string {
-	log.mu.Lock()
-	defer log.mu.Unlock()
-	lines := log.lines
-	log.lines = nil
-	return lines
-}
-
-func (log *requestLog) count(prefix string) int {
-	log.mu.Lock()
-	defer log.mu.Unlock()
-	found := 0
-	for _, line := range log.lines {
-		if strings.HasPrefix(line, prefix) {
-			found++
-		}
-	}
-	return found
-}
-
-type proxyHook func(w http.ResponseWriter, r *http.Request, forward http.Handler)
-
-func proxied(t *testing.T, target *httptest.Server, hook proxyHook) (*httptest.Server, *requestLog) {
-	t.Helper()
-	address, err := url.Parse(target.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forward := httputil.NewSingleHostReverseProxy(address)
-	log := &requestLog{}
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.add(r.Method + " " + r.URL.Path)
-		log.mu.Lock()
-		log.queries = append(log.queries, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
-		log.mu.Unlock()
-		if hook == nil {
-			forward.ServeHTTP(w, r)
-			return
-		}
-		hook(w, r, forward)
-	}))
-	t.Cleanup(front.Close)
-	return front, log
-}
-
-func forwardEdited(w http.ResponseWriter, r *http.Request, forward http.Handler, edit func([]byte) []byte) {
-	recorded := httptest.NewRecorder()
-	forward.ServeHTTP(recorded, r)
-	body := edit(recorded.Body.Bytes())
-	for key, values := range recorded.Header() {
-		if key == "Content-Length" {
-			continue
-		}
-		w.Header()[key] = values
-	}
-	w.WriteHeader(recorded.Code)
-	_, _ = w.Write(body)
-}
-
-func requestBody(r *http.Request) []byte {
-	body, _ := io.ReadAll(r.Body)
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return body
-}
-
-func errorCode(t *testing.T, run commandRun) (string, map[string]any) {
-	t.Helper()
-	var printed struct {
-		Error struct {
-			Code    string         `json:"code"`
-			Details map[string]any `json:"details"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(run.stderr), &printed); err != nil {
-		t.Fatalf("run = %+v, want a JSON error: %v", run, err)
-	}
-	return printed.Error.Code, printed.Error.Details
-}
-
-// importDiskRecord opens a record served over HTTP with a recorded Filesystem
-// "scratch" at a local disk folder and a Swath listing of that disk.
-func importDiskRecord(t *testing.T) (disk, listing string, served *httptest.Server) {
-	t.Helper()
-	disk = testtemp.ResolvedDir(t)
-	if err := os.WriteFile(filepath.Join(disk, "sample.txt"), []byte("hello"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeRecord() })
-	served = httptest.NewServer(server.NewHandler(backend))
-	t.Cleanup(served.Close)
-
-	client, err := apiclient.Remote(served.URL+"/api/v1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	machine, err := client.AddMachineWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(`{"slug": "sandbox"}`))
-	if err != nil || machine.JSON201 == nil {
-		t.Fatalf("addMachine = %v %v", err, machine)
-	}
-	body, err := json.Marshal(map[string]any{
-		"kind": "filesystem",
-		"slug": "scratch",
-		"settings": map[string]any{
-			"path":       filepath.ToSlash(disk),
-			"machine_id": machine.JSON201.Machine.ID,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	added, err := client.AddStorageWithBodyWithResponse(t.Context(), "application/json", bytes.NewReader(body))
-	if err != nil || added.JSON201 == nil {
-		t.Fatalf("addStorage = %v %v", err, added)
-	}
-	return disk, listingOf(t, disk), served
-}
 
 // offering makes the server's record offer drops, a JSON array. It passes
 // every other request to hook, or on when that is nil.
@@ -232,9 +92,12 @@ func TestHowAListingTravels(t *testing.T) {
 		socketStep = "  to send it on the server's machine: use the server's socket as the endpoint\n"
 	)
 	for _, test := range []struct {
-		name, endpoint, offers, variable string
-		want                             string // The kind, or "" for a refusal of the size.
-		limit, step                      string
+		name, endpoint, offers, variable, machine string
+		want                                      string // The kind, or "" for a refusal of the size.
+		limit, step                               string
+
+		// unknown has the server fail to say what machine that is.
+		unknown bool
 	}{
 		{name: "http", endpoint: "http", offers: both, want: "upload"},
 		{name: "a socket", endpoint: "socket", offers: both, want: "upload"},
@@ -243,20 +106,41 @@ func TestHowAListingTravels(t *testing.T) {
 		{name: "no endpoint", offers: both, want: "server_folder"},
 		{name: "the variable, http", endpoint: "http", offers: both, variable: "server_folder", want: "server_folder"},
 		{name: "the variable, no endpoint", offers: both, variable: "upload", want: "upload"},
+		{name: "the variable, another machine", endpoint: "socket", offers: both, variable: "server_folder", machine: "far", want: "server_folder"},
+		{name: "http, a machine that cannot be looked up", endpoint: "http", offers: both, machine: "far", unknown: true, want: "upload"},
+		{name: "a socket, a machine that cannot be looked up", endpoint: "socket", offers: both, machine: "far", unknown: true, want: "upload"},
 		{name: "http, too large", endpoint: "http", offers: smallFirst, limit: "1000 B", step: socketStep},
+		{name: "http, too large, another machine", endpoint: "http", offers: smallFirst, machine: "far", limit: "1000 B"},
+		{name: "a socket, too large, another machine", endpoint: "socket", offers: smallFirst, machine: "far", limit: "1000 B"},
 		{name: "a socket, too large for both", endpoint: "socket", offers: small, limit: "1000 B"},
 		{name: "the variable, too large", endpoint: "socket", offers: smallFirst, variable: "upload", limit: "1000 B"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, listing, served := importDiskRecord(t)
+			// Without an endpoint, a command reads a disk that is here for another
+			// machine, and no Bucket, which its own server reads.
+			var served *httptest.Server
+			h := thisHost()
+			storage := "lake"
+			if test.endpoint == "" {
+				var disks [2]string
+				disks, served = diskHereRecord(t, service.Home(t.TempDir()))
+				h = disksHost(disks)
+				storage = "scratch"
+			} else {
+				_, served, _ = bucketHereRecord(t)
+			}
 			var kinds []string
 			front, log := proxied(t, served, offering(test.offers, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
 				if strings.HasSuffix(r.URL.Path, "/drop-offs") {
 					var asked struct{ Kind, Origin string }
-					if err := json.Unmarshal(requestBody(r), &asked); err != nil || asked.Origin != "imported" {
-						t.Errorf("reserveDropOff of %+v, %v, want the origin imported", asked, err)
+					if err := json.Unmarshal(requestBody(r), &asked); err != nil || asked.Origin != "client" {
+						t.Errorf("reserveDropOff of %+v, %v, want the origin client", asked, err)
 					}
 					kinds = append(kinds, asked.Kind)
+				}
+				if test.unknown && r.URL.Path == "/api/v1/machines/"+test.machine {
+					refuseWith(w, http.StatusInternalServerError, "INTERNAL", "internal error", `{}`)
+					return
 				}
 				if test.endpoint == "" {
 					// The proxy's 100 Continue is no answer in process.
@@ -265,6 +149,7 @@ func TestHowAListingTravels(t *testing.T) {
 				forward.ServeHTTP(w, r)
 			}))
 			t.Setenv("VARVE_DROP_OFF_KIND", test.variable)
+			t.Setenv(machineVariable, test.machine)
 			t.Setenv("VARVE_ENDPOINT", "")
 			var connect Connect
 			switch test.endpoint {
@@ -275,10 +160,10 @@ func TestHowAListingTravels(t *testing.T) {
 			default:
 				connect = connectHandler(t, front.Config.Handler)
 			}
-			run := runConnected(t, "", connect, connect, "inventory", "import", "scratch", listing)
+			run := runConnectedOn(t, h, "", connect, connect, "inventory", "create", storage)
 			if test.want != "" {
 				if run.exit != 0 || !slices.Equal(kinds, []string{test.want}) {
-					t.Fatalf("inventory import = %+v, by %q, want it by %s", run, kinds, test.want)
+					t.Fatalf("inventory create = %+v, by %q, want it by %s", run, kinds, test.want)
 				}
 				if uploads := strings.Contains(strings.Join(log.take(), "\n"), "/drop-offs/files"); uploads != (test.want == "upload") {
 					t.Errorf("files were uploaded: %t, by %s", uploads, test.want)
@@ -290,15 +175,15 @@ func TestHowAListingTravels(t *testing.T) {
 			}
 			before, after, cut := strings.Cut(run.stderr, " KiB, ")
 			if run.exit != 1 || !cut || !strings.HasPrefix(before, "error: the listing is ") || after != "and this server takes at most "+test.limit+" from this client\n"+test.step {
-				t.Errorf("inventory import = %+v, want at most %s and the step %q", run, test.limit, test.step)
+				t.Errorf("inventory create = %+v, want at most %s and the step %q", run, test.limit, test.step)
 			}
 		})
 	}
 }
 
-// TestNoListingIsSentThatCannotBeSent refuses before any drop-off is reserved,
-// with the page's codes and sentences.
-func TestNoListingIsSentThatCannotBeSent(t *testing.T) {
+// TestNoListingIsMadeThatCannotBeSent refuses before anything is listed, by
+// each command that sends a listing, with the page's codes and sentences.
+func TestNoListingIsMadeThatCannotBeSent(t *testing.T) {
 	const both = `[{"kind": "upload", "max_bytes": 1000000}, {"kind": "server_folder", "max_bytes": 1000000}]`
 	for _, test := range []struct {
 		name, offers, variable string
@@ -310,15 +195,21 @@ func TestNoListingIsSentThatCannotBeSent(t *testing.T) {
 		{"no kind", both, "tar", commandRun{stderr: "error: VARVE_DROP_OFF_KIND: \"tar\" is not upload or server_folder\n", exit: 2}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, listing, served := importDiskRecord(t)
+			store, served, _ := bucketHereRecord(t)
 			front, log := proxied(t, served, offering(test.offers, nil))
 			t.Setenv("VARVE_DROP_OFF_KIND", test.variable)
-			run := runAgainst(t, front, "inventory", "import", "scratch", listing)
-			want := test.want
-			if want.exit == 2 {
-				want.stderr += "  see: varve inventory import --help\n"
+			sent := store.Requests()
+			for _, args := range [][]string{{"inventory", "create", "lake"}, {"refresh", "lake:"}} {
+				run := runAgainst(t, front, args...)
+				want := test.want
+				if want.exit == 2 {
+					want.stderr += "  see: varve " + strings.Join(args[:len(args)-1], " ") + " --help\n"
+				}
+				run.check(t, want)
 			}
-			run.check(t, want)
+			if requests := store.Requests() - sent; requests != 0 {
+				t.Errorf("the Bucket was sent %d requests, want none", requests)
+			}
 			if log.count("POST ") != 0 {
 				t.Errorf("the server was sent %q, want no POST", log.take())
 			}
@@ -334,7 +225,7 @@ func TestNoListingIsSentThatCannotBeSent(t *testing.T) {
 // INTERNAL, and the answers to a file and to the commit lost. One inventory is
 // recorded, and the client is told of that one.
 func TestASendIsMadeAgain(t *testing.T) {
-	_, listing, served := importDiskRecord(t)
+	_, served, _ := bucketHereRecord(t)
 	var uploads, commits atomic.Int32
 	var bodies []string
 	front, log := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
@@ -367,9 +258,9 @@ func TestASendIsMadeAgain(t *testing.T) {
 		}
 		forward.ServeHTTP(w, r)
 	})
-	sent := decoded[apiv1.CreateInventoryResult](t, runAgainst(t, front, "inventory", "import", "scratch", listing, "-o", "json"))
+	sent := decoded[apiv1.CreateInventoryResult](t, runAgainst(t, front, "inventory", "create", "lake", "-o", "json"))
 	if sent.Created || !sent.Inventory.InUse {
-		t.Errorf("inventory import = %+v, want the inventory of the commit answered INTERNAL, in use", sent)
+		t.Errorf("inventory create = %+v, want the inventory of the commit answered INTERNAL, in use", sent)
 	}
 	// The manifest three times, and the listing's one part.
 	if uploads.Load() != 4 || commits.Load() != 4 {
@@ -378,7 +269,7 @@ func TestASendIsMadeAgain(t *testing.T) {
 	if len(slices.Compact(slices.Clone(bodies))) != 1 {
 		t.Errorf("the commits were %q, want the same handle and digest each time", bodies)
 	}
-	if listed := runAgainst(t, served, "inventory", "list", "scratch", "-o", "json"); !strings.Contains(listed.stdout, `"total": 1`) {
+	if listed := runAgainst(t, served, "inventory", "list", "lake", "-o", "json"); !strings.Contains(listed.stdout, `"total": 1`) {
 		t.Errorf("inventory list = %+v, want one inventory", listed)
 	}
 }
@@ -515,7 +406,7 @@ func TestGivingUpOnACommit(t *testing.T) {
 func TestAServerFolderThatCannotBeWritten(t *testing.T) {
 	for _, failures := range []int{1, 2} {
 		t.Run(fmt.Sprintf("%d times", failures), func(t *testing.T) {
-			_, listing, served := importDiskRecord(t)
+			_, served, _ := bucketHereRecord(t)
 			var putAt []string
 			front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
 				if !strings.HasSuffix(r.URL.Path, "/drop-offs") {
@@ -539,7 +430,7 @@ func TestAServerFolderThatCannotBeWritten(t *testing.T) {
 				})
 			})
 			t.Setenv("VARVE_DROP_OFF_KIND", "server_folder")
-			run := runAgainst(t, front, "inventory", "import", "scratch", listing)
+			run := runAgainst(t, front, "inventory", "create", "lake")
 			if len(putAt) != 2 {
 				t.Fatalf("%d drop-offs were reserved, want 2: %+v", len(putAt), run)
 			}
@@ -548,7 +439,7 @@ func TestAServerFolderThatCannotBeWritten(t *testing.T) {
 			}
 			if failures == 1 {
 				if run.exit != 0 {
-					t.Errorf("inventory import = %+v, want the second drop-off committed", run)
+					t.Errorf("inventory create = %+v, want the second drop-off committed", run)
 				}
 				return
 			}
@@ -571,7 +462,7 @@ func TestAServerFolderThatCannotBeWritten(t *testing.T) {
 // TestWhatACommitAnswersIsPrinted checks the steps printed for each answer
 // that has one.
 func TestWhatACommitAnswersIsPrinted(t *testing.T) {
-	_, listing, served := importDiskRecord(t)
+	_, served, _ := bucketHereRecord(t)
 	at := func(answer proxyHook) *httptest.Server {
 		front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
 			if strings.HasSuffix(r.URL.Path, "/inventories/commit") {
@@ -586,20 +477,20 @@ func TestWhatACommitAnswersIsPrinted(t *testing.T) {
 	spent := at(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
 		refuseWith(w, http.StatusBadRequest, "INVALID_REQUEST", "the handle names no open drop-off", `{"field": "handle", "reason": "handle_not_valid"}`)
 	})
-	runAgainst(t, spent, "inventory", "import", "scratch", listing).check(t, commandRun{
+	runAgainst(t, spent, "inventory", "create", "lake").check(t, commandRun{
 		stderr: "error: the handle names no open drop-off\n  to send the listing again: run the command again\n", exit: 1})
 
 	refused := at(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
-		refuseWith(w, http.StatusBadRequest, "INVALID_INVENTORY", "a part is not the one the manifest names", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": null, "reason": "part_mismatch", "part": "data/p"}`)
+		refuseWith(w, http.StatusBadRequest, "INVALID_INVENTORY", "a part is not the one the manifest names", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "location": null, "reason": "part_mismatch", "part": "data/p"}`)
 	})
-	runAgainst(t, refused, "inventory", "import", "scratch", listing).check(t, commandRun{
+	runAgainst(t, refused, "inventory", "create", "lake").check(t, commandRun{
 		stderr: "error: a part is not the one the manifest names\n", exit: 1})
 
 	deleted := at(func(w http.ResponseWriter, r *http.Request, _ http.Handler) {
 		refuseWith(w, http.StatusNotFound, "INVENTORY_NOT_FOUND", "the inventory was deleted before it was put in use", `{"inventory": "inv_d6jf8q0fctc5g3p2m7k0"}`)
 	})
-	runAgainst(t, deleted, "inventory", "import", "scratch", listing).check(t, commandRun{
-		stderr: "error: the inventory was deleted before it was put in use\n  to see what is recorded: varve inventory list scratch\n", exit: 1})
+	runAgainst(t, deleted, "inventory", "create", "lake").check(t, commandRun{
+		stderr: "error: the inventory was deleted before it was put in use\n  to see what is recorded: varve inventory list lake\n", exit: 1})
 
 	var id string
 	unfinished := at(func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
@@ -617,16 +508,38 @@ func TestWhatACommitAnswersIsPrinted(t *testing.T) {
 			return edited
 		})
 	})
-	run := runAgainst(t, unfinished, "inventory", "import", "scratch", listing)
-	want := "error: " + id + " was not put in use: the server did not finish putting it in use\n  to put it in use: varve inventory use " + id + "\n"
-	if run.exit != 1 || !strings.HasSuffix(run.stderr, want) || !strings.HasPrefix(run.stdout, id) {
-		t.Errorf("inventory import = %+v, want %s printed, exit 1 and %q", run, id, want)
+	for _, args := range [][]string{{"inventory", "create", "lake"}, {"refresh", "lake:"}} {
+		run := runAgainst(t, unfinished, args...)
+		want := "note: this listing does not record which S3 partition or endpoint it was made against; it was matched to lake by name\n" +
+			"error: " + id + " was not put in use: the server did not finish putting it in use\n  to put it in use: varve inventory use " + id + "\n"
+		if run.exit != 1 || run.stderr != want || !strings.HasPrefix(run.stdout, id) {
+			t.Errorf("%v = %+v, want %s printed, exit 1 and %q", args, run, id, want)
+		}
+	}
+}
+
+// TestASendLeavesNoFolderBehind ends a send by a success and by a refusal.
+func TestASendLeavesNoFolderBehind(t *testing.T) {
+	_, served, _ := bucketHereRecord(t)
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+		if strings.HasSuffix(r.URL.Path, "/drop-offs") {
+			refuseWith(w, http.StatusServiceUnavailable, "UNAVAILABLE", "too many", `{}`)
+			return
+		}
+		forward.ServeHTTP(w, r)
+	})
+	runAgainst(t, front, "inventory", "create", "lake").check(t, commandRun{stderr: "error: too many\n", exit: 1})
+	runAgainst(t, served, "inventory", "create", "lake").succeeds(t, "inventory", "create", "lake")
+	if entries, err := os.ReadDir(temporary); err != nil || len(entries) != 0 {
+		t.Errorf("the temporary folder holds %v, %v, want nothing", entries, err)
 	}
 }
 
 // TestTheTraceShowsNoHandle sends a listing with --verbose.
 func TestTheTraceShowsNoHandle(t *testing.T) {
-	_, listing, served := importDiskRecord(t)
+	_, served, _ := bucketHereRecord(t)
 	var handle string
 	front, _ := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
 		if given := r.URL.Query().Get("handle"); given != "" {
@@ -634,9 +547,9 @@ func TestTheTraceShowsNoHandle(t *testing.T) {
 		}
 		forward.ServeHTTP(w, r)
 	})
-	run := runAgainst(t, front, "--verbose", "inventory", "import", "scratch", listing)
+	run := runAgainst(t, front, "--verbose", "inventory", "create", "lake")
 	if run.exit != 0 || handle == "" || strings.Contains(run.stderr, handle) || !strings.Contains(run.stderr, "/drop-offs/files?handle=[redacted]&name=manifest.json\n") {
-		t.Errorf("inventory import --verbose = %+v, want each upload traced without the handle", run)
+		t.Errorf("inventory create --verbose = %+v, want each upload traced without the handle", run)
 	}
 }
 
@@ -653,7 +566,8 @@ func listingOf(t *testing.T, disk string) string {
 // TestImportOfAFolder imports the listing in a folder by each kind of
 // drop-off. A second import of it records a second inventory.
 func TestImportOfAFolder(t *testing.T) {
-	_, folder, served := importDiskRecord(t)
+	disks, served := diskHereRecord(t, service.Home(t.TempDir()))
+	folder := listingOf(t, disks[0])
 	digest := manifestDigestIn(t, folder)
 	t.Chdir(filepath.Dir(folder))
 	ids := map[string]bool{}
@@ -724,7 +638,8 @@ func manifestDigestIn(t *testing.T, folder string) string {
 // TestImportOfAFolderIsRefused refuses a folder that holds no listing before a
 // drop-off is reserved. A word that can hold a password is not echoed.
 func TestImportOfAFolderIsRefused(t *testing.T) {
-	_, listing, served := importDiskRecord(t)
+	disks, served := diskHereRecord(t, service.Home(t.TempDir()))
+	listing := listingOf(t, disks[0])
 	digest, other := manifestDigestIn(t, listing), "sha256:"+strings.Repeat("0", 64)
 	empty, partial, corrupt := testtemp.ResolvedDir(t), testtemp.ResolvedDir(t), testtemp.ResolvedDir(t)
 	for name, content := range map[string]string{
@@ -790,7 +705,8 @@ func TestImportOfAFolderIsRefused(t *testing.T) {
 // in it, and one whose own files are behind a link. Nothing is sent. A path
 // with no link is taken.
 func TestImportFollowsNoLinkAtItsSource(t *testing.T) {
-	_, listing, served := importDiskRecord(t)
+	disks, served := diskHereRecord(t, service.Home(t.TempDir()))
+	listing := listingOf(t, disks[0])
 	base := testtemp.ResolvedDir(t)
 	copied := func(name string) string {
 		folder := filepath.Join(base, name)
@@ -863,7 +779,7 @@ func TestNoLinkIsFollowedInAServerFolder(t *testing.T) {
 		{"the parts' folder", func(putAt string) string { return filepath.Join(putAt, "data") }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, listing, served := importDiskRecord(t)
+			_, served, _ := bucketHereRecord(t)
 			elsewhere := t.TempDir()
 			var putAt string
 			front, log := proxied(t, served, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
@@ -897,13 +813,13 @@ func TestNoLinkIsFollowedInAServerFolder(t *testing.T) {
 				})
 			})
 			t.Setenv("VARVE_DROP_OFF_KIND", "server_folder")
-			run := runAgainst(t, front, "inventory", "import", "scratch", listing)
+			run := runAgainst(t, front, "inventory", "create", "lake")
 			if test.server {
 				if run.exit != 1 || !strings.HasPrefix(run.stderr, "error: internal error\n") {
-					t.Errorf("inventory import = %+v, want the server's failure to reserve another", run)
+					t.Errorf("inventory create = %+v, want the server's failure to reserve another", run)
 				}
 			} else if want := "error: the listing cannot be written to " + putAt + ": not a folder, or a link to one\n"; run.exit != 1 || run.stderr != want {
-				t.Errorf("inventory import = %+v, want exit 1 and %q", run, want)
+				t.Errorf("inventory create = %+v, want exit 1 and %q", run, want)
 			}
 			err := filepath.WalkDir(elsewhere, func(path string, entry os.DirEntry, err error) error {
 				if err == nil && !entry.IsDir() {
@@ -918,5 +834,25 @@ func TestNoLinkIsFollowedInAServerFolder(t *testing.T) {
 				t.Errorf("%d commits were sent, want none", commits)
 			}
 		})
+	}
+}
+
+// TestAMachineThatDecidesAndCannotBeLookedUp has a listing that only a
+// server_folder takes, at a socket. Whether the command is on the server's
+// machine then decides, and the failure to look it up is the answer.
+func TestAMachineThatDecidesAndCannotBeLookedUp(t *testing.T) {
+	_, served, _ := bucketHereRecord(t)
+	front, log := proxied(t, served, offering(`[{"kind": "server_folder", "max_bytes": 1000000}]`, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+		if r.URL.Path == "/api/v1/machines/far" {
+			refuseWith(w, http.StatusBadRequest, "INVALID_REQUEST", "the machine cannot be looked up", `{}`)
+			return
+		}
+		forward.ServeHTTP(w, r)
+	}))
+	t.Setenv(machineVariable, "far")
+	t.Setenv("VARVE_ENDPOINT", atSocket(t, front))
+	runConnected(t, "", nil, nil, "inventory", "create", "lake").check(t, commandRun{stderr: "error: the machine cannot be looked up\n", exit: 1})
+	if reserved := log.count("POST "); reserved != 0 {
+		t.Errorf("the server was sent %q, want no POST", log.take())
 	}
 }

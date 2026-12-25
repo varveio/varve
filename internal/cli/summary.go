@@ -73,6 +73,11 @@ func (a *app) newSummary() *cobra.Command {
 					word += "/"
 				}
 			}
+			if live.force || live.anonymous {
+				if err := s.refuseLiveOnClient(at, target.word); err != nil {
+					return err
+				}
+			}
 			source, budget, err := live.params(at, s.noInventoryLive(ctx, at))
 			if err != nil {
 				return err
@@ -191,7 +196,7 @@ func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, invento
 	if inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory {
 		return nil
 	}
-	return s.duRefusal(at, usage, wire)
+	return s.duRefusal(ctx, at, usage, wire)
 }
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a

@@ -85,13 +85,19 @@ func (s *session) kindFor(ctx context.Context, offered dropOffs, size int64) (ap
 
 	folder, offers := offered.most[apiv1.DropOffKindServerFolder]
 	if offered.named == "" && localEndpoint(s.endpoint) && offers && folder > most {
-		if size <= folder {
-			return apiv1.DropOffKindServerFolder, nil
+		elsewhere, err := s.namedMachine(ctx)
+		if err != nil {
+			return "", err
 		}
-		most = folder
+		if elsewhere == nil {
+			if size <= folder {
+				return apiv1.DropOffKindServerFolder, nil
+			}
+			most = folder
+		}
 	}
 	var steps []step
-	if s.app.loopback {
+	if s.app.loopback && s.namedHere(ctx) == nil {
 		steps = []step{{"to send it on the server's machine", "use the server's socket as the endpoint"}}
 	}
 	return "", newFailure(apierr.CodeInvalidRequest, map[string]any{"limit_bytes": most},
@@ -102,14 +108,6 @@ func (s *session) kindFor(ctx context.Context, offered dropOffs, size int64) (ap
 // only this machine reaches.
 func localEndpoint(endpoint string) bool {
 	return strings.HasPrefix(endpoint, "unix:") || strings.HasPrefix(endpoint, "npipe:")
-}
-
-func localFailure(sentence string, err error) error {
-	var file *fs.PathError
-	if errors.As(err, &file) {
-		sentence += ": " + file.Op + " " + file.Path + ": " + file.Err.Error()
-	}
-	return newFailure(apierr.CodeUnavailable, nil, printable(sentence))
 }
 
 // sentListing says how a listing is committed: who made it, and where it was

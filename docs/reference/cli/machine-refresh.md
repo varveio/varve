@@ -5,7 +5,10 @@
 Refresh the listings of this machine's disks.
 
 Varve starts or joins a whole-disk listing for each Filesystem
-recorded for the server's own machine. A listing can take minutes
+recorded for the server's own machine. Through a server with
+VARVE_MACHINE set, it lists each disk of the machine the variable
+names here, one after another, and sends each listing; --no-wait
+cannot be used then. A listing can take minutes
 and saves file names and sizes. It can omit unreadable entries and
 skips the contents of nested mounts on other devices.
 
@@ -26,7 +29,7 @@ varve machine refresh [MACHINE]
 
 | Argument | What it is |
 |---|---|
-| `MACHINE` | A machine's slug or ID; this record's own when left out |
+| `MACHINE` | A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names |
 
 ## Flags
 
@@ -49,7 +52,8 @@ varve machine refresh [MACHINE]
 
 ## Operation
 
-It calls [`refreshMachine`](../api.md#refreshmachine).
+- with MACHINE, or without: [`refreshMachine`](../api.md#refreshmachine)
+- without, through an endpoint with `VARVE_MACHINE` naming another machine than the server's own: no [`refreshMachine`](../api.md#refreshmachine); for each Filesystem of that machine the command lists the disk here, then calls [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*The calls, in order* in spec/cli/sending-a-listing.md). A read-only server is refused before any disk is listed, and so is --no-wait.
 
 ## Output
 

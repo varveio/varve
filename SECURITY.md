@@ -201,6 +201,12 @@ Do not give the token to a sandbox, an agent or a CI job you would not
 let change the record; give it a proxy that passes only the requests it
 needs.
 
+`VARVE_MACHINE`, like `storage add --machine`, is what the client says:
+the server records a disk as of that machine without checking it. A disk
+of another machine is read on the client only when its marker at the top of the
+mount names it, and nothing stops a token holder from claiming any
+machine.
+
 ## Credentials and output
 
 Varve's record holds no credential secret: a Bucket can name an AWS profile,

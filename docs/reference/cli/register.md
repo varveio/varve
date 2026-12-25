@@ -10,7 +10,9 @@ disk paths even with --no-refresh.
 
 A new path gets its first measurement from the inventory in use if
 listed there. Otherwise Varve can read storage for up to five
-seconds. Use --no-refresh to skip the measurement.
+seconds; on a disk of another machine than the server's, only when
+you run this on that machine. Use --no-refresh to skip the
+measurement.
 
 In an analyzed Bucket, Varve also reads the inventory under the new
 path, with --no-refresh too, and stores its totals, so that the

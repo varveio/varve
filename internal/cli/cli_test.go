@@ -123,6 +123,8 @@ func TestUsageMistakes(t *testing.T) {
 		{"empty --token-file before another", "", []string{"status", "--token-file=", "--token-file=token"}, "error: --token-file needs FILE, got \"\"\n  see: varve status --help\n"},
 		{"empty --endpoint and --token-file", "", []string{"status", "--endpoint", "", "--token-file", ""}, "error: --endpoint needs URL, got \"\"\n  see: varve status --help\n"},
 
+		{"empty --expected-digest", "", []string{"inventory", "import", "work", "listing", "--expected-digest", ""}, "error: --expected-digest needs DIGEST, got \"\"\n  see: varve inventory import --help\n"},
+
 		{"ui --read-only through a server", "", []string{"ui", "--read-only", "--no-open", "--endpoint", "http://127.0.0.1:9", "--listen", "127.0.0.1:0"}, "error: --read-only serves the local record and cannot be used with a server endpoint\n  see: varve ui --help\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

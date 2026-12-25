@@ -29,6 +29,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/fileuri"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/sqlite"
@@ -44,7 +45,8 @@ import (
 // client path runs it against a record in a temporary home (newTestRecord).
 
 // Answers of the stand-in server shared by the tests of machine refresh
-// and the inventory commands.
+// and the inventory commands. Archive's reader is the server, so that a
+// command asks the server for its reads and makes none itself.
 const (
 	standInMachine     = `{"id": "mch_d6jc2rofctc5g3p2m7f0", "slug": "devbox"}`
 	standInWork        = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"path": "/mnt/work"}}`
@@ -223,7 +225,7 @@ func runAgainstInput(t *testing.T, server *httptest.Server, stdin string, args .
 	return runConnected(t, stdin, nil, nil, args...)
 }
 
-// decoded unmarshals stdout of a successful JSON command run.
+// decoded is the JSON answer of a run that succeeded.
 func decoded[T any](t *testing.T, run commandRun) T {
 	t.Helper()
 	var answer T
@@ -268,6 +270,10 @@ func withInventoryAge(want, got string) string {
 
 var inventoryAgeInTable = regexp.MustCompile(`\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?\n`)
 
+// clientRunners are the runners the tests give the command line for reads on
+// the client.
+var clientRunners = Runners{OpenBucket: listingread.OpenLiveBucket}
+
 // runCommand runs the command line with args and returns what it printed
 // on each stream and its exit code.
 func runCommand(t *testing.T, args []string) (string, string, int) {
@@ -289,7 +295,7 @@ func runConnected(t testing.TB, stdin string, read, write Connect, args ...strin
 func runConnectedOn(t testing.TB, h host, stdin string, read, write Connect, args ...string) commandRun {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	root := newRoot(h, read, write, &stdout, &stderr, BuildInfo{}, Runners{})
+	root := newRoot(h, read, write, &stdout, &stderr, BuildInfo{}, clientRunners)
 	root.SetIn(strings.NewReader(stdin))
 	exit := Run(t.Context(), root, args)
 
@@ -525,7 +531,7 @@ func recordSession(t *testing.T, home service.Home) func(args ...string) (string
 func recordSessionOn(t *testing.T, h host, home service.Home) func(args ...string) (string, string, int) {
 	connect := (&testRecord{home: home}).connect
 	var stdout, stderr bytes.Buffer
-	root := newRoot(h, connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, Runners{})
+	root := newRoot(h, connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, clientRunners)
 
 	return func(args ...string) (string, string, int) {
 		stdout.Reset()
@@ -683,6 +689,12 @@ func nativeFixturePath(path string) string {
 	return path
 }
 
+// standInWorkAt is standInWork as the server answers it whole, with its disk
+// at top.
+func standInWorkAt(top string) string {
+	return fmt.Sprintf(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"machine_id": "mch_d6jc2rofctc5g3p2m7f0", "path": %q}}`, top)
+}
+
 // nativeFixtureURI encodes an invented disk path for a file URI operand.
 func nativeFixtureURI(path string) string {
 	return fileuri.FromPath(nativeFixturePath(path))
@@ -705,7 +717,7 @@ func standInSession(t *testing.T, server *httptest.Server) func(args ...string) 
 	t.Helper()
 	t.Setenv("VARVE_ENDPOINT", server.URL)
 	var stdout, stderr bytes.Buffer
-	root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
+	root := New(nil, nil, &stdout, &stderr, BuildInfo{}, clientRunners)
 
 	return func(args ...string) commandRun {
 		stdout.Reset()
@@ -715,9 +727,9 @@ func standInSession(t *testing.T, server *httptest.Server) func(args ...string) 
 	}
 }
 
-// runLocal runs the command line on the machine h as it runs with no endpoint,
-// reading a path on this machine as the local client does, while the stand-in
-// server answers in place of the record.
+// runLocal runs the command line on the machine h as it runs with no
+// endpoint, reading a path on that machine as the local client does, while
+// the stand-in server answers in place of the record.
 func runLocal(t *testing.T, h host, server *httptest.Server, args ...string) commandRun {
 	t.Helper()
 	t.Setenv("VARVE_ENDPOINT", "")
@@ -729,11 +741,15 @@ func runLocal(t *testing.T, h host, server *httptest.Server, args ...string) com
 // TestMain makes this test binary a listing child when it is started as
 // one, as an inventory's lister is, so that a test can take a Filesystem's
 // inventory through the production backend. Every other start runs the
-// tests.
+// tests, without the VARVE_MACHINE of the shell that started them: a test
+// names the machine it runs on itself.
 func TestMain(m *testing.M) {
 	if swathlist.IsChild(os.Args[1:]) {
 		os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
 	}
 
+	// The invoking environment names no machine and maps no path.
+	_ = os.Unsetenv("VARVE_MACHINE")
+	_ = os.Unsetenv("VARVE_PATH_MAP")
 	os.Exit(m.Run())
 }

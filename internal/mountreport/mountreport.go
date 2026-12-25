@@ -3,7 +3,9 @@
 
 // Package mountreport describes a machine's mount table as
 // listMachineMounts reports it: which mounts are listed, and each one's
-// kind, recommendation, space and the Filesystem recorded at it.
+// kind, recommendation, space and the Filesystem recorded at it. The
+// server reports its own machine's table; the command line reports the
+// table of the machine VARVE_MACHINE names, on that machine.
 package mountreport
 
 import (

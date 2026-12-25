@@ -27,7 +27,7 @@ Steps:
 - For `location_not_allowed`, show how to let the server read there, or to import a copy. [Rules](../../api/v1/spec/cli/commands/inventory-import.md#refusals).
 - For the reason `client_reader`, show the command that reads the Bucket on the client. [Rules](../../api/v1/spec/cli/errors.md#the-client-reader-step).
 
-Made by the command line: For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.
+Made by the command line: For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch; and `inventory create` and `refresh` of a root return it for `--no-wait` when they list a disk of another machine on that machine, or a Bucket read by the client, on the client, before they list anything (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md). A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.
 
 ## [INVALID_PATH](../../api/v1/cli/errors/INVALID_PATH.yaml)
 
@@ -149,8 +149,11 @@ Sentence: Say which machine name is missing or that the record has no machine ye
 Steps:
 
 - when the record has none: `to name it: varve machine edit --slug SLUG`
+- when the record has none, through an endpoint: `to name the machine this command runs on: VARVE_MACHINE=SLUG`
+- when `VARVE_MACHINE` names, by a slug a new machine can take, a machine the record does not have: `to record it: varve machine edit --slug MACHINE`, then `to add a disk of it: varve storage add FOLDER`
+- when `VARVE_MACHINE` names, by an ID or by a slug no machine can take, a machine the record does not have, which no command creates: `to see the machines recorded: varve machine list`, then `to name this machine by its slug: VARVE_MACHINE=SLUG`
 
-Made by the command line: When the record's own machine is asked for and there is none, with `details.machine` null.
+Made by the command line: When the record's own machine is asked for and there is none, with `details.machine` null; and when the machine `VARVE_MACHINE` names is asked for through an endpoint and the record does not have it, with `details.machine` the name the variable gives.
 
 ## [CLOUD_ACCOUNT_NOT_FOUND](../../api/v1/cli/errors/CLOUD_ACCOUNT_NOT_FOUND.yaml)
 
@@ -227,7 +230,7 @@ Steps:
 - For `no_inventory`, offer only the steps that apply to the recorded storage, in the order below. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-with-no-inventory-in-use).
 - For `no_inventory` from `ls` alone, show how to list registered paths under the folder. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-registered-paths-step).
 - For `no_inventory` from `ls`, when the storage can list the folder live, show how. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-listing-step).
-- For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-inventory-creation-step).
+- For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory; on a Filesystem of another machine, how to list it, or for `refresh` run the command, on that machine. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-inventory-creation-step).
 - For `live_listing_off`, show how to read the saved listing when applicable, then how to enable live reads. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-disabled-live-listing-steps).
 
 ## [SLUG_IN_USE](../../api/v1/cli/errors/SLUG_IN_USE.yaml)
@@ -274,7 +277,9 @@ Sentence: `PATH is not the top of a mount; its disk is mounted at MOUNT_PATH`
 
 Steps:
 
-- for `storage add --mount-only`: `to add that disk and register the folder: leave out --mount-only`
+- for `storage add --mount-only`: `no disk is mounted at PATH`. No step says to leave out --mount-only, which would add the disk that holds the folder
+
+Made by the command line: By `storage add --machine` for another machine than the server's, when PATH is not the top of a mount on this machine, before any request that writes.
 
 ## [MARKER_CONFLICT](../../api/v1/cli/errors/MARKER_CONFLICT.yaml)
 
@@ -287,6 +292,8 @@ Message: As `addStorage` states: it prints `marker_path` and names no command.
 Steps:
 
 - For `storage add` with `recorded_elsewhere` and a slug, show how to change the recorded path if this is the same disk. [Rules](../../api/v1/spec/cli/errors-storage.md#the-disk-move-step).
+
+Made by the command line: By `storage add --machine` for another machine than the server's, before any request that writes, with the details `addStorage` gives: for `recorded_elsewhere` and `other_machine` read against the machine named and the PATH sent.
 
 ## [STORAGE_UNREACHABLE](../../api/v1/cli/errors/STORAGE_UNREACHABLE.yaml)
 
@@ -308,7 +315,8 @@ Sentence: Identify the machine that owns the disk or the machine named by the op
 
 Steps:
 
-- For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
+- For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
+- For `refresh` and `inventory create`, show the command run on the disk’s machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
 
 ## [MACHINE_CONFLICT](../../api/v1/cli/errors/MACHINE_CONFLICT.yaml)
 
@@ -361,7 +369,7 @@ Sentence: Say why the named inventory cannot be used or why the inventory in use
 
 Steps:
 
-- For `inventory use` or import’s `use_error` with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-single-filesystem-step).
+- For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-single-filesystem-step).
 - For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).
 - Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
@@ -369,7 +377,7 @@ Steps:
 - For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`
 - With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](../../api/v1/spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).
 - With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`
-- For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`
+- For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`, or for a Filesystem of another machine `to list it anew on MACHINE: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).
 
@@ -393,6 +401,16 @@ Steps:
 
 - For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to analyze again: varve inventory analyze STORAGE`, STORAGE the storage slug
 - On a read-only server, which analyzes nothing, no step
+
+## [PATH_REFRESH_CONFLICT](../../api/v1/cli/errors/PATH_REFRESH_CONFLICT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: By `reason`: `path_registered`, `PATH, or a path under it, was registered while PATH was read`; `expired`, `the refresh plan of PATH expired`; `plan_used`, `the refresh plan of PATH was used already`; any other, the server's message. PATH is the path refreshed as SLUG:path, SLUG the storage slug.
+
+Steps:
+
+- `to refresh it again: varve refresh PATH`
 
 ## [STORAGE_NOT_LISTABLE](../../api/v1/cli/errors/STORAGE_NOT_LISTABLE.yaml)
 

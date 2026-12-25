@@ -232,7 +232,7 @@ func TestTableFieldReadsMissingNumbers(t *testing.T) {
 func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
 	const other = "inv_d6jf8q0fctc5g3p2m7kg"
-	work := strings.TrimSuffix(standInWork, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+	work := strings.TrimSuffix(standInWorkAt(nativeFixturePath("/mnt/work")), "}") + `,"inventory_id":"` + standInInventoryID + `"}`
 	zero := `{"file_count":0,"size_bytes":0,"allocated_bytes":0,"unmeasured_entries":0}`
 	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
 	usage := func(inventory, facts string) standInAnswer {
@@ -251,13 +251,14 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 		{name: "file", usage: file, args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a file (4.0 KiB on disk), not a folder" + inFolder}},
 		{name: "file in json", usage: file, args: []string{"summary", "work:data/a", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
 		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a symbolic link, and Varve does not follow links" + inFolder}},
-		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add /mnt/work/data/a\n"}},
+		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/data/a") + " --mount-only\n"}},
 		{name: "missing from a complete listing", usage: usage(standInInventoryID, `"kind":null`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: no such path in this inventory: work:data/a\n  to see what is there: varve ls work:data\n"}},
 		{name: "another inventory", usage: usage(other, `"kind":"file"`), args: []string{"summary", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
 		{name: "getUsage failed", usage: refusal(http.StatusConflict, "INVENTORY_REQUIRED", `{}`), args: []string{"summary", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/record":                           {ok(`{"own_machine":` + standInMachine + `}`)},
 				"GET /api/v1/storage/work":                     {ok(work)},
 				"GET /api/v1/storage/" + id:                    {ok(work)},
 				"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
@@ -930,7 +931,7 @@ func TestSummaryRefusals(t *testing.T) {
 		}, []string{"summary", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine other, not of the one this record is on\n" +
-				"  to read it live: run the command on other\n",
+				"  to list it on other: varve inventory create work\n",
 		}},
 		{"a disk of another machine the server does not find", map[string][]standInAnswer{
 			"GET /api/v1/storage/work":                      {ok(filesystem)},
@@ -941,7 +942,7 @@ func TestSummaryRefusals(t *testing.T) {
 		}, []string{"summary", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine mch_d6jc2rofctc5g3p2m7f0, not of the one this record is on\n" +
-				"  to read it live: run the command on mch_d6jc2rofctc5g3p2m7f0\n",
+				"  to list it on mch_d6jc2rofctc5g3p2m7f0: varve inventory create work\n",
 		}},
 		{"a disk of another machine, as an older server names it", map[string][]standInAnswer{
 			"GET /api/v1/storage/work":                     {ok(filesystem)},
@@ -951,7 +952,7 @@ func TestSummaryRefusals(t *testing.T) {
 		}, []string{"summary", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine other, not of the one this record is on\n" +
-				"  to read it live: run the command on other\n",
+				"  to list it on other: varve inventory create work\n",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

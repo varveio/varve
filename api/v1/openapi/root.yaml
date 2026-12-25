@@ -47,6 +47,10 @@ paths:
 
   /storage/{storage}/path/refresh: {$ref: paths/storage-by-storage-path-refresh.yaml}
 
+  /storage/{storage}/path/refresh/begin: {$ref: paths/storage-by-storage-path-refresh-begin.yaml}
+
+  /storage/{storage}/path/refresh/complete: {$ref: paths/storage-by-storage-path-refresh-complete.yaml}
+
   /storage/{storage}/path/relink: {$ref: paths/storage-by-storage-path-relink.yaml}
 
   /storage/{storage}/paths: {$ref: paths/storage-by-storage-paths.yaml}
@@ -422,6 +426,10 @@ components:
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
     InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
+    PathRefreshPlan: {$ref: components/schemas/PathRefreshPlan.yaml}
+    CompletePathRefreshRequest: {$ref: components/schemas/CompletePathRefreshRequest.yaml}
+    PathReadResult: {$ref: components/schemas/PathReadResult.yaml}
+    PathReadObservation: {$ref: components/schemas/PathReadObservation.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}
     RelinkedPath: {$ref: components/schemas/RelinkedPath.yaml}
@@ -492,6 +500,8 @@ components:
     ErrorSlugInUse: {$ref: components/examples/Error.yaml#/ErrorSlugInUse}
     RefreshRequestLimit: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestLimit}
     RefreshResultRun42: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultRun42}
+    PathRefreshPlanRun42: {$ref: components/examples/storage-by-storage-path-refresh-begin.yaml#/PathRefreshPlanRun42}
+    CompletePathRefreshRun42: {$ref: components/examples/storage-by-storage-path-refresh-begin.yaml#/CompletePathRefreshRun42}
     RefreshResultFromInventory: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFromInventory}
     RefreshResultFolderNotRegistered: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderNotRegistered}
     RefreshResultFolderPartial: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultFolderPartial}

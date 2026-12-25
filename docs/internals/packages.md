@@ -65,7 +65,7 @@ re-exports its names.
 [Service](../../internal/service) wires those components into the in-process backend,
 and composes the inventory lister with its runner. [listingread](../../internal/listingread) adapts
 live and saved listings for browsing, usage, grouping, imports, received listings
-(`Reads.ReadReceived`) and range updates; service builds its reads once (`listingread.New`) over the record's inventory in use.
+(`Reads.ReadReceived`) and range updates (`OpenLiveBucket`); service builds its reads once (`listingread.New`) over the record's inventory in use.
 `Reads.Inbox` gives the inbox of a receiver, which copies a client's listing below the lister's
 root.
 
@@ -109,7 +109,12 @@ exploration goes through the explore service (`Backend.Explore`). A `Backend` wi
 `NewBoundHandler` builds the routes once and serves each request over the `Backend` its
 bind function returns, for a server that holds many records. It refuses a read-only
 `Backend`, one without a `Service`, whose cursor secret seals the anchors of its path
-cursors, and one with a `Service` and no `Explore`. `NewLimitedBoundHandler` takes the host's
+cursors and signs its refresh plans, and one with a `Service` and no `Explore`. A plan
+begun over one `Backend` is refused over one whose `Service` has another secret.
+[`PlanUses`](../../internal/server/plan_uses.go) records which plans completions used. A
+`Backend` that gives none shares the handler's own, in memory, which past its bound of used
+plans ends the plans that expire first, whichever `Backend` they were begun over. A plan
+expires by the clock of `Backend.Refresher`. `NewLimitedBoundHandler` takes the host's
 `HandlerLimits`: a lower send allowance. Its forwarding methods are generated from
 `apiv1.StrictServerInterface` by [boundgen](../../internal/server/boundgen).
 
@@ -152,7 +157,8 @@ held open, whose methods take one name and follow no link. A rename or removal o
 checks first that the name is still the folder held; `TryLock` and `Unlock` lock a file between processes. The files of drop-offs and the copies of
 listings go through it. Mount tables
 and APFS firmlinks live in [mounts](../../internal/mounts); how a machine's mount table is
-reported lives in [mountreport](../../internal/mountreport). Windows handle operations
+reported, by the server for its own machine and by the CLI for the machine `VARVE_MACHINE`
+names, lives in [mountreport](../../internal/mountreport). Windows handle operations
 and file URI parsing have their own packages. [winhandle](../../internal/winhandle) ·
 [fileuri](../../internal/fileuri)
 

@@ -48,6 +48,11 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 		return storage.PathRefreshResult{}, err
 	}
 	read := update.VersionRead()
+	if read.ClientRead {
+		if err := requireClientRead(ctx, queries, id); err != nil {
+			return storage.PathRefreshResult{}, err
+		}
+	}
 	if !read.UnregisteredTarget {
 		if err := requireInventoryVersion(ctx, queries, storagePK, update.Expected); err != nil {
 			return storage.PathRefreshResult{}, err

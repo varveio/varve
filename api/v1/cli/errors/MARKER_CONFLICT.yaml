@@ -3,3 +3,4 @@
     message: 'As `addStorage` states: it prints `marker_path` and names no command.'
     steps:
       - 'For `storage add` with `recorded_elsewhere` and a slug, show how to change the recorded path if this is the same disk. [Rules](spec/cli/errors-storage.md#the-disk-move-step).'
+    made_by_the_command_line: 'By `storage add --machine` for another machine than the server''s, before any request that writes, with the details `addStorage` gives: for `recorded_elsewhere` and `other_machine` read against the machine named and the PATH sent.'

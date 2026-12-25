@@ -117,7 +117,57 @@ The response's counts and `observed_at` describe settlement. The server reads th
 therefore see another writer's observation.
 [Refresh response](../../internal/server/refresh.go)
 
-## Bucket readers and placement
+## A refresh made on the client
+
+A disk of another machine is read by the client there, never by the
+server, and so is a Bucket read by the client when the command reaches a
+server at an endpoint. `beginPathRefresh` answers a refresh plan: the
+read's start by the server's clock and the planned paths, signed with an
+in-memory key of the server process, derived for each record a handler
+serves from the record's cursor secret. `completePathRefresh` checks the
+plan token, each result against the record's observation checks (so a
+bad result is 400, never a failed write), and builds the `PathRead` the
+server's own live read would: began when the plan was made, ended when
+the completion arrived. It then publishes observations through `Refresher.publish`,
+the same settlement and writer. Client path refreshes publish observations
+only and do not update the inventory in use.
+
+A path registered since the plan is `PATH_REFRESH_CONFLICT`, and the
+client reads again, keeping it on its third read. A plan publishes once.
+A completion holds it from its check on, and gives it back when nothing
+was published (`storage.PublicationNotPublished`): on a refusal, or a
+failure or panic before the store was called to publish. A publication
+that may have committed (`storage.PublicationUncertain` — e.g. `INTERNAL`,
+`UNAVAILABLE`, an unclassified error, or a panic inside publication)
+leaves the plan spent: the same completion sent again is
+`PATH_REFRESH_CONFLICT` with the reason `plan_used`, and the client
+refreshes from a new plan. The in-memory plan table keeps at most
+`maxUsedPlans = 262,144` used plans per handler; once full, a plan
+expiring at or before the earliest tracked expiry is rejected without
+evicting a newer entry, and a newer plan evicts the earliest expiry and
+advances the floor.
+[refresh_path_client.go](../../internal/storage/refresh_path_client.go) ·
+[path_refresh_plan.go](../../internal/server/path_refresh_plan.go) ·
+[plan_uses.go](../../internal/server/plan_uses.go) ·
+[TestAPlanWhosePublicationFailedIsSpentUnlessTheStoreRefusedIt](../../internal/server/plan_uses_test.go) ·
+[client_refresh.go](../../internal/cli/client_refresh.go) ·
+[client_disk.go](../../internal/cli/client_disk.go) ·
+[TestPathRefreshRefusesAPathRegisteredWhileItRead](../../internal/server/path_refresh_plan_test.go) ·
+[TestReadOnClientReadsAgainAfterARegistration](../../internal/cli/client_refresh_test.go) ·
+[TestReadOnClientPublishesObservationsAndNotesInventoryNotUpdated](../../internal/cli/client_refresh_inventory_test.go)
+
+The client reads such a storage through `clientReader`: the disk
+(`clientDisk`), whose read requires the root it opens to be the directory
+it checked (`localfs.BoundSource.RequireRoot`) and rechecks the mount
+after; or the Bucket (`clientBucket`), read through the observer the
+server reads a Bucket with. The executable hands the command line
+`listingread.OpenLiveBucket` as `cli.Runners.OpenBucket`. Before an S3 Bucket
+is read in the command's process, `swathlist.IgnoreEndpointEnvironment`
+keeps `AWS_ENDPOINT_URL` out of it, as a listing child's environment
+keeps it out.
+[client_bucket.go](../../internal/cli/client_bucket.go) ·
+[bucket_client.go](../../internal/listingread/bucket_client.go) ·
+[TestBucketReadOnClient](../../internal/cli/client_bucket_test.go)
 
 The server learns where it stands from `storage.Placement`: `varve serve`
 sets `ClientsRead`, and then refuses to read a Bucket read by the client. The

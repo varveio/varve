@@ -92,8 +92,11 @@ Send `kind: filesystem` and absolute `settings.path`, with no provider.
 ## A disk of another machine
 
 `--machine MACHINE` names the machine PATH is on. The command reads it with `getMachine` and sends its ID as `settings.machine_id`.
-A `--machine` that is empty is a mistake of the command line, with exit 2 and no request. So is a value that, without one `:` at its end, is `.`, `..` or `-` or holds a `/` or a `:`.
-Any other value goes to `getMachine`, even one that is no slug or ID, such as `bad name`. When the record has no such machine, the command fails with `MACHINE_NOT_FOUND` and exit 1.
+Without the flag, a PATH is on the machine that `VARVE_MACHINE` names, when the variable is set and not empty; the flag wins over it, and a URI ignores it.
+Through an endpoint, a machine the variable names that is not the server's own is added by the top of PATH's mount instead ([A disk of the machine VARVE_MACHINE names](#a-disk-of-the-machine-varve_machine-names)).
+A `--machine` that is empty is a mistake of the command line, with exit 2 and no request. So is a value of the flag or the variable that, without one `:` at its end, is `.`, `..` or `-` or holds a `/` or a `:`.
+Any other value goes to `getMachine`, even one that is no slug or ID, such as `bad name`. When the record has no such machine, the command fails with `MACHINE_NOT_FOUND` and exit 1; only a slug that `VARVE_MACHINE` gives through an endpoint is added as a new machine instead.
+The variable is the caller's word for the machine it runs on, as the flag is: the command checks the disk here the same way.
 When MACHINE is the record's own machine (`own_machine` of `getRecord`), the command checks nothing of the disk itself: it sends the request its other flags make, with that ID.
 
 For any other machine the server reads nothing of the disk, so the command checks it on the machine it runs on, before `addStorage`:
@@ -108,7 +111,7 @@ Each of these failures is made by the command line, with exit 1, and nothing is 
 When PATH is the top of a Mac's boot disk, the command also reads that disk's [boot volume group](../../../openapi/components/schemas/BootVolumeGroup.yaml) and sends it as `settings.boot_volume_group`. A group it cannot read or verify is `UNAVAILABLE`, and nothing is sent to `addStorage`.
 The command sends PATH as `settings.path` as the steps read it, and sends no `settings.write_marker`, no `settings.mount_only` and no `refresh`: such a Filesystem registers nothing.
 `--machine` and `--no-refresh` exclude each other, whichever machine MACHINE is: one rule, checked before any request says whose machine it is.
-A disk of another machine has no first reading to leave out. To add a folder of the server's own machine without its first reading, leave `--machine` out.
+A disk of another machine has no first reading to leave out. To add a folder of the server's own machine without its first reading, leave `--machine` out, with `VARVE_MACHINE` unset or naming that machine.
 
 With `--write-marker`, after `addStorage` answers, the command writes the marker of the Filesystem it answered at PATH.
 It writes it as [`writeStorageMarker`](../../api/writeStorageMarker.md) does on the server: staged and synced, then published without replacing any file, on the mount step 2 found.
@@ -124,8 +127,27 @@ The marker line reports what it did as [The marker line](#the-marker-line) says,
 A `failed` outcome leaves the Filesystem added and exits 1. The record is not changed by the write: `marker_required` stays false.
 With `-o json` the command prints the answer of `addStorage` with that `marker` in place of the null one.
 
-A later command run on this machine with an endpoint places a path on this disk by the marker, whichever machine the Filesystem is of ([*Place an unmapped local path through a server*](../targets-scope.md#place-an-unmapped-local-path-through-a-server)).
+A later command run on this machine with an endpoint places a path on this disk by the marker, whichever machine the Filesystem is of ([*Place an unmapped local path through a server*](../targets-scope.md#place-an-unmapped-local-path-through-a-server)), or with `VARVE_MACHINE` naming its machine, by the Filesystem's path ([*Place a local path on the machine VARVE_MACHINE names*](../targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names)).
 A Filesystem of another machine is placed by its marker only; restore its disk at the same PATH.
+
+## A disk of the machine VARVE_MACHINE names
+
+Through an endpoint, without `--machine`, when `VARVE_MACHINE` names another machine than the server's own ([*The machine a command runs on*](../one-command-one-operation.md#the-machine-a-command-runs-on)), PATH may be any folder of this machine.
+The command adds the disk PATH is on, by the top of its mount, as a Filesystem of that machine:
+
+1. Find the mount PATH is on, opening each of its components from the root and following no symbolic link: its top, and PATH's path within it as the lookup verified it. Both may be spelled otherwise than PATH, as through a firmlink on macOS or on a disk that ignores case. A PATH the lookup does not reach whole, a folder that is not there or is reached through a symbolic link, is `INVALID_REQUEST` with `field` `settings.path`: the folder above it is on another disk. With `--mount-only`, PATH itself must be the top. A lookup that fails, such as one that cannot verify the mount PATH is on, is `UNAVAILABLE`, `PATH could not be opened on this machine: …`; only on a platform with no mount lookup does the command go on to check PATH as the top in step 2.
+2. Check that top as [A disk of another machine](#a-disk-of-another-machine) checks PATH, steps 1 to 3, against that machine, or any machine when the record does not have it yet. The top must be the top of the mount step 1 found. The marker is read as the top is opened, but the mount decides first: another mount there, or none, is `UNAVAILABLE`, `the mounts changed while the Filesystem was added; try again`, whatever marker was read, as the server refuses a folder of its own. A top that can no longer be opened is `UNAVAILABLE`, `the top of the mount at PATH could not be opened`, as the server refuses it too. A failure stops the command before anything is written.
+3. When the record does not have the machine, call `addMachine` with the slug the variable gives. A variable that holds an ID is `MACHINE_NOT_FOUND`. When `addMachine` finds the machine recorded already, read `getRecord` again: when another client made it the server's own meanwhile, refuse with `MACHINE_CONFLICT`, its `machine_id`, made by the command line, `SLUG became the server's own machine while this command ran, so this machine's disk is not added to it; nothing was added`, and the step `to add the folder as a disk of the server's machine: run the command again`.
+4. Call `addStorage` with the top as `settings.path`, the machine's ID as `settings.machine_id` and, for a Mac's boot disk, its boot volume group as `settings.boot_volume_group`, without `refresh`, `settings.mount_only` and `settings.write_marker`.
+5. When PATH is below the top, call `registerPath` for its path within the mount found in step 1, with `refresh: false` under `--no-refresh`, and take its first measurement on this machine ([*The first measurement on the client*](../one-command-one-operation.md#the-first-measurement-on-the-client)) of the disk checked in step 2, as the Filesystem `addStorage` answered requires it: no measurement is taken when it requires its marker and the top held none, and the measurement is refused, and the registration stands unmeasured, when the top is no longer that directory on that mount and volume, holding the marker it held or none.
+   The answer of `registerPath`, after that measurement, is the `registration_result` of the answer printed.
+6. With `--write-marker`, write the marker at the top as [A disk of another machine](#a-disk-of-another-machine) says.
+
+The add and the registration are separate requests, not one: when the registration fails, the Filesystem stays added and the command exits 1.
+When the server refused the registration (an error object of a 4xx status), the note is `ADDRESS was added; its folder PATH is not registered`, with `to register it: varve register ADDRESS:PATH`, which registers and measures it.
+On any other failure, such as an answer that did not arrive, whether it is registered is not known, and a repeat of `register` would find it registered and measure nothing: the note is `ADDRESS was added; whether its folder PATH is registered is not known`, with `to see whether it is: varve show ADDRESS:PATH`, `if it is, to measure it: varve refresh ADDRESS:PATH` and `if it is not, to register and measure it: varve register ADDRESS:PATH`.
+Under `--no-refresh` no step measures it: the register step is `varve register ADDRESS:PATH --no-refresh`, `if it is not, to register it` in the second note, which has no refresh step.
+The Filesystem records no volume ID, and does not require its marker.
 
 ## The Added line
 

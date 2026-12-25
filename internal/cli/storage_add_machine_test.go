@@ -54,9 +54,25 @@ func otherMachineDisks(t *testing.T) (disks [2]string) {
 	return disks
 }
 
+// disksHost is thisHost with the disks of otherMachineDisks: a folder outside
+// them is on another device, as it is on another mount.
+func disksHost(disks [2]string) host {
+	h := thisHost()
+	h.deviceOf = func(path string) (uint64, error) {
+		device, err := localfs.DeviceOf(path)
+		for _, disk := range disks {
+			if relative, relErr := filepath.Rel(disk, path); relErr == nil && !strings.HasPrefix(relative, "..") {
+				return device, err
+			}
+		}
+		return device + 1, err
+	}
+	return h
+}
+
 // scratchOn is the stand-in's Filesystem scratch of the machine id, at path.
 func scratchOn(path, id string, markerRequired bool) string {
-	return `{"id":"` + scratchID + `","slug":"scratch","kind":"filesystem","live_listing":true,"inventory_retention":"two",` +
+	return `{"id":"` + scratchID + `","slug":"scratch","kind":"filesystem","live_listing":true,"inventory_retention":"two","reader":null,` +
 		`"settings":{"path":` + strconv.Quote(path) + `,"machine_id":"` + id + `","marker_required":` + strconv.FormatBool(markerRequired) + `}}`
 }
 
@@ -196,6 +212,49 @@ func TestStorageAddMachineOfTheServersOwn(t *testing.T) {
 	sameWrites(t, stand, `POST /api/v1/storage {"kind":"filesystem","settings":{"machine_id":"`+fixtureMachineID+`","path":`+strconv.Quote(disks[0])+`,"write_marker":true},"slug":"scratch"}`)
 	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
 		t.Errorf("the command wrote a marker at %s: %v", disks[0], err)
+	}
+}
+
+// TestStorageAddVarveMachine checks that VARVE_MACHINE names the machine of a
+// PATH added without --machine, which wins over it. A URI ignores the
+// variable, and a malformed value is a usage error before any request.
+func TestStorageAddVarveMachine(t *testing.T) {
+	disks := otherMachineDisks(t)
+	scratch := scratchOn(disks[0], sandboxID, false)
+	server, stand := serveRoutes(t, sandboxRoutes(map[string][]standInAnswer{
+		"POST /api/v1/storage": {
+			{http.StatusCreated, `{"created":true,"storage":` + scratch + `}`},
+			ok(`{"created":false,"storage":` + scratch + `}`),
+			{http.StatusCreated, `{"created":true,"storage":` + standInArchive + `}`},
+		},
+		"GET /api/v1/storage/" + scratchID: {ok(scratch)},
+	}))
+
+	t.Setenv("VARVE_MACHINE", "sandbox")
+	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--slug", "scratch", "--write-marker", "-o", "json"))
+	if content, err := os.ReadFile(filepath.Join(disks[0], localfs.MarkerName)); err != nil || strings.TrimSpace(string(content)) != scratchID {
+		t.Errorf("marker = %q, %v; want %s written here", content, err, scratchID)
+	}
+
+	// The record has no machine elsewhere: an add that asked for it fails.
+	t.Setenv("VARVE_MACHINE", "elsewhere")
+	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--machine", "sandbox", "-o", "json"))
+	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", "gs://example-archive", "--slug", "archive", "-o", "json"))
+	settings := `"settings":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(disks[0]) + `}`
+	sameWrites(t, stand,
+		`POST /api/v1/storage {"kind":"filesystem",`+settings+`,"slug":"scratch"}`,
+		`POST /api/v1/storage {"kind":"filesystem",`+settings+`}`,
+		`POST /api/v1/storage {"kind":"bucket","protocol":"gcs","settings":{"bucket":"example-archive"},"slug":"archive"}`,
+	)
+
+	t.Setenv("VARVE_MACHINE", "a/b")
+	server, stand = serveRoutes(t, sandboxRoutes(nil))
+	refused := runAgainst(t, server, "storage", "add", disks[1])
+	if refused.exit != exitUsage || !strings.Contains(refused.stderr, `VARVE_MACHINE "a/b" is not a machine's slug or ID`) {
+		t.Errorf("storage add with VARVE_MACHINE=a/b = %+v, want exit 2", refused)
+	}
+	if len(stand.sent) != 0 {
+		t.Errorf("sent %+v, want no request", stand.sent)
 	}
 }
 

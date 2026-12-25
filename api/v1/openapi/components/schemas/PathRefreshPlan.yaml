@@ -1,0 +1,57 @@
+type: object
+description: |
+  A refresh of a path that the client reads, as the server began it
+  (`beginPathRefresh`): when it began, the paths it reads, and the plan
+  token that the client sends back with what it found
+  (`completePathRefresh`).
+
+  The full rules are in spec/api/beginPathRefresh.md, beside this file.
+required: [target, began_at, expires_at, paths, registered, plan_token]
+properties:
+  target:
+    allOf:
+      - $ref: 'StoragePath.yaml'
+    description: The path named, its storage's ID and the path.
+  began_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      When the read began, by the server's clock, taken before the
+      paths were read from the record. A path registered at or after
+      this time is never published `absent` by the read.
+  expires_at:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      After this time, 24 hours after `began_at`, `completePathRefresh`
+      refuses the plan with `PATH_REFRESH_CONFLICT` and the reason
+      `expired`. A plan that a completion used already is refused with
+      the reason `plan_used`.
+  paths:
+    type: array
+    items:
+      type: string
+    description: >-
+      The paths the read serves, in byte order: the path named first,
+      then every registered path under it. The client reads each and
+      sends one result for each, in this order.
+  registered:
+    type: boolean
+    description: >-
+      Whether the path named is registered. Always true for a
+      registered-path refresh plan.
+  plan_token:
+    type: string
+    description: >-
+      Opaque. Send it back unchanged with the results. It holds no
+      secret. Only the server process that made it accepts it, so a
+      server that restarted refuses it.
+example:
+  target:
+    storage_id: fs_d6jc2s8fctc5g3p2m7g0
+    path: atlas/runs/42
+  began_at: '2026-11-26T09:02:30.120044710Z'
+  expires_at: '2026-11-27T09:02:30.120044710Z'
+  paths: [atlas/runs/42, atlas/runs/42/checkpoints]
+  registered: true
+  plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl

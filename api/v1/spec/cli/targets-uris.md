@@ -43,7 +43,7 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 
 | URI target after the scheme and signature checks | Path it names |
 |---|---|
-| `file:///abs/path` | The absolute path on the record's own machine. The CLI skips the path map. |
+| `file:///abs/path` | The absolute path on the record's own machine; through a server with `VARVE_MACHINE` naming another machine than the server's own, on that machine ([*Place a local path on the machine VARVE_MACHINE names*](targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names)). The CLI skips the path map. |
 | `s3://BUCKET/KEY` or `gs://BUCKET/KEY` | The key `KEY` in the recorded Bucket of that provider with that bucket name. |
 | `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
 

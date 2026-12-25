@@ -44,9 +44,17 @@ var continuations = map[string]bool{
 	"POST /api/v1/paths/query": true,
 }
 
+// maxPublishBodyBytes is the body budget of completePathRefresh. Its body
+// holds one result for each registered path at or under the path read, and
+// so grows with them (api/v1/spec/api/request-checks.md, *The size of a
+// body*).
+const maxPublishBodyBytes = 32 << 20
+
 // bodyBudgets holds, by route pattern, each operation whose body budget is
 // not maxBodyBytes.
-var bodyBudgets = map[string]int64{}
+var bodyBudgets = map[string]int64{
+	"POST /api/v1/storage/{storage}/path/refresh/complete": maxPublishBodyBytes,
+}
 
 func bodyBudget(pattern string) int64 {
 	if budget, ok := bodyBudgets[pattern]; ok {
@@ -67,24 +75,25 @@ func bodyTooLong(budget int64) *apierr.Error {
 // and a check that decodes a body as the operation's generated handler
 // does. Every other operation takes no body.
 var requestBodies = map[string]func([]byte) error{
-	"POST /api/v1/cloud-accounts":                       decodesAs[apiv1.AddCloudAccountJSONRequestBody],
-	"PATCH /api/v1/cloud-accounts/{cloud_account}":      decodesAs[apiv1.UpdateCloudAccountApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/machines":                             decodesAs[apiv1.AddMachineJSONRequestBody],
-	"PATCH /api/v1/machines/{machine}":                  decodesAs[apiv1.UpdateMachineApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/paths/query":                          decodesAs[apiv1.QueryPathsJSONRequestBody],
-	"PATCH /api/v1/record/machine":                      decodesAs[apiv1.UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/storage":                              decodesAs[apiv1.AddStorageJSONRequestBody],
-	"PATCH /api/v1/storage/{storage}":                   decodesAs[apiv1.UpdateStorageApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/storage/{storage}/analysis":           decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
-	"POST /api/v1/storage/{storage}/drop-offs":          decodesAs[apiv1.ReserveDropOffJSONRequestBody],
-	"POST /api/v1/storage/{storage}/inventories":        decodesAs[apiv1.CreateInventoryJSONRequestBody],
-	"POST /api/v1/storage/{storage}/inventories/commit": decodesAs[apiv1.CommitInventoryJSONRequestBody],
-	"POST /api/v1/storage/{storage}/marker":             decodesAs[apiv1.WriteStorageMarkerJSONRequestBody],
-	"PATCH /api/v1/storage/{storage}/path":              decodesAs[apiv1.UpdatePathApplicationMergePatchPlusJSONRequestBody],
-	"POST /api/v1/storage/{storage}/path/refresh":       checkRefreshBody,
-	"POST /api/v1/storage/{storage}/path/relink":        checkRelinkBody,
-	"POST /api/v1/storage/{storage}/paths":              decodesAs[apiv1.RegisterPathJSONRequestBody],
-	"POST /api/v1/storage/{storage}/paths/batch":        decodesAs[apiv1.ApplyPathBatchJSONRequestBody],
+	"POST /api/v1/cloud-accounts":                          decodesAs[apiv1.AddCloudAccountJSONRequestBody],
+	"PATCH /api/v1/cloud-accounts/{cloud_account}":         decodesAs[apiv1.UpdateCloudAccountApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/machines":                                decodesAs[apiv1.AddMachineJSONRequestBody],
+	"PATCH /api/v1/machines/{machine}":                     decodesAs[apiv1.UpdateMachineApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/paths/query":                             decodesAs[apiv1.QueryPathsJSONRequestBody],
+	"PATCH /api/v1/record/machine":                         decodesAs[apiv1.UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/storage":                                 decodesAs[apiv1.AddStorageJSONRequestBody],
+	"PATCH /api/v1/storage/{storage}":                      decodesAs[apiv1.UpdateStorageApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/storage/{storage}/analysis":              decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
+	"POST /api/v1/storage/{storage}/drop-offs":             decodesAs[apiv1.ReserveDropOffJSONRequestBody],
+	"POST /api/v1/storage/{storage}/inventories":           decodesAs[apiv1.CreateInventoryJSONRequestBody],
+	"POST /api/v1/storage/{storage}/inventories/commit":    decodesAs[apiv1.CommitInventoryJSONRequestBody],
+	"POST /api/v1/storage/{storage}/marker":                decodesAs[apiv1.WriteStorageMarkerJSONRequestBody],
+	"PATCH /api/v1/storage/{storage}/path":                 decodesAs[apiv1.UpdatePathApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/storage/{storage}/path/refresh":          checkRefreshBody,
+	"POST /api/v1/storage/{storage}/path/refresh/complete": decodesAs[apiv1.CompletePathRefreshJSONRequestBody],
+	"POST /api/v1/storage/{storage}/path/relink":           checkRelinkBody,
+	"POST /api/v1/storage/{storage}/paths":                 decodesAs[apiv1.RegisterPathJSONRequestBody],
+	"POST /api/v1/storage/{storage}/paths/batch":           decodesAs[apiv1.ApplyPathBatchJSONRequestBody],
 }
 
 // optionalBodies holds each operation of requestBodies whose body may be

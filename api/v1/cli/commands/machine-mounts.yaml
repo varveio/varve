@@ -2,16 +2,21 @@
     summary: Show mounted disks and which to add
     usage: varve machine mounts [MACHINE]
     operation: listMachineMounts
+    operation_when:
+      - 'with MACHINE, or without: `listMachineMounts`'
+      - 'without, or naming that machine, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no operation; the command reads this machine''s mount table and `listStorage`, and reports as `listMachineMounts` does.'
     formats: [table, wide, tsv, json]
     description: |
       Varve reads the server machine's current mount table and the
-      record. It shows which mounts you have already added and which to
-      add next. You can run this command before naming the machine. It
-      walks no disks and changes nothing.
+      record; through a server with VARVE_MACHINE set, this machine's
+      mount table instead, for the machine the variable names. It shows
+      which mounts you have already added and which to add next. You
+      can run this command before naming the machine. It walks no disks
+      and changes nothing.
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     flags:
       - name: all
         sends: 'all: true'

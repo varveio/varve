@@ -6,7 +6,8 @@ Show a machine's details.
 
 Varve reads the machine's entry in the record, including its
 description, tags and disk count. Leave out MACHINE to see the
-record's own machine.
+record's own machine, or, through a server with VARVE_MACHINE set,
+the machine it names.
 
 ## Usage
 
@@ -18,7 +19,7 @@ varve machine show [MACHINE]
 
 | Argument | What it is |
 |---|---|
-| `MACHINE` | A machine's slug or ID; this record's own when left out |
+| `MACHINE` | A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names |
 
 ## Global flags
 
@@ -37,6 +38,7 @@ varve machine show [MACHINE]
 
 - with MACHINE: [`getMachine`](../api.md#getmachine)
 - without: [`getRecord`](../api.md#getrecord), whose `own_machine` is shown; when it is null the failure is `MACHINE_NOT_FOUND`, made by the command line
+- without, through an endpoint with `VARVE_MACHINE` naming another machine than the server's own: [`getMachine`](../api.md#getmachine) of that machine; when the record does not have it the failure is `MACHINE_NOT_FOUND` naming it, made by the command line.
 
 ## Output
 

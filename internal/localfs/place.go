@@ -24,6 +24,13 @@ type Place struct {
 	// Relative is the path within that mount: the directory's verified path
 	// joined with the components below it.
 	Relative string
+	// Mount identifies the mount found, "" where it has none. A later look at
+	// the mount's top is of the same mount only when it finds the same.
+	Mount string
+	// Unreached is the end of the path from the first component that is
+	// missing, no directory or a symlink. It is "" when every component was
+	// opened.
+	Unreached string
 	// Located is false where the platform has no mount lookup; Point is then
 	// the volume root and Relative is the path within it.
 	Located bool
@@ -99,7 +106,7 @@ func LocatePath(ctx context.Context, path string, locate OpenedLocator) (Place, 
 		}
 	}
 
-	return Place{Point: location.Point, Relative: relative, Located: true}, nil
+	return Place{Point: location.Point, Relative: relative, Mount: location.Mount, Unreached: below, Located: true}, nil
 }
 
 // splitAbsolutePath separates an operating-system path into its anchor and
@@ -116,4 +123,17 @@ func splitAbsolutePath(path string) (string, []string, error) {
 		return root, nil, nil
 	}
 	return root, strings.Split(tail, string(filepath.Separator)), nil
+}
+
+// DeviceOf is the device of the directory at path. It follows symbolic links,
+// as a program that writes there does.
+func DeviceOf(path string) (uint64, error) {
+	opened, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer opened.Close()
+
+	info, err := statFile(int(opened.Fd()))
+	return info.Device, err
 }

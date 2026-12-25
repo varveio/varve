@@ -44,7 +44,7 @@ func TestPathLinesShowEdgeSpaces(t *testing.T) {
 	const machine = "mch_d6jc2rofctc5g3p2m7f0"
 	s := &session{app: &app{host: thisHost()}, machines: map[string]apiv1.Machine{machine: {Slug: "devbox"}}}
 	disk := apiv1.Storage{Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: machine, Path: "/mnt/disk "})}
-	if got := storageDetails(t.Context(), s, disk, "", false); !slices.Contains(got, field{"Path", `/mnt/disk\u{20}`}) {
+	if got := storageDetails(t.Context(), s, disk, machineMarks{}, false); !slices.Contains(got, field{"Path", `/mnt/disk\u{20}`}) {
 		t.Errorf("storage show lines = %v, want Path /mnt/disk\\u{20}", got)
 	}
 
@@ -55,7 +55,7 @@ func TestPathLinesShowEdgeSpaces(t *testing.T) {
 	const storedPath = "/mnt/signed?sig=DEMO_TOKEN "
 	disk.Settings = filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: machine, Path: storedPath})
 	const shown = `/mnt/signed?sig=DEMO_TOKEN\u{20}`
-	if got := storageDetails(t.Context(), s, disk, "", false); !slices.Contains(got, field{"Path", shown}) {
+	if got := storageDetails(t.Context(), s, disk, machineMarks{}, false); !slices.Contains(got, field{"Path", shown}) {
 		t.Errorf("storage show lines = %v, want Path %s", got, shown)
 	}
 }

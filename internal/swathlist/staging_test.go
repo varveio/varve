@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -82,7 +83,7 @@ func TestSweepInSweepsTheFolderHeld(t *testing.T) {
 	writeTestFile(t, filepath.Join(storage, ".received-10-aa.lock"), "")
 	changedAt(t, storage, now.Add(-61*time.Minute))
 
-	held, err := os.OpenRoot(home)
+	held, err := localfs.OpenFolder(home)
 	if err != nil {
 		t.Fatal(err)
 	}

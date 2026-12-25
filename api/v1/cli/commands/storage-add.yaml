@@ -30,6 +30,12 @@
       elsewhere with --endpoint. PATH must be the top of a mount on that
       machine. Varve records it as a disk of that machine without the
       server reading it, and --write-marker writes the marker there.
+      VARVE_MACHINE names that machine when --machine is not given.
+
+      Through a server with VARVE_MACHINE naming the machine you are
+      on, PATH can be any folder: Varve adds the disk it is on by the
+      top of its mount, creating the machine if needed, then registers
+      the folder and measures it here.
 
       For an S3-compatible endpoint, use HTTPS with a certificate Varve
       trusts. Anyone on the network path can read or change requests
@@ -54,7 +60,7 @@
         help: Set retention for inventories Varve makes (latest, two by default, or all)
       - name: mount-only
         for: PATH
-        sends: 'settings.mount_only: true; nothing with --machine for another machine, where the command checks the mount top itself'
+        sends: 'settings.mount_only: true; nothing with --machine for another machine, or through an endpoint for the machine `VARVE_MACHINE` names, where the command checks the mount top itself'
         help: Require the folder to be a mount point
       - name: write-marker
         for: PATH
@@ -63,10 +69,11 @@
       - name: machine
         value: MACHINE
         for: PATH
-        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`). [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
+        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`); without the flag, of the machine `VARVE_MACHINE` names, when it is set. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine). Through an endpoint, the machine `VARVE_MACHINE` names is [added by the top of the folder''s mount](spec/cli/commands/storage-add.md#a-disk-of-the-machine-varve_machine-names).'
         help: "The machine this command runs on, where PATH is, when it is not the server's"
       - use_flag: no_refresh
         for: PATH
+        sends: 'refresh: false; through an endpoint for the machine `VARVE_MACHINE` names, `refresh: false` on the `registerPath` of a folder below the top, and no first measurement on this machine'
         help: Register the folder without a first size reading
       - name: anonymous
         for: a URI

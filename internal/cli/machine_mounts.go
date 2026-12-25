@@ -5,12 +5,17 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/mountreport"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // mountColumns are the columns of machine mounts. STORAGE is, in a table,
@@ -123,16 +128,19 @@ func markerCell(recommended *bool) string {
 	return yesNo(*recommended)
 }
 
-// noteDiskToAdd writes the next step after the mounts: when a mount says
-// add and no Filesystem is recorded there, the storage add of the first
-// such mount. Outside Windows a
+// noteDiskToAdd writes the next step after the mounts, with flags after it:
+// the storage add of the first mount that says add and has no Filesystem
+// recorded. It skips a path this machine does not read as absolute.
+// Outside Windows a
 // path that holds a control character is written as one $'…' word, which
 // a POSIX shell reads as the path itself and not as the escaped text a
 // table prints.
-func (a *app) noteDiskToAdd(command *cobra.Command, listed []apiv1.Mount) {
+func (a *app) noteDiskToAdd(command *cobra.Command, listed []apiv1.Mount, flags ...string) {
 	var points []string
 	for _, mount := range listed {
-		if mount.Recommendation == apiv1.MountRecommendationAdd && mount.StorageID == nil {
+		// storage add would misread such a path: a POSIX mount of the server on
+		// Windows, for one.
+		if mount.Recommendation == apiv1.MountRecommendationAdd && mount.StorageID == nil && a.grammar().isAbsolute(mount.Path) {
 			points = append(points, mount.Path)
 		}
 	}
@@ -144,7 +152,8 @@ func (a *app) noteDiskToAdd(command *cobra.Command, listed []apiv1.Mount) {
 	if len(points) > 1 {
 		sentence = FormatCount(int64(len(points))) + " disks marked add are not in the record yet"
 	}
-	a.note(command, sentence, step{"to add a disk", a.commandLine(programName+" storage add", points[0])})
+	add := a.commandLine(programName+" storage add", append([]string{points[0]}, flags...)...)
+	a.note(command, sentence, step{"to add a disk", add})
 }
 
 func (a *app) newMachineMounts() *cobra.Command {
@@ -163,33 +172,88 @@ func (a *app) newMachineMounts() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := apiv1.ListMachineMountsParams{}
-		if all {
-			params.All = &all
-		}
 
 		// Without MACHINE the route's "-" names the record's own machine
 		// whether or not the record has one, so nothing is read before.
 		return a.run(command, readRecord, thingLimit, func(ctx context.Context, s *session) error {
-			response, err := s.client.ListMachineMountsWithResponse(ctx, machine, &params)
-			if err != nil {
-				return err
-			}
-			report, err := answered(response.JSON200, response.Status())
+			report, body, here, err := s.machineMounts(ctx, machine, all)
 			if err != nil {
 				return err
 			}
 			if a.format == formatJSON {
-				return writeJSON(command.OutOrStdout(), response.Body)
+				return writeJSON(command.OutOrStdout(), body)
 			}
 			if err := writeList(command.OutOrStdout(), a.format, a.listOptions(), mountColumns(ctx, s), report.Mounts); err != nil {
 				return err
 			}
 
-			a.noteDiskToAdd(command, report.Mounts)
+			// Only the record's own machine reports its mounts besides the one
+			// VARVE_MACHINE names.
+			flags, ok := s.addTopFlags(ctx, "", here, func() string { return machine })
+			if !ok {
+				return nil
+			}
+			a.noteDiskToAdd(command, report.Mounts, flags...)
 			return nil
 		})
 	}
 
 	return command
+}
+
+// machineMounts returns the mount report of machine and its body. here is
+// whether this machine made the report: machine is left out, or is the one
+// VARVE_MACHINE names.
+func (s *session) machineMounts(ctx context.Context, machine string, all bool) (report *apiv1.MountReport, body []byte, here bool, err error) {
+	named, err := s.namedMachine(ctx)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if named != nil && (machine == ownMachine || machine == named.named || machine == named.slug() || named.machine != nil && machine == string(named.machine.ID)) {
+		report, body, err = s.hereMounts(ctx, named, all)
+		return report, body, true, err
+	}
+
+	params := apiv1.ListMachineMountsParams{}
+	if all {
+		params.All = &all
+	}
+	response, err := s.client.ListMachineMountsWithResponse(ctx, machine, &params)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	report, err = answered((*apiv1.MountReport)(response.JSON200), response.Status())
+	return report, response.Body, false, err
+}
+
+// hereMounts is the mount report of the machine VARVE_MACHINE names, made on
+// this machine by the server's own rules. A machine the record does not have
+// has no Filesystems and a null machine_id, and is not created.
+func (s *session) hereMounts(ctx context.Context, named *namedMachine, all bool) (*apiv1.MountReport, []byte, error) {
+	entries, err := s.app.readMounts(ctx)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return nil, nil, newFailure(apierr.CodeNotImplemented, nil, programName+" cannot read this machine's mount table")
+	}
+	if err != nil {
+		return nil, nil, localFailure("this machine's mount table could not be read", err)
+	}
+
+	places := map[string]apiv1.StorageID{}
+	report := apiv1.MountReport{}
+	if named.recorded() {
+		report.MachineID = &named.machine.ID
+		filesystems, err := s.filesystemsOf(ctx, named.machine.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, filesystem := range filesystems {
+			places[storagepath.MountKey(readStorageSettings(filesystem).filesystem.Path, s.app.host.windows)] = filesystem.ID
+		}
+	}
+	if report.Mounts, err = mountreport.Mounts(entries, places, s.app.host.windows, all); err != nil {
+		return nil, nil, err
+	}
+
+	body, err := json.Marshal(report)
+	return &report, body, err
 }

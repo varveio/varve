@@ -251,3 +251,11 @@ func importManifestPath(recorded, manifest, path string) string {
 	}
 	return manifest + "/" + relative
 }
+
+// trimSeparator removes one trailing path separator from a root path.
+func trimSeparator(root string) string {
+	if n := len(root); n > 0 && (root[n-1] == '/' || root[n-1] == filepath.Separator) {
+		return root[:n-1]
+	}
+	return root
+}

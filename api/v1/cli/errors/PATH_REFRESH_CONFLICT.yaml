@@ -1,0 +1,4 @@
+  - code: PATH_REFRESH_CONFLICT
+    sentence: 'By `reason`: `path_registered`, `PATH, or a path under it, was registered while PATH was read`; `expired`, `the refresh plan of PATH expired`; `plan_used`, `the refresh plan of PATH was used already`; any other, the server''s message. PATH is the path refreshed as SLUG:path, SLUG the storage slug.'
+    steps:
+      - '`to refresh it again: varve refresh PATH`'

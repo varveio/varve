@@ -193,7 +193,7 @@ func filesystemReceiptDetails(address, slug, uri, machine, path string) string {
 func TestStorageAddBucketReceiptMasksEndpointAndEscapesDescription(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"POST /api/v1/storage": {ok(`{"created":true,"storage":{
-			"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"archive","kind":"bucket","protocol":"s3","inventory_retention":"two",
+			"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"archive","kind":"bucket","reader":"client","protocol":"s3","inventory_retention":"two",
 			"uri":"s3://example-archive?sig=DEMO_TOKEN","description":"lab\u001b\t\u202e data",
 			"settings":{"region":"eu-west-1","endpoint_url":"http://s3.example.test?sig=DEMO_TOKEN"},
 			"pricing":{"service":"aws-s3","price_basis":"assumed"}
@@ -213,6 +213,7 @@ func TestStorageAddBucketReceiptMasksEndpointAndEscapesDescription(t *testing.T)
 			"Inventory retention:  two\n" +
 			"Inventory:            none\n" +
 			"Cloud account:        none\n" +
+			"Reader:               client\n" +
 			"Region:               eu-west-1\n" +
 			"Endpoint:             http://s3.example.test[redacted]\n" +
 			"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
@@ -294,12 +295,13 @@ func TestStorageAddSends(t *testing.T) {
 // skipped" when the answer says the lookup was skipped, under the
 // placement typed. An anonymous
 // Bucket at an http endpoint gets no note of the endpoint: no credentials
-// are sent to it.
+// are sent to it. Each Bucket is read on the client, so the note of its
+// paths offers an inventory and no live read, which is refused.
 func TestStorageAddLookupReceipts(t *testing.T) {
 	const times = `"created_at":"2026-11-24T03:10:00.000000000Z","updated_at":"2026-11-24T03:12:00.000000000Z"`
 	const added = "Added:                2026-11-24 03:10 UTC\nUpdated:              2026-11-24 03:12 UTC\n"
 	noPaths := func(slug string) string {
-		return "note: no paths registered yet\n  to list this folder live: varve ls " + slug + ": --live\n  to register a path: varve register <" + slug + ":PATH>\n"
+		return "note: no paths registered yet\n  to take an inventory: varve inventory create " + slug + "\n  to register a path: varve register <" + slug + ":PATH>\n"
 	}
 
 	for _, c := range []struct {
@@ -313,7 +315,7 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 			name: "S3, anonymous",
 			args: []string{"s3://archive", "--s3-region", "us-east-1", "--endpoint-url", "http://s3.lab.example", "--s3-path-style", "--anonymous", "--lookup-location"},
 			sent: `POST /api/v1/storage {"anonymous":true,"kind":"bucket","lookup_location":true,"protocol":"s3","settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"region":"us-east-1"}}`,
-			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":true,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":true,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
 				`"pricing":{"currency":"USD","dimensions":{},"price_basis":"assumed","rates_as_of":"2026-11-24","region":"us-east-1","service":"aws-s3"},"protocol":"s3",` +
 				`"settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"profile":null,"region":"eu-west-1"},"slug":"archive","uri":"s3://archive",` + times + `}}`,
 			stdout: "Added Bucket archive\n" +
@@ -328,6 +330,7 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 				"Inventory:            none\n" +
 				"Cloud account:        none\n" +
 				"Access:               anonymous\n" +
+				"Reader:               client\n" +
 				"Region:               eu-west-1\n" +
 				"Endpoint:             http://s3.lab.example\n" +
 				"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
@@ -337,7 +340,7 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 			name: "GCS",
 			args: []string{"gs://results", "--gcs-location", "eu", "--gcs-location-type", "multi-region", "--lookup-location"},
 			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"gcs","settings":{"bucket":"results","location":"eu","location_type":"multi-region"}}`,
-			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
 				`"protocol":"gcs","settings":{"bucket":"results","data_locations":null,"location":"us","location_type":"multi-region"},"slug":"results","uri":"gs://results",` + times + `}}`,
 			stdout: "Added Bucket results\n" +
 				"Address:              results:\n" +
@@ -350,13 +353,14 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 				"Inventory retention:  two\n" +
 				"Inventory:            none\n" +
 				"Cloud account:        none\n" +
+				"Reader:               client\n" +
 				"Location:             us (multi-region)\n" + added,
 		},
 		{
 			name: "Azure, skipped",
 			args: []string{"az://mediastore/media", "--lookup-location"},
 			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"container":"media","storage_account":"mediastore"}}`,
-			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
 				`"protocol":"azure_blob","settings":{"account_kind":null,"container":"media","redundancy":null,"region":null,"storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
 			stdout: "Added Bucket media\n" +
 				"Address:              media:\n" +
@@ -368,14 +372,15 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 				"Live listing:         on\n" +
 				"Inventory retention:  two\n" +
 				"Inventory:            none\n" +
-				"Cloud account:        none\n" + added +
+				"Cloud account:        none\n" +
+				"Reader:               client\n" + added +
 				"Location lookup skipped\n",
 		},
 		{
 			name: "Azure, skipped, with the placement typed",
 			args: []string{"az://mediastore/media", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS", "--lookup-location"},
 			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}}`,
-			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
 				`"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
 			stdout: "Added Bucket media\n" +
 				"Address:              media:\n" +
@@ -388,6 +393,7 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 				"Inventory retention:  two\n" +
 				"Inventory:            none\n" +
 				"Cloud account:        none\n" +
+				"Reader:               client\n" +
 				"Region:               eastus\n" +
 				"Account kind:         StorageV2\n" +
 				"Redundancy:           LRS\n" + added +

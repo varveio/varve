@@ -1,0 +1,44 @@
+PathRefreshPlanRun42:
+  summary: A refresh plan of a folder with one registered path under it
+  value:
+    target:
+      storage_id: fs_d6jc2s8fctc5g3p2m7g0
+      path: atlas/runs/42
+    began_at: '2026-11-26T09:02:30.120044710Z'
+    expires_at: '2026-11-27T09:02:30.120044710Z'
+    paths: [atlas/runs/42, atlas/runs/42/checkpoints]
+    registered: true
+    plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl
+CompletePathRefreshRun42:
+  summary: The folder was read whole, and nothing is at the path under it
+  value:
+    plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl
+    paths: [atlas/runs/42, atlas/runs/42/checkpoints]
+    results:
+      - path: atlas/runs/42
+        reached: true
+        observation:
+          kind: directory
+          coverage: full
+          entry: null
+          subtree:
+            file_count: 1210
+            size_bytes: 52150001664
+            allocated_bytes: 52150226944
+            unsized_files: 0
+            unmeasured_entries: 0
+            last_modified_at: '2026-11-26T08:40:10.000000000Z'
+          exclusions:
+            permission_denied: 0
+            nested_mount: 0
+            symlink: 0
+            over_budget: 0
+            io_error: 0
+      - path: atlas/runs/42/checkpoints
+        reached: true
+        observation:
+          kind: absent
+          coverage: full
+          entry: null
+          subtree: null
+          exclusions: null

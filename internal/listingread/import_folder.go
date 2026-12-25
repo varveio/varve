@@ -113,7 +113,7 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 			break
 		}
 		next, err := localfs.OpenMemberDirectory(ctx, parent, component)
-		if refusedAsNotRegular(parent, component, err) {
+		if localfs.RefusedAsLink(parent, component, err) {
 			return nil, &fs.PathError{Op: "open", Path: component, Err: errNotRegular}
 		}
 		if err != nil {

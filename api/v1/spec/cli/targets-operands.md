@@ -1,6 +1,6 @@
 # Storage, machine, account, inventory and import operands
 
-The operand determines whether the CLI looks up an entity, reads a path on the server's machine or sends an import URI.
+The operand determines whether the CLI looks up an entity, or names a path or a URI to read.
 
 ## Read a slug or ID
 
@@ -48,7 +48,7 @@ A `file://` URI supplies its absolute path. The path map does not apply to PATH.
 
 The source for `inventory import` is its LOCATION. A listing can come from a path or any of the three cloud URI schemes, whatever the storage is.
 
-| LOCATION form | What the CLI sends after the signature check |
+| LOCATION form | What the command reads after the signature check |
 |---|---|
-| Word that begins with `s3://`, `gs://` or `az://` | Send the URI exactly as typed. Never join it to a folder. |
-| Other word allowed by the [scheme and signature rules](targets-uris.md#recognize-a-scheme) | Use a path on the server's machine and make it absolute as for PATH. |
+| Word that begins with `s3://`, `gs://` or `az://` | Nothing: it sends the URI exactly as typed, and the server reads it. Never join it to a folder. |
+| Other word allowed by the [scheme and signature rules](targets-uris.md#recognize-a-scheme) | A folder on the machine where the command runs. Make it absolute as for PATH. |

@@ -2,9 +2,22 @@
 
 With an endpoint, the record's own machine is the server's machine. The same spelling on the client can name another folder on another disk.
 
+## Place a local path on the machine VARVE_MACHINE names
+
+Through a server, when no path map entry fits a local path or a `file://` URI and `VARVE_MACHINE` names another machine than the server's own ([*The machine a command runs on*](one-command-one-operation.md#the-machine-a-command-runs-on)), the path is on that machine.
+
+1. Place the absolute path among that machine's Filesystems by *Placing a machine's path* in [`FilesystemSettings`](../api/schemas/FilesystemSettings.md).
+2. Read the marker at the top of the path's mount as the steps below do. When it names a Filesystem of another machine, refuse the path with `MARKER_CONFLICT`, reason `other_machine`, made by the command line, naming that Filesystem and its machine, with the details `addStorage` gives that reason: `marker_path`, `marker_id`, `found_path`, `storage_id`, `slug`, `machine_id` and `recorded_path`.
+3. When step 1 found no Filesystem, use the one the marker names when it is that machine's.
+4. Otherwise the path is in no Filesystem: `STORAGE_NOT_FOUND`, with the step `varve storage add FOLDER` when the path is a folder `storage add` takes. A machine the record does not have yet holds no Filesystem. When `storage add` cannot add a disk of the machine, which it cannot create (named by an ID or by a slug no machine can take), the steps are those of `MACHINE_NOT_FOUND` for such a machine instead: `to see the machines recorded: varve machine list` and `to name this machine by its slug: VARVE_MACHINE=SLUG`.
+
+`status` places its working directory so; a path no Filesystem holds is a path on that machine.
+`find`, `search --in` and `status --under` scope by such a path as the machine and the path, which the server places, after steps 2 and 3: a marker of another machine's Filesystem is refused, and a Filesystem the marker names, when none holds the path by its own path, is the scope.
+A failure to read the machine `VARVE_MACHINE` names fails the command: the path is never placed on the server's machine.
+
 ## Place an unmapped local path through a server
 
-Through a server, when no path map entry fits a local path, the CLI places it by its disk or refuses it. It never selects a server Filesystem by spelling alone.
+Through a server, when no path map entry fits a local path and `VARVE_MACHINE` names no machine but the server's own, the CLI places it by its disk or refuses it. It never selects a server Filesystem by spelling alone.
 
 1. Find the local mount holding the path, starting at its deepest existing folder. Follow no symbolic link.
 2. Check that the path is at or under the mount top as text, comparing whole components. If this fails, refuse the path without reading a marker.
@@ -24,8 +37,8 @@ For an unmapped local path through a server, each condition below gives `STORAGE
 - The marker does not hold one ID or the CLI cannot read it.
 - The server's record has no Filesystem with that ID.
 
-For every such refusal, the [CLI contract](errors-paths.md#the-unmapped-local-path-steps) gives both ways to identify the disk, `SLUG:path` and `VARVE_PATH_MAP`.
-For a bare server storage slug or ID with no matching local entry, append the [storage-root step](targets-forms.md#suggest-the-other-spelling-after-a-refusal) after both steps. Print `to read the storage SLUG:` and the command unless the suggested source or destination is the root of its storage in a relink command.
+For every such refusal, the [CLI contract](errors-paths.md#the-unmapped-local-path-steps) gives the ways to identify the disk, `SLUG:path` and `VARVE_PATH_MAP`, and the machine, `VARVE_MACHINE`.
+For a bare server storage slug or ID with no matching local entry, append the [storage-root step](targets-forms.md#suggest-the-other-spelling-after-a-refusal) after those steps. Print `to read the storage SLUG:` and the command unless the suggested source or destination is the root of its storage in a relink command.
 
 These placement rules apply to every command taking a TARGET and to `Here:` in `varve status`. On refusal, that line prints `not in a recorded Filesystem`.
 A `file://` URI and `machine:/path` each identify the machine and keep their meaning through a server.

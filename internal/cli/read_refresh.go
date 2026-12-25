@@ -35,52 +35,77 @@ func refreshReadAccess(refresh bool) access {
 	return readRecord
 }
 
+// stepsContext is ctx for the reads that only choose steps. Through an
+// endpoint, all of them together end after host.stepsWait.
+func (s *session) stepsContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.endpoint == "" {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, s.app.stepsWait)
+}
+
 // refreshTargetBeforeRead refreshes before a read (refreshBeforeRead)
 // the target the read is of, and returns it with word, the target as
 // typed: the folder of a Bucket key, and word with its final slash, when
 // the inventory in use reads the key as its folder (meantFolder).
 // It is chosen first, since a refresh takes a Bucket prefix alone.
+// A read-only server refuses every step, so a refusal through one has none.
 func (s *session) refreshTargetBeforeRead(ctx context.Context, at resolved, word string) (resolved, string, error) {
 	if folder, held := s.meantFolder(ctx, at); held {
 		at, word = s.useFolder(folder), word+"/"
 	}
 
-	return at, word, s.refreshBeforeRead(ctx, at, word)
+	err := s.refreshBeforeRead(ctx, at, word)
+	var refusal *madeFailure
+	if !errors.As(err, &refusal) {
+		return at, word, err
+	}
+	ctx, cancel := s.stepsContext(ctx)
+	defer cancel()
+	if s.serverReadOnly(ctx) {
+		return at, word, explained(refusal.err, failureText{sentence: refusal.text.sentence})
+	}
+	return at, word, err
 }
 
 // refreshBeforeRead accepts only a receipt for a live refresh written
 // into the same inventory. A standalone refresh can also publish
 // observations alone, which would leave an inventory answer unchanged.
 func (s *session) refreshBeforeRead(ctx context.Context, at resolved, word string) error {
-	if err := s.checkReadRefresh(ctx, at, word); err != nil {
+	reader, refusal, err := s.clientReaderFor(ctx, at.storage, false)
+	if err != nil {
+		return err
+	}
+	if err := s.checkReadRefresh(ctx, at, word, reader != nil, refusal); err != nil {
 		return err
 	}
 
-	if err := s.checkReadRefreshFolder(ctx, at); err != nil {
-		return err
-	}
-
-	body := apiv1.RefreshRequest{RequireFull: new(true)}
-	response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), &apiv1.RefreshPathParams{Path: at.path}, body)
-	if !at.storage.Anonymous && sentCredentials(at, body, response, err) {
-		s.noteCredentialedUse(at.storage)
+	recovery := s.liveReadStep(ctx, at, word)
+	var result *apiv1.RefreshResult
+	if reader != nil {
+		if disk, ok := reader.(*clientDisk); ok {
+			if err := s.checkLocalRefreshFolder(ctx, at, disk.path); err != nil {
+				return err
+			}
+		}
+		result, _, err = s.refreshOnClient(ctx, at, reader, clientLimits{requireFull: true})
+		s.noteClientRead(reader, err)
+	} else {
+		result, err = s.refreshOnServer(ctx, at)
 	}
 	if err != nil {
 		var failure *apierr.Error
-		if errors.As(err, &failure) && (failure.Code() == apierr.CodeIncompleteCoverage ||
-			failure.Code() == apierr.CodePathNotRegistered || failure.Code() == apierr.CodeInventoryConflict) {
-			return explained(failure, failureText{sentence: failure.Error(), steps: []step{s.liveReadStep(at, word)}})
+		if errors.As(err, &failure) && (failure.Code() == apierr.CodeIncompleteCoverage || failure.Code() == apierr.CodePathNotRegistered ||
+			failure.Code() == apierr.CodeInventoryConflict || failure.Code() == apierr.CodePathRefreshConflict) {
+			return explained(failure, failureText{sentence: failure.Error(), steps: []step{recovery}})
 		}
 		return err
 	}
 
-	result := response.JSON200
 	switch {
-	case result == nil:
-		return unexpected(response.Status())
 	case result.Source != apiv1.SourceLive:
 		return newFailure(apierr.CodeInvalidRequest, nil,
-			"the refresh read from an inventory and did not update it", s.liveReadStep(at, word))
+			"the refresh read from an inventory and did not update it", s.liveReadStep(ctx, at, word))
 	case result.InventoryID == nil:
 		sentence := "the path was measured and its measurement saved, but the inventory in use was not updated"
 		// The named path sorts before its descendants. If it kept its
@@ -88,18 +113,35 @@ func (s *session) refreshBeforeRead(ctx context.Context, at resolved, word strin
 		if result.UpdatedCount == 0 || len(result.Unchanged) > 0 && result.Unchanged[0].Path == at.path {
 			sentence = "the path was measured, but it kept its previous measurement and the inventory in use was not updated"
 		}
-		recovery := s.liveReadStep(at, word)
+		recovery := s.liveReadStep(ctx, at, word)
 		if p := result.Registration; p != nil && p.Observation != nil &&
 			at.storage.Kind == apiv1.StorageKindFilesystem && p.Observation.Kind != apiv1.ObservedKindDirectory {
-			recovery = s.nonFolderReadStep(at, at.path)
+			recovery = s.nonFolderReadStep(ctx, at, at.path)
 		}
 		return newFailure(apierr.CodeInvalidRequest, nil, sentence, recovery)
 	case *result.InventoryID != *at.storage.InventoryID:
 		return newFailure(apierr.CodeInvalidRequest, nil,
-			"the path was measured and the refresh updated a different inventory", s.liveReadStep(at, word))
+			"the path was measured and the refresh updated a different inventory", s.liveReadStep(ctx, at, word))
 	default:
 		return nil
 	}
+}
+
+// refreshOnServer refreshes at with require_full. It refuses a Filesystem path
+// that is not a folder.
+func (s *session) refreshOnServer(ctx context.Context, at resolved) (*apiv1.RefreshResult, error) {
+	if err := s.checkReadRefreshFolder(ctx, at); err != nil {
+		return nil, err
+	}
+	body := apiv1.RefreshRequest{RequireFull: new(true)}
+	response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), &apiv1.RefreshPathParams{Path: at.path}, body)
+	if !at.storage.Anonymous && sentCredentials(at, body, response, err) {
+		s.noteCredentialedUse(at.storage)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return answered(response.JSON200, response.Status())
 }
 
 // checkRefreshedInventory catches a change of selection between refresh
@@ -115,24 +157,29 @@ func (s *session) checkRefreshedInventory(at resolved, inventory *apiv1.Inventor
 	return nil
 }
 
-// checkReadRefresh checks settings and inventory eligibility before probing storage.
-func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string) error {
+// checkReadRefresh checks settings and inventory eligibility before probing
+// storage. onClient is whether this command reads the storage itself. refusal
+// is why it cannot read a disk of the machine VARVE_MACHINE names.
+func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string, onClient bool, refusal *diskRefusal) error {
 	st := at.storage
 	settings := readStorageSettings(st)
 	if s3 := settings.s3; s3 != nil && storage.IsDirectoryBucket(storage.BucketProviderS3, s3.Bucket) {
 		return newFailure(apierr.CodeStorageNotListable, map[string]any{"storage_id": st.ID, "protocol": *st.Protocol},
 			"Varve cannot list "+at.label()+": it is an S3 directory bucket, which Varve does not read live",
-			step{"to import a fresh listing", s.app.commandLine(programName+" inventory import", at.label(), "LOCATION")})
+			importStep(s.app.host, at))
 	}
 
-	if fs := settings.filesystem; fs != nil {
+	if refusal != nil {
+		return refusal.failure(s.app.host, at.label())
+	}
+	if fs := settings.filesystem; fs != nil && !onClient {
 		record, err := s.getRecord(ctx)
 		if err != nil {
 			return err
 		}
 		if record.OwnMachine == nil || record.OwnMachine.ID != fs.MachineID {
 			return newFailure(apierr.CodeOnOtherMachine, map[string]any{"storage_id": st.ID, "machine_id": fs.MachineID}, "the disk is on another machine",
-				step{"to read it live", "run " + s.readAgain(at.address(), "--live") + " on " + printable(s.machineSlug(ctx, string(fs.MachineID)))})
+				listOnMachineStep(s.app.host, s.machineSlug(ctx, string(fs.MachineID)), at.label()))
 		}
 	}
 	create := step{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}
@@ -145,16 +192,16 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	}
 	given := typedFlags(s.command.Flags())
 	if given("max-duration") || given("live") {
-		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a full read without --live or --max-duration", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a full read without --live or --max-duration", s.liveReadStep(ctx, at, word))
 	}
 	if st.InventoryID == nil {
-		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonNoInventory}, at.label()+" has no inventory in use", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonNoInventory}, at.label()+" has no inventory in use", s.liveReadStep(ctx, at, word))
 	}
 	if st.Kind == apiv1.StorageKindBucket && !strings.HasSuffix(at.path, "/") {
-		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(ctx, at, word))
 	}
 	if settings.r2Endpoint() {
-		return newFailure(apierr.CodeInvalidRequest, nil, "this Bucket cannot write a refreshed prefix into its inventory", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInvalidRequest, nil, "this Bucket cannot write a refreshed prefix into its inventory", s.liveReadStep(ctx, at, word))
 	}
 
 	response, err := s.client.GetInventoryWithResponse(ctx, *st.InventoryID)
@@ -165,10 +212,10 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 		return unexpected(response.Status())
 	}
 	if !response.JSON200.Refreshable {
-		return newFailure(apierr.CodeInvalidRequest, nil, "the inventory in use was imported", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInvalidRequest, nil, "the inventory in use was imported", s.liveReadStep(ctx, at, word))
 	}
 	if !response.JSON200.InUse {
-		return newFailure(apierr.CodeInvalidRequest, nil, "the selected inventory is no longer in use", s.liveReadStep(at, word))
+		return newFailure(apierr.CodeInvalidRequest, nil, "the selected inventory is no longer in use", s.liveReadStep(ctx, at, word))
 	}
 
 	return nil
@@ -210,12 +257,15 @@ func (s *session) checkReadRefreshFolder(ctx context.Context, at resolved) error
 		}
 		blocked = localfs.ListingFileAncestor(at.path, failure.Message())
 		if blocked == "" {
-			return newFailure(apierr.CodeInvalidRequest, nil, "--refresh could not verify a folder on this Filesystem",
-				step{"to list the Filesystem root live", s.app.commandLine(programName+" ls --live", at.at(""))})
+			root := step{"to list the Filesystem root live", s.app.commandLine(programName+" ls --live", at.at(""))}
+			if s.diskHere(ctx, at) {
+				root = s.inventoryStep(at)
+			}
+			return newFailure(apierr.CodeInvalidRequest, nil, "--refresh could not verify a folder on this Filesystem", root)
 		}
 	}
 
-	return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a folder on this Filesystem", s.nonFolderReadStep(at, blocked))
+	return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a folder on this Filesystem", s.nonFolderReadStep(ctx, at, blocked))
 }
 
 func (s *session) checkLocalReadRefreshFolder(ctx context.Context, at resolved) error {
@@ -223,7 +273,12 @@ func (s *session) checkLocalReadRefreshFolder(ctx context.Context, at resolved) 
 	if fs == nil {
 		return nil
 	}
+	return s.checkLocalRefreshFolder(ctx, at, fs.Path)
+}
 
+// checkLocalRefreshFolder refuses, before anything is read, a refresh of a
+// path that is not a folder on the disk at root.
+func (s *session) checkLocalRefreshFolder(ctx context.Context, at resolved, root string) error {
 	id, err := extid.ParseStorageID(at.storage.ID)
 	if err != nil {
 		return err
@@ -232,27 +287,60 @@ func (s *session) checkLocalReadRefreshFolder(ctx context.Context, at resolved) 
 		return nil
 	}
 
-	blocked, err := (localfs.Inspector{}).CheckRefreshFolder(ctx, fs.Path, at.path)
+	blocked, err := (localfs.Inspector{}).CheckRefreshFolder(ctx, root, at.path)
 	var failure *apierr.Error
 	if errors.As(err, &failure) {
 		if blocked == "" {
 			blocked = at.path
 		}
-		return explained(failure, failureText{sentence: failure.Error(), steps: []step{s.nonFolderReadStep(at, blocked)}})
+		return explained(failure, failureText{sentence: failure.Error(), steps: []step{s.nonFolderReadStep(ctx, at, blocked)}})
 	}
 	return err
 }
 
-func (s *session) nonFolderReadStep(at resolved, path string) step {
+// nonFolderReadStep is the step that reads what holds path, which is not a
+// folder. du reads its parent folder live, except on a disk of the machine
+// VARVE_MACHINE names, which no server reads.
+func (s *session) nonFolderReadStep(ctx context.Context, at resolved, path string) step {
+	if s.diskHere(ctx, at) {
+		return s.inventoryStep(at)
+	}
 	if s.command.Name() == "du" {
 		parent := at.at(duParent(at.storage.Kind, path))
 		return step{"to list the parent folder live", s.app.commandLine(programName+" ls --live", parent)}
 	}
+	return s.inventoryStep(at)
+}
+
+// inventoryStep is the step that lists at's storage anew.
+func (s *session) inventoryStep(at resolved) step {
 	return step{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}
 }
 
-func (s *session) liveReadStep(at resolved, word string) step {
+// importStep is the step that gives at's storage, which Varve cannot list, a
+// listing made elsewhere.
+func importStep(h host, at resolved) step {
+	return step{"to import a fresh listing", h.commandLine(programName+" inventory import", at.label(), "LOCATION")}
+}
+
+// liveReadStep is the step that reads at where a refresh cannot. It is the
+// same read with --live, or a new listing where the server does not read the
+// storage live.
+func (s *session) liveReadStep(ctx context.Context, at resolved, word string) step {
+	if s.diskHere(ctx, at) {
+		return step{"to list it on this machine", s.app.commandLine(programName+" inventory create", at.label())}
+	}
+	if !s.serverReadsLive(ctx, at.storage) {
+		return s.inventoryStep(at)
+	}
 	return step{"to read it live", s.readAgain(word, "--live")}
+}
+
+// diskHere reports, for a step, whether at is on a disk of the machine
+// VARVE_MACHINE names, which no server reads live.
+func (s *session) diskHere(ctx context.Context, at resolved) bool {
+	settings := readStorageSettings(at.storage).filesystem
+	return settings != nil && s.namedHere(ctx).holds(settings.MachineID)
 }
 
 // readAgain keeps the options of the original read and replaces its
@@ -287,18 +375,28 @@ func (s *session) readAgain(word, source string) string {
 }
 
 // inventoryAgeNote prepares a fresh-read note when the source line is at least
-// seven days old and both streams are on the same terminal.
+// seven days old and both streams are on the same terminal. Through a
+// read-only server, which refuses every step to a fresh read, it has none.
 func (s *session) inventoryAgeNote(ctx context.Context, at resolved, word string, elapsed time.Duration) func() {
 	if s.app.format == formatJSON || s.app.format == formatTSV || !s.app.screen.sameTerminal ||
 		elapsed < 7*24*time.Hour {
 		return func() {}
 	}
+	const stale = "the inventory is at least 7 days old"
+	ctx, cancel := s.stepsContext(ctx)
+	defer cancel()
+	if s.serverReadOnly(ctx) {
+		return func() { s.app.note(s.command, stale) }
+	}
 
-	steps := []step{s.liveReadStep(at, word)}
-	err := s.checkReadRefresh(ctx, at, word)
+	steps := []step{s.liveReadStep(ctx, at, word)}
+	reader, unread, err := s.clientReaderFor(ctx, at.storage, false)
+	if err == nil {
+		err = s.checkReadRefresh(ctx, at, word, reader != nil, unread)
+	}
 	var refusal *madeFailure
 	switch {
-	case err == nil:
+	case err == nil && reader == nil:
 		var folderErr error
 		if s.endpoint == "" {
 			folderErr = s.checkLocalReadRefreshFolder(ctx, at)
@@ -312,9 +410,11 @@ func (s *session) inventoryAgeNote(ctx context.Context, at resolved, word string
 	case errors.As(err, &refusal) &&
 		(refusal.err.Code() == apierr.CodeOnOtherMachine || refusal.err.Code() == apierr.CodeStorageNotListable):
 		steps = refusal.text.steps
+	case isCode(err, apierr.CodeStorageNotListable):
+		steps = []step{importStep(s.app.host, at)}
 	case !at.storage.LiveListing:
 		steps = []step{{"to take an inventory", s.app.commandLine(programName+" inventory create", at.label())}}
 	}
 
-	return func() { s.app.note(s.command, "the inventory is at least 7 days old", steps...) }
+	return func() { s.app.note(s.command, stale, steps...) }
 }

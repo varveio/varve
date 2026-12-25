@@ -5,11 +5,13 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 
 	"github.com/spf13/cobra"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 )
 
@@ -29,12 +31,34 @@ func (a *app) newMachineCheck() *cobra.Command {
 		}
 
 		return a.run(command, readRecord, thingLimit, func(ctx context.Context, s *session) error {
+			// Only a MACHINE left out reads VARVE_MACHINE.
+			var implicit implicitMachine
 			if machine == ownMachine {
-				_, own, err := showMachine(ctx, s, ownMachine)
+				var err error
+				if implicit, err = s.implicitMachine(ctx); err != nil {
+					return err
+				}
+			}
+			if named := implicit.here; named != nil {
+				check, err := s.checkHere(ctx, named)
 				if err != nil {
 					return err
 				}
-				machine = own.ID
+				if a.format == formatJSON {
+					body, err := json.Marshal(check)
+					if err != nil {
+						return err
+					}
+					return writeJSON(command.OutOrStdout(), body)
+				}
+				a.note(command, "no Filesystem of "+printable(named.slug())+" requires its marker: a disk added through a server does not require one yet")
+				return writeCheck(ctx, s, command.OutOrStdout(), check)
+			}
+			if machine == ownMachine {
+				if implicit.machine == nil {
+					return implicit.missing(s.app.host)
+				}
+				machine = string(implicit.machine.ID)
 			}
 
 			response, err := s.client.CheckMachineFilesystemMarkersWithResponse(ctx, machine)
@@ -107,4 +131,28 @@ func unreachableWords(reason apiv1.UnreachableReason) string {
 	default:
 		return printable(string(reason))
 	}
+}
+
+// checkHere is the marker check of the machine VARVE_MACHINE names. It is
+// refused when a Filesystem of that machine requires its marker, which this
+// machine cannot check yet. Otherwise nothing is checked.
+func (s *session) checkHere(ctx context.Context, named *namedMachine) (apiv1.FilesystemMarkerCheck, error) {
+	if !named.recorded() {
+		return apiv1.FilesystemMarkerCheck{}, notRecordedYet(s.app.host, named)
+	}
+	filesystems, err := s.filesystemsOf(ctx, named.machine.ID)
+	if err != nil {
+		return apiv1.FilesystemMarkerCheck{}, err
+	}
+	for _, filesystem := range filesystems {
+		if readStorageSettings(filesystem).filesystem.MarkerRequired {
+			return apiv1.FilesystemMarkerCheck{}, newFailure(apierr.CodeNotImplemented, map[string]any{"storage_id": string(filesystem.ID)},
+				printable(s.storageLabel(ctx, string(filesystem.ID)))+" requires its marker, and "+programName+" does not check the marker of a disk of this machine through a server yet")
+		}
+	}
+	return apiv1.FilesystemMarkerCheck{
+		MachineID:   named.machine.ID,
+		Unchecked:   []apiv1.UncheckedFilesystem{},
+		Unreachable: []apiv1.UnreachableFilesystem{},
+	}, nil
 }

@@ -109,28 +109,6 @@ func (placement Placement) CheckServerRead(bucket BucketRecord) error {
 	})
 }
 
-// CheckClientRead refuses a read that a client sends of id: a Filesystem of the
-// record's own machine, a Bucket whose reader is not ReaderClient, or a Bucket
-// that no lister reads.
-func CheckClientRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
-	if id.Type == extid.Filesystem {
-		if filesystem.OnRecordMachine {
-			return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem of another machine; the server reads this one itself", map[string]any{"field": "storage"})
-		}
-		return nil
-	}
-
-	switch {
-	case bucket.Reader != ReaderClient:
-		return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Bucket read by the client; the server reads this one itself (reader server)", map[string]any{"field": "storage"})
-	case !bucket.Provider.Known() || bucket.UnreadSettings:
-		return ProviderNotListable(id, bucket.Provider)
-	case IsDirectoryBucket(bucket.Provider, bucket.Name):
-		return notListable(id, bucket, "Varve cannot list "+bucket.Slug+": it is an S3 directory bucket, which Varve does not read live")
-	}
-	return nil
-}
-
 // ReasonClientReader is the reason, or the cause, of a refused read of a Bucket
 // that only the server's clients read.
 const ReasonClientReader = "client_reader"

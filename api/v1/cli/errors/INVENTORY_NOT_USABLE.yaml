@@ -1,7 +1,7 @@
   - code: INVENTORY_NOT_USABLE
     sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
     steps:
-      - 'For `inventory use` or import’s `use_error` with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
       - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
@@ -9,6 +9,6 @@
       - 'For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).'
       - 'With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`'
-      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
+      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`, or for a Filesystem of another machine `to list it anew on MACHINE: varve inventory create SLUG`'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'

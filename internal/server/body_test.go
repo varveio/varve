@@ -39,6 +39,38 @@ func TestBodyBudget(t *testing.T) {
 	}
 }
 
+// TestPublishBodyBudget sends completePathRefresh a body past the server's
+// body budget, which it reads as a request, and one past its own, which it
+// refuses with 413 naming that budget: its body grows with the registered
+// paths it serves.
+func TestPublishBodyBudget(t *testing.T) {
+	const prefix = `{"plan_token":"x","paths":[],"results":[]}`
+	const target = "/api/v1/storage/work/path/refresh/complete?path=a"
+
+	// A body within its budget is read as a request, which passes the
+	// body's checks: this server reads no client's refresh, so it is
+	// then NOT_IMPLEMENTED.
+	readAsRequest := func(name string, response *httptest.ResponseRecorder, envelope apiv1.Error) {
+		t.Helper()
+		if response.Code != http.StatusNotImplemented || envelope.Error.Code != "NOT_IMPLEMENTED" {
+			t.Errorf("%s: HTTP %d %v, want it read as a request, past the body's checks", name, response.Code, envelope.Error)
+		}
+	}
+	response, envelope := serveRequest(t, http.MethodPost, target, prefix+strings.Repeat(" ", 2*maxBodyBytes))
+	readAsRequest("body past the server's budget", response, envelope)
+
+	atBudget := prefix + strings.Repeat(" ", maxPublishBodyBytes-len(prefix))
+	response, envelope = serveRequest(t, http.MethodPost, target, atBudget)
+	readAsRequest("body at its budget", response, envelope)
+	response, envelope = serveRequest(t, http.MethodPost, target, atBudget+" ")
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("body one byte over its budget: HTTP %d, want 413", response.Code)
+	}
+	if limit, ok := envelope.Error.Details["limit_bytes"].(float64); !ok || limit != maxPublishBodyBytes {
+		t.Errorf("body one byte over its budget: details %v, want limit_bytes %d", envelope.Error.Details, maxPublishBodyBytes)
+	}
+}
+
 func TestBodyBudgetBeforeOtherFaults(t *testing.T) {
 	const prefix = `{"path":""}`
 	atBudget := prefix + strings.Repeat(" ", maxBodyBytes-len(prefix))

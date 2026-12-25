@@ -218,26 +218,26 @@ func TestAKeptCopyLastsBeforeKeepReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	storageFolder := filepath.Join(home, "inventories", receiveStorage)
-	markers := []struct {
-		name  string
-		child string
-	}{
-		{"home", "inventories"},
-		{"inventories", receiveStorage},
-		{"storage", copied.name},
-		{"storage", inventory},
-		{"copy", "manifest.json"},
-		{"copy/a", "b"},
-		{"copy/a/b", "c"},
-		{"copy/a/b/c", "one"},
+	paths := map[string]string{
+		"home": home, "inventories": filepath.Join(home, "inventories"), "storage": storageFolder,
+		"copy": copied.Path(), "copy/a": filepath.Join(copied.Path(), "a"), "copy/a/b": filepath.Join(copied.Path(), "a", "b"), "copy/a/b/c": filepath.Join(copied.Path(), "a", "b", "c"),
 	}
+	folders := map[string]os.FileInfo{}
 	var synced []string
 	recordSync := func(folder *localfs.Folder) error {
+		is, err := folder.Stat()
+		if err != nil {
+			return err
+		}
+		for name, path := range paths {
+			if info, err := os.Stat(path); err == nil {
+				folders[name] = info
+			}
+		}
 		name := "another folder"
-		for _, m := range markers {
-			if _, err := folder.Look(m.child); err == nil {
-				name = m.name
-				break
+		for known, info := range folders {
+			if os.SameFile(is, info) {
+				name = known
 			}
 		}
 		if _, err := os.Stat(filepath.Join(storageFolder, inventory)); err == nil {

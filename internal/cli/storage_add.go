@@ -105,7 +105,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 	stringFlag(command, &given.machine, "machine", "", "MACHINE", "The machine the disk is on, when it is not the server's")
 	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
-	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server; without it, the server's default")
+	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server")
 	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "The bucket's region; needed for s3://")
 	stringFlag(command, &given.endpointURL, "endpoint-url", "", "URL", "The endpoint of an S3-compatible service")
 	flags.Bool("s3-path-style", false, "Address the bucket in the URL path")
@@ -127,11 +127,9 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var machine string
-		if command.Flags().Changed("machine") {
-			if machine, err = parseOperand(a.host, operandMachine, given.machine); err != nil {
-				return err
-			}
+		machine, err := a.diskMachine(command, body.Kind, given.machine)
+		if err != nil {
+			return err
 		}
 		typed := typedToAdd(command, given)
 		lookupLocation := body.LookupLocation != nil
@@ -151,7 +149,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 				body.CloudAccountID = &account.ID
 				s.link = accountLink{bucket: s.storageProvider, account: account.Provider}
 			}
-			disk, err := s.diskToAdd(ctx, &body, machine)
+			disk, folder, err := s.diskToAdd(ctx, &body, machine, !command.Flags().Changed("machine"))
 			if err != nil {
 				return err
 			}
@@ -171,6 +169,16 @@ func (a *app) newStorageAdd() *cobra.Command {
 				return err
 			}
 			answer := response.Body
+			if folder.path != "" {
+				registration, registered, err := s.registerHere(ctx, result.Storage, folder)
+				if err != nil {
+					return s.notRegisteredHere(ctx, result.Storage, folder, err)
+				}
+				result.RegistrationResult = registration
+				if answer, err = withMembers(answer, map[string]json.RawMessage{"registration_result": registered}); err != nil {
+					return err
+				}
+			}
 			if disk != nil && disk.write {
 				outcome := disk.writeMarker(ctx, result.Storage.ID)
 				result.Marker = &outcome
@@ -379,7 +387,7 @@ func writeStorageAdded(ctx context.Context, s *session, result apiv1.CreateStora
 	if registration := result.RegistrationResult; registration != nil && registration.Registration != nil {
 		at := added
 		at.path = registration.Registration.Path
-		if err := s.writeReceipt(stdout, at, *registration, "is already registered"); err != nil {
+		if err := s.writeReceipt(stdout, at, *registration, "is already registered", true); err != nil {
 			return err
 		}
 	}

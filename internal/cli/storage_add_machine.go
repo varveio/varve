@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/spf13/cobra"
+
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
@@ -28,18 +30,46 @@ type otherDisk struct {
 	write bool
 }
 
+// diskMachine is the machine a PATH added as a Filesystem is on: --machine,
+// else VARVE_MACHINE, else "", the server's. VARVE_MACHINE is ignored for a
+// Bucket.
+func (a *app) diskMachine(command *cobra.Command, kind apiv1.StorageKind, flag string) (string, error) {
+	if command.Flags().Changed("machine") {
+		return parseOperand(a.host, operandMachine, flag)
+	}
+	if kind != apiv1.StorageKindFilesystem {
+		return "", nil
+	}
+	return a.machineVariable()
+}
+
 // diskToAdd makes body, which adds a Filesystem, name the machine its disk is
-// on. It returns the disk checked on this machine, nil for the record's own
-// machine or when no --machine was given.
-func (s *session) diskToAdd(ctx context.Context, body *apiv1.CreateStorageRequest, name string) (*otherDisk, error) {
+// on. variable is whether VARVE_MACHINE gave name. It returns the disk checked
+// on this machine and the folder to register after the add, both empty for the
+// record's own machine.
+func (s *session) diskToAdd(ctx context.Context, body *apiv1.CreateStorageRequest, name string, variable bool) (*otherDisk, hereFolder, error) {
 	if name == "" {
-		return nil, nil
+		return nil, hereFolder{}, nil
 	}
-	machine, err := s.getMachine(ctx, name)
-	if err != nil {
-		return nil, err
+	var machine *apiv1.Machine
+	if variable && s.endpoint != "" {
+		implicit, err := s.implicitMachine(ctx)
+		if err != nil {
+			return nil, hereFolder{}, err
+		}
+		if implicit.here != nil {
+			return s.namedMachineFilesystem(ctx, body, implicit.here)
+		}
+		machine = implicit.machine
 	}
-	return s.machineFilesystem(ctx, body, *machine)
+	if machine == nil {
+		var err error
+		if machine, err = s.getMachine(ctx, name); err != nil {
+			return nil, hereFolder{}, err
+		}
+	}
+	disk, err := s.machineFilesystem(ctx, body, *machine)
+	return disk, hereFolder{}, err
 }
 
 // machineFilesystem makes body name machine. It returns the disk checked on
@@ -58,7 +88,7 @@ func (s *session) machineFilesystem(ctx context.Context, body *apiv1.CreateStora
 		settings.MachineID = &machine.ID
 		return nil, body.Settings.FromNewFilesystem(settings)
 	}
-	disk, err := s.checkOtherDisk(ctx, settings.Path, machine)
+	disk, err := s.checkOtherDisk(ctx, settings.Path, machine, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -66,9 +96,9 @@ func (s *session) machineFilesystem(ctx context.Context, body *apiv1.CreateStora
 }
 
 // request makes body the request that adds the disk as a Filesystem of the
-// machine id at path. It drops refresh, mount_only and write_marker, which
-// addStorage refuses or does not need for another machine than the server's.
-// The marker is written here after the add.
+// machine id at path. It drops refresh and write_marker, which addStorage
+// refuses for another machine than the server's. The marker is written here
+// after the add.
 func (disk *otherDisk) request(body *apiv1.CreateStorageRequest, settings apiv1.NewFilesystem, id apiv1.MachineID, path string) error {
 	settings.MachineID = &id
 	settings.Path = path
@@ -93,8 +123,10 @@ func hereDiskFailure(path string, err error) error {
 
 // checkOtherDisk checks that path is the top of a mount, reached through no
 // symbolic link. Its marker, when it has one, must name the Filesystem of
-// machine recorded at path; any other is MARKER_CONFLICT.
-func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1.Machine) (*otherDisk, error) {
+// machine recorded at path; any other is MARKER_CONFLICT. found, when not nil,
+// is the place whose mount the top must be on. That is checked before the
+// marker, which means nothing on another disk.
+func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1.Machine, found *localfs.Place) (*otherDisk, error) {
 	top, err := markerDisk().ReadTop(ctx, path)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -103,8 +135,15 @@ func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1
 		return nil, newFailure(apierr.CodeNotImplemented, map[string]any{"mount_check_skipped": true},
 			programName+" cannot find the mount a folder is on, on this machine")
 	}
+	if found != nil && errors.Is(err, storage.ErrDirectoryUnreachable) {
+		// The top the folder was found on went.
+		return nil, newFailure(apierr.CodeUnavailable, nil, fmt.Sprintf("the top of the mount at %s could not be opened", path))
+	}
 	if err != nil {
 		return nil, hereDiskFailure(path, err)
+	}
+	if found != nil && (!top.Top() || top.Location.Mount != found.Mount) {
+		return nil, storage.MountsChanged()
 	}
 	if !top.Top() {
 		return nil, storage.NotAMount(path, top.Location)
@@ -226,4 +265,147 @@ func (disk *otherDisk) writeMarker(ctx context.Context, id apiv1.StorageID) apiv
 
 	failure := apiv1.ErrorBodyOf(storage.MarkerNotWritable(storage.TopMarker{Directory: disk.top.Directory}, err))
 	return apiv1.MarkerOutcome{Path: path, Outcome: apiv1.MarkerOutcomeOutcomeFailed, Error: &failure}
+}
+
+// hereFolder is the folder storage add registers after it adds the disk of the
+// machine VARVE_MACHINE names. The server adds such a Filesystem only by the
+// top of its mount, and registers nothing in it.
+type hereFolder struct {
+	// path is the folder within the Filesystem, "" for its top, which needs no
+	// registration.
+	path string
+	// noRefresh is --no-refresh: the folder gets no first measurement.
+	noRefresh bool
+	// disk is the disk checked before the add. The first measurement reads it
+	// only while its top is the one checked.
+	disk *otherDisk
+}
+
+// namedMachineFilesystem makes body add the disk that the folder typed is on,
+// as a Filesystem of the machine VARVE_MACHINE names. It creates that machine
+// when the record does not have it, after the disk is checked. It returns the
+// disk and the folder to register after the add. --mount-only refuses a folder
+// below the top.
+func (s *session) namedMachineFilesystem(ctx context.Context, body *apiv1.CreateStorageRequest, named *namedMachine) (*otherDisk, hereFolder, error) {
+	settings, err := body.Settings.AsNewFilesystem()
+	if err != nil {
+		return nil, hereFolder{}, err
+	}
+	folder := settings.Path
+	mountOnly := settings.MountOnly != nil && *settings.MountOnly
+
+	// The top and the path below it are those the mount lookup verified: a
+	// firmlink or a disk that ignores case can spell them otherwise. The lookup
+	// must reach the folder itself. For one that went, or that a symbolic link
+	// leads to, it finds a folder above it on another disk.
+	top, below := folder, ""
+	var found *localfs.Place
+	if !mountOnly {
+		place, err := s.app.locatePath(ctx, folder, localfs.OpenedMountLocator())
+		if ctx.Err() != nil {
+			return nil, hereFolder{}, ctx.Err()
+		}
+		if err != nil {
+			// Only a platform with no mount lookup goes on without it.
+			return nil, hereFolder{}, hereDiskFailure(folder, err)
+		}
+		if place.Located {
+			if place.Unreached != "" {
+				return nil, hereFolder{}, notAFolderHere(folder)
+			}
+			top, below, found = place.Point, place.Relative, &place
+		}
+	}
+	var checking apiv1.Machine
+	if named.recorded() {
+		checking = *named.machine
+	}
+	disk, err := s.checkOtherDisk(ctx, top, checking, found)
+	if err != nil {
+		return nil, hereFolder{}, err
+	}
+
+	machine := named.machine
+	if machine == nil {
+		created, err := editNamedMachine(ctx, s, named, apiv1.MachinePatch{})
+		if err != nil {
+			return nil, hereFolder{}, err
+		}
+		if created.servers {
+			return nil, hereFolder{}, becameServersMachine(named, created.machine.ID)
+		}
+		machine = created.machine
+	}
+	registered := hereFolder{path: below, noRefresh: body.Refresh != nil && !*body.Refresh, disk: disk}
+	return disk, registered, disk.request(body, settings, machine.ID, top)
+}
+
+// becameServersMachine is the refusal of storage add when another client made
+// the machine VARVE_MACHINE names the server's own meanwhile. The disk was
+// checked on this machine, not the server's, so nothing is added.
+func becameServersMachine(named *namedMachine, id apiv1.MachineID) error {
+	return newFailure(apierr.CodeMachineConflict, map[string]any{"machine_id": string(id)},
+		printable(named.named)+" became the server's own machine while this command ran, so this machine's disk is not added to it; nothing was added",
+		step{"to add the folder as a disk of the server's machine", "run the command again"})
+}
+
+// registerHere registers folder in added, the Filesystem storage add just
+// added, and takes its first measurement here unless --no-refresh. It measures
+// only the disk checked before the add. It returns registerPath's answer and
+// body. The Filesystem stays added when this fails.
+func (s *session) registerHere(ctx context.Context, added apiv1.Storage, folder hereFolder) (*apiv1.PathWriteResult, []byte, error) {
+	body := apiv1.CreatePathRequest{Path: folder.path}
+	if folder.noRefresh {
+		body.Refresh = new(false)
+	}
+	checked := func() clientReader {
+		if disk, _ := checkTop(added, &folder.disk.top, true); disk != nil {
+			return disk
+		}
+		return nil
+	}
+	result, raw, _, err := s.registerPath(ctx, s.addressed(ctx, added, folder.path), body, metadataFlags{noRefresh: folder.noRefresh}, checked)
+	return result, raw, err
+}
+
+// notRegisteredHere is err, the failure to register folder after storage add
+// added its Filesystem, with the steps that finish the work. After a refusal
+// the step is register. After any other failure the folder may be registered,
+// and register would then measure nothing, so the steps look first.
+func (s *session) notRegisteredHere(ctx context.Context, added apiv1.Storage, folder hereFolder, err error) error {
+	label := printable(s.addressed(ctx, added, "").label())
+	address := s.addressed(ctx, added, folder.path).address()
+	register := s.app.commandLine(programName+" register", address)
+	if folder.noRefresh {
+		register = s.app.commandLine(programName+" register", address, "--no-refresh")
+	}
+	if refusedByServer(err) {
+		s.app.note(s.command, label+" was added; its folder "+printable(folder.path)+" is not registered",
+			step{"to register it", register})
+		return err
+	}
+	steps := []step{{"to see whether it is", s.app.commandLine(programName+" show", address)}}
+	if folder.noRefresh {
+		steps = append(steps, step{"if it is not, to register it", register})
+	} else {
+		steps = append(steps,
+			step{"if it is, to measure it", s.app.commandLine(programName+" refresh", address)},
+			step{"if it is not, to register and measure it", register})
+	}
+	s.app.note(s.command, label+" was added; whether its folder "+printable(folder.path)+" is registered is not known", steps...)
+	return err
+}
+
+// refusedByServer reports whether err is an error object of a 4xx status,
+// which changed nothing.
+func refusedByServer(err error) bool {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	status := failure.HTTPStatus()
+	if status == 0 {
+		status = apierr.StatusForCode(failure.Code())
+	}
+	return status >= 400 && status < 500
 }

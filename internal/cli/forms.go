@@ -109,12 +109,12 @@ func flagValues(flag *pflag.Flag) []string {
 
 // validForm reports whether value is of flag's form. A value that is not
 // UTF-8 is of no form but FILE or an --endpoint of unix://, names this
-// machine opens: JSON would change any other on the wire. An empty
-// --endpoint or --token-file names no server and no file, and is not read
-// as one not given, nor hidden by a later occurrence (emptySticks), so the
-// record on this machine is never used in place of the server meant.
+// An empty --endpoint or --token-file names no server and no file, and is not
+// read as one not given, nor hidden by a later occurrence (emptySticks), so the
+// record on this machine is never used in place of the server meant. An empty
+// --expected-digest is refused too: it would take any manifest.
 func validForm(now func() time.Time, flag *pflag.Flag, value string) bool {
-	if value == "" && (flag.Name == "endpoint" || flag.Name == "token-file") {
+	if value == "" && (flag.Name == "endpoint" || flag.Name == "token-file" || flag.Name == "expected-digest") {
 		return false
 	}
 

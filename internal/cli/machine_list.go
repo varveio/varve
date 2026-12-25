@@ -68,10 +68,10 @@ func (a *app) newMachineList() *cobra.Command {
 				return err
 			}
 			if len(result.items) > 0 && (a.format == formatTable || a.format == formatWide) {
-				if ownID := s.ownMachineID(ctx); ownID != "" {
+				if marks := s.machineMarks(ctx); marks.any() {
 					stream.columns = slices.Clone(machineColumns)
 					stream.columns[0].text = func(m apiv1.Machine) string {
-						return s.markOwnMachine(m.Slug, string(m.ID), ownID)
+						return marks.mark(m.Slug, string(m.ID))
 					}
 				}
 			}
@@ -89,27 +89,43 @@ func (a *app) newMachineList() *cobra.Command {
 	return command
 }
 
-func (s *session) ownMachineID(ctx context.Context) string {
+// machineMarks are the IDs of the machines marked where a machine is printed,
+// "" for none. here is the machine this command runs on, server the server's
+// own. Without a server they are the same machine.
+type machineMarks struct {
+	here, server string
+}
+
+func (s *session) machineMarks(ctx context.Context) machineMarks {
+	var marks machineMarks
 	if record, err := s.getRecord(ctx); err == nil && record.OwnMachine != nil {
-		return string(record.OwnMachine.ID)
+		marks.server = string(record.OwnMachine.ID)
 	}
-	return ""
+	if s.endpoint == "" {
+		marks.here = marks.server
+	}
+	if named := s.namedHere(ctx); named.recorded() {
+		marks.here = string(named.machine.ID)
+	}
+	return marks
 }
 
-// markOwnMachine is slug with the words that say it is the record's own
-// machine when id is ownID: this machine, or through a server the
-// server's machine, which need not be the one the command runs on.
-func (s *session) markOwnMachine(slug, id, ownID string) string {
-	if ownID != "" && id == ownID {
-		return slug + s.ownMachineWords()
-	}
-	return slug
+// any reports whether a machine is marked.
+func (m machineMarks) any() bool {
+	return m.here != "" || m.server != ""
 }
 
-// ownMachineWords are the words after the record's own machine's slug.
-func (s *session) ownMachineWords() string {
-	if s.endpoint != "" {
-		return " (the server's machine)"
+// mark is slug with the words that say whether id is this machine or the
+// server's.
+func (m machineMarks) mark(slug, id string) string {
+	switch {
+	case id == "":
+		return slug
+	case id == m.here:
+		return slug + " (this machine)"
+	case id == m.server:
+		return slug + " (the server's machine)"
+	default:
+		return slug
 	}
-	return " (this machine)"
 }

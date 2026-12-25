@@ -48,6 +48,7 @@ BUCKET is the slug of `details.bucket_storage_id`. Print these steps in order, a
 
 These steps are for every cause but `client_reader`.
 
+For a Filesystem of another machine, the first step is `to list it anew on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine: run there, the command lists the disk and sends the listing ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
 Print this non-command step last on every refusal for an unreadable inventory in use, whatever now occupies its `Location` from `varve inventory show INVENTORY_ID`.
 Keep the inventory in use. Each read checks the [inventory in use](../../openapi/components/schemas/Storage.yaml) (`Storage.inventory_id`) anew.
 
@@ -76,7 +77,7 @@ For `no_inventory`, only `ls` prints `to list this folder live: varve ls TARGET 
 
 | Storage | Print the step? |
 |---|---|
-| Ordinary Bucket | Only with `live_listing` on. |
+| Ordinary Bucket | Only with `live_listing` on, and never for a Bucket [read on the client](one-command-one-operation.md#reading-storage-on-the-client-or-the-server). |
 | S3 directory bucket | Never. |
 | Filesystem | Only on the server’s own machine with `live_listing` on. |
 
@@ -192,7 +193,7 @@ Use the same form as [the command to summarize a folder the rows say little of](
 ## The single filesystem step
 
 For `inventory use`, this step applies when the reason is `not_one_filesystem`.
-For `inventory import`, it applies when `use_error` carries that reason.
+For `inventory import`, and for `inventory create` and `refresh` of a root that [send a listing](sending-a-listing.md), it applies when `use_error` carries that reason.
 Print `to use it: list SLUG again kept to one filesystem (swath list --one-file-system)`.
 
 For `inventory import` refused with `INVALID_INVENTORY` whose `cause` is `not_one_filesystem`, print `to import it: list the folder again kept to one filesystem (swath list --one-file-system)`.
@@ -227,6 +228,7 @@ This step applies to every storage because `paths` reads only the record.
 For `no_inventory`, every command considers `to take an inventory: varve inventory create SLUG`.
 Offer the step for every Bucket except an [S3 directory bucket](#steps-with-no-inventory-in-use).
 For a Filesystem, offer the step only on the server’s own machine. Only that machine lists its disk (`ON_OTHER_MACHINE`).
+For a Filesystem of another machine, print in its place `to list it on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine, as it runs there ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)), unless the server is read-only. For `refresh`, print `to run it on MACHINE: ` and the command as it was typed, its TARGET written as `SLUG:path`. Print no live-listing step then.
 
 ## The disabled live listing steps
 

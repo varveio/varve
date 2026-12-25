@@ -22,6 +22,8 @@ See [what the rule covers and what a client tolerates](stability.md).
 ## Rules of one operation
 
 - [`refreshPath`](refreshPath.md)
+- [`beginPathRefresh`](beginPathRefresh.md)
+- [`completePathRefresh`](completePathRefresh.md)
 - [`relinkPath`](relinkPath.md)
 - [`registerPath`](registerPath.md)
 - [`updatePath`](updatePath.md)

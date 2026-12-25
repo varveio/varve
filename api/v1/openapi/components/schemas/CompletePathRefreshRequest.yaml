@@ -1,0 +1,66 @@
+type: object
+description: |
+  What a client found at the paths of a refresh plan
+  (`completePathRefresh`).
+
+  The full rules are in spec/api/completePathRefresh.md, beside this file.
+additionalProperties: false
+required: [plan_token, paths, results]
+properties:
+  plan_token:
+    type: string
+    description: The `plan_token` that `beginPathRefresh` answered, unchanged.
+  paths:
+    type: array
+    items:
+      type: string
+    description: The `paths` that `beginPathRefresh` answered, unchanged and in the same order.
+  results:
+    type: array
+    items:
+      $ref: 'PathReadResult.yaml'
+    description: >-
+      One result for each of `paths`, in the same order; or none at
+      all, when the read stopped before it had found anything at the
+      path named.
+  require_full:
+    type: boolean
+    default: false
+    description: >-
+      Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any
+      path the read serves would get a `truncated` observation or be
+      kept as `not_reached`, as `refreshPath` does.
+  allow_new_registrations:
+    type: boolean
+    default: false
+    description: >-
+      Complete even when a path was registered under the path named
+      after the refresh began: that path keeps what it had, as
+      `not_reached`, and the rest is published. Without it, such a path
+      refuses the completion with `PATH_REFRESH_CONFLICT`. A client
+      sends it on the last read it makes.
+example:
+  plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl
+  paths: [atlas/runs/42]
+  results:
+    - path: atlas/runs/42
+      reached: true
+      blocked: false
+      unwalked: false
+      observation:
+        kind: directory
+        coverage: full
+        entry: null
+        subtree:
+          file_count: 1210
+          size_bytes: 52150001664
+          allocated_bytes: 52150226944
+          unsized_files: 0
+          unmeasured_entries: 0
+          last_modified_at: '2026-11-26T08:40:10.000000000Z'
+        exclusions:
+          permission_denied: 0
+          nested_mount: 0
+          symlink: 0
+          over_budget: 0
+          io_error: 0

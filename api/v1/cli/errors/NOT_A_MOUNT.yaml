@@ -1,4 +1,5 @@
   - code: NOT_A_MOUNT
     sentence: '`PATH is not the top of a mount; its disk is mounted at MOUNT_PATH`'
     steps:
-      - 'for `storage add --mount-only`: `to add that disk and register the folder: leave out --mount-only`'
+      - 'for `storage add --mount-only`: `no disk is mounted at PATH`. No step says to leave out --mount-only, which would add the disk that holds the folder'
+    made_by_the_command_line: 'By `storage add --machine` for another machine than the server''s, when PATH is not the top of a mount on this machine, before any request that writes.'

@@ -25,5 +25,5 @@ oneOf:
         enum: ['-']
       path:
         type: string
-        description: An absolute path on that machine, `/`-separated.
+        description: An absolute path on that machine, written as `MachineScope.path` is.
         minLength: 1

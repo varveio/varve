@@ -363,6 +363,7 @@ const (
 	ErrorCodePATHNOTREGISTERED     ErrorCode = "PATH_NOT_REGISTERED"
 	ErrorCodePATHPATTERNSREADLIMIT ErrorCode = "PATH_PATTERNS_READ_LIMIT"
 	ErrorCodePATHPATTERNSTIMELIMIT ErrorCode = "PATH_PATTERNS_TIME_LIMIT"
+	ErrorCodePATHREFRESHCONFLICT   ErrorCode = "PATH_REFRESH_CONFLICT"
 	ErrorCodeREADONLY              ErrorCode = "READ_ONLY"
 	ErrorCodeREGISTRATIONLIMIT     ErrorCode = "REGISTRATION_LIMIT"
 	ErrorCodeSLUGINUSE             ErrorCode = "SLUG_IN_USE"
@@ -448,6 +449,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePATHPATTERNSREADLIMIT:
 		return true
 	case ErrorCodePATHPATTERNSTIMELIMIT:
+		return true
+	case ErrorCodePATHREFRESHCONFLICT:
 		return true
 	case ErrorCodeREADONLY:
 		return true
@@ -2220,6 +2223,29 @@ type CommitInventoryRequest struct {
 	Use *bool `json:"use,omitempty"`
 }
 
+// CompletePathRefreshRequest What a client found at the paths of a refresh plan
+// (`completePathRefresh`).
+//
+// The full rules are in spec/api/completePathRefresh.md, beside this file.
+//
+// Example: {"paths":["atlas/runs/42"],"plan_token":"eyJ2IjoxfQ.c2lnbmF0dXJl","results":[{"blocked":false,"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"kind":"directory","subtree":{"allocated_bytes":52150226944,"file_count":1210,"last_modified_at":"2026-11-26T08:40:10.000000000Z","size_bytes":52150001664,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/runs/42","reached":true,"unwalked":false}]}
+type CompletePathRefreshRequest struct {
+	// AllowNewRegistrations Complete even when a path was registered under the path named after the refresh began: that path keeps what it had, as `not_reached`, and the rest is published. Without it, such a path refuses the completion with `PATH_REFRESH_CONFLICT`. A client sends it on the last read it makes.
+	AllowNewRegistrations *bool `json:"allow_new_registrations,omitempty"`
+
+	// Paths The `paths` that `beginPathRefresh` answered, unchanged and in the same order.
+	Paths []string `json:"paths"`
+
+	// PlanToken The `plan_token` that `beginPathRefresh` answered, unchanged.
+	PlanToken string `json:"plan_token"`
+
+	// RequireFull Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`, as `refreshPath` does.
+	RequireFull *bool `json:"require_full,omitempty"`
+
+	// Results One result for each of `paths`, in the same order; or none at all, when the read stopped before it had found anything at the path named.
+	Results []PathReadResult `json:"results"`
+}
+
 // Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 //
 // Example: full
@@ -2692,7 +2718,7 @@ type ErrorBody struct {
 	//
 	// | Code | Status | When | Details |
 	// |---|---|---|---|
-	// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
+	// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
 	// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -2710,7 +2736,7 @@ type ErrorBody struct {
 	// | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 	// | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 	// | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
-	// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
+	// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 	// | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
 	// | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
 	// | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
@@ -2727,6 +2753,7 @@ type ErrorBody struct {
 	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+	// | `PATH_REFRESH_CONFLICT` | 409 | `completePathRefresh` cannot publish the observations of its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), or a completion used the plan already (`plan_used`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path`, `reason`: `path_registered`, `expired` or `plan_used` |
 	// | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 	// | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
@@ -2746,19 +2773,20 @@ type ErrorBody struct {
 	//
 	// - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
 	// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
-	// - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+	// - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
 	//
 	// **When returned:**
 	//
 	// - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-	// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+	// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+	// - `completePathRefresh` sends a plan token not issued by this server for that path, or results that break its rules (*The results* in spec/api/completePathRefresh.md).
 	// - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
 	// - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
 	//
 	// **Details:**
 	//
 	// - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
-	// - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+	// - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
 	// - `reason` (only in these cases):
 	//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
 	//   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
@@ -2783,7 +2811,7 @@ type ErrorBody struct {
 //
 // | Code | Status | When | Details |
 // |---|---|---|---|
-// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
+// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
 // | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -2801,7 +2829,7 @@ type ErrorBody struct {
 // | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 // | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 // | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
-// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
+// | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
 // | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
 // | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
 // | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
@@ -2818,6 +2846,7 @@ type ErrorBody struct {
 // | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+// | `PATH_REFRESH_CONFLICT` | 409 | `completePathRefresh` cannot publish the observations of its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), or a completion used the plan already (`plan_used`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path`, `reason`: `path_registered`, `expired` or `plan_used` |
 // | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 // | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
@@ -2837,19 +2866,20 @@ type ErrorBody struct {
 //
 // - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
 // - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
-// - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+// - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
 //
 // **When returned:**
 //
 // - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+// - `completePathRefresh` sends a plan token not issued by this server for that path, or results that break its rules (*The results* in spec/api/completePathRefresh.md).
 // - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
 // - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
 //
 // **Details:**
 //
 // - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
-// - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+// - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
 // - `reason` (only in these cases):
 //   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
 //   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
@@ -3511,7 +3541,7 @@ type MachineScope struct {
 	// Example: mch_d6jc2rofctc5g3p2m7f0
 	ID MachineID `json:"id"`
 
-	// Path An absolute path on the machine, `/`-separated. Absent means the whole machine.
+	// Path An absolute path on the machine, `/`-separated. A path of a Windows machine is written with its drive first, `/D:/data` for `D:\data`, or with the server and the share first, `/nas/lab/data` for `\\nas\lab\data`. The machine's Filesystems say whether it is one. Absent means the whole machine.
 	Path *string `json:"path,omitempty"`
 }
 
@@ -4912,6 +4942,89 @@ type PathQueryResult struct {
 	Total int64 `json:"total"`
 }
 
+// PathReadObservation What a client's read found at one path, in the facts of an
+// `Observation`; the server adds when it was observed and where from.
+// `entry`, `subtree` and `exclusions` left out are null.
+//
+// The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+//
+// Example: {"coverage":"full","entry":{"allocated_bytes":16384,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":13345},"exclusions":null,"kind":"file","subtree":null}
+type PathReadObservation struct {
+	// Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
+	//
+	// Example: full
+	Coverage   Coverage    `json:"coverage"`
+	Entry      *EntryFacts `json:"entry"`
+	Exclusions *Exclusions `json:"exclusions"`
+
+	// Kind What a refresh found at a path. A Filesystem gives `absent`, `file`, `directory`, `symlink` or `other`; a Bucket gives `absent`, `object`, `prefix` or `object_and_prefix`. A symbolic link is reported and never followed.
+	//
+	// Example: directory
+	Kind    ObservedKind  `json:"kind"`
+	Subtree *SubtreeFacts `json:"subtree"`
+
+	// UnreadEntriesOnly Why the `truncated` coverage beside it is truncated, when that is
+	// known to be one thing: the read reached its end, and entries it
+	// counted and could not read are the only known reason it left
+	// anything out. The number is how many.
+	//
+	// The full rules are in spec/api/schemas/UnreadEntriesOnly.md, beside this file.
+	//
+	//
+	// Example: 33
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
+}
+
+// PathReadResult What a client's read found at one path of a refresh plan.
+//
+// The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+//
+// Example: {"blocked":false,"observation":{"coverage":"full","entry":null,"exclusions":null,"kind":"absent","subtree":null},"path":"atlas/runs/42/checkpoints","reached":true,"unwalked":false}
+type PathReadResult struct {
+	// Blocked The read cannot say whether anything is at the path, as when a folder above it could not be read.
+	Blocked *bool `json:"blocked,omitempty"`
+
+	// Observation What the read found at the path; given, and not null, exactly when `reached` is true.
+	Observation *PathReadObservation `json:"observation"`
+
+	// Path The path, as `beginPathRefresh` named it.
+	Path string `json:"path"`
+
+	// Reached Whether the read reached the path, so that what it found there may replace the path's observation. A read that did not reach it says nothing of it.
+	Reached bool `json:"reached"`
+
+	// Unwalked The read found the path by looking it up, and its walk of the folder above it never met it, as inside a folder that can be searched but not listed.
+	Unwalked *bool `json:"unwalked,omitempty"`
+}
+
+// PathRefreshPlan A refresh of a path that the client reads, as the server began it
+// (`beginPathRefresh`): when it began, the paths it reads, and the plan
+// token that the client sends back with what it found
+// (`completePathRefresh`).
+//
+// The full rules are in spec/api/beginPathRefresh.md, beside this file.
+//
+// Example: {"began_at":"2026-11-26T09:02:30.120044710Z","expires_at":"2026-11-27T09:02:30.120044710Z","paths":["atlas/runs/42","atlas/runs/42/checkpoints"],"plan_token":"eyJ2IjoxfQ.c2lnbmF0dXJl","registered":true,"target":{"path":"atlas/runs/42","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}}
+type PathRefreshPlan struct {
+	// BeganAt When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read.
+	BeganAt Timestamp `json:"began_at"`
+
+	// ExpiresAt After this time, 24 hours after `began_at`, `completePathRefresh` refuses the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`.
+	ExpiresAt Timestamp `json:"expires_at"`
+
+	// Paths The paths the read serves, in byte order: the path named first, then every registered path under it. The client reads each and sends one result for each, in this order.
+	Paths []string `json:"paths"`
+
+	// PlanToken Opaque. Send it back unchanged with the results. It holds no secret. Only the server process that made it accepts it, so a server that restarted refuses it.
+	PlanToken string `json:"plan_token"`
+
+	// Registered Whether the path named is registered. Always true for a registered-path refresh plan.
+	Registered bool `json:"registered"`
+
+	// Target The path named, its storage's ID and the path.
+	Target StoragePath `json:"target"`
+}
+
 // PathSort What to order paths by: a field as `PathFilter.query` names it. One
 // of `path`, `size`, `file_size`, `on_disk`, `files`, `modified`,
 // `registered`, `refreshed`; or `KEY` for a tag's
@@ -5383,7 +5496,7 @@ type RecordLocation3 struct {
 	// ID The one character `-`, the record's own machine.
 	ID RecordLocation3ID `json:"id"`
 
-	// Path An absolute path on that machine, `/`-separated.
+	// Path An absolute path on that machine, written as `MachineScope.path` is.
 	Path string `json:"path"`
 }
 
@@ -7312,6 +7425,18 @@ type RefreshPathParams struct {
 	Path PathParam `form:"path" json:"path"`
 }
 
+// BeginPathRefreshParams defines parameters for BeginPathRefresh.
+type BeginPathRefreshParams struct {
+	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).
+	Path PathParam `form:"path" json:"path"`
+}
+
+// CompletePathRefreshParams defines parameters for CompletePathRefresh.
+type CompletePathRefreshParams struct {
+	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).
+	Path PathParam `form:"path" json:"path"`
+}
+
 // RelinkPathParams defines parameters for RelinkPath.
 type RelinkPathParams struct {
 	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).
@@ -7481,6 +7606,9 @@ type UpdatePathApplicationMergePatchPlusJSONRequestBody = PathPatch
 
 // RefreshPathJSONRequestBody defines body for RefreshPath for application/json ContentType.
 type RefreshPathJSONRequestBody = RefreshRequest
+
+// CompletePathRefreshJSONRequestBody defines body for CompletePathRefresh for application/json ContentType.
+type CompletePathRefreshJSONRequestBody = CompletePathRefreshRequest
 
 // RelinkPathJSONRequestBody defines body for RelinkPath for application/json ContentType.
 type RelinkPathJSONRequestBody = RelinkRequest
@@ -8868,6 +8996,52 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/path/refresh (the `RefreshPath` operationId).
 	RefreshPath(ctx context.Context, storage StorageParam, params *RefreshPathParams, body RefreshPathJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BeginPathRefresh Begin a refresh of a path that the client reads
+	//
+	// The first half of a refresh of a path that the client reads: a path
+	// of a Filesystem of another machine than the server's, on that
+	// machine, or of a Bucket whose `reader` is `client`. Varve notes when
+	// the refresh began and the registered paths it serves: the path named
+	// and every registered path under it, and answers them in a refresh
+	// plan. The client reads them and completes the refresh with its
+	// observations (`completePathRefresh`). The full rules are in
+	// spec/api/beginPathRefresh.md, beside this file.
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/begin (the `BeginPathRefresh` operationId).
+	BeginPathRefresh(ctx context.Context, storage StorageParam, params *BeginPathRefreshParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompletePathRefreshWithBody Complete a client's refresh of a path with its observations
+	//
+	// Complete a refresh of a path that the client reads with what it
+	// found at each path of the refresh plan (`beginPathRefresh`), as
+	// JSON. Varve publishes the observations by the rules of a live
+	// `refreshPath`. The read ended when Varve receives it. A path
+	// registered under the path named while the client read refuses the
+	// completion with `PATH_REFRESH_CONFLICT`, so that the client
+	// refreshes again. The full rules are in
+	// spec/api/completePathRefresh.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+	CompletePathRefreshWithBody(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompletePathRefresh Complete a client's refresh of a path with its observations
+	//
+	// Complete a refresh of a path that the client reads with what it
+	// found at each path of the refresh plan (`beginPathRefresh`), as
+	// JSON. Varve publishes the observations by the rules of a live
+	// `refreshPath`. The read ended when Varve receives it. A path
+	// registered under the path named while the client read refuses the
+	// completion with `PATH_REFRESH_CONFLICT`, so that the client
+	// refreshes again. The full rules are in
+	// spec/api/completePathRefresh.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+	CompletePathRefresh(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, body CompletePathRefreshJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RelinkPathWithBody Move path registrations within the same storage
 	//
@@ -10322,6 +10496,82 @@ func (c *Client) RefreshPathWithBody(ctx context.Context, storage StorageParam, 
 // Corresponds with POST /storage/{storage}/path/refresh (the `RefreshPath` operationId).
 func (c *Client) RefreshPath(ctx context.Context, storage StorageParam, params *RefreshPathParams, body RefreshPathJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRefreshPathRequest(c.Server, storage, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BeginPathRefresh Begin a refresh of a path that the client reads
+//
+// The first half of a refresh of a path that the client reads: a path
+// of a Filesystem of another machine than the server's, on that
+// machine, or of a Bucket whose `reader` is `client`. Varve notes when
+// the refresh began and the registered paths it serves: the path named
+// and every registered path under it, and answers them in a refresh
+// plan. The client reads them and completes the refresh with its
+// observations (`completePathRefresh`). The full rules are in
+// spec/api/beginPathRefresh.md, beside this file.
+//
+// Corresponds with POST /storage/{storage}/path/refresh/begin (the `BeginPathRefresh` operationId).
+func (c *Client) BeginPathRefresh(ctx context.Context, storage StorageParam, params *BeginPathRefreshParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBeginPathRefreshRequest(c.Server, storage, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompletePathRefreshWithBody Complete a client's refresh of a path with its observations
+//
+// Complete a refresh of a path that the client reads with what it
+// found at each path of the refresh plan (`beginPathRefresh`), as
+// JSON. Varve publishes the observations by the rules of a live
+// `refreshPath`. The read ended when Varve receives it. A path
+// registered under the path named while the client read refuses the
+// completion with `PATH_REFRESH_CONFLICT`, so that the client
+// refreshes again. The full rules are in
+// spec/api/completePathRefresh.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+func (c *Client) CompletePathRefreshWithBody(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompletePathRefreshRequestWithBody(c.Server, storage, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompletePathRefresh Complete a client's refresh of a path with its observations
+//
+// Complete a refresh of a path that the client reads with what it
+// found at each path of the refresh plan (`beginPathRefresh`), as
+// JSON. Varve publishes the observations by the rules of a live
+// `refreshPath`. The read ended when Varve receives it. A path
+// registered under the path named while the client read refuses the
+// completion with `PATH_REFRESH_CONFLICT`, so that the client
+// refreshes again. The full rules are in
+// spec/api/completePathRefresh.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+func (c *Client) CompletePathRefresh(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, body CompletePathRefreshJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompletePathRefreshRequest(c.Server, storage, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -13431,6 +13681,133 @@ func NewRefreshPathRequestWithBody(server string, storage StorageParam, params *
 	return req, nil
 }
 
+// NewBeginPathRefreshRequest constructs an http.Request for the BeginPathRefresh method
+func NewBeginPathRefreshRequest(server string, storage StorageParam, params *BeginPathRefreshParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/path/refresh/begin"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCompletePathRefreshRequest calls the generic CompletePathRefresh builder with application/json body
+func NewCompletePathRefreshRequest(server string, storage StorageParam, params *CompletePathRefreshParams, body CompletePathRefreshJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCompletePathRefreshRequestWithBody(server, storage, params, "application/json", bodyReader)
+}
+
+// NewCompletePathRefreshRequestWithBody constructs an http.Request for the CompletePathRefresh method, with any body, and a specified content type
+func NewCompletePathRefreshRequestWithBody(server string, storage StorageParam, params *CompletePathRefreshParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/path/refresh/complete"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewRelinkPathRequest calls the generic RelinkPath builder with application/json body
 func NewRelinkPathRequest(server string, storage StorageParam, params *RelinkPathParams, body RelinkPathJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -14951,6 +15328,54 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/path/refresh (the `RefreshPath` operationId).
 	RefreshPathWithResponse(ctx context.Context, storage StorageParam, params *RefreshPathParams, body RefreshPathJSONRequestBody, reqEditors ...RequestEditorFn) (*RefreshPathResponse, error)
+
+	// BeginPathRefreshWithResponse Begin a refresh of a path that the client reads
+	//
+	// The first half of a refresh of a path that the client reads: a path
+	// of a Filesystem of another machine than the server's, on that
+	// machine, or of a Bucket whose `reader` is `client`. Varve notes when
+	// the refresh began and the registered paths it serves: the path named
+	// and every registered path under it, and answers them in a refresh
+	// plan. The client reads them and completes the refresh with its
+	// observations (`completePathRefresh`). The full rules are in
+	// spec/api/beginPathRefresh.md, beside this file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/begin (the `BeginPathRefresh` operationId).
+	BeginPathRefreshWithResponse(ctx context.Context, storage StorageParam, params *BeginPathRefreshParams, reqEditors ...RequestEditorFn) (*BeginPathRefreshResponse, error)
+
+	// CompletePathRefreshWithBodyWithResponse Complete a client's refresh of a path with its observations
+	//
+	// Complete a refresh of a path that the client reads with what it
+	// found at each path of the refresh plan (`beginPathRefresh`), as
+	// JSON. Varve publishes the observations by the rules of a live
+	// `refreshPath`. The read ended when Varve receives it. A path
+	// registered under the path named while the client read refuses the
+	// completion with `PATH_REFRESH_CONFLICT`, so that the client
+	// refreshes again. The full rules are in
+	// spec/api/completePathRefresh.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+	CompletePathRefreshWithBodyWithResponse(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompletePathRefreshResponse, error)
+
+	// CompletePathRefreshWithResponse Complete a client's refresh of a path with its observations
+	//
+	// Complete a refresh of a path that the client reads with what it
+	// found at each path of the refresh plan (`beginPathRefresh`), as
+	// JSON. Varve publishes the observations by the rules of a live
+	// `refreshPath`. The read ended when Varve receives it. A path
+	// registered under the path named while the client read refuses the
+	// completion with `PATH_REFRESH_CONFLICT`, so that the client
+	// refreshes again. The full rules are in
+	// spec/api/completePathRefresh.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+	CompletePathRefreshWithResponse(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, body CompletePathRefreshJSONRequestBody, reqEditors ...RequestEditorFn) (*CompletePathRefreshResponse, error)
 
 	// RelinkPathWithBodyWithResponse Move path registrations within the same storage
 	//
@@ -17151,6 +17576,102 @@ func (r RefreshPathResponse) ContentType() string {
 	return ""
 }
 
+type BeginPathRefreshResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PathRefreshPlan
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r BeginPathRefreshResponse) GetJSON200() *PathRefreshPlan {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r BeginPathRefreshResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r BeginPathRefreshResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BeginPathRefreshResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BeginPathRefreshResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BeginPathRefreshResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CompletePathRefreshResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RefreshResult
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CompletePathRefreshResponse) GetJSON200() *RefreshResult {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CompletePathRefreshResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CompletePathRefreshResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CompletePathRefreshResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CompletePathRefreshResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CompletePathRefreshResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RelinkPathResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -18646,6 +19167,72 @@ func (c *ClientWithResponses) RefreshPathWithResponse(ctx context.Context, stora
 		return nil, err
 	}
 	return ParseRefreshPathResponse(rsp)
+}
+
+// BeginPathRefreshWithResponse Begin a refresh of a path that the client reads
+//
+// The first half of a refresh of a path that the client reads: a path
+// of a Filesystem of another machine than the server's, on that
+// machine, or of a Bucket whose `reader` is `client`. Varve notes when
+// the refresh began and the registered paths it serves: the path named
+// and every registered path under it, and answers them in a refresh
+// plan. The client reads them and completes the refresh with its
+// observations (`completePathRefresh`). The full rules are in
+// spec/api/beginPathRefresh.md, beside this file.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/path/refresh/begin (the `BeginPathRefresh` operationId).
+func (c *ClientWithResponses) BeginPathRefreshWithResponse(ctx context.Context, storage StorageParam, params *BeginPathRefreshParams, reqEditors ...RequestEditorFn) (*BeginPathRefreshResponse, error) {
+	rsp, err := c.BeginPathRefresh(ctx, storage, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBeginPathRefreshResponse(rsp)
+}
+
+// CompletePathRefreshWithBodyWithResponse Complete a client's refresh of a path with its observations
+//
+// Complete a refresh of a path that the client reads with what it
+// found at each path of the refresh plan (`beginPathRefresh`), as
+// JSON. Varve publishes the observations by the rules of a live
+// `refreshPath`. The read ended when Varve receives it. A path
+// registered under the path named while the client read refuses the
+// completion with `PATH_REFRESH_CONFLICT`, so that the client
+// refreshes again. The full rules are in
+// spec/api/completePathRefresh.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+func (c *ClientWithResponses) CompletePathRefreshWithBodyWithResponse(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompletePathRefreshResponse, error) {
+	rsp, err := c.CompletePathRefreshWithBody(ctx, storage, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompletePathRefreshResponse(rsp)
+}
+
+// CompletePathRefreshWithResponse Complete a client's refresh of a path with its observations
+//
+// Complete a refresh of a path that the client reads with what it
+// found at each path of the refresh plan (`beginPathRefresh`), as
+// JSON. Varve publishes the observations by the rules of a live
+// `refreshPath`. The read ended when Varve receives it. A path
+// registered under the path named while the client read refuses the
+// completion with `PATH_REFRESH_CONFLICT`, so that the client
+// refreshes again. The full rules are in
+// spec/api/completePathRefresh.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/path/refresh/complete (the `CompletePathRefresh` operationId).
+func (c *ClientWithResponses) CompletePathRefreshWithResponse(ctx context.Context, storage StorageParam, params *CompletePathRefreshParams, body CompletePathRefreshJSONRequestBody, reqEditors ...RequestEditorFn) (*CompletePathRefreshResponse, error) {
+	rsp, err := c.CompletePathRefresh(ctx, storage, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompletePathRefreshResponse(rsp)
 }
 
 // RelinkPathWithBodyWithResponse Move path registrations within the same storage
@@ -20276,6 +20863,72 @@ func ParseRefreshPathResponse(rsp *http.Response) (*RefreshPathResponse, error) 
 	return response, nil
 }
 
+// ParseBeginPathRefreshResponse parses an HTTP response from a BeginPathRefreshWithResponse call
+func ParseBeginPathRefreshResponse(rsp *http.Response) (*BeginPathRefreshResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BeginPathRefreshResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PathRefreshPlan
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCompletePathRefreshResponse parses an HTTP response from a CompletePathRefreshWithResponse call
+func ParseCompletePathRefreshResponse(rsp *http.Response) (*CompletePathRefreshResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CompletePathRefreshResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RefreshResult
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseRelinkPathResponse parses an HTTP response from a RelinkPathWithResponse call
 func ParseRelinkPathResponse(rsp *http.Response) (*RelinkPathResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -20642,6 +21295,12 @@ type ServerInterface interface {
 	// RefreshPath Update observations for a path and its registered descendants
 	// (POST /storage/{storage}/path/refresh)
 	RefreshPath(w http.ResponseWriter, r *http.Request, storage StorageParam, params RefreshPathParams)
+	// BeginPathRefresh Begin a refresh of a path that the client reads
+	// (POST /storage/{storage}/path/refresh/begin)
+	BeginPathRefresh(w http.ResponseWriter, r *http.Request, storage StorageParam, params BeginPathRefreshParams)
+	// CompletePathRefresh Complete a client's refresh of a path with its observations
+	// (POST /storage/{storage}/path/refresh/complete)
+	CompletePathRefresh(w http.ResponseWriter, r *http.Request, storage StorageParam, params CompletePathRefreshParams)
 	// RelinkPath Move path registrations within the same storage
 	// (POST /storage/{storage}/path/relink)
 	RelinkPath(w http.ResponseWriter, r *http.Request, storage StorageParam, params RelinkPathParams)
@@ -22859,6 +23518,90 @@ func (siw *ServerInterfaceWrapper) RefreshPath(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// BeginPathRefresh operation middleware
+func (siw *ServerInterfaceWrapper) BeginPathRefresh(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BeginPathRefreshParams
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPathRefresh(w, r, storage, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CompletePathRefresh operation middleware
+func (siw *ServerInterfaceWrapper) CompletePathRefresh(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompletePathRefreshParams
+
+	// ------------- Required query parameter "path" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompletePathRefresh(w, r, storage, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RelinkPath operation middleware
 func (siw *ServerInterfaceWrapper) RelinkPath(w http.ResponseWriter, r *http.Request) {
 
@@ -23560,6 +24303,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}/path", wrapper.UpdatePath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/path-patterns", wrapper.GetPathPatterns)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/path/refresh", wrapper.RefreshPath)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/path/refresh/begin", wrapper.BeginPathRefresh)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/path/refresh/complete", wrapper.CompletePathRefresh)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/path/relink", wrapper.RelinkPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/paths", wrapper.ListPaths)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/paths", wrapper.RegisterPath)
@@ -25317,6 +26062,87 @@ func (response RefreshPathdefaultJSONResponse) VisitRefreshPathResponse(w http.R
 	return err
 }
 
+type BeginPathRefreshRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Params  BeginPathRefreshParams
+}
+
+type BeginPathRefreshResponseObject interface {
+	VisitBeginPathRefreshResponse(w http.ResponseWriter) error
+}
+
+type BeginPathRefresh200JSONResponse PathRefreshPlan
+
+func (response BeginPathRefresh200JSONResponse) VisitBeginPathRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BeginPathRefreshdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response BeginPathRefreshdefaultJSONResponse) VisitBeginPathRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompletePathRefreshRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Params  CompletePathRefreshParams
+	Body    *CompletePathRefreshJSONRequestBody
+}
+
+type CompletePathRefreshResponseObject interface {
+	VisitCompletePathRefreshResponse(w http.ResponseWriter) error
+}
+
+type CompletePathRefresh200JSONResponse RefreshResult
+
+func (response CompletePathRefresh200JSONResponse) VisitCompletePathRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompletePathRefreshdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CompletePathRefreshdefaultJSONResponse) VisitCompletePathRefreshResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RelinkPathRequestObject struct {
 	Storage StorageParam `json:"storage"`
 	Params  RelinkPathParams
@@ -25739,6 +26565,12 @@ type StrictServerInterface interface {
 	// RefreshPath Update observations for a path and its registered descendants
 	// (POST /storage/{storage}/path/refresh)
 	RefreshPath(ctx context.Context, request RefreshPathRequestObject) (RefreshPathResponseObject, error)
+	// BeginPathRefresh Begin a refresh of a path that the client reads
+	// (POST /storage/{storage}/path/refresh/begin)
+	BeginPathRefresh(ctx context.Context, request BeginPathRefreshRequestObject) (BeginPathRefreshResponseObject, error)
+	// CompletePathRefresh Complete a client's refresh of a path with its observations
+	// (POST /storage/{storage}/path/refresh/complete)
+	CompletePathRefresh(ctx context.Context, request CompletePathRefreshRequestObject) (CompletePathRefreshResponseObject, error)
 	// RelinkPath Move path registrations within the same storage
 	// (POST /storage/{storage}/path/relink)
 	RelinkPath(ctx context.Context, request RelinkPathRequestObject) (RelinkPathResponseObject, error)
@@ -27009,6 +27841,67 @@ func (sh *strictHandler) RefreshPath(w http.ResponseWriter, r *http.Request, sto
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RefreshPathResponseObject); ok {
 		if err := validResponse.VisitRefreshPathResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BeginPathRefresh operation middleware
+func (sh *strictHandler) BeginPathRefresh(w http.ResponseWriter, r *http.Request, storage StorageParam, params BeginPathRefreshParams) {
+	var request BeginPathRefreshRequestObject
+
+	request.Storage = storage
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BeginPathRefresh(ctx, request.(BeginPathRefreshRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BeginPathRefresh")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BeginPathRefreshResponseObject); ok {
+		if err := validResponse.VisitBeginPathRefreshResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompletePathRefresh operation middleware
+func (sh *strictHandler) CompletePathRefresh(w http.ResponseWriter, r *http.Request, storage StorageParam, params CompletePathRefreshParams) {
+	var request CompletePathRefreshRequestObject
+
+	request.Storage = storage
+	request.Params = params
+
+	var body CompletePathRefreshJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompletePathRefresh(ctx, request.(CompletePathRefreshRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompletePathRefresh")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompletePathRefreshResponseObject); ok {
+		if err := validResponse.VisitCompletePathRefreshResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

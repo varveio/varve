@@ -20,6 +20,17 @@ With --require-full it saves nothing unless the read is complete.
 
 Live Bucket reads can incur request charges for the owner.
 
+Only the machine of a disk reads it. For a disk of another
+machine than the server's, run this on that machine: Varve reads
+the disk there and sends what it read. Elsewhere Varve reads what
+the server has stored of it.
+
+A Bucket read by the client is read on the client, with your
+credentials, and sent to the server, which refuses to read it.
+Client path refreshes record observations without updating the
+inventory in use; run a root refresh or `inventory create` to
+replace the inventory.
+
 ## Usage
 
 ```text
@@ -59,7 +70,8 @@ varve refresh TARGET
 
 ## Operation
 
-It calls [`refreshPath`](../api.md#refreshpath).
+- read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, [`beginPathRefresh`](../api.md#beginpathrefresh), a read on the client, then [`completePathRefresh`](../api.md#completepathrefresh) with the observations; at the root, [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)
+- otherwise: [`refreshPath`](../api.md#refreshpath)
 
 ## Output
 
@@ -69,7 +81,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - If the path kept its previous measurement, the receipt explains why.
 - When registered paths below the target keep their previous measurements, print a note with their count.
 - When a partial reading replaces a complete one, print a note with the date of the replaced reading.
-- For a root refresh, report the inventory and confirm when it was put in use.
+- For a root refresh, print the one inventory line `inventory create` prints.
 - For a registered path, the details follow the receipt.
 - For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread.
 

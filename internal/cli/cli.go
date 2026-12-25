@@ -13,6 +13,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -20,6 +21,9 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/ui"
 )
 
@@ -37,7 +41,16 @@ type Runners struct {
 	Serve func(context.Context, ServeOptions) error
 	UI    func(context.Context, io.Writer, ui.Options, bool) error
 	Swath func([]string, io.Writer, io.Writer)
+
+	// OpenBucket opens the live observer of a Bucket this command reads itself.
+	// The caller closes an observer that is an io.Closer. Without it such a
+	// command fails.
+	OpenBucket OpenBucket
 }
+
+// OpenBucket opens the live observer of the Bucket id that binding names. Its
+// observations name version.
+type OpenBucket func(ctx context.Context, id extid.StorageID, binding storage.BucketRefreshBinding, version string) (observation.MultiSource, error)
 
 // app is what every command of one run shares: the machine it runs on, how
 // to open the record, the global flags and the root's --version, and the
@@ -61,6 +74,11 @@ type app struct {
 	loopback bool
 	// userAgent is the User-Agent of every request to an endpoint.
 	userAgent string
+
+	openBucket OpenBucket
+
+	// machineVariable is parseMachineVariable, read once a run.
+	machineVariable func() (string, error)
 }
 
 // hostContextKey carries the host of a root command on its context so Run
@@ -88,7 +106,7 @@ func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners
 // newRoot is New on the machine h.
 func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(h, build)
-	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown)}
+	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket}
 	version := versionLines(shown)
 
 	root := &cobra.Command{
@@ -139,6 +157,7 @@ func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildI
 // does not take, checks the form of each flag's value, and chooses the
 // format.
 func (a *app) prepare(command *cobra.Command) error {
+	a.machineVariable = sync.OnceValues(a.parseMachineVariable)
 	if err := checkGlobals(command); err != nil {
 		return err
 	}
@@ -352,9 +371,14 @@ type session struct {
 	// limit is the command's own time limit, 0 for none (app.run).
 	limit time.Duration
 
-	storages        map[string]apiv1.Storage
-	machines        map[string]apiv1.Machine
-	record          *apiv1.Record
+	storages map[string]apiv1.Storage
+	machines map[string]apiv1.Machine
+	record   *apiv1.Record
+	// recordBody is getRecord's answer as the server sent it.
+	recordBody []byte
+	// machineBodies are getMachine's answers as the server sent them, by machine
+	// ID.
+	machineBodies   map[string][]byte
 	target          *resolved
 	link            accountLink
 	storageProvider apiv1.StorageProtocol // selected by the storage write for error guidance
@@ -397,6 +421,11 @@ type session struct {
 	// ownMachine is the record's own machine as status learns it without a
 	// second getRecord (recordMachine); nil where it was not learned so.
 	ownMachine *apiv1.MachineID
+
+	// named and namedErr are the answer of namedMachine once namedRead.
+	named     *namedMachine
+	namedErr  error
+	namedRead bool
 }
 
 // run connects, calls do with a session under its own time limit, and
@@ -409,12 +438,13 @@ func (a *app) run(command *cobra.Command, mode access, limit time.Duration, do f
 	defer cancel()
 
 	s := &session{
-		app:      a,
-		command:  command,
-		limit:    limit,
-		endpoint: a.endpointValue(command),
-		storages: map[string]apiv1.Storage{},
-		machines: map[string]apiv1.Machine{},
+		app:           a,
+		command:       command,
+		limit:         limit,
+		endpoint:      a.endpointValue(command),
+		storages:      map[string]apiv1.Storage{},
+		machines:      map[string]apiv1.Machine{},
+		machineBodies: map[string][]byte{},
 	}
 
 	client, release, err := a.connect(ctx, command, mode)

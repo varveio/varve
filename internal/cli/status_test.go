@@ -199,7 +199,7 @@ func TestStatusRequest(t *testing.T) {
 	routes["GET /api/v1/record"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, apiv1.Record{})}
 	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
 	routes["GET /api/v1/storage/pc"] = []standInAnswer{refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "pc"}`)}
-	routes["GET /api/v1/machines/pc"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, apiv1.Machine{ID: fixtureMachineID, Slug: "pc"})}
+	routes["GET /api/v1/machines/pc"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, apiv1.Machine{ID: sandboxID, Slug: "pc"})}
 	routes["GET /api/v1/machines/-/mounts"] = []standInAnswer{ok(`{"machine_id": "` + fixtureMachineID + `", "mounts": []}`)}
 	routes["GET /api/v1/storage/nowhere"] = []standInAnswer{refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nowhere"}`)}
 	routes["GET /api/v1/machines/nowhere"] = []standInAnswer{refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "nowhere"}`)}
@@ -219,10 +219,10 @@ func TestStatusRequest(t *testing.T) {
 		{"--under a folder here", true, "", []string{"--under", "."}, url.Values{"view": {"status"}, "location": {here}, "under": {`{"id":"` + fixtureMachineID + `","path":"` + machinePath + `"}`}}, ""},
 		{"--under a storage path", false, "", []string{"--under", "work:project"}, url.Values{"view": {"status"}, "location": {outside}, "under": {underWork}}, ""},
 		{"--under and --tag", false, "", []string{"--under", "work:project", "--tag", "kind=report"}, url.Values{"view": {"status"}, "location": {outside}, "under": {underWork}, "tag": {"kind=report"}}, ""},
-		{"a mapped drive", false, cwd + `=pc:D:\work`, nil, url.Values{"view": {"status"}, "location": {`{"id":"` + fixtureMachineID + `","path":"/D:/work"}`}}, ""},
-		{"a mapped share", false, cwd + `=pc:\\Server\Share\Work`, nil, url.Values{"view": {"status"}, "location": {`{"id":"` + fixtureMachineID + `","path":"/server/share/Work"}`}}, ""},
-		{"a mapped Linux folder", false, cwd + "=pc:/srv/work", nil, url.Values{"view": {"status"}, "location": {`{"id":"` + fixtureMachineID + `","path":"/srv/work"}`}}, ""},
-		{"a mapped Mac volume", false, cwd + "=pc:/Volumes/Work", nil, url.Values{"view": {"status"}, "location": {`{"id":"` + fixtureMachineID + `","path":"/Volumes/Work"}`}}, ""},
+		{"a mapped drive", false, cwd + `=pc:D:\work`, nil, url.Values{"view": {"status"}, "location": {`{"id":"` + sandboxID + `","path":"/D:/work"}`}}, ""},
+		{"a mapped share", false, cwd + `=pc:\\Server\Share\Work`, nil, url.Values{"view": {"status"}, "location": {`{"id":"` + sandboxID + `","path":"/server/share/Work"}`}}, ""},
+		{"a mapped Linux folder", false, cwd + "=pc:/srv/work", nil, url.Values{"view": {"status"}, "location": {`{"id":"` + sandboxID + `","path":"/srv/work"}`}}, ""},
+		{"a mapped Mac volume", false, cwd + "=pc:/Volumes/Work", nil, url.Values{"view": {"status"}, "location": {`{"id":"` + sandboxID + `","path":"/Volumes/Work"}`}}, ""},
 		{"--under a storage that is not there", false, "", []string{"--under", "nowhere:atlas"}, nil, "error: no machine, Filesystem or Bucket is called \"nowhere\"\n  to see what is recorded: varve storage list\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

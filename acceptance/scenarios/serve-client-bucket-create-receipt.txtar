@@ -1,0 +1,33 @@
+# inventory create prints the same one line of a listing made on the client,
+# for a Bucket whose reader is client, as of one the server made once the
+# Bucket is handed to the server.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+varve inventory create wr
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+varve inventory list wr -o json
+stdin stdout
+exec jq -e '[.items[].origin] == ["client"]'
+
+varve storage edit wr --reader server
+varve inventory create wr
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+varve inventory list wr -o json
+stdin stdout
+exec jq -e '[.items[].origin] | sort == ["client", "server"]'
+interrupt

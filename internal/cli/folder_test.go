@@ -32,8 +32,8 @@ func TestWriteLearnsWhichPathWasMeant(t *testing.T) {
 		tag      = "PATCH " + tsvPathBase + "/path"
 		note     = "note: a folder of a Bucket ends in /: archive:events/\n"
 	)
-	inventory := `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`
-	none := `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket"}`
+	inventory := `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "reader": "server", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`
+	none := `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	page := ok(`{"path":"events/","items":[{"name":"part-0","path":"events/part-0","kind":"object"}],"total":null,"next_cursor":null,"warnings":[]}`)
 	created := func(path string) standInAnswer {
 		return standInAnswer{http.StatusCreated, `{"created":true,"changed":true,"registration":` + answeredPath(path) + `,"refresh":{"outcome":"skipped"}}`}
@@ -207,8 +207,8 @@ func TestReadNamesThePathAnswered(t *testing.T) {
 		entries  = "GET " + tsvPathBase + "/entries"
 		patterns = "GET " + tsvPathBase + "/path-patterns"
 		query    = "POST /api/v1/paths/query"
-		archive  = `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "live_listing": true, "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "inventory_use": {"published_at": "2026-11-25T12:23:40Z"}}`
-		imported = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "` + tsvPathID + `", "ownership": "external", "status": "completed", "in_use": true, "result": {"coverage": "full", "file_count": 12, "size_bytes": 335650}, "error": null, "use_error": null}`
+		archive  = `{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "reader": "server", "live_listing": true, "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "inventory_use": {"published_at": "2026-11-25T12:23:40Z"}}`
+		imported = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "` + tsvPathID + `", "origin": "imported", "files_kept": "in_place", "refreshable": false, "status": "completed", "in_use": true, "result": {"coverage": "full", "file_count": 12, "size_bytes": 335650}, "error": null, "use_error": null}`
 		listing  = `{"path":"ia/","listing":{"coverage":"full","inventory_id":"inv_d6jf8q0fctc5g3p2m7k0","observed_at":"2026-11-25T12:23:40.998079000Z","source":"inventory"},` +
 			`"items":[{"display_name":"exact","path":"ia/exact","kind":"object","entry":{"size_bytes":131072}}],"total":1,"next_cursor":null,"warnings":[]}`
 		noRows = `{"groups":{},"items":[],"next_cursor":null,"total":0}`
@@ -277,7 +277,7 @@ func TestReadNamesThePathAnswered(t *testing.T) {
 				"GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0": {ok(imported)},
 			},
 			want: commandRun{stderr: "error: the inventory in use was imported\n  to read it live: varve du --live archive:ia/\n", exit: 1},
-			sent: []string{entries + "?path=ia&limit=1", "GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0"},
+			sent: []string{entries + "?path=ia&limit=1", "GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0", "GET /api/v1/record"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -355,7 +355,7 @@ func TestRemovalNamesTheFolder(t *testing.T) {
 	} {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				"GET /api/v1/storage/archive": {ok(`{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`)},
+				"GET /api/v1/storage/archive": {ok(`{"id": "` + tsvPathID + `", "slug": "archive", "kind": "bucket", "reader": "server", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0"}`)},
 				remove:                        {notRegistered},
 				refresh:                       {notRegistered},
 				patch:                         {nothingRemoved},

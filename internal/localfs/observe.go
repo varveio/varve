@@ -45,6 +45,51 @@ type BoundSource struct {
 
 	// capture is the capture the next ObserveMany feeds (Capture), or nil.
 	capture *FolderCapture
+
+	// root is the directory every read requires (RequireRoot), nil for any.
+	root *storage.TopMarker
+}
+
+// ErrRootChanged is a read that opened another root than the directory
+// the caller found there before (RequireRoot, CheckRoot).
+var ErrRootChanged = errors.New("localfs: the root opened is not the directory found there before")
+
+// RequireRoot makes every later read open the root only when it is top, the
+// directory found at the locator before (CheckRoot). It is told by device and
+// inode, and by volume when each volume can be identified. Any other is
+// ErrRootChanged, and nothing is read.
+func (bound *BoundSource) RequireRoot(top storage.TopMarker) {
+	bound.root = &top
+}
+
+func (bound *BoundSource) checkRoot(ctx context.Context, root *os.File) error {
+	if bound.root == nil {
+		return nil
+	}
+	return CheckRoot(ctx, root, *bound.root)
+}
+
+// CheckRoot refuses root, a directory opened to be read, with
+// ErrRootChanged when it is not top, the directory found at its path
+// before. It is told by device and inode, and by volume when the volume of
+// each can be identified.
+func CheckRoot(ctx context.Context, root *os.File, top storage.TopMarker) error {
+	info, err := statFile(int(root.Fd()))
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRootChanged, err)
+	}
+	if info.Device != top.Device || info.Inode != top.Inode {
+		return ErrRootChanged
+	}
+	var probe swathlocal.VolumeProbe
+	volume, err := probe.ReadVolumeID(ctx, root)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRootChanged, err)
+	}
+	if storage.DifferentVolumeID(top.VolumeID, volume) {
+		return ErrRootChanged
+	}
+	return nil
 }
 
 // NewSource constructs a local source with the supplied producer version.
@@ -126,6 +171,15 @@ func (bound *BoundSource) ObserveMany(ctx context.Context, target observation.Ta
 		return refresh.unanswered(started.UTC(), time.Now().UTC()), nil
 	}
 	defer root.Close()
+	if err := bound.checkRoot(budgetCtx, root); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if budgetCtx.Err() != nil {
+			return refresh.unanswered(started.UTC(), time.Now().UTC()), nil
+		}
+		return nil, err
+	}
 
 	if capture != nil && capture.VolumeID != nil {
 		var probe swathlocal.VolumeProbe

@@ -21,7 +21,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
@@ -202,6 +201,10 @@ type location struct {
 	// where a marker on this machine's disk placed the path through a
 	// server; empty otherwise.
 	diskRoot string
+
+	// here is whether machinePath is a path of this computer on the machine
+	// VARVE_MACHINE names. Its disk's marker can then place it (placeHere).
+	here bool
 }
 
 // resolve places a target in one storage (api/v1/spec/cli/targets.md).
@@ -227,7 +230,12 @@ func (s *session) resolve(ctx context.Context, typed typedTarget) (resolved, err
 		}
 	}
 
-	target := s.addressed(ctx, *at.storage, s.diskSpelling(ctx, at))
+	spelled, err := s.diskSpelling(ctx, at)
+	if err != nil {
+		s.typedWords = nil
+		return resolved{}, err
+	}
+	target := s.addressed(ctx, *at.storage, spelled)
 	s.target = &target
 	if _, ok := target.folder(); ok {
 		if s.keyWords == nil {
@@ -388,12 +396,12 @@ func (s *session) locate(ctx context.Context, typed typedTarget) (location, erro
 	switch typed.form {
 	case formLocal:
 		if s.endpoint != "" {
-			return s.pathByMarker(ctx, typed.local)
+			return s.pathHere(ctx, typed)
 		}
-		return s.ownMachinePath(ctx, typed)
+		return s.machinePath(ctx, typed)
 	case formURI:
 		if typed.scheme == "file" {
-			return s.ownMachinePath(ctx, typed)
+			return s.machinePath(ctx, typed)
 		}
 		return s.bucketByURI(ctx, typed)
 	default:
@@ -401,92 +409,117 @@ func (s *session) locate(ctx context.Context, typed typedTarget) (location, erro
 	}
 }
 
+// pathHere is a path of this computer typed through a server. It is on the
+// machine VARVE_MACHINE names, else placed by the marker of its disk alone,
+// which a file:// URI never is.
+func (s *session) pathHere(ctx context.Context, typed typedTarget) (location, error) {
+	named, err := s.namedMachine(ctx)
+	if err != nil {
+		return location{}, err
+	}
+	if named == nil {
+		return s.pathByMarker(ctx, typed.local)
+	}
+	return s.machinePath(ctx, typed)
+}
+
 // pathByMarker uses a marker on the caller's disk to place a native path
 // through a server. The path within the mount is relative to its visible top.
 func (s *session) pathByMarker(ctx context.Context, path string) (location, error) {
+	at, _, err := s.markedPath(ctx, path)
+	return at, err
+}
+
+// markedPath is pathByMarker with the top of the mount whose marker placed the
+// path.
+func (s *session) markedPath(ctx context.Context, path string) (location, storage.TopMarker, error) {
 	locate := localfs.OpenedMountLocator()
-	var mountID string
-	place, err := localfs.LocatePath(ctx, path, func(ctx context.Context, opened *os.File, directory string) (mounts.Location, error) {
-		mount, err := locate(ctx, opened, directory)
-		mountID = mount.Mount
-		return mount, err
-	})
+	place, err := localfs.LocatePath(ctx, path, locate)
 	if ctx.Err() != nil {
-		return location{}, ctx.Err()
+		return location{}, storage.TopMarker{}, ctx.Err()
 	}
 	if err != nil || !place.Located {
-		return location{}, unmappedPath(path)
+		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 	relative, ok := placeUnder(place.Point, path)
 	if !ok {
-		return location{}, unmappedPath(path)
+		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 
 	top, err := (localfs.MarkerDisk{Locate: locate}).ReadTop(ctx, place.Point)
 	if ctx.Err() != nil {
-		return location{}, ctx.Err()
+		return location{}, storage.TopMarker{}, ctx.Err()
 	}
-	if err != nil || top.State != storage.MarkerNamed || top.Location.Mount != mountID {
-		return location{}, unmappedPath(path)
+	if err != nil || top.State != storage.MarkerNamed || top.Location.Mount != place.Mount {
+		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 
 	named, err := s.getStorage(ctx, top.ID)
 	if isCode(err, apierr.CodeStorageNotFound) {
-		return location{}, unmappedPath(path)
+		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 	if err != nil {
-		return location{}, err
+		return location{}, storage.TopMarker{}, err
 	}
 	if named.Kind != apiv1.StorageKindFilesystem {
-		return location{}, unmappedPath(path)
+		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 
-	return location{storage: named, path: relative, diskRoot: place.Point}, nil
+	return location{storage: named, path: relative, diskRoot: place.Point}, top, nil
 }
 
 // diskSpelling is the path at names inside its Filesystem, in the spelling
 // this machine's disk holds for each component that exists
 // (api/v1/spec/cli/targets-local.md#follow-the-disks-spelling). Only a
-// Filesystem whose disk this machine reads is looked at: without a server,
-// one of the record's own machine at its path, and only while its top
-// holds its marker when it requires one; through a server, one that a
-// marker on this machine's disk placed, whose marker is read again on the
-// folder the look starts from. A server's disk is never looked at from
+// Filesystem whose disk this machine reads is looked at, while its top is
+// that disk. A look is bounded in time; one that ends keeps the path as typed.
+// A server's disk is never looked at from
 // here, and a Bucket, the root and a path on another machine keep their
 // spelling. A registration of the path as typed wins over the disk's
 // spelling, so a command never acts on another registration than the one
 // typed; where that cannot be read, the path keeps its spelling.
-func (s *session) diskSpelling(ctx context.Context, at location) string {
+// A failure to read the machine VARVE_MACHINE names is returned.
+func (s *session) diskSpelling(ctx context.Context, at location) (string, error) {
 	if at.storage.Kind != apiv1.StorageKindFilesystem || at.path == "" {
-		return at.path
+		return at.path, nil
 	}
 
-	root, marked := at.diskRoot, at.diskRoot != ""
-	if root == "" && s.endpoint == "" {
-		settings := readStorageSettings(*at.storage).filesystem
-		own, ok := s.recordMachine(ctx)
-		if settings != nil && ok && settings.MachineID == own {
-			root, marked = settings.Path, settings.MarkerRequired
+	id := string(at.storage.ID)
+	settings := readStorageSettings(*at.storage).filesystem
+	spelled := at.path
+	switch {
+	case at.diskRoot != "":
+		spelled = s.app.spellPath(ctx, at.diskRoot, id, at.path)
+	case settings == nil || !filepath.IsAbs(settings.Path):
+	case s.endpoint == "":
+		if own, ok := s.recordMachine(ctx); ok && settings.MachineID == own {
+			if !settings.MarkerRequired {
+				id = ""
+			}
+			spelled = s.app.spellPath(ctx, settings.Path, id, at.path)
+		}
+	default:
+		named, err := s.namedMachine(ctx)
+		if err != nil {
+			return "", err
+		}
+		if named.holds(settings.MachineID) {
+			// Only a disk that a read would take spells the path.
+			spelled = s.app.spellTop(ctx, settings.Path, func(top storage.TopMarker) bool {
+				disk, _ := checkTop(*at.storage, &top, true)
+				return disk != nil
+			}, at.path)
 		}
 	}
-	if root == "" || !filepath.IsAbs(root) {
-		return at.path
-	}
-	filesystemID := ""
-	if marked {
-		filesystemID = string(at.storage.ID)
-	}
-
-	spelled := s.app.spellPath(ctx, root, filesystemID, at.path)
 	if spelled == at.path {
-		return at.path
+		return at.path, nil
 	}
 	_, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
 	if !isCode(err, apierr.CodePathNotRegistered) {
-		return at.path
+		return at.path, nil
 	}
 
-	return spelled
+	return spelled, nil
 }
 
 // recordMachine is the ID of the record's own machine: the one status
@@ -522,21 +555,8 @@ func unmappedPath(path string) error {
 	return newFailure(apierr.CodeStorageNotFound, map[string]any{"storage": path},
 		path+" is a path on this machine, and nothing here says which Filesystem of the record it is in",
 		step{"to name it in the record", "SLUG:path"},
-		step{"to map it", "VARVE_PATH_MAP=" + path + "=SLUG:path"})
-}
-
-// ownMachinePath is the absolute path of a target on the record's own
-// machine, a plain path or a file:// URI, in the grammar it was read by.
-func (s *session) ownMachinePath(ctx context.Context, typed typedTarget) (location, error) {
-	record, err := s.getRecord(ctx)
-	if err != nil {
-		return location{}, err
-	}
-	if record.OwnMachine == nil {
-		return location{}, s.notInFilesystem(ctx, typed.local, true)
-	}
-
-	return location{machine: record.OwnMachine, machinePath: typed.local, ownMachine: true, posix: !typed.windows, windowsPath: typed.windows}, nil
+		step{"to map it", "VARVE_PATH_MAP=" + path + "=SLUG:path"},
+		nameThisMachineStep)
 }
 
 func (s *session) headRest(ctx context.Context, typed typedTarget) (location, error) {
@@ -564,18 +584,36 @@ func (s *session) headRest(ctx context.Context, typed typedTarget) (location, er
 	if typed.tail == "" {
 		return location{machine: machine}, nil
 	}
-	if !machinePathShape(typed.tail) {
+	path, windows := readMachinePath(typed.tail)
+	absolute := machinePathShape(typed.tail)
+	if absolute && windows {
+		// A scope spells D:\data as /D:/data, which is a folder where the
+		// machine's paths are not Windows paths.
+		filesystems, err := s.filesystemsOf(ctx, machine.ID)
+		if err != nil {
+			return location{}, err
+		}
+		absolute = storagepath.TakesWindowsPaths(filesystems, func(filesystem apiv1.Storage) bool {
+			return fileuri.HasWindowsVolume(readStorageSettings(filesystem).filesystem.Path)
+		})
+	}
+	if !absolute {
 		sentence := fmt.Sprintf("%s is not a path on %s: after a machine's slug the path is absolute", typed.word, machine.Slug)
 		return location{}, newFailure(apierr.CodeInvalidPath, map[string]any{"path": typed.tail}, sentence,
 			step{"a path on " + string(machine.Slug) + " looks like", string(machine.Slug) + ":/…"})
 	}
 
+	named, err := s.namedMachine(ctx)
+	if err != nil {
+		return location{}, err
+	}
 	own := false
-	if record, err := s.getRecord(ctx); err == nil && record.OwnMachine != nil {
+	if named != nil {
+		own = named.holds(machine.ID)
+	} else if record, err := s.getRecord(ctx); err == nil && record.OwnMachine != nil {
 		own = record.OwnMachine.ID == machine.ID
 	}
 
-	path, windows := readMachinePath(typed.tail)
 	return location{machine: machine, machinePath: path, windowsPath: windows, ownMachine: own}, nil
 }
 
@@ -676,19 +714,25 @@ func noSuchHead(head string) error {
 }
 
 // notInFilesystem is the failure of a path on a machine that no recorded
-// Filesystem holds. Only on the record's own machine does it have a step:
-// the command that adds the path's disk where storage add takes the path
-// as it is printed (or why it cannot, addDiskStep), and otherwise the
-// command that shows the disks.
+// Filesystem holds. Only on the record's own machine, or the one
+// VARVE_MACHINE names through a server, does it have a step.
+// It adds the path's disk where storage add takes the path
+// as it is printed (or says why it cannot, addDiskStep), and otherwise
+// shows the disks.
 func (s *session) notInFilesystem(ctx context.Context, path string, own bool) error {
 	var steps []step
+	named := s.namedHere(ctx)
 	switch {
 	case !own:
-	case s.endpoint == "" && addableFolder(path):
+	case named != nil && !named.addable():
+		// storage add cannot add a disk of a machine it cannot create, nor one of
+		// this machine from Windows.
+		steps = findMachineSteps
+	case (s.endpoint == "" || named != nil) && addableFolder(path):
 		add := addDiskStep(ctx, s.app.host, path)
 		steps = append(steps, add)
 		if add.label == "to add its disk" {
-			steps = append(steps, s.afterAddSteps(false)...)
+			steps = append(steps, s.afterAddDiskSteps(ctx)...)
 		}
 	default:
 		steps = append(steps, step{"to see this machine's disks", programName + " machine mounts"})
@@ -697,6 +741,24 @@ func (s *session) notInFilesystem(ctx context.Context, path string, own bool) er
 	failure := apierr.New(apierr.CodeStorageNotFound, path+" is not in a Filesystem of this record", map[string]any{"storage": path})
 
 	return explained(failure, failureText{sentence: printablePath(path) + " is not in a Filesystem of this record", steps: steps})
+}
+
+// afterAddDiskSteps explains how to retry a listing after adding the disk of a
+// folder of this computer. A disk of the machine VARVE_MACHINE names is listed
+// first, since no server reads it live.
+func (s *session) afterAddDiskSteps(ctx context.Context) []step {
+	if s.endpoint == "" || s.namedHere(ctx) == nil {
+		return s.afterAddSteps(false)
+	}
+	switch commandName(s.command) {
+	case "du", "summary", "ls":
+		return []step{
+			{"then, to list it on this machine", programName + " inventory create SLUG"},
+			{"then, to read it from that inventory", "retry your command without --live or --refresh"},
+		}
+	default:
+		return nil
+	}
 }
 
 // afterAddSteps explains how to retry a listing after adding its storage.
@@ -755,6 +817,9 @@ func (s *session) place(ctx context.Context, at location) (location, error) {
 	}
 
 	best := bestPlacement(found)
+	if at.here {
+		return s.placeHere(ctx, at, best)
+	}
 	if best == nil {
 		printed := at.machinePath
 		if !at.ownMachine {
@@ -764,6 +829,98 @@ func (s *session) place(ctx context.Context, at location) (location, error) {
 	}
 
 	return best.located(), nil
+}
+
+// placeHere places at, a path on the machine VARVE_MACHINE names, in best, the
+// deepest of its Filesystems that holds it. With no best, the marker of its
+// disk places it. A marker that names a Filesystem of another machine is
+// refused.
+func (s *session) placeHere(ctx context.Context, at location, best *placement) (location, error) {
+	byMarker, err := s.markerHere(ctx, at)
+	if err != nil {
+		return location{}, err
+	}
+	switch {
+	case best != nil:
+		return best.located(), nil
+	case byMarker != nil:
+		return *byMarker, nil
+	default:
+		return location{}, s.notInFilesystem(ctx, at.machinePath, true)
+	}
+}
+
+// scopeHere returns the scope of at. A path on the machine VARVE_MACHINE names
+// stays unplaced, for the server to place, unless only the marker of its disk
+// places it. A marker that names a Filesystem of another machine is refused.
+func (s *session) scopeHere(ctx context.Context, at location) (location, error) {
+	if !at.here {
+		return at, nil
+	}
+	byMarker, err := s.markerHere(ctx, at)
+	if err != nil || byMarker == nil {
+		return at, err
+	}
+	found, err := s.placements(ctx, at)
+	if err != nil {
+		return location{}, err
+	}
+	if bestPlacement(found) != nil {
+		return at, nil
+	}
+	return *byMarker, nil
+}
+
+// targetScope is what a TARGET scopes a query to: a path in a storage, spelled
+// as its disk spells it, or a machine and an unplaced path on it.
+type targetScope struct {
+	at location
+	// path is the path in at.storage, or on the machine. "" is the whole
+	// machine.
+	path string
+}
+
+// resolveScope returns the scope typed names. beforeSpelling, when not nil,
+// runs before a storage's path is spelled: status learns the record's own
+// machine there without reading the record.
+func (s *session) resolveScope(ctx context.Context, typed typedTarget, beforeSpelling func(context.Context)) (targetScope, error) {
+	at, err := s.locate(ctx, typed)
+	if err == nil {
+		at, err = s.scopeHere(ctx, at)
+	}
+	if err != nil {
+		return targetScope{}, err
+	}
+	if at.storage == nil {
+		return targetScope{at: at, path: at.machineScopePath()}, nil
+	}
+	if beforeSpelling != nil {
+		beforeSpelling(ctx)
+	}
+	path, err := s.diskSpelling(ctx, at)
+	return targetScope{at: at, path: path}, err
+}
+
+// markerHere is where the marker of the disk that holds at places it, nil when
+// none does. A marker that names a Filesystem of another machine is
+// MARKER_CONFLICT, with the details addStorage gives.
+func (s *session) markerHere(ctx context.Context, at location) (*location, error) {
+	byMarker, top, err := s.markedPath(ctx, at.machinePath)
+	switch {
+	case isCode(err, apierr.CodeStorageNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	settings := readStorageSettings(*byMarker.storage).filesystem
+	if settings.MachineID == at.machine.ID {
+		return &byMarker, nil
+	}
+	label := printable(s.rooted(ctx, *byMarker.storage).label())
+	return nil, otherDiskConflict("other_machine", top, byMarker.storage,
+		fmt.Sprintf("%s is on the disk whose marker %s names the Filesystem %s of the machine %s, not of this machine, %s",
+			printablePath(at.machinePath), printablePath(markerFile(top)), label, printable(s.machineSlug(ctx, settings.MachineID)), printable(string(at.machine.Slug))),
+		step{"to read it as recorded", s.app.commandLine(programName+" storage show", label)})
 }
 
 // bestPlacement is the placement that holds a machine's path deepest, a
@@ -963,7 +1120,7 @@ func (s *session) getRecord(ctx context.Context) (*apiv1.Record, error) {
 	if response.JSON200 == nil {
 		return nil, unexpected(response.Status())
 	}
-	s.record = response.JSON200
+	s.record, s.recordBody = response.JSON200, response.Body
 	if machine := s.record.OwnMachine; machine != nil {
 		s.machines[string(machine.ID)] = *machine
 	}
@@ -989,22 +1146,37 @@ func (s *session) getStorage(ctx context.Context, name string) (*apiv1.Storage, 
 	return response.JSON200, nil
 }
 
-// getMachine reads a machine by slug or ID, and keeps it by ID.
+// getMachine returns the machine name, a slug or ID. It reads it unless this
+// command has it by that ID.
 func (s *session) getMachine(ctx context.Context, name string) (*apiv1.Machine, error) {
 	if machine, ok := s.machines[name]; ok {
 		return &machine, nil
 	}
+	_, machine, err := s.machineAnswer(ctx, name)
+	return machine, err
+}
 
+// machineAnswer is getMachine's answer and its body. A slug is read again each
+// time, as another client may give it to another machine meanwhile.
+func (s *session) machineAnswer(ctx context.Context, name string) ([]byte, *apiv1.Machine, error) {
+	if body, ok := s.machineBodies[name]; ok {
+		machine := s.machines[name]
+		return body, &machine, nil
+	}
 	response, err := s.client.GetMachineWithResponse(ctx, name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if response.JSON200 == nil {
-		return nil, unexpected(response.Status())
+	machine, err := answered(response.JSON200, response.Status())
+	if err != nil {
+		return nil, nil, err
 	}
-	s.machines[string(response.JSON200.ID)] = *response.JSON200
-
-	return response.JSON200, nil
+	s.machines[string(machine.ID)] = *machine
+	if s.machineBodies == nil {
+		s.machineBodies = map[string][]byte{}
+	}
+	s.machineBodies[string(machine.ID)] = response.Body
+	return response.Body, machine, nil
 }
 
 // listStorage reads every storage of a kind, page by page.

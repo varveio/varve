@@ -46,6 +46,7 @@ const (
 	CodeInventoryNotUsable    Code = "INVENTORY_NOT_USABLE"
 	CodeInventoryNotResumable Code = "INVENTORY_NOT_RESUMABLE"
 	CodeInventoryConflict     Code = "INVENTORY_CONFLICT"
+	CodePathRefreshConflict   Code = "PATH_REFRESH_CONFLICT"
 	CodeStorageNotListable    Code = "STORAGE_NOT_LISTABLE"
 	CodeIncompleteCoverage    Code = "INCOMPLETE_COVERAGE"
 	CodePathPatternsTimeLimit Code = "PATH_PATTERNS_TIME_LIMIT"
@@ -97,6 +98,7 @@ var statusByCode = map[Code]int{
 	CodeInventoryNotUsable:    409,
 	CodeInventoryNotResumable: 409,
 	CodeInventoryConflict:     409,
+	CodePathRefreshConflict:   409,
 	CodeStorageNotListable:    409,
 	CodeIncompleteCoverage:    422,
 	CodePathPatternsTimeLimit: 422,

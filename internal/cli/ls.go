@@ -118,6 +118,11 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	if flags.automatic {
 		params.IncludeAutomatic = new(true)
 	}
+	if flags.live || flags.anonymous {
+		if err := s.refuseLiveOnClient(at, word); err != nil {
+			return err
+		}
+	}
 	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
 		source := apiv1.SourceLive
 		params.Source = &source

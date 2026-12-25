@@ -1,0 +1,37 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+  - $ref: '../components/parameters.yaml#/PathParam'
+post:
+  operationId: completePathRefresh
+  tags: [refresh]
+  summary: Complete a client's refresh of a path with its observations
+  description: |
+    Complete a refresh of a path that the client reads with what it
+    found at each path of the refresh plan (`beginPathRefresh`), as
+    JSON. Varve publishes the observations by the rules of a live
+    `refreshPath`. The read ended when Varve receives it. A path
+    registered under the path named while the client read refuses the
+    completion with `PATH_REFRESH_CONFLICT`, so that the client
+    refreshes again. The full rules are in
+    spec/api/completePathRefresh.md, beside this file.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/CompletePathRefreshRequest.yaml'
+        examples:
+          a_folder_and_one_under_it:
+            $ref: '../components/examples/storage-by-storage-path-refresh-begin.yaml#/CompletePathRefreshRun42'
+  responses:
+    '200':
+      description: What the read published, as `refreshPath` answers it.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/RefreshResult.yaml'
+          examples:
+            one_run:
+              $ref: '../components/examples/storage-by-storage-path-refresh.yaml#/RefreshResultRun42'
+    default:
+      $ref: '../components/responses.yaml#/Error'

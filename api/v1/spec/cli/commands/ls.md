@@ -18,7 +18,7 @@ For a disk on another machine, direct the live read to that machine.
 ## Choose the source
 
 With an inventory in use and without `--live`, the CLI sends no `source`.
-For storage without an inventory in use, the CLI sends `source: live`, except through a read-only server, where it sends no `source`. With `--live`, it sends `source: live` for either storage.
+For storage without an inventory in use, the CLI sends `source: live`, except through a read-only server, for a Filesystem of another machine than the record's, and for a Bucket read on the client, where it sends no `source` and the server answers `INVENTORY_REQUIRED`. With `--live`, it sends `source: live` for either storage, except for a Bucket read on the client, which the command refuses before any call.
 The [live source requirements](../the-inventory-first-and-live-by-name.md#choose-the-source) apply to both automatic and explicit live reads.
 
 Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE` without a live retry.

@@ -9,6 +9,10 @@ a machine or a Bucket that the server cannot read.
 These commands send a listing:
 
 - `varve inventory import` of a folder.
+- `varve inventory create`, and `varve refresh` of a root, for storage the
+  client reads. That is a disk of another machine, or a Bucket whose
+  [reader](storage.md#readers) is `client`.
+- `varve machine refresh` for the machine that `VARVE_MACHINE` names.
 
 Each command waits until the server has recorded the listing. If you interrupt
 it, run it again. An interrupted listing is not recorded, unless the server had
@@ -30,7 +34,8 @@ The size is that of the listing's own files, not of the storage it lists.
 
 To choose the way yourself, set `VARVE_DROP_OFF_KIND` to `upload` or
 `server_folder`. Varve then uses no other way. `server_folder` works only on
-the server's machine, under the account that runs the server.
+the server's machine, under the account that runs the server. While
+`VARVE_MACHINE` names another machine, Varve uses it only when you choose it.
 See [the exact choice](../../api/v1/spec/cli/sending-a-listing.md#choose-how-the-files-travel).
 
 Without a server, the command does the same work itself. The import of a folder

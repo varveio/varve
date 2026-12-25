@@ -211,8 +211,8 @@ A Bucket's `reader` is one of two:
 
 | `reader` | Who reads the Bucket |
 |---|---|
-| `client` | The client, which is the command a person runs, and no server that reads for others. It reads with that person's credentials and network. It sends the server a listing of the whole Bucket by `commitInventory` for a listing of `origin` `client`. `varve serve` refuses a read of the Bucket that it would make itself: a live `listEntries`, `getUsage`, `getPathPatterns` and `refreshPath`, a `refreshPath` of the root, `createInventory` and `resumeInventory` are `INVALID_REQUEST` with the field `storage`, the reason `client_reader` and the Bucket's `storage_id`, and so is a public Bucket read by a URI that names it (`listPublicBucketEntries`, `getPublicBucketUsage`, `getPublicBucketPathPatterns`). |
-| `server` | The server, and no other. The server refuses a listing of the Bucket that a client sends: `reserveDropOff` and `commitInventory` for a listing of `origin` `client` are `INVALID_REQUEST` with the field `storage`. |
+| `client` | The client, which is the command a person runs, and no server that reads for others. It reads with that person's credentials and network. It sends the server what it read: a path's read by `beginPathRefresh` and `completePathRefresh`, and a listing of the whole Bucket by `commitInventory` for a listing of `origin` `client`. `varve serve` refuses a read of the Bucket that it would make itself: a live `listEntries`, `getUsage`, `getPathPatterns` and `refreshPath`, a `refreshPath` of the root, `createInventory` and `resumeInventory` are `INVALID_REQUEST` with the field `storage`, the reason `client_reader` and the Bucket's `storage_id`, and so is a public Bucket read by a URI that names it (`listPublicBucketEntries`, `getPublicBucketUsage`, `getPublicBucketPathPatterns`). |
+| `server` | The server, and no other. The server refuses a read of the Bucket that a client sends: `beginPathRefresh`, `completePathRefresh`, and `reserveDropOff` and `commitInventory` for a listing of `origin` `client` are `INVALID_REQUEST` with the field `storage`. |
 
 A Bucket added without a `reader` takes the server's default
 ([`Server.default_bucket_reader`](Server.md#default_bucket_reader)),
@@ -253,7 +253,8 @@ command makes each of these reads itself, and none is refused.
 
 A Bucket that no lister of this server reads, as one of a protocol or
 with a setting it does not know, or an S3 directory bucket, is read by no
-client either: `reserveDropOff` and `commitInventory` for a listing of `origin` `client` refuse it with `STORAGE_NOT_LISTABLE`.
+client either: `beginPathRefresh`, `completePathRefresh`, and
+`reserveDropOff` and `commitInventory` for a listing of `origin` `client` refuse it with `STORAGE_NOT_LISTABLE`.
 
 A Bucket's `settings.profile` and its cloud account's profile are read
 on the machine that reads the Bucket.

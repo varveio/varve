@@ -89,7 +89,8 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 		exit: 1,
 		stderr: "error: " + atlas + " is a path on this machine, and nothing here says which Filesystem of the record it is in\n" +
 			"  to name it in the record: SLUG:path\n" +
-			"  to map it: VARVE_PATH_MAP=" + atlas + "=SLUG:path\n",
+			"  to map it: VARVE_PATH_MAP=" + atlas + "=SLUG:path\n" +
+			"  to name the machine this command runs on: VARVE_MACHINE=SLUG\n",
 	}
 	runAgainst(t, listener, "show", atlas).check(t, refused)
 	runAgainst(t, listener, "show", "file://"+disk.Address.Path+"/atlas").check(t, explicit)
@@ -333,7 +334,7 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 		"GET /api/v1/storage":              {ok(`{"items": [], "total": 0, "next_cursor": null}`)},
 		"GET /api/v1/storage/archive":      {ok(standInArchive)},
 		"GET /api/v1/storage/" + archiveID: {ok(standInArchive)},
-		"GET /api/v1/storage/taken":        {ok(`{"id": "bk_d6jc2u0fctc5g3p2m7j0", "slug": "taken", "kind": "bucket"}`)},
+		"GET /api/v1/storage/taken":        {ok(`{"id": "bk_d6jc2u0fctc5g3p2m7j0", "slug": "taken", "kind": "bucket", "reader": "server"}`)},
 		"GET /api/v1/storage/run":          {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "run"}`)},
 		"GET /api/v1/storage/nosuch":       {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nosuch"}`)},
 		"GET /api/v1/storage/nope":         {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nope"}`)},
@@ -388,7 +389,8 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 		path := filepath.Join(root, word)
 		return "error: " + path + " is a path on this machine, and nothing here says which Filesystem of the record it is in\n" +
 			"  to name it in the record: SLUG:path\n" +
-			"  to map it: VARVE_PATH_MAP=" + path + "=SLUG:path\n"
+			"  to map it: VARVE_PATH_MAP=" + path + "=SLUG:path\n" +
+			"  to name the machine this command runs on: VARVE_MACHINE=SLUG\n"
 	}
 	served := []struct {
 		name string
@@ -443,8 +445,8 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 	const takenID = "bk_d6jc2u0fctc5g3p2m7j0"
 	slug := "work"
 	work := filesystemFixture(root, &slug)
-	audit := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "audit", "kind": "bucket"}`
-	taken := `{"id": "` + takenID + `", "slug": "taken", "kind": "bucket"}`
+	audit := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "audit", "kind": "bucket", "reader": "server"}`
+	taken := `{"id": "` + takenID + `", "slug": "taken", "kind": "bucket", "reader": "server"}`
 	notRegisteredIn := func(id, path string) standInAnswer {
 		return refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", `{"storage_id": "`+id+`", "path": "`+path+`", "nearest_registered_path": ""}`)
 	}

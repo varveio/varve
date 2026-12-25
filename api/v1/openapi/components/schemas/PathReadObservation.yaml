@@ -1,0 +1,43 @@
+type: object
+description: |
+  What a client's read found at one path, in the facts of an
+  `Observation`; the server adds when it was observed and where from.
+  `entry`, `subtree` and `exclusions` left out are null.
+
+  The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+additionalProperties: false
+required: [kind, coverage]
+properties:
+  kind:
+    $ref: 'ObservedKind.yaml'
+  coverage:
+    $ref: 'Coverage.yaml'
+  unread_entries_only:
+    $ref: 'UnreadEntriesOnly.yaml'
+  entry:
+    oneOf:
+      - $ref: 'EntryFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: EntryFacts
+  subtree:
+    oneOf:
+      - $ref: 'SubtreeFacts.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: SubtreeFacts
+  exclusions:
+    oneOf:
+      - $ref: 'Exclusions.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: Exclusions
+example:
+  kind: file
+  coverage: full
+  entry:
+    size_bytes: 13345
+    allocated_bytes: 16384
+    last_modified_at: '2026-11-20T09:12:44.000000000Z'
+  subtree: null
+  exclusions: null

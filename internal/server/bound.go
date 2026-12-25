@@ -41,6 +41,12 @@ import (
 // record's secret. A composer whose record is served by several replicas
 // configures each with the same secret.
 //
+// Refresh plans hold with the Service's secret too: a plan begun over one
+// Backend is no plan of a Backend whose Service was given another secret.
+// The Backends given no PlanUses share the handler's bound on used plans
+// (maxUsedPlans). Past it, the completions of one can end the plans of
+// another that expire first.
+//
 // A record failure bind answers with is logged. A Backend the handler
 // cannot serve as it asks is refused, never served otherwise, as an
 // internal error whose cause is logged (errBoundReadOnly,
@@ -70,7 +76,7 @@ func (limits HandlerLimits) life() handlerLife {
 	if limits.SendAllowance != 0 {
 		uploads.sendAllowance = limits.SendAllowance
 	}
-	return handlerLife{uploads: uploads}
+	return handlerLife{planKey: newPlanKey(), planUses: newPlanTable(maxUsedPlans), uploads: uploads}
 }
 
 // NewLimitedBoundHandler is NewBoundHandler with the limits a host

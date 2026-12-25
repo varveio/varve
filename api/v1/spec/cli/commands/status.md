@@ -2,7 +2,9 @@
 
 - When the examples were asked for and could not be read, the answer has `status.conventions_error` and no `conventions` (`RecordStatus`): the command prints every other line as it does without the examples, and on standard error, where the examples would end, the warning `the examples could not be read: ` and the error's `message`. The exit code stays 0, since the status was answered, and `-o json` prints the answer, which holds the error. An answer without the examples and without that error has none to show, and prints no warning
 
-- On a record that has no machine yet (`own_machine` is null), `table` ends with
+- On a record that has no machine yet (`own_machine` is null), and through a
+  server with `VARVE_MACHINE` naming no machine, or one the record does not
+  have yet, `table` ends with
   one line more on standard output, after `Here:`, which is what to run first:
   `To see this machine's disks, run varve machine mounts.`, exactly, with its
   full stop, but that the command has the connection flags typed to `status` as
@@ -17,7 +19,10 @@
   of them.
 
 - Human and JSON output present the same requested sections. Even without flags,
-  `status` requests `view=status` in a single `getRecord` read. Its JSON includes
+  `status` requests `view=status` in a single `getRecord` read. Through a server
+  with `VARVE_MACHINE` set, the command reads the machine and the record once
+  before, to learn which machine it runs on
+  ([*The machine a command runs on*](../one-command-one-operation.md#the-machine-a-command-runs-on)). Its JSON includes
   the `status` member alongside the other top-level members of `Record`.
   `location` is the working directory as
   this client placed it, a storage ID and a path (`RecordLocation`), and every
@@ -26,7 +31,10 @@
   A client that reads the record's own home and placed the working directory in
   no storage itself sends the folder of the record's own machine,
   `{"id": "-", "path": "/work/runs"}`, which the server places in that same read
-  (`RecordLocation`). The server is sent no TARGET: `--under` is resolved by
+  (`RecordLocation`). Through a server with `VARVE_MACHINE` naming a machine the
+  record has, the client sends the folder on that machine, by its ID, when no
+  Filesystem of it holds the working directory
+  ([*Place a local path on the machine VARVE_MACHINE names*](../targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names)). The server is sent no TARGET: `--under` is resolved by
   this client before the read, as `find --in` resolves one
   ([machine scope](../targets-scope.md#search-under-a-machine-path)), and a TARGET that does not resolve is that
   failure, exit 1, with no read sent. Display the sanitized endpoint in human
@@ -71,12 +79,13 @@ A read-only server sends `home_path` null ([`Server`](../../api/schemas/Server.m
 ## The Machine line
 
 Print the machine slug, and through a server ` (the server's machine)` after it. If `own_machine` is null, print `none yet`.
+Through a server with `VARVE_MACHINE` naming another machine than the server's own, print that machine's slug and ` (this machine)` after it, or the name the variable gives and ` (this machine, not recorded yet)` when the record does not have it.
 
 ## The Here line
 
 When placed, show the working directory by address, for example `work:atlas/runs`. If display data is missing or has no typable address, use `ID:path`.
 Print `not in a recorded Filesystem` when no Filesystem holds the working directory.
-Use the same message [through a server](../targets-scope.md#place-an-unmapped-local-path-through-a-server) when neither the path map nor a marker places it.
+Use the same message [through a server](../targets-scope.md#place-an-unmapped-local-path-through-a-server) when neither the path map nor a marker places it, and when no Filesystem of the machine `VARVE_MACHINE` names holds it.
 
 ## The record counts
 

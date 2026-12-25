@@ -56,20 +56,20 @@ func stagedBefore(name string, cutoff time.Time) bool {
 // held until it is kept or discarded. It keeps open handles to home,
 // inventories, and the storage folder so syncing never reopens home by path.
 type staging struct {
-	homeRoot    *os.Root
-	invRoot     *os.Root
-	storageRoot *os.Root
-	homeDir     *localfs.Folder
-	invDir      *localfs.Folder
-	storageDir  *localfs.Folder
-	storagePath string
-	name        string
+	homeRoot      *os.Root
+	invRoot       *os.Root
+	storageRoot   *os.Root
+	homeFolder    *localfs.Folder
+	invFolder     *localfs.Folder
+	storageFolder *localfs.Folder
+	storagePath   string
+	name          string
 
 	// root is the folder itself, whatever becomes of its name.
-	root      *os.Root
-	stagedDir *localfs.Folder
-	lock      *os.File
-	done      bool
+	root       *os.Root
+	heldFolder *localfs.Folder
+	lock       *os.File
+	done       bool
 }
 
 // newStaging makes a staging folder in the folder of storageID in home's folder
@@ -88,33 +88,28 @@ func newStaging(home, inventories, storageID string) (*staging, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open inventory directory: %w", err), invRoot.Close(), homeRoot.Close())
 	}
-	homeDir, err := localfs.FolderOf(homeRoot)
-	if err != nil {
-		return nil, errors.Join(err, storageRoot.Close(), invRoot.Close(), homeRoot.Close())
-	}
-	invDir, err := localfs.FolderOf(invRoot)
-	if err != nil {
-		return nil, errors.Join(err, homeDir.Close(), storageRoot.Close(), invRoot.Close(), homeRoot.Close())
-	}
-	storageDir, err := localfs.FolderOf(storageRoot)
-	if err != nil {
-		return nil, errors.Join(err, invDir.Close(), homeDir.Close(), storageRoot.Close(), invRoot.Close(), homeRoot.Close())
-	}
-	name, err := stagingName(time.Now())
-	if err != nil {
-		return nil, errors.Join(err, storageDir.Close(), invDir.Close(), homeDir.Close(), storageRoot.Close(), invRoot.Close(), homeRoot.Close())
-	}
 	staged := &staging{
 		homeRoot:    homeRoot,
 		invRoot:     invRoot,
 		storageRoot: storageRoot,
-		homeDir:     homeDir,
-		invDir:      invDir,
-		storageDir:  storageDir,
 		storagePath: filepath.Clean(storageRoot.Name()),
-		name:        name,
 	}
-	if staged.lock, err = storageDir.CreateFile(name + stagingLockSuffix); err != nil {
+	if staged.homeFolder, err = localfs.FolderOf(homeRoot); err != nil {
+		return nil, errors.Join(err, staged.closeAncestors())
+	}
+	if staged.invFolder, err = localfs.FolderOf(invRoot); err != nil {
+		return nil, errors.Join(err, staged.closeAncestors())
+	}
+	if staged.storageFolder, err = localfs.FolderOf(storageRoot); err != nil {
+		return nil, errors.Join(err, staged.closeAncestors())
+	}
+	name, err := stagingName(time.Now())
+	if err != nil {
+		return nil, errors.Join(err, staged.closeAncestors())
+	}
+	staged.name = name
+	folder := staged.storageFolder
+	if staged.lock, err = folder.CreateFile(name + stagingLockSuffix); err != nil {
 		return nil, errors.Join(err, staged.closeAncestors())
 	}
 	held, err := localfs.TryLock(staged.lock, true)
@@ -122,13 +117,13 @@ func newStaging(home, inventories, storageID string) (*staging, error) {
 		err = ErrLockHeld
 	}
 	if err == nil {
-		err = storageDir.MakeFolder(name)
+		err = folder.MakeFolder(name)
 	}
 	if err == nil {
 		staged.root, err = openRealFolder(staged.storageRoot, name, false)
 	}
 	if err == nil {
-		staged.stagedDir, err = localfs.FolderOf(staged.root)
+		staged.heldFolder, err = localfs.FolderOf(staged.root)
 	}
 	if err != nil {
 		return nil, errors.Join(err, staged.Discard())
@@ -137,18 +132,13 @@ func newStaging(home, inventories, storageID string) (*staging, error) {
 }
 
 func (staged *staging) closeAncestors() error {
-	return errors.Join(
-		staged.storageDir.Close(),
-		staged.invDir.Close(),
-		staged.homeDir.Close(),
-		staged.storageRoot.Close(),
-		staged.invRoot.Close(),
-		staged.homeRoot.Close(),
-	)
-}
-
-func (staged *staging) storageFolder() *localfs.Folder {
-	return staged.storageDir
+	var err error
+	for _, folder := range []*localfs.Folder{staged.storageFolder, staged.invFolder, staged.homeFolder} {
+		if folder != nil {
+			err = errors.Join(err, folder.Close())
+		}
+	}
+	return errors.Join(err, staged.storageRoot.Close(), staged.invRoot.Close(), staged.homeRoot.Close())
 }
 
 // Path is the absolute path of the folder, until a listing's Keep moves it.
@@ -170,10 +160,13 @@ func (staged *staging) Discard() error {
 }
 
 func (staged *staging) remove() error {
-	if staged.stagedDir == nil {
-		return nil // It was not made.
+	if staged.heldFolder == nil {
+		if staged.root == nil {
+			return nil // It was not made.
+		}
+		return staged.storageFolder.RemoveAll(staged.name)
 	}
-	held := staged.stagedDir
+	held := staged.heldFolder
 	entries, err := held.Entries()
 	for _, entry := range entries {
 		err = errors.Join(err, held.RemoveAll(entry.Name()))
@@ -181,7 +174,7 @@ func (staged *staging) remove() error {
 	if err != nil {
 		return err
 	}
-	if err := staged.storageFolder().RemoveFolder(staged.name, held); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := staged.storageFolder.RemoveFolder(staged.name, held); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -190,19 +183,22 @@ func (staged *staging) remove() error {
 func (staged *staging) end() error {
 	staged.done = true
 	var err error
-	if staged.stagedDir != nil {
-		err = errors.Join(err, staged.stagedDir.Close())
+	if staged.heldFolder != nil {
+		err = errors.Join(err, staged.heldFolder.Close())
 	}
 	if staged.root != nil {
 		err = errors.Join(err, staged.root.Close())
 	}
-	return errors.Join(err, staged.lock.Close(), staged.storageFolder().RemoveAll(staged.name+stagingLockSuffix), staged.closeAncestors())
+	if staged.lock != nil {
+		err = errors.Join(err, staged.lock.Close())
+	}
+	return errors.Join(err, staged.storageFolder.RemoveAll(staged.name+stagingLockSuffix), staged.closeAncestors())
 }
 
 // SweepAllAbandonedStaging is SweepAbandonedStaging of every storage that has a
 // folder in home's folder inventories, recorded or not.
 func SweepAllAbandonedStaging(ctx context.Context, home, inventories string, now time.Time) error {
-	top, err := os.OpenRoot(home)
+	top, err := localfs.OpenFolder(home)
 	if err != nil {
 		return err
 	}
@@ -212,16 +208,11 @@ func SweepAllAbandonedStaging(ctx context.Context, home, inventories string, now
 
 // SweepAllAbandonedStagingIn is SweepAbandonedStaging for a caller that holds
 // home open. It opens nothing by path, and does not close home.
-func SweepAllAbandonedStagingIn(ctx context.Context, home *os.Root, inventories string, now time.Time) error {
-	invRoot, err := openRealFolder(home, inventories, false)
+func SweepAllAbandonedStagingIn(ctx context.Context, home *localfs.Folder, inventories string, now time.Time) error {
+	folder, err := home.Folder(inventories)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	defer invRoot.Close()
-	folder, err := localfs.FolderOf(invRoot)
 	if err != nil {
 		return err
 	}
@@ -244,7 +235,7 @@ func SweepAllAbandonedStagingIn(ctx context.Context, home *os.Root, inventories 
 // storage's folder that is missing or on another device than the one that holds
 // it.
 func SweepAbandonedStaging(home, inventories, storageID string, now time.Time) error {
-	top, err := os.OpenRoot(home)
+	top, err := localfs.OpenFolder(home)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -258,51 +249,59 @@ func SweepAbandonedStaging(home, inventories, storageID string, now time.Time) e
 // SweepAbandonedStagingIn is SweepAbandonedStaging of the storage whose ID is
 // storage, for a caller that holds home open. It opens nothing by path, and does
 // not close home.
-func SweepAbandonedStagingIn(home *os.Root, inventories, storage string, now time.Time) error {
-	root, held, ok, err := openOwnedStorageFolder(home, inventories, storage)
+func SweepAbandonedStagingIn(home *localfs.Folder, inventories, storage string, now time.Time) error {
+	held, ok, err := openOwnedStorageFolder(home, inventories, storage)
 	if err != nil || !ok {
 		return err
 	}
-	defer root.Close()
 	defer held.Close()
-	return sweepAbandonedStaging(root, held, now)
+	return sweepAbandonedStaging(held, now)
 }
 
 // openOwnedStorageFolder opens home/inventories/storage without following links
 // and ensures both folders stay on the same device as their parent. If missing
 // or on another device, ok is false and err is nil.
-func openOwnedStorageFolder(home *os.Root, inventories, storage string) (*os.Root, *localfs.Folder, bool, error) {
-	inv, err := openRealFolder(home, inventories, false)
+func openOwnedStorageFolder(home *localfs.Folder, inventories, storage string) (*localfs.Folder, bool, error) {
+	inv, err := home.Folder(inventories)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("open inventory directory: %w", err)
+		return nil, false, fmt.Errorf("open inventory directory: %w", err)
 	}
 	defer inv.Close()
-	if own, err := onOwnDevice(home.FS(), inv.FS()); err != nil || !own {
-		return nil, nil, false, nil
+	if own, err := folderOnOwnDevice(home, inv); err != nil || !own {
+		return nil, false, nil
 	}
-	storageRoot, err := openRealFolder(inv, storage, false)
+	folder, err := inv.Folder(storage)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, false, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("open inventory directory: %w", err)
+		return nil, false, fmt.Errorf("open inventory directory: %w", err)
 	}
-	if own, err := onOwnDevice(inv.FS(), storageRoot.FS()); err != nil || !own {
-		_ = storageRoot.Close()
-		return nil, nil, false, nil
+	if own, err := folderOnOwnDevice(inv, folder); err != nil || !own {
+		_ = folder.Close()
+		return nil, false, nil
 	}
-	folder, err := localfs.FolderOf(storageRoot)
-	if err != nil {
-		_ = storageRoot.Close()
-		return nil, nil, false, fmt.Errorf("open inventory directory: %w", err)
-	}
-	return storageRoot, folder, true, nil
+	return folder, true, nil
 }
 
-func sweepAbandonedStaging(root *os.Root, storage *localfs.Folder, now time.Time) error {
+func folderOnOwnDevice(parent, folder *localfs.Folder) (bool, error) {
+	outer, err := parent.Stat()
+	if err != nil {
+		return false, err
+	}
+	inner, err := folder.Stat()
+	if err != nil {
+		return false, err
+	}
+	outerDevice, outerKnown := folderDevice(outer)
+	innerDevice, innerKnown := folderDevice(inner)
+	return !outerKnown || !innerKnown || outerDevice == innerDevice, nil
+}
+
+func sweepAbandonedStaging(storage *localfs.Folder, now time.Time) error {
 	entries, err := storage.Entries()
 	cutoff := now.Add(-AbandonedStagingAge)
 	swept := map[string]bool{}
@@ -313,7 +312,7 @@ func sweepAbandonedStaging(root *os.Root, storage *localfs.Folder, now time.Time
 			continue
 		}
 		swept[name] = true
-		err = errors.Join(err, sweepStaging(root, storage, name, cutoff))
+		err = errors.Join(err, sweepStaging(storage, name, cutoff))
 	}
 	return err
 }
@@ -321,7 +320,7 @@ func sweepAbandonedStaging(root *os.Root, storage *localfs.Folder, now time.Time
 // sweepStaging removes the staging folder name of storage and its lock, unless
 // a process holds it or it was written since cutoff. Its name is never given
 // again, so no process takes the lock once it is found free.
-func sweepStaging(root *os.Root, storage *localfs.Folder, name string, cutoff time.Time) error {
+func sweepStaging(storage *localfs.Folder, name string, cutoff time.Time) error {
 	lock, err := storage.OpenPath(name + stagingLockSuffix)
 	if err == nil {
 		free, lockErr := localfs.TryLock(lock, true)
@@ -331,7 +330,7 @@ func sweepStaging(root *os.Root, storage *localfs.Folder, name string, cutoff ti
 	} else if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, localfs.ErrNotRegularFile) {
 		return err
 	}
-	written, err := lastWritten(root, name)
+	written, err := lastWritten(storage, name)
 	if err != nil || !written.Before(cutoff) {
 		return err
 	}
@@ -340,27 +339,51 @@ func sweepStaging(root *os.Root, storage *localfs.Folder, name string, cutoff ti
 
 // lastWritten is the latest time that the staging folder name, its lock or
 // anything below it was changed, following no link.
-func lastWritten(root *os.Root, name string) (time.Time, error) {
+func lastWritten(storage *localfs.Folder, name string) (time.Time, error) {
 	var latest time.Time
 	for _, top := range []string{name, name + stagingLockSuffix} {
-		err := fs.WalkDir(root.FS(), top, func(_ string, entry fs.DirEntry, err error) error {
-			var info fs.FileInfo
-			if err == nil {
-				info, err = entry.Info()
-			}
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err == nil && info.ModTime().After(latest) {
-				latest = info.ModTime()
-			}
-			return err
-		})
-		if err != nil {
+		if err := walkLastWritten(storage, top, &latest); err != nil {
 			return latest, err
 		}
 	}
 	return latest, nil
+}
+
+func walkLastWritten(parent *localfs.Folder, name string, latest *time.Time) error {
+	info, err := parent.Look(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.ModTime().After(*latest) {
+		*latest = info.ModTime()
+	}
+	if !info.IsDir() {
+		return nil
+	}
+	sub, err := parent.Folder(name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, localfs.ErrNotFolder) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer sub.Close()
+	entries, err := sub.Entries()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := walkLastWritten(sub, entry.Name(), latest); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SweepUnrecordedInventories removes the files of inventories that the record
@@ -376,7 +399,7 @@ func SweepUnrecordedInventories(ctx context.Context, home, inventories, storageI
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	top, err := os.OpenRoot(home)
+	top, err := localfs.OpenFolder(home)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -385,11 +408,10 @@ func SweepUnrecordedInventories(ctx context.Context, home, inventories, storageI
 	}
 	defer top.Close()
 
-	storageRoot, storageFolder, ok, err := openOwnedStorageFolder(top, inventories, storageID)
+	storageFolder, ok, err := openOwnedStorageFolder(top, inventories, storageID)
 	if err != nil || !ok {
 		return err
 	}
-	defer storageRoot.Close()
 	defer storageFolder.Close()
 
 	owned, err := ownedBefore(storageFolder, now.Add(-AbandonedStagingAge))
@@ -463,7 +485,7 @@ func (copied *CopiedListing) keep(inventoryID string, syncFn func(*localfs.Folde
 	if err != nil {
 		return notCopied(fmt.Errorf("keep the copy: %w", err))
 	}
-	storage, held := copied.storageFolder(), copied.stagedDir
+	storage, held := copied.storageFolder, copied.heldFolder
 	err = errors.Join(lock.Sync(), lock.Close())
 	if err == nil {
 		err = storage.RenameFolder(copied.name, held, inventoryID)
@@ -488,9 +510,9 @@ func (copied *CopiedListing) keep(inventoryID string, syncFn func(*localfs.Folde
 // to the home folder without reopening any path.
 func (staged *staging) syncAbove(syncFn func(*localfs.Folder) error) error {
 	for _, folder := range []*localfs.Folder{
-		staged.storageDir,
-		staged.invDir,
-		staged.homeDir,
+		staged.storageFolder,
+		staged.invFolder,
+		staged.homeFolder,
 	} {
 		if err := syncFn(folder); err != nil {
 			return err

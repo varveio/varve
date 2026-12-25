@@ -1,0 +1,45 @@
+# With VARVE_DROP_OFF_KIND=server_folder, inventory create on the server's own
+# machine writes the listing's files into the server's folder itself. No file
+# goes through a request, and the listing is in use all the same.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+cp $SCENARIO_HELPERS/serve-front.py front.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+freeport FRONT
+exec python3 front.py $FRONT $PORT &
+waitfor tcp 127.0.0.1:$FRONT
+env VARVE_ENDPOINT=http://127.0.0.1:$FRONT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+rm requests
+env VARVE_DROP_OFF_KIND=server_folder
+varve inventory create wr
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+exec python3 sent.py
+cmp stdout written.txt
+varve ls wr:a/ -o json
+stdin stdout
+exec jq -e '.listing.source == "inventory" and .total == 6'
+interrupt
+-- sent.py --
+# The requests of the send alone, in order, with LF line ends on Windows too.
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+for line in open("requests"):
+    if "/drop-offs" in line or "/inventories" in line:
+        print(line, end="")
+-- written.txt --
+POST /api/v1/storage/STORAGE/drop-offs
+POST /api/v1/storage/STORAGE/inventories/commit

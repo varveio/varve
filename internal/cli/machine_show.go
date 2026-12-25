@@ -47,37 +47,26 @@ func (a *app) newMachineShow() *cobra.Command {
 	return command
 }
 
-// showMachine reads the machine named, with getMachine, or the record's
-// own as getRecord's machine member, which is the Machine that getMachine
-// answers, as the server sent it. A record that has no machine yet is
-// MACHINE_NOT_FOUND, made by the command line.
+// showMachine returns the machine named, or the one a MACHINE left out stands
+// for, and its body. A machine the record does not have is MACHINE_NOT_FOUND.
 func showMachine(ctx context.Context, s *session, machine string) ([]byte, *apiv1.Machine, error) {
 	if machine != ownMachine {
-		response, err := s.client.GetMachineWithResponse(ctx, machine)
-		if err != nil {
-			return nil, nil, err
-		}
-		shown, err := answered(response.JSON200, response.Status())
-		return response.Body, shown, err
+		return s.machineAnswer(ctx, machine)
 	}
-
-	response, err := s.client.GetRecordWithResponse(ctx, nil)
-	if err != nil {
+	implicit, err := s.implicitMachine(ctx)
+	switch {
+	case err != nil:
 		return nil, nil, err
+	case implicit.machine == nil:
+		return nil, nil, implicit.missing(s.app.host)
+	case implicit.here != nil:
+		return s.machineAnswer(ctx, string(implicit.machine.ID))
 	}
-	record, err := answered(response.JSON200, response.Status())
-	if err != nil {
-		return nil, nil, err
-	}
-	if record.OwnMachine == nil {
-		return nil, nil, noOwnMachine()
-	}
-
 	var members map[string]json.RawMessage
-	if err := json.Unmarshal(response.Body, &members); err != nil {
+	if err := json.Unmarshal(s.recordBody, &members); err != nil {
 		return nil, nil, fmt.Errorf("the server's answer is not JSON: %w", err)
 	}
-	return members["own_machine"], record.OwnMachine, nil
+	return members["own_machine"], implicit.machine, nil
 }
 
 // noOwnMachine is the failure of asking for the record's own machine when

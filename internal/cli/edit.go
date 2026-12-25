@@ -155,15 +155,22 @@ func (a *app) updatePath(command *cobra.Command, typed typedTarget, patch apiv1.
 			s.removedFromFolder(ctx, at)
 		}
 
+		answer := response.Body
+		var clientMeasured bool
+		if sets {
+			if answer, clientMeasured, err = s.measureOnClient(ctx, clientMeasurement{at: at, result: response.JSON200, body: answer, metadata: metadata}); err != nil {
+				return s.interruptedRegistration(ctx, at, err)
+			}
+		}
 		if a.format == formatJSON {
-			return writeJSON(command.OutOrStdout(), response.Body)
+			return writeJSON(command.OutOrStdout(), answer)
 		}
 
 		if a.format == formatTSV {
 			return s.writePathTSV(ctx, command.OutOrStdout(), response.JSON200.Registration)
 		}
 
-		return s.writeTagReceipt(ctx, at, *response.JSON200, patch.Tags.Value)
+		return s.writeTagReceipt(ctx, at, *response.JSON200, patch.Tags.Value, !clientMeasured)
 	})
 }
 

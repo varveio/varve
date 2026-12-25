@@ -293,7 +293,7 @@ func (g grammar) windowsPathStart(path string) (base, tail string, err error) {
 	dirVolume, _ := fileuri.WindowsVolume(dir)
 
 	switch {
-	case volume != "" && !strings.EqualFold(volume, dirVolume):
+	case volume != "" && fileuri.FoldVolume(volume) != fileuri.FoldVolume(dirVolume):
 		return "", "", mistakef("%s is relative to the current folder of drive %s, which is not known here; give the whole path, %s\\…", path, volume, volume)
 	case rest != "" && fileuri.IsWindowsSeparator(rune(rest[0])):
 		return dirVolume + `\`, rest, nil
