@@ -1,13 +1,14 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"reflect"
 	"testing"
 
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -21,7 +22,7 @@ import (
 // the same page, member for member, costs included, sized by sums.
 func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	service := teststorage.NewExplore(record.store, explore.Readers{Buckets: source, Usages: source}, nil)
 	_, summed, reset := countReads(browseHarness{source: source}, nil)

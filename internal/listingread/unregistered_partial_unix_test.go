@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package listingread
+package listingread_test
 
 import (
 	"testing"

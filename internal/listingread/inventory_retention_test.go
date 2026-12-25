@@ -1,24 +1,20 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
-	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
@@ -50,7 +46,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 
 	// Give the paging reader its own browser over the already configured store.
 	store := record.store
-	source := New(store, Options{})
+	source := listingread.New(store, listingread.Options{})
 	defer source.Close()
 	service := teststorage.NewExplore(store, explore.Readers{Buckets: source}, nil)
 
@@ -58,11 +54,11 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	proceed := make(chan struct{})
 	release := sync.OnceFunc(func() { close(proceed) })
 	defer release()
-	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		close(held)
 		<-proceed
 		return swathsource.OpenInventory(dataset)
-	}
+	})
 
 	request := explore.EntriesRequest{Limit: 1}
 	type pageResult struct {
@@ -92,7 +88,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 		t.Errorf("retired listing still has files: %v", files)
 	}
 
-	source.inventories.forget(id)
+	listingread.ForgetBrowserForTest(source, id)
 	release()
 	select {
 	case page := <-result:
@@ -104,7 +100,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 		t.Fatal("reader did not finish after releasing the page barrier")
 	}
 
-	source.openInventory = swathsource.OpenInventory
+	listingread.SetOpenInventoryForTest(source, swathsource.OpenInventory)
 	if _, err := service.ListEntries(t.Context(), id, "data", request); !swathtest.HasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("cursor for retired listing = %v, want INVALID_CURSOR", err)
 	}
@@ -134,33 +130,12 @@ func TestLatestRetentionDuringAdmission(t *testing.T) {
 	}
 	record.useLatestRetention(t)
 
-	browser := newInventoryBrowser(record.store)
-	defer browser.Close()
-	handle, found, err := browser.handle(t.Context(), id)
-	if err != nil || !found || handle.Location != folder {
-		t.Fatalf("first listing handle = %v, found = %v, error = %v", handle, found, err)
-	}
-
-	lease, err := browser.acquireWith(t.Context(), inventorySource{}, id, handle, func(ctx context.Context, handle storage.InventoryHandleRecord, _ inventorySource, _ *objfile.ByteCache) (*swathListing, error) {
-		listing, err := openLocalDataset(ctx, handle.Location, seekparquet.Limits{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(listing.dataset.Metadata().Manifest.Parts) == 0 {
-			_ = listing.Close()
-			t.Fatal("manifest has no data part left to open")
-		}
-
+	err = listingread.AcquireLocalWithCheckHookForTest(t, t.Context(), record.store, id, folder, func() {
 		// Hold admission here until replacement has retired the row and files.
 		record.CompletedListing(t)
 		record.closeLister(t)
 		record.WantDropped(t, storageID, first)
-		if err := listing.dataset.CheckSchema(ctx); err != nil {
-			return nil, errors.Join(err, listing.Close())
-		}
-		return listing, nil
 	})
-	defer lease.release()
 	if !swathtest.HasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("open inventory parts after replacement: %v, want INVALID_CURSOR", err)
 	}

@@ -39,9 +39,33 @@ func TestSettleRegistered(t *testing.T) {
 	if _, err := read.SettleRegistered([]RegisteredPathState{{Path: "a"}, {Path: "a/b"}}); err != nil {
 		t.Error(err)
 	}
-	for _, rows := range [][]RegisteredPathState{nil, {{Path: "a/b"}}} {
+	for _, rows := range [][]RegisteredPathState{nil, {{Path: "a/b"}}, {{Path: "a", Automatic: true}}} {
 		if _, err := read.SettleRegistered(rows); !errors.Is(err, ErrPathRecordNotFound) {
 			t.Errorf("rows %v: %v", rows, err)
 		}
+	}
+}
+
+func TestSettleUnregisteredTargetConflictOrder(t *testing.T) {
+	rows := []RegisteredPathState{{Path: "logs/"}, {Path: "logs/late/"}}
+	base := PathRead{
+		Path:               "logs/",
+		Source:             ObservationSourceLive,
+		UnregisteredTarget: true,
+		RequireFull:        true,
+		KeepUncaptured:     true,
+		Captured:           map[string]bool{},
+	}
+
+	clientRead := base
+	clientRead.ClientRead = true
+	if _, err := clientRead.Settle(rows); !errors.Is(err, errPathRegisteredDuringRead) {
+		t.Errorf("client read with newly manual target and late child = %v, want errPathRegisteredDuringRead", err)
+	}
+
+	serverRead := base
+	serverRead.ClientRead = false
+	if _, err := serverRead.Settle(rows); err == nil || errors.Is(err, errPathRegisteredDuringRead) {
+		t.Errorf("server read with newly manual target and uncaptured child under require_full = %v, want INCOMPLETE_COVERAGE", err)
 	}
 }

@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/server"
@@ -74,7 +75,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resolver := boundaryInventoryResolver{inventory: localfs.Inventory{Lister: inventoryRowsWithBoundary(), ListedAt: finished}}
+	resolver := boundaryInventoryResolver{inventory: localfs.Inventory{Lister: listingread.InventoryRowsWithBoundaryForTest(), ListedAt: finished}}
 	refresher := storage.NewRefresher(record.store, resolver, record.backend.Service, nil)
 	read, err := refresher.ReadInventory(ctx, id, "data", inUse, handle)
 	if err != nil {
@@ -103,7 +104,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 
 // boundaryInventoryResolver binds an in-memory listing to the refresher.
 type boundaryInventoryResolver struct {
-	*refreshObserverResolver
+	storage.RefreshResolver
 	inventory localfs.Inventory
 }
 

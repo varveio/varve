@@ -447,6 +447,9 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 			if read.LeftOut {
 				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(measureCtx, allowance, service.refuseLeftOut(measureCtx, read))
 			}
+			if err := service.checkStillUnregistered(measureCtx, id, path); err != nil {
+				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(measureCtx, allowance, err)
+			}
 			return ClientRefreshOutcome{State: PublicationNotPublished}, ErrPathRecordNotFound
 		}
 		if err := measureCtx.Err(); err != nil {

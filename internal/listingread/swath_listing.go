@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathremote"
@@ -232,6 +233,19 @@ type DatasetReads struct {
 	// managed and received datasets under listingHome to listingHomeFolder.
 	listingHome       string
 	listingHomeFolder *localfs.Folder
+
+	// storageID and inventoryID identify the inventory being read so a
+	// local-only refusal carries the required storage_id and inventory_id.
+	storageID   extid.StorageID
+	inventoryID *extid.Payload
+}
+
+// forInventory attaches the storage and inventory identity to reads so a
+// local-only refusal carries storage_id and inventory_id.
+func (reads DatasetReads) forInventory(id extid.StorageID, inventoryID *extid.Payload) DatasetReads {
+	reads.storageID = id
+	reads.inventoryID = inventoryID
+	return reads
 }
 
 // ReadOnlyDatasets bounds the dataset caches kept by a read-only server for
@@ -279,7 +293,7 @@ func openDataset(ctx context.Context, location string, snapshot []byte, cache *o
 		return openLocalDataset(ctx, location, reads.Limits)
 	}
 	if reads.localOnly {
-		return nil, remoteRefusal(nil)
+		return nil, remoteInventoryRefusal(reads.storageID, reads.inventoryID)
 	}
 
 	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.Limits})
@@ -320,15 +334,33 @@ func openRemoteDataset(ctx context.Context, location string, snapshot []byte, ca
 }
 
 // remoteRefusal is the refusal of reads that are local only
-// (Options.LocalOnly) to read anything of an inventory kept in an object
-// store, since each read of it can bill the account that hosts it: READ_ONLY
-// with details, to which it adds the reason.
-func remoteRefusal(details map[string]any) error {
-	if details == nil {
-		details = map[string]any{}
+// (Options.LocalOnly) to read an inventory kept in an object store, since
+// each read of it can bill the account that hosts it: READ_ONLY with reason
+// remote_inventory and the required storage_id and inventory_id.
+func remoteRefusal(id extid.StorageID, inventoryID extid.Payload) error {
+	return apierr.New(apierr.CodeReadOnly, "This Varve server is read-only and reads no inventory kept in an object store.", map[string]any{
+		"reason":       storage.ReadOnlyRemoteInventory,
+		"storage_id":   id.String(),
+		"inventory_id": extid.NewInventoryID(inventoryID).String(),
+	})
+}
+
+// readOnlyOperationRefusal refuses a local-only remote operation that has no
+// storage/inventory identity (such as an import or write-path metadata read)
+// without emitting remote_inventory missing its required IDs.
+func readOnlyOperationRefusal() error {
+	return apierr.New(apierr.CodeReadOnly, "This Varve server is read-only and reads no inventory kept in an object store.", map[string]any{
+		"reason": "operation",
+	})
+}
+
+// remoteInventoryRefusal returns remoteRefusal when both storage and inventory
+// IDs are known, and readOnlyOperationRefusal otherwise.
+func remoteInventoryRefusal(id extid.StorageID, inventoryID *extid.Payload) error {
+	if id.Type != "" && inventoryID != nil {
+		return remoteRefusal(id, *inventoryID)
 	}
-	details["reason"] = storage.ReadOnlyRemoteInventory
-	return apierr.New(apierr.CodeReadOnly, "This Varve server is read-only and reads no inventory kept in an object store.", details)
+	return readOnlyOperationRefusal()
 }
 
 // openRemoteObjects opens the objects of the remote dataset at location

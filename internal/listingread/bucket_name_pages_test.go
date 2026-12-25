@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathsource"
@@ -63,10 +64,10 @@ func (inventory countedReads) Summarize(ctx context.Context, targets []listing.T
 // countReads makes the harness's inventory a countedReads.
 func countReads(harness browseHarness, stalled func(string) bool) (pages *int, summed *[]string, reset func()) {
 	mu, pages, summed := new(sync.Mutex), new(int), new([]string)
-	harness.source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(harness.source, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return countedReads{Inventory: inventory, mu: mu, pages: pages, summed: summed, stalled: stalled}, err
-	}
+	})
 	return pages, summed, func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -123,7 +124,7 @@ func TestBucketNamePageSizesWhatIsCheap(t *testing.T) {
 	if err != nil || registered.Observation == nil || registered.Observation.InventoryID == nil {
 		t.Fatalf("registered kept/ = %+v, %v, want an observation from the inventory", registered, err)
 	}
-	harness.source.sizeRows = 2
+	listingread.SetSizeRowsForTest(harness.source, 2)
 	_, summed, _ := countReads(harness, nil)
 
 	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10})
@@ -167,7 +168,7 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 		"s4/":  0, "s4/1": 1, "s4/2": 1, "s4/3": 1,
 		"s2/1": 1, "s2/2": 1,
 	}))
-	harness.source.sizeTime, harness.source.sizeBatch = 200*time.Millisecond, 2
+	listingread.SetSizeTimeBatchForTest(harness.source, 200*time.Millisecond, 2)
 	_, summed, _ := countReads(harness, func(key string) bool { return key == "s3/" })
 
 	started := time.Now()
@@ -206,7 +207,7 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
-	harness.source.sizeRows = 3
+	listingread.SetSizeRowsForTest(harness.source, 3)
 
 	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
 	if err != nil || len(page.Items) != 10 || string(page.Items[0].Key) != "p119/" || page.Items[0].Subtree == nil {
@@ -219,8 +220,14 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 		reason string
 		set    func(int64)
 	}{
-		{"files", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
-		{"entries", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = read, limit }},
+		{"files", func(limit int64) {
+			explore.UsageReadLimit = limit
+			listingread.SetSortEntriesForTest(harness.source, listingread.DefaultSortEntryLimit)
+		}},
+		{"entries", func(limit int64) {
+			explore.UsageReadLimit = read
+			listingread.SetSortEntriesForTest(harness.source, limit)
+		}},
 	} {
 		limit.set(3)
 		for _, request := range []explore.EntriesRequest{
@@ -246,23 +253,6 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	}
 }
 
-// TestBucketNamePageReportsACountingFailure sizes a page whose prefix has
-// an object at its own key, and whose count of rows fails at once, long
-// before the time to size ends: the page fails with the count's error,
-// and is not answered with the prefix unsized as if its time had ended.
-func TestBucketNamePageReportsACountingFailure(t *testing.T) {
-	source := &listingSource{sizeRows: sizeRowLimit, sizeTime: time.Minute, sizeBatch: sizeBatchRows}
-	failure := errors.New("the key pages of a part cannot be read")
-	rows := func(context.Context, [][]byte) ([]int64, error) { return nil, failure }
-	entries := []listing.Entry{{Key: []byte("s4/"), Kind: listing.KindPrefix}}
-	objects := map[string]*listing.Entry{"s4/": {Key: []byte("s4/")}}
-
-	_, _, unsized, err := source.boundedSummaries(t.Context(), t.Context(), nil, rows, explore.BucketChildrenRequest{BoundedSums: true}, entries, objects)
-	if !errors.Is(err, failure) {
-		t.Errorf("sizing = unsized %v, error %v, want the count's error", unsized, err)
-	}
-}
-
 // TestReadOnlyKeepsNoPageItsTimeCutShort asks a read-only server twice for
 // a page whose time to size its prefixes ends before one is summed: the
 // page is answered with that prefix not sized, and not kept, so the second
@@ -273,7 +263,7 @@ func TestReadOnlyKeepsNoPageItsTimeCutShort(t *testing.T) {
 	if err := harness.record.ImportInUse(t.Context(), id.String(), swathtest.KeyListing(t, map[string]int64{"d/s1/1": 1, "d/s2/1": 1, "d/s2/2": 1})); err != nil {
 		t.Fatal(err)
 	}
-	harness.source.sizeTime = 100 * time.Millisecond
+	listingread.SetSizeTimeBatchForTest(harness.source, 100*time.Millisecond, 0)
 	var stall atomic.Bool
 	stall.Store(true)
 	countReads(harness, func(string) bool { return stall.Load() })

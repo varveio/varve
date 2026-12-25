@@ -334,10 +334,11 @@ func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.
 // and stored version of the manifest the handle records, so opening the
 // object through the pins (one metadata request) proves it is still that
 // one, or fails as reading it would (objfile.ErrObjectChanged).
-func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
+func recheckManifest(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, reads DatasetReads) error {
+	reads = reads.forInventory(id, handle.InventoryID)
 	if RemoteLocation(handle.Location) && len(handle.Snapshot) != 0 {
 		if reads.localOnly {
-			return remoteRefusal(nil)
+			return remoteInventoryRefusal(id, handle.InventoryID)
 		}
 		return recheckPinnedManifest(ctx, handle)
 	}

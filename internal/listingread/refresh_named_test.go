@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -275,9 +275,10 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			composed := compose(store, Home(t.TempDir()), "test", nil)
-			resolver := heldResolver{RefreshResolver: composed.resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
-			refresher := storage.NewRefresher(store, resolver, composed.service, nil)
+			composed := composeRecord(store, Home(t.TempDir()), "test", nil)
+			t.Cleanup(func() { _ = composed.close() })
+			resolver := heldResolver{RefreshResolver: composed.Resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
+			refresher := storage.NewRefresher(store, resolver, composed.Service, nil)
 
 			id, err := extid.ParseInventoryID(record.scoped)
 			if err != nil {

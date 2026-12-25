@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"database/sql"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -25,7 +26,7 @@ func useStoredListing(t *testing.T, store *sqlite.Store, bucket extid.StorageID,
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := checkInventory(ctx, binding, location)
+	handle, err := listingread.CheckInventoryForTest(ctx, binding, location)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE slug = 'price
 // the count stored beside their profiles instead.
 func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
 	record, _ := storedRecord(t)
-	record.limits.summaryRows = 1
+	record.limits.SetSummaryRows(1)
 
 	// The root and a registered path answer from the patterns the count
 	// stored, with no read, whatever their files.

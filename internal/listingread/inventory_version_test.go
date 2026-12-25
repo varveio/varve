@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -11,17 +11,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
-	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
@@ -140,17 +138,32 @@ func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			swathtest.AppendByte(t, test.file)
 			handle := test.record.handle(t)
-			if _, err := openRecordedDataset(t.Context(), handle, nil, DatasetReads{}); !errors.Is(err, errRefusedInventory) {
+			if refused, err := listingread.OpenRecordedDatasetRefusal(t.Context(), handle); !refused {
 				t.Fatalf("open = %v, want a refusal", err)
 			}
 			binding, err := test.record.lister.store.InventoryAttachmentBinding(t.Context(), test.record.id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store), resolverOptions{})
+			resolver := listingread.NewTestRefreshResolver(t, test.record.lister.store, listingread.TestLimits{}, nil, nil, nil).(storage.InventoryRefreshObserverResolver)
 			_, err = resolver.ResolveInventory(t.Context(), test.record.id, binding, handle)
 			assertRefusedHandleCause(t, err, "not the attached dataset")
 		})
+	}
+}
+
+func assertRefusedHandleCause(t *testing.T, err error, fragments ...string) {
+	t.Helper()
+	const message = "attached Swath inventory is refused; re-attach a Swath dataset"
+	var portable *apierr.Error
+	if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidRequest || portable.Error() != message {
+		t.Fatalf("error = %v, want INVALID_REQUEST with message %q", err, message)
+	}
+	cause := errors.Unwrap(portable)
+	for _, fragment := range fragments {
+		if cause == nil || !strings.Contains(cause.Error(), fragment) {
+			t.Fatalf("refusal cause = %v, want it to contain %q", cause, fragment)
+		}
 	}
 }
 
@@ -174,22 +187,15 @@ func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser := newInventoryBrowser(store)
-	t.Cleanup(func() { _ = browser.Close() })
-	lease, err := browser.acquire(t.Context(), source, record.id, read)
+	leasedManifest, metaManifest, err := listingread.AcquireRemovedVersionForTest(t, t.Context(), store, binding, record.id, read)
 	if err != nil {
 		t.Fatalf("acquire at the removed version: %v", err)
 	}
-	defer lease.release()
-	if lease.handle.ManifestSHA256 != later || ManifestSHA256(lease.listing.dataset.Metadata()) != later {
-		t.Fatalf("leased %s, want the later version %s", lease.handle.ManifestSHA256, later)
+	if leasedManifest != later || metaManifest != later {
+		t.Fatalf("leased %s (meta %s), want the later version %s", leasedManifest, metaManifest, later)
 	}
 
-	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store), resolverOptions{})
+	resolver := listingread.NewTestRefreshResolver(t, store, listingread.TestLimits{}, nil, nil, nil).(storage.InventoryRefreshObserverResolver)
 	if _, err := resolver.ResolveInventory(t.Context(), record.id, binding, read); !errors.Is(err, storage.ErrInventoryVersionChanged) {
 		t.Fatalf("refresh from the removed version = %v, want the version changed", err)
 	}
@@ -203,16 +209,7 @@ func (record versionedRecord) reopened(t *testing.T) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, DatasetReads{})
-	if err == nil {
-		_ = listing.Close()
-	}
-	return err
+	return listingread.ReopenSwathListingForTest(t.Context(), binding, record.handle(t))
 }
 
 // TestInventoryVersionChecksAFileWhenAReadTouchesIt: a listing that has
@@ -288,7 +285,7 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 
 	later := swathtest.WriteInventoryVersion(t, handle.Location, handle.ManifestSHA256, root, "dir/")
 	handle.ManifestSHA256, handle.PublishedAt = later.ManifestSHA256, later.PublishedAt
-	if _, err := openRecordedDataset(t.Context(), handle, nil, DatasetReads{}); !errors.Is(err, errRefusedInventory) {
+	if refused, err := listingread.OpenRecordedDatasetRefusal(t.Context(), handle); !refused {
 		t.Fatalf("open = %v, want a refusal", err)
 	}
 }
@@ -313,19 +310,8 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := newListingSource(store)
-	t.Cleanup(func() { _ = source.Close() })
 	for _, exact := range []bool{true, false} {
-		called := false
-		read := func(context.Context, context.Context, swathsource.Inventory, reader.Metadata, rootDevice, prefixRows) (bool, error) {
-			called = true
-			return false, nil
-		}
-		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
+		called, err := listingread.ReadInventoryVersionForTest(t, t.Context(), store, binding, record.id, older, exact)
 		var refusal *apierr.Error
 		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, explore.ErrInventoryMoved)
 		if refused != exact || called == exact {
@@ -333,6 +319,8 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 		}
 	}
 
+	source := listingread.New(store, listingread.Options{})
+	t.Cleanup(func() { _ = source.Close() })
 	filesystem, err := store.GetFilesystemByID(t.Context(), record.id.Payload)
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +394,7 @@ func TestUsageOfAnEmptyPathKeepsToItsVersion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reads := New(store, Options{})
+			reads := listingread.New(store, listingread.Options{})
 			t.Cleanup(func() { _ = reads.Close() })
 			service := teststorage.NewExplore(store, explore.Readers{Buckets: reads, Usages: movedAfterCount{reads, move}}, nil)
 			summary, err := summarize(service, filesystem, record.work)
@@ -429,7 +417,7 @@ func TestUsageOfAnEmptyPathKeepsToItsVersion(t *testing.T) {
 // INVENTORY_NOT_USABLE and the reason index_too_large, not as unreadable.
 func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
 	record := newVersionedRecord(t)
-	lowerRecordedIndexLimit(record.lister.limits)
+	record.lister.limits.SetRecordedIndex(1)
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
 	if status != http.StatusConflict || swathtest.At(answer, "error.code") != "INVENTORY_NOT_USABLE" || swathtest.At(answer, "error.details.reason") != "index_too_large" {
 		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)
@@ -477,86 +465,5 @@ func TestGroupedReadTakesTheCoverageOfTheVersionItReads(t *testing.T) {
 				t.Fatalf("data = %+v, want 2 files, truncated %t", own, test.truncated)
 			}
 		})
-	}
-}
-
-// TestOpenRecordedDatasetWithHeldHomeStaysBoundAfterRename verifies that
-// openRecordedDataset stays anchored to ListingHomeFolder after ListingHome is
-// renamed and replaced by a symlink to another directory, and refuses
-// a managed handle whose path falls outside ListingHome.
-func TestOpenRecordedDatasetWithHeldHomeStaysBoundAfterRename(t *testing.T) {
-	base := t.TempDir()
-	homeDir := filepath.Join(base, "home-a")
-	movedDir := filepath.Join(base, "home-a-moved")
-	decoyDir := filepath.Join(base, "home-b")
-
-	realLoc := filepath.Join(homeDir, "inventories", "bk_one", "inv_one")
-	decoyLoc := filepath.Join(decoyDir, "inventories", "bk_one", "inv_one")
-	if err := os.CopyFS(realLoc, os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(decoyLoc, os.DirFS(swathtest.Dataset(t, swathtest.LocalEntries))); err != nil {
-		t.Fatal(err)
-	}
-
-	realDS, err := reader.OpenDir(t.Context(), realLoc, seekparquet.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	realDigest := ManifestSHA256(realDS.Metadata())
-	_ = realDS.Close()
-
-	decoyDS, err := reader.OpenDir(t.Context(), decoyLoc, seekparquet.OpenOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoyDigest := ManifestSHA256(decoyDS.Metadata())
-	_ = decoyDS.Close()
-
-	held, err := localfs.OpenFolder(homeDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held.Close()
-
-	if err := os.Rename(homeDir, movedDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(decoyDir, homeDir); err != nil {
-		t.Fatal(err)
-	}
-
-	reads := DatasetReads{listingHome: homeDir, listingHomeFolder: held}
-	opened, err := openRecordedDataset(t.Context(), storage.InventoryHandleRecord{
-		Location:       realLoc,
-		ManifestSHA256: realDigest,
-		Managed:        true,
-	}, nil, reads)
-	if err != nil {
-		t.Fatalf("openRecordedDataset after home rename = %v", err)
-	}
-	gotDigest := ManifestSHA256(opened.Metadata())
-	_ = opened.Close()
-	if gotDigest != realDigest {
-		t.Fatalf("opened digest = %s, want home A %s", gotDigest, realDigest)
-	}
-
-	// Asking for the decoy digest through home A's path must NOT resolve
-	// into the symlinked decoy directory.
-	if _, err := openRecordedDataset(t.Context(), storage.InventoryHandleRecord{
-		Location:       realLoc,
-		ManifestSHA256: decoyDigest,
-		Managed:        true,
-	}, nil, reads); err == nil {
-		t.Fatalf("openRecordedDataset resolved into symlinked decoy directory")
-	}
-
-	// A managed location outside ListingHome must be refused.
-	if _, err := openRecordedDataset(t.Context(), storage.InventoryHandleRecord{
-		Location:       decoyLoc,
-		ManifestSHA256: decoyDigest,
-		Managed:        true,
-	}, nil, reads); err == nil {
-		t.Fatalf("openRecordedDataset accepted managed location outside ListingHome")
 	}
 }

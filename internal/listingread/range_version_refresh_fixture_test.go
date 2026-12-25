@@ -3,20 +3,15 @@
 
 //go:build linux || darwin
 
-package listingread
+package listingread_test
 
 import (
 	"context"
-	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -27,65 +22,12 @@ import (
 // when set, is the record's answer to the version offered, which is then
 // not published, as a refresh stopped before its transaction is; observed,
 // when set, is given the observer the resolver bound, from which a test
-// reads why the read was written into no version (versionObserver.declined).
+// reads why the read was written into no version (TestVersionObserver.Declined).
 type refreshOptions struct {
 	request    storage.PathRefreshRequest
 	beforeWalk func()
 	refuse     error
-	observed   func(*versionObserver)
-}
-
-// observingResolver is the composition's resolver, which hands each version
-// observer it binds to observed and, when beforeWalk is set, runs it once as
-// an armed folder read starts its walk.
-type observingResolver struct {
-	*refreshObserverResolver
-	observed   func(*versionObserver)
-	beforeWalk func()
-}
-
-// Resolve is the resolver's Resolve, handing a version observer on and
-// wrapping its CaptureRange when beforeWalk is set.
-func (resolver observingResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
-	source, err := resolver.refreshObserverResolver.Resolve(ctx, id, binding)
-	observer, ok := source.(*versionObserver)
-	if !ok {
-		return source, err
-	}
-	if resolver.observed != nil {
-		resolver.observed(observer)
-	}
-	if resolver.beforeWalk != nil {
-		return &walkHookObserver{versionObserver: observer, beforeWalk: sync.OnceFunc(resolver.beforeWalk)}, err
-	}
-	return source, err
-}
-
-// walkHookObserver wraps a versionObserver's CaptureRange in tests to run
-// beforeWalk right before the armed folder capture starts its walk.
-type walkHookObserver struct {
-	*versionObserver
-	beforeWalk func()
-}
-
-var (
-	_ storage.RangeVersionWriter = (*walkHookObserver)(nil)
-	_ storage.VersionCounter     = (*walkHookObserver)(nil)
-)
-
-func (observer *walkHookObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
-	captured, err := observer.versionObserver.CaptureRange(ctx, id, path, inventory, mode)
-	if err != nil || !captured || observer.armed == nil {
-		return captured, err
-	}
-	if folder, ok := observer.armed.captured.(*localfs.FolderCapture); ok {
-		walk := folder.Walk
-		folder.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			observer.beforeWalk()
-			return walk(ctx, live, request, emit)
-		}
-	}
-	return captured, nil
+	observed   func(*listingread.TestVersionObserver)
 }
 
 // offeringStore is the record's store as a composition's refresher
@@ -116,16 +58,8 @@ func (store *offeringStore) PublishInventoryVersion(ctx context.Context, id exti
 func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path string, options refreshOptions) swathtest.VersionRefresh {
 	t.Helper()
 	var log strings.Builder
-	browser := newInventoryBrowser(lister.store)
-	browser.logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	t.Cleanup(func() { _ = browser.Close() })
-
-	resolved := resolverOptions{limits: lister.limits}
 	store := &offeringStore{Store: lister.store, refuse: options.refuse}
-	var resolver storage.RefreshResolver = newRefreshObserverResolver("test", browser, resolved)
-	if options.observed != nil || options.beforeWalk != nil {
-		resolver = observingResolver{refreshObserverResolver: resolver.(*refreshObserverResolver), observed: options.observed, beforeWalk: options.beforeWalk}
-	}
+	resolver := listingread.NewTestRefreshResolver(t, lister.store, lister.limits, &log, options.observed, options.beforeWalk)
 	refresher := storage.NewRefresher(store, resolver, lister.backend.Service, nil)
 
 	result, err := refresher.RefreshPath(t.Context(), id, path, options.request)

@@ -78,7 +78,7 @@ func (ops *operations) refreshAnswer(ctx context.Context, storageParam string, i
 	if err != nil {
 		return apiv1.RefreshResult{}, err
 	}
-	if refreshed == nil {
+	if refreshed == nil || automaticRegistration(refreshed) {
 		return apiv1.RefreshResult{}, ops.notRegistered(ctx, storageParam, id, path)
 	}
 	return refreshResult(id, path, refreshed, result), nil

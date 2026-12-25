@@ -9,10 +9,7 @@ import (
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/responsecheck"
-	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -104,54 +101,6 @@ func attachBucketHandle(ctx context.Context, databasePath string, id extid.Stora
 	return swathtest.RecordInUse(ctx, store, id, handle)
 }
 
-// v1Record is a record served through the handler the command line
-// builds (NewAPIHandler over OpenBackend), with the v1 client over it, the
-// backend behind it, the record's store, for writes the API does not make,
-// and its home.
-type v1Record struct {
-	*swathtest.Record
-	backend server.Backend
-	store   *sqlite.Store
-	home    Home
-	// limits are the settings of the record's composition, nil for a backend
-	// opened elsewhere.
-	limits *settings
-}
-
-// openV1Record opens a new record in a temporary home.
-func openV1Record(t *testing.T) *v1Record {
-	t.Helper()
-	return openV1RecordAt(t, Home(t.TempDir()))
-}
-
-// openV1RecordAt opens the record of home, creating it when it has none.
-// The record closes when the test ends.
-func openV1RecordAt(t *testing.T, home Home) *v1Record {
-	t.Helper()
-	composed, backend, closeRecord, err := openComposition(context.Background(), home, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := closeRecord(); err != nil {
-			t.Error(err)
-		}
-	})
-	record := v1Over(t, backend, home)
-	record.limits = composed.reads.settings()
-	return record
-}
-
-// v1Over is the v1 record over a backend the caller opened and closes.
-func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
-	t.Helper()
-	client, err := apiclient.Local(responsecheck.Handler(t, apiHandler(backend)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &v1Record{Record: &swathtest.Record{Client: client}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
-}
-
 type sizedFile struct {
 	*os.File
 	size int64
@@ -159,4 +108,17 @@ type sizedFile struct {
 
 func (file sizedFile) Size() int64 {
 	return file.size
+}
+
+func folderAt(path string) func() (*os.Root, error) {
+	return func() (*os.Root, error) { return os.OpenRoot(path) }
+}
+
+func swathFixtureKeys(t *testing.T, directory string) []string {
+	t.Helper()
+	var keys []string
+	for _, object := range swathtest.Objects(t, directory) {
+		keys = append(keys, string(object.Key))
+	}
+	return keys
 }

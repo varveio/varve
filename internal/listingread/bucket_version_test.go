@@ -3,11 +3,10 @@
 
 //go:build linux || darwin
 
-package listingread
+package listingread_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -116,18 +116,17 @@ func (record bucketRecord) keptAsItWas(t *testing.T, before storage.InventoryHan
 // nothing is written into the inventory's folder.
 func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 	t.Run("bound by its endpoint", func(t *testing.T) {
-		resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
-		resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+		resolver := listingread.NewUnboundBucketResolverForTest(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 			return &walkLister{}, nil
-		}
+		})
 		for endpoint, want := range map[string]bool{
 			"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com": true,
 			"https://s3.us-west-004.backblazeb2.com":                            false,
 		} {
 			configuration := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "example", Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}}
-			observer, err := resolver.bindBucket(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, configuration)
-			if err != nil || observer.walkRefused != want {
-				t.Errorf("%s: bound with walkRefused %v, %v; want %v", endpoint, observer != nil && observer.walkRefused, err, want)
+			walkRefused, err := listingread.BindBucketWalkRefusedForTest(t.Context(), resolver, extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, configuration)
+			if err != nil || walkRefused != want {
+				t.Errorf("%s: bound with walkRefused %v, %v; want %v", endpoint, walkRefused, err, want)
 			}
 		}
 	})
@@ -144,31 +143,30 @@ func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		browser := newInventoryBrowser(store)
-		t.Cleanup(func() { _ = browser.Close() })
-		source, err := newRefreshObserverResolver("test", browser, resolverOptions{}).Resolve(ctx, record.id, binding)
+		resolver := listingread.NewTestRefreshResolver(t, store, listingread.TestLimits{}, nil, nil, nil)
+		src, writer, observer, err := listingread.ResolveVersionObserverForTest(ctx, resolver, record.id, binding)
 		if err != nil {
 			t.Fatal(err)
 		}
-		observer := source.(*versionObserver)
-		t.Cleanup(func() { _ = observer.Close() })
-		ranges := observer.versionRanges.(*bucketRanges)
-		ranges.walkRefused = true
+		if closer, ok := src.(interface{ Close() error }); ok {
+			t.Cleanup(func() { _ = closer.Close() })
+		}
+		observer.SetBucketWalkRefused()
 
 		inUse, ok, err := store.InventoryInUse(ctx, record.id)
 		if err != nil || !ok {
 			t.Fatalf("inventory in use = %v, %v", ok, err)
 		}
-		captured, err := observer.CaptureRange(ctx, record.id, "a/b/", inUse, storage.CaptureWhole)
-		if captured || err != nil || !errors.Is(observer.declined, errWalkRefused) || ranges.capture != nil {
-			t.Fatalf("CaptureRange = %v, %v (declined: %v, capture %v), want it declined for %v with nothing armed", captured, err, observer.declined, ranges.capture, errWalkRefused)
+		captured, err := writer.CaptureRange(ctx, record.id, "a/b/", inUse, storage.CaptureWhole)
+		if captured || err != nil || !listingread.IsWalkRefusedErr(observer.Declined()) || observer.HasBucketCapture() {
+			t.Fatalf("CaptureRange = %v, %v (declined: %v, capture %v), want it declined for walk refused with nothing armed", captured, err, observer.Declined(), observer.HasBucketCapture())
 		}
 
-		results, err := observer.ObserveMany(ctx, observation.Target{Path: "a/b/"}, []string{"a/b/"}, observation.Limits{})
+		results, err := src.ObserveMany(ctx, observation.Target{Path: "a/b/"}, []string{"a/b/"}, observation.Limits{})
 		if err != nil || len(results) != 1 || results[0].Result.Stats == nil || results[0].Result.Stats.Count != 4 {
 			t.Fatalf("the plain read of a/b/ = %+v, %v; want its 4 objects", results, err)
 		}
-		if prepared, err := observer.PrepareVersion(ctx, storage.PathRead{StorageID: record.id, Path: "a/b/"}, nil); prepared != nil || err != nil {
+		if prepared, err := writer.PrepareVersion(ctx, storage.PathRead{StorageID: record.id, Path: "a/b/"}, nil); prepared != nil || err != nil {
 			t.Fatalf("PrepareVersion = %+v, %v; want no version", prepared, err)
 		}
 		record.keptAsItWas(t, before, files)
@@ -188,8 +186,8 @@ func TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut(t *testing.T) {
 	files := swathtest.FolderFiles(t, before.Location)
 
 	prepared, observer := driveVersion(t, record.lister, record.id, "a/b/", nil, func(read *storage.PathRead) { read.LeftOut = true })
-	if prepared != nil || !errors.Is(observer.declined, errReadNotWhole) {
-		t.Fatalf("drive = (%v, declined %v), want it declined for %v", prepared, observer.declined, errReadNotWhole)
+	if prepared != nil || !listingread.IsReadNotWholeErr(observer.Declined()) {
+		t.Fatalf("drive = (%v, declined %v), want it declined for read not whole", prepared, observer.Declined())
 	}
 	if written, manifests := swathtest.Added(files, swathtest.FolderFiles(t, before.Location)); manifests != 1 {
 		t.Fatalf("swath added %v, %d of them manifests, want the manifest of one version written and then declined", written, manifests)

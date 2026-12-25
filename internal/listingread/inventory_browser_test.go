@@ -422,13 +422,13 @@ func TestAPrivateBrowserReadsAsItsBrowserDoes(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	remote := swathtest.ServeS3(t, directory)
-	_, home := openInventoryTestRecord(t)
-	store, err := sqlite.Open(ctx, home.DatabasePath())
+	home := t.TempDir()
+	store, err := sqlite.Open(ctx, filepath.Join(home, "db", "varve.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	reads := New(store, Options{RecordHome: string(home), LocalOnly: true, Datasets: DatasetReads{Limits: seekparquet.Limits{ManifestBytes: 1}}})
+	reads := New(store, Options{RecordHome: home, LocalOnly: true, Datasets: DatasetReads{Limits: seekparquet.Limits{ManifestBytes: 1}}})
 	t.Cleanup(func() { _ = reads.Close() })
 
 	private := reads.listingSource.inventories.private()
