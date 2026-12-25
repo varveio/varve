@@ -13,17 +13,27 @@
 UPDATE bucket_bindings
 SET
   settings = json_patch(
-    json_remove(
-      settings,
-      '$.region',
-      '$.endpoint_url',
-      '$.use_path_style',
-      '$.aws_profile',
-      '$.location_type',
-      '$.dual_regions',
-      '$.account_kind',
-      '$.redundancy'
-    ),
+    CASE provider
+      WHEN 's3' THEN json_remove(
+        settings,
+        '$.region',
+        '$.endpoint_url',
+        '$.use_path_style',
+        '$.aws_profile'
+      )
+      WHEN 'gcs' THEN json_remove(
+        settings,
+        '$.region',
+        '$.location_type',
+        '$.dual_regions'
+      )
+      WHEN 'azblob' THEN json_remove(
+        settings,
+        '$.region',
+        '$.account_kind',
+        '$.redundancy'
+      )
+    END,
     json_object(
       'options', json(
         CASE

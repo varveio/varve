@@ -14,7 +14,6 @@ import (
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
-	_ "github.com/varveio/swath/source/all"
 )
 
 // readBucketLocation reads where a Bucket is kept from its provider, with the

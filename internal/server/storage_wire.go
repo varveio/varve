@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/varveio/swath/source"
 
@@ -143,7 +144,7 @@ func storageUpdateFromWire(patch apiv1.StoragePatch) (storage.StorageUpdate, err
 		for name, value := range *patch.Options {
 			update.Options[name] = nil
 			if value != nil {
-				update.Options[name] = new(optionText(value))
+				update.Options[name] = new(fmt.Sprint(value))
 			}
 		}
 	}
@@ -229,15 +230,14 @@ func checkOptionTypes(provider storage.BucketProvider, values apiv1.OptionValues
 func optionsFromWire(values apiv1.OptionValues) map[string]string {
 	options := make(map[string]string, len(values))
 	for name, value := range values {
-		options[name] = optionText(value)
+		options[name] = fmt.Sprint(value)
 	}
 	return options
 }
 
-// optionText is an option's value, a string or a bool, as text.
-func optionText(value any) string { return fmt.Sprint(value) }
-
-// optionsToWire are options as an answer has them, each of its type.
+// optionsToWire are options as an answer has them, each of its type. An
+// endpoint this binary refuses, which another one stored, is shown without
+// what can hold a secret.
 func optionsToWire(protocol storage.BucketProtocol, options map[string]string) apiv1.OptionValues {
 	values := make(apiv1.OptionValues, len(options))
 	for name, value := range options {
@@ -245,8 +245,25 @@ func optionsToWire(protocol storage.BucketProtocol, options map[string]string) a
 		if option, _ := protocol.Option(name); option.Type == source.OptionBool {
 			values[name] = value == "true"
 		}
+		if name == storage.OptionEndpointURL && !protocol.TakesOption(name, value) {
+			values[name] = withoutSecrets(value)
+		}
 	}
 	return values
+}
+
+// withoutSecrets is an endpoint without a user, a query or a fragment.
+func withoutSecrets(endpoint string) string {
+	endpoint, _, _ = strings.Cut(endpoint, "#")
+	endpoint, _, _ = strings.Cut(endpoint, "?")
+	host := 0
+	if scheme := strings.Index(endpoint, "://"); scheme >= 0 {
+		host = scheme + len("://")
+	}
+	if user := strings.LastIndex(endpoint, "@"); user >= host {
+		return endpoint[:host] + endpoint[user+1:]
+	}
+	return endpoint
 }
 
 func pricingSettings(pricing storage.BucketPricing) *apiv1.PricingSettings {

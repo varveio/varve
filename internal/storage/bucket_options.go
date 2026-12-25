@@ -221,6 +221,12 @@ func (protocol BucketProtocol) checkRequired(options map[string]string) error {
 	return nil
 }
 
+// TakesOption reports whether value is one the option named name can have.
+func (protocol BucketProtocol) TakesOption(name, value string) bool {
+	_, err := protocol.optionValue(name, value)
+	return err == nil
+}
+
 // optionValue is value as the option named name stores it, or the refusal of
 // an option the protocol does not have or a value it does not take.
 func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
@@ -349,9 +355,9 @@ func checkAzure(record *BucketRecord) error {
 	return nil
 }
 
-// errNoAnonymousReads is INVALID_REQUEST for an unsigned read of a protocol
+// NoAnonymousReads is INVALID_REQUEST for an unsigned read of a protocol
 // that has none.
-func errNoAnonymousReads(protocol BucketProtocol) error {
+func NoAnonymousReads(protocol BucketProtocol) error {
 	return apierr.New(apierr.CodeInvalidRequest, `"anonymous" is not taken by `+protocol.rules.noun+": "+protocol.Label+" has no reads without credentials", map[string]any{"field": "anonymous"})
 }
 

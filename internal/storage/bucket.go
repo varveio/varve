@@ -306,6 +306,10 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 		path = parts[len(protocol.Address)]
 		parts = parts[:len(protocol.Address)]
 	}
+	// A user, a query or a fragment is no part of an address, and can hold a secret.
+	if strings.ContainsAny(strings.Join(parts, "/"), "@?#") {
+		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm())
+	}
 	bucket = NewBucket{Provider: protocol.Provider, Name: parts[len(parts)-1], Namespace: strings.Join(parts[:len(parts)-1], "/")}
 	return bucket, path, nil
 }

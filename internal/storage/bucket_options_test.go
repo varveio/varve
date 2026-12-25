@@ -151,22 +151,18 @@ func TestUpdateStorageChangesABucketsOptions(t *testing.T) {
 // TestABucketAddressHoldsNoUser refuses an address with a user and a password
 // before the Bucket's name, without repeating either.
 func TestABucketAddressHoldsNoUser(t *testing.T) {
-	service := testService(t)
 	for uri, form := range map[string]string{
 		"gs://dana:hunter2@archive":              "gs://BUCKET",
 		"s3://dana:hunter2@archive":              "s3://BUCKET",
 		"az://dana:hunter2@mediastore/images":    "az://ACCOUNT/CONTAINER",
 		"vercel://dana:hunter2@store_a1B2c3D4e5": "vercel://STORE",
 	} {
-		bucket, err := storage.ParseBucketURI(uri)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bucket.Options, bucket.Slug = map[string]string{}, stringPointer("archive")
-		_, _, err = service.AddBucket(t.Context(), bucket)
+		_, _, err := storage.SplitBucketURI(uri + "/2026/a@b")
 		wantOptionRefusal(t, err, "uri", `"uri" must be `+form)
 	}
-	assertNothingCreated(t, service)
+	if _, path, err := storage.SplitBucketURI("s3://archive/2026/a@b?c#d"); err != nil || path != "2026/a@b?c#d" {
+		t.Errorf("SplitBucketURI() = %q, %v; want the key as it is", path, err)
+	}
 }
 
 // TestABucketKeepsAnEndpointItCannotRead reads a stored endpoint this version
@@ -179,5 +175,14 @@ func TestABucketKeepsAnEndpointItCannotRead(t *testing.T) {
 	}
 	if !record.UnreadSettings || record.Endpoint() != endpoint {
 		t.Errorf("record = unread %t, endpoint %q; want unread, %q", record.UnreadSettings, record.Endpoint(), endpoint)
+	}
+
+	// Cloud Storage has no endpoint of its own to keep.
+	record = storage.BucketRecord{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "archive"}
+	if err := storage.DecodeBucketSettings(&record, []byte(`{"options":{"endpoint_url":"https://store.example"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !record.UnreadSettings || len(record.Options) != 0 {
+		t.Errorf("record = unread %t, options %v; want unread and none", record.UnreadSettings, record.Options)
 	}
 }

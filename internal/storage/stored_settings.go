@@ -52,10 +52,10 @@ func EncodeBucketSettings(record BucketRecord) ([]byte, error) {
 // DecodeBucketSettings reads a Bucket's stored settings into record, whose
 // provider says which it can have, and leaves its other members alone. An
 // option or a pricing setting this binary does not know, or whose value it
-// does not take, which another binary wrote, is left out, but
-// for an endpoint, and record.UnreadSettings reports it. Of a Bucket of a provider it does not know
-// it reads only whether the Bucket is read anonymously, the one setting every
-// Bucket has.
+// does not take, which another binary wrote, is left out, but for an
+// endpoint, and record.UnreadSettings reports it. Of a Bucket of a provider
+// it does not know it reads only whether the Bucket is read anonymously, the
+// one setting every Bucket has.
 func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
 	var settings bucketSettings
 	unread, err := decodeSettings(stored, &settings)
@@ -74,11 +74,14 @@ func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
 			unread = true
 			// A Bucket whose endpoint is not read is still not one of the
 			// provider's own service, at whose prices it would be shown.
-			if name != OptionEndpointURL {
+			if _, has := protocol.Option(name); !has || name != OptionEndpointURL {
 				continue
 			}
 		}
-		*record = record.WithOption(name, value)
+		if record.Options == nil {
+			record.Options = make(map[string]string, len(settings.Options))
+		}
+		record.Options[name] = value
 	}
 	if settings.Pricing != nil {
 		unreadPricing, err := decodeSettings(settings.Pricing, &record.Pricing)

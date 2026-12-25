@@ -318,3 +318,20 @@ func TestCreateBucketRequestBoundary(t *testing.T) {
 		t.Fatalf("listed %s, %v", listed.Body, err)
 	}
 }
+
+// TestAnUnreadEndpointIsShownWithoutSecrets shows an endpoint that another
+// version stored, and this one refuses, without a user, a query or a fragment.
+func TestAnUnreadEndpointIsShownWithoutSecrets(t *testing.T) {
+	protocol, _ := storage.ProtocolOf(storage.BucketProviderS3)
+	for stored, want := range map[string]string{
+		"https://store.example:9000/a":                             "https://store.example:9000/a",
+		"https://user:secret@store.example?token=private#fragment": "https://store.example",
+		"https://store.example/team@east":                          "https://store.example/team@east",
+		"https://user:se/cr@et@store.example":                      "https://store.example",
+		"user:secret@store.example":                                "store.example",
+	} {
+		if got := optionsToWire(protocol, map[string]string{storage.OptionEndpointURL: stored}); got[storage.OptionEndpointURL] != want {
+			t.Errorf("endpoint shown for %q = %v, want %q", stored, got, want)
+		}
+	}
+}

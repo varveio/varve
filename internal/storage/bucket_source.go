@@ -32,7 +32,7 @@ func (record BucketRecord) Source(anonymous bool, emulator string) (address stri
 	stored := record.ReadOptions()
 	if anonymous {
 		if !protocol.Anonymous {
-			return "", source.Options{}, errNoAnonymousReads(protocol)
+			return "", source.Options{}, NoAnonymousReads(protocol)
 		}
 		stored = protocol.PublicOptions(stored)
 	}

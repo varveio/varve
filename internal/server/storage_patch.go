@@ -91,19 +91,19 @@ func (ops *operations) checkReaderChange(ctx context.Context, param string, read
 }
 
 // checkOptionChange refuses an option of the Bucket param names given as
-// another type than its protocol declares, and returns the Bucket's ID for
+// another type than its protocol declares, and returns the storage's ID for
 // the update to name it by: its slug can pass to a Bucket of another protocol
-// before the update, and its protocol never changes. A param that names no
-// Bucket is returned as it is, for the update to answer.
+// before the update, and its protocol never changes. A Filesystem is left for
+// the update to refuse.
 func (ops *operations) checkOptionChange(ctx context.Context, param string, options apiv1.OptionValues) (string, error) {
 	id, err := ops.resolveStorage(ctx, param)
-	if err != nil || id.Type != extid.Bucket {
-		return param, nil
+	if err != nil {
+		return "", err
+	}
+	if id.Type != extid.Bucket {
+		return id.String(), nil
 	}
 	bucket, err := ops.backend.Store.GetBucketByID(ctx, id.Payload)
-	if errors.Is(err, storage.ErrBucketNotFound) {
-		return param, nil
-	}
 	if err != nil {
 		return "", domainError(err, param)
 	}

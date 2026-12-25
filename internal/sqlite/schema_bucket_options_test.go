@@ -49,6 +49,11 @@ func TestMigrationEightSeparatesOptionsFromPricing(t *testing.T) {
 			`{"region":"us-east-1","use_path_style":false,"future_setting":"keep"}`,
 			`{"future_setting":"keep","options":{"region":"us-east-1","path_style":"false"}}`,
 		},
+		{
+			"gcs", "gcs", "foreign",
+			`{"region":"us","location_type":"multi-region","endpoint_url":"https://other.example"}`,
+			`{"endpoint_url":"https://other.example","pricing":{"location":"us","location_type":"multi-region"}}`,
+		},
 		{"r2", "r2", "newer", `{"region":"auto"}`, `{"region":"auto"}`},
 	}
 
@@ -85,7 +90,7 @@ func TestMigrationEightSeparatesOptionsFromPricing(t *testing.T) {
 		t.Fatalf("ListBuckets() = %+v, %v; want %d Buckets", buckets, err, len(rows))
 	}
 	for _, bucket := range buckets {
-		if want := bucket.Name == "later"; bucket.UnreadSettings != want {
+		if want := bucket.Name == "later" || bucket.Name == "foreign"; bucket.UnreadSettings != want {
 			t.Errorf("%s: UnreadSettings = %t, want %t", bucket.Name, bucket.UnreadSettings, want)
 		}
 	}

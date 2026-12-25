@@ -253,3 +253,12 @@ func TestBucketChildrenSourceRefusesWhatItCannotRead(t *testing.T) {
 		swathtest.AssertBucketChildrenCode(t, err, apierr.CodeStorageNotListable)
 	}
 }
+
+// TestALiveReadOfAProtocolWithoutAnonymousReads refuses an unsigned read as a
+// mistake of the request, before the provider is opened.
+func TestALiveReadOfAProtocolWithoutAnonymousReads(t *testing.T) {
+	source := &listingSource{openLive: failingLister(errors.New("opened"))}
+	bucket := storage.BucketRecord{Provider: "vercel_blob", Namespace: "vercel_blob", Name: "store_a1B2", LiveListing: true}
+	_, err := source.live(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1, Live: true, Anonymous: true}, bucketChildrenCursor{})
+	swathtest.AssertBucketChildrenCode(t, err, apierr.CodeInvalidRequest)
+}

@@ -373,7 +373,7 @@ func (bucket NewBucket) Record() (BucketRecord, error) {
 	}
 	protocol, _ := ProtocolOf(record.Provider)
 	if !protocol.Anonymous {
-		return BucketRecord{}, errNoAnonymousReads(protocol)
+		return BucketRecord{}, NoAnonymousReads(protocol)
 	}
 	if protocol.credentialed(record.Options) || record.CloudAccount != nil {
 		return BucketRecord{}, invalidBucketMember("anonymous", "is not taken by a Bucket with a profile or a cloud account, whose credentials it would not use")
