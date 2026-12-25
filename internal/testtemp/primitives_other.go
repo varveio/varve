@@ -6,6 +6,7 @@
 package testtemp
 
 import (
+	"errors"
 	"os"
 	"testing"
 )
@@ -37,6 +38,10 @@ func symlinkPrivilegeMissing(error) bool {
 func directoryLink(t *testing.T, target, link string) {
 	t.Helper()
 	Symlink(t, target, link)
+}
+
+func junction(string, string) error {
+	return errors.ErrUnsupported
 }
 
 func socketFallbackDirectory() string {
