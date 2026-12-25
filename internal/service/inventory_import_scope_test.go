@@ -197,6 +197,36 @@ func TestPrefixImportYieldsToAWholeListingPutInUse(t *testing.T) {
 	}
 }
 
+// TestOlderImportKeepsTheListingInUse imports a listing that ended before the
+// one in use, twice by its address. Neither import tries to use it, and
+// updateStorage puts it in use.
+func TestOlderImportKeepsTheListingInUse(t *testing.T) {
+	record, id := scopedImportBucket(t)
+	newer := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	if err := record.ImportInUse(t.Context(), id, newer); err != nil {
+		t.Fatal(err)
+	}
+	older := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.EditManifest(t, older, func(manifest map[string]any) {
+		coverage := swathtest.Extension(manifest)["coverage"].(map[string]any)
+		coverage["listing_started_at"], coverage["listing_finished_at"] = "2026-11-01T00:00:00Z", "2026-11-01T01:00:00Z"
+	})
+	swathtest.ServeS3(t, older)
+
+	var inventory apiv1.InventoryID
+	for _, created := range []bool{true, false} {
+		imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: "s3://datasets/run/"})
+		if err != nil || imported.Created != created || imported.Inventory.InUse || imported.Inventory.UseError != nil {
+			t.Fatalf("import of the older listing = (%+v, %v), want created %t, not in use, with no use_error", imported, err, created)
+		}
+		inventory = imported.Inventory.ID
+	}
+	updated, err := record.UpdateStorage(t.Context(), id, apiv1.StoragePatch{InventoryID: wire.Of(inventory)})
+	if err != nil || updated.InventoryID == nil || *updated.InventoryID != inventory {
+		t.Fatalf("explicit use = (%+v, %v), want %s in use", updated, err, inventory)
+	}
+}
+
 func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	whole := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))

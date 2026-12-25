@@ -76,8 +76,8 @@ $ printf '%s\n' "$receipt" | jq -c '.inventory | {scope_prefix, origin, files_ke
 {"scope_prefix":"…/lab/runs/42","origin":"imported","files_kept":"in_record","in_use":false}
 ```
 
-Without `--no-use`, a usable whole-storage import goes into use. A
-one-folder import leaves an existing whole-storage selection in place.
+Without `--no-use`, a usable import goes into use, unless a whole-storage
+listing is in use already and the import covers one folder or is older.
 For what `origin` and `files_kept` mean, see [Inventories](../concepts/inventories.md#who-made-the-listing).
 
 ## 3. Put the imported listing in use

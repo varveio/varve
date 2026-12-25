@@ -2449,8 +2449,9 @@ commands:
       name stays as it is.
 
       Varve tries to put the listing in use unless you pass --no-use.
-      An import of one folder or key prefix keeps an existing whole-storage
-      listing in use.
+      A whole-storage listing stays in use when the import covers one
+      folder or key prefix, or is older. varve inventory use puts the
+      import in use anyway.
     arguments:
       - name: STORAGE
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
@@ -2468,7 +2469,7 @@ commands:
     prints:
       - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
       - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
-      - 'When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix. [Rules](spec/cli/commands/inventory-import.md#the-whole-storage-listing-note).'
+      - 'When the import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the import. [Rules](spec/cli/commands/inventory-import.md#the-note-on-the-listing-kept-in-use).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
       - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
     exit_1_when: '`use_error` is not null'

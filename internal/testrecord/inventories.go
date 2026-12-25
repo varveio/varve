@@ -32,7 +32,7 @@ var inventoryRules = []rule{
 	{"ReaderChanged", testReaderChanged, core},
 	{"ReceivedUseRefused", testReceivedUseRefused, core},
 	{"UseNotFinished", testUseNotFinished, core},
-	{"PrefixUseSkipped", testPrefixUseSkipped, core},
+	{"ImportUseSkipped", testImportUseSkipped, core},
 	{"SurplusOfEachOrigin", testSurplusOfEachOrigin, core},
 	{"RetentionKeepsImported", testRetentionKeepsImported, core},
 	{"Retention", testRetention, core},
@@ -604,11 +604,11 @@ func testUseNotFinished(t *testing.T, s *suite) {
 	}
 }
 
-// testPrefixUseSkipped ends the use of an imported listing of one prefix after
-// a listing of the whole storage was put in use, which stays in use. The
-// prefix's use_not_finished is cleared, and an earlier refusal stays
-// (commitInventory, Its use).
-func testPrefixUseSkipped(t *testing.T, s *suite) {
+// testImportUseSkipped ends the use of an imported listing, of one prefix or an
+// older one of the whole storage, after a listing of the whole storage was put
+// in use, which stays in use. The import's use_not_finished is cleared, and an
+// earlier refusal stays (commitInventory, Its use).
+func testImportUseSkipped(t *testing.T, s *suite) {
 	refusal := func(reason string) *storage.InventoryError {
 		return &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": reason}}
 	}
@@ -636,32 +636,39 @@ func testPrefixUseSkipped(t *testing.T, s *suite) {
 		}},
 	} {
 		for _, recorded := range []struct {
-			reason string
-			want   *storage.InventoryError
+			prefix, reason string
+			minutes        int
+			want           *storage.InventoryError
 		}{
-			{"use_not_finished", nil},
-			{"unreadable", refusal("unreadable")},
+			{"lab/", "use_not_finished", 3, nil},
+			{"lab/", "unreadable", 3, refusal("unreadable")},
+			{"", "use_not_finished", 1, nil},
+			{"", "unreadable", 1, refusal("unreadable")},
 		} {
-			t.Run(test.name+"/"+recorded.reason, func(t *testing.T) {
+			name := test.name + "/Prefix/" + recorded.reason
+			if recorded.prefix == "" {
+				name = test.name + "/Older/" + recorded.reason
+			}
+			t.Run(name, func(t *testing.T) {
 				r := newRecord(t, s)
 				lake := r.addBucket(r.gcsBucket("lake", "lake"))
-				row := r.committed(lake, storage.OriginImported, 1, 1)
-				row.ScopePrefix, row.UseError = "lab/", refusal(recorded.reason)
-				prefix, _, err := test.record(r, row)
+				row := r.committed(lake, storage.OriginImported, 1, recorded.minutes)
+				row.ScopePrefix, row.UseError = recorded.prefix, refusal(recorded.reason)
+				imported, _, err := test.record(r, row)
 				if err != nil {
-					t.Fatalf("record the prefix's inventory = %v", err)
+					t.Fatalf("record the import = %v", err)
 				}
 				whole, _ := r.external(lake, "gs://inventories/lake/", 2, 2)
 				r.use(lake, whole, 2)
 
-				result, err := test.end(r, useOf(lake, prefix, 3))
+				result, err := test.end(r, useOf(lake, imported, 3))
 				if err != nil || result.Changed || result.Refusal != nil {
-					t.Errorf("the use of the prefix's = (%s, %v), want nothing changed or refused", format(result), err)
+					t.Errorf("the use of the import = (%s, %v), want nothing changed or refused", format(result), err)
 				}
 				if got := r.readInventory(whole.ID); !got.InUse {
 					t.Errorf("the whole listing reads %s, want it still in use", format(got))
 				}
-				wantSame(t, "the prefix's use error", r.readInventory(prefix.ID).UseError, recorded.want)
+				wantSame(t, "the import's use error", r.readInventory(imported.ID).UseError, recorded.want)
 			})
 		}
 	}

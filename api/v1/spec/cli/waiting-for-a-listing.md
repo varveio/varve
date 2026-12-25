@@ -33,7 +33,7 @@ A script that waits and then reads what the storage has would otherwise go on wi
 | The inventory ended `completed` and its `use_error` is not null | The exit code is 1. The command shows its line `Not in use because:`. |
 
 An inventory that nobody asked to put in use keeps its previous `use_error`.
-This covers one imported with `--no-use`, or an imported listing of one prefix beside a listing of the whole storage in use.
+This covers one imported with `--no-use`, or one that left the listing in use as it was ([*Its use*](../api/commitInventory.md#its-use)).
 The value is null unless an earlier import of that inventory tried to put it in use and was refused.
 With a null value, the command exits 0 for such an inventory.
 

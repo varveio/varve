@@ -87,25 +87,23 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 	if err != nil {
 		return err
 	}
-	if item.Record.ScopePrefix != nil {
-		storagePK, err := getStoragePK(ctx, queries, item.Record.StorageID)
-		if err != nil {
+	storagePK, err := getStoragePK(ctx, queries, item.Record.StorageID)
+	if err != nil {
+		return err
+	}
+	previous, err := storageSelection(ctx, queries, storagePK)
+	if err != nil {
+		return err
+	}
+	kept, err := importKeepsInUse(ctx, queries, item.Record, previous)
+	if err != nil {
+		return err
+	}
+	if kept {
+		if err := clearUseNotFinished(ctx, queries, item.Record); err != nil {
 			return err
 		}
-		previous, err := storageSelection(ctx, queries, storagePK)
-		if err != nil {
-			return err
-		}
-		kept, err := keepWholeInventory(ctx, queries, true, item.Record, previous)
-		if err != nil {
-			return err
-		}
-		if kept {
-			if err := clearUseNotFinished(ctx, queries, item.Record); err != nil {
-				return err
-			}
-			return classify(tx.Commit())
-		}
+		return classify(tx.Commit())
 	}
 	if err := recordUseRefusal(ctx, queries, inventory, refusal); err != nil {
 		return err
@@ -177,14 +175,16 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 		return storage.InventoryUseResult{}, err
 	}
 
-	// Automatic use of an imported prefix keeps the whole listing selected
-	// at publication, including one selected after the read was prepared.
-	kept, err := keepWholeInventory(ctx, queries, automatic, inventory.Record, previous)
-	if err != nil {
-		return storage.InventoryUseResult{}, err
-	}
-	if kept {
-		return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
+	// The selection is read here again: one made after the read was prepared
+	// counts too.
+	if automatic {
+		kept, err := importKeepsInUse(ctx, queries, inventory.Record, previous)
+		if err != nil {
+			return storage.InventoryUseResult{}, err
+		}
+		if kept {
+			return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
+		}
 	}
 
 	read, err := readRegisteredSince(ctx, queries, use)
@@ -225,21 +225,17 @@ func clearUseNotFinished(ctx context.Context, queries *sqlcgen.Queries, inventor
 	return classify(queries.ClearInventoryUseRefusal(ctx, inventory.ID[:]))
 }
 
-func keepWholeInventory(ctx context.Context, queries *sqlcgen.Queries, automatic bool, candidate storage.InventoryRecord, selected *extid.Payload) (bool, error) {
-	scope := storage.InventoryUseScope{
-		Automatic:       automatic,
-		CandidateScoped: candidate.ScopePrefix != nil,
-		HasInUse:        selected != nil,
-	}
-	if !storage.KeepWholeInUse(scope) {
+// importKeepsInUse reports whether the automatic use of candidate leaves the
+// selected inventory, nil for none, as it is (storage.ImportKeepsInUse).
+func importKeepsInUse(ctx context.Context, queries *sqlcgen.Queries, candidate storage.InventoryRecord, selected *extid.Payload) (bool, error) {
+	if candidate.Origin != storage.OriginImported || selected == nil {
 		return false, nil
 	}
-	inventory, err := usableInventory(ctx, queries, *selected)
+	inUse, err := usableInventory(ctx, queries, *selected)
 	if err != nil {
 		return false, err
 	}
-	scope.InUseScoped = inventory.Record.ScopePrefix != nil
-	return storage.KeepWholeInUse(scope), nil
+	return storage.ImportKeepsInUse(candidate.Extent(), inUse.Record.Extent()), nil
 }
 
 // ClearInventory takes the storage's inventory in use out of use inside

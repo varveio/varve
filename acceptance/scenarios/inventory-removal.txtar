@@ -44,12 +44,16 @@ exec sh tree.sh other-home/inventories
 cp stdout other-before.txt
 
 # Two inventories: one that Varve lists itself, and a copy of the listing in
-# ext, put in use.
+# ext, which is older and is put in use by its ID.
 varve machine edit --slug devbox
 varve storage add lab --slug work
 varve register lab/data
 varve inventory create work
-varve inventory import work ext
+varve inventory import work ext -o json
+stdin stdout
+exec jq -r .inventory.id
+capture EXT stdout '\A(inv_[0-9a-v]{19}[0g])$'
+varve inventory use $EXT
 varve inventory list work -o json
 cp stdout list.json
 exec jq -e '.total == 2 and (.items | map([.origin, .in_use])) == [["imported", true], ["server", false]]' list.json

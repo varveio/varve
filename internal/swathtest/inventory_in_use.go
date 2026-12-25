@@ -6,7 +6,6 @@ package swathtest
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -76,12 +75,11 @@ func RecordResultInUse(ctx context.Context, store *sqlite.Store, id extid.Storag
 }
 
 // PutInventoryInUse puts an already-recorded inventory in use with an
-// empty read settlement, as a test setup shortcut over the
-// store's PutInventoryInUse.
+// empty read settlement, as updateStorage with its inventory_id does.
 func PutInventoryInUse(ctx context.Context, store *sqlite.Store, id extid.StorageID, inventory extid.Payload, handle storage.InventoryHandleRecord, now time.Time) error {
 	handle.InventoryID = &inventory
 	handle.AttachedAt = now
-	result, err := store.PutInventoryInUse(ctx, storage.InventoryUse{
+	use := storage.InventoryUse{
 		StorageID:   id,
 		InventoryID: inventory,
 		Handle:      handle,
@@ -94,12 +92,9 @@ func PutInventoryInUse(ctx context.Context, store *sqlite.Store, id extid.Storag
 			EndedAt:     now,
 			Captured:    map[string]bool{},
 		},
-	}, now)
-	if err != nil {
-		return err
 	}
-	if result.Refusal != nil {
-		return fmt.Errorf("put inventory in use refused: %+v", result.Refusal)
-	}
-	return nil
+	_, err := store.UpdateStorage(ctx, storage.StorageRef{ID: &id}, now, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		return current, nil
+	}, storage.UpdateStorageOptions{Selection: &storage.InventorySelection{Use: &use}})
+	return err
 }

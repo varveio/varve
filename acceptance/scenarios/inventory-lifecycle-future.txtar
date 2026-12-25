@@ -34,7 +34,7 @@ varve inventory create work
 exec sh copy-listing.sh other-home ext
 env VARVE_HOME=$WORK/.varve-home
 
-# Two listings of Varve's own, and ext attached and put in use. Neither
+# Two listings of Varve's own, and ext, older, put in use by its ID. Neither
 # import below may change or delete a row of them.
 varve machine edit --slug devbox
 varve storage add lab --slug work
@@ -44,6 +44,7 @@ varve inventory import work ext -o json
 stdin stdout
 exec jq -r .inventory.id
 capture EXT stdout '\A(inv_[0-9a-v]{19}[0g])$'
+varve inventory use $EXT
 varve inventory list -o json
 cp stdout list-before.json
 exec jq -e '.total == 3 and (.items | map([.origin, .in_use])) == [["imported", true], ["server", false], ["server", false]]' list-before.json

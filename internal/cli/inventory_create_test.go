@@ -249,9 +249,9 @@ func TestInventoryImport(t *testing.T) {
 		{
 			name:   "an az:// prefix is sent as typed",
 			args:   []string{"az://acct/listings/"},
-			answer: standInAnswer{201, started(external)},
+			answer: standInAnswer{201, started(strings.Replace(external, `"in_use": false`, `"in_use": true`, 1))},
 			sent:   `{"location":"az://acct/listings/"}`,
-			want:   commandRun{stdout: externalReceipt},
+			want:   commandRun{stdout: strings.NewReplacer(" completed (3 files, — on disk)", " completed (3 files, — on disk), in use", "In use:       no", "In use:       yes").Replace(externalReceipt)},
 		},
 		{
 			name:   "another refusal of the location is the server's",
@@ -392,6 +392,17 @@ func TestInventoryImport(t *testing.T) {
 					"Size:         12 B\n" +
 					"Listed:       2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n",
 				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: work has a listing of the whole storage in use\n" +
+					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
+			},
+		},
+		{
+			name:   "an import older than the listing in use",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: standInAnswer{201, started(external)},
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: externalReceipt,
+				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: work has a newer listing in use\n" +
 					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
 			},
 		},

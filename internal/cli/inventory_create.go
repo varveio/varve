@@ -384,9 +384,13 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 	s.noteInventoryLeftOut(ctx, inventory)
 	s.noteStorageMatch(ctx, command, inventory)
 	if inventory.UseError == nil {
-		if use && inventory.ScopePrefix != nil && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {
+		if use && !inventory.InUse && a.format != formatJSON && a.format != formatTSV {
+			kept := " has a newer listing in use"
+			if inventory.ScopePrefix != nil {
+				kept = " has a listing of the whole storage in use"
+			}
 			slug := s.displayInventoryStorage(ctx, inventory.StorageID)
-			a.note(command, inventory.ID+" was not put in use: "+slug+" has a listing of the whole storage in use",
+			a.note(command, inventory.ID+" was not put in use: "+slug+kept,
 				step{"to browse it", s.app.commandLine("varve inventory use", inventory.ID)})
 		}
 		return nil

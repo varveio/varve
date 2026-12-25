@@ -483,7 +483,7 @@ func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
 				wantHeld(t, "after the use of the one in use", r.everything(), held)
 			}
 
-			other, _ := r.external(lake, "gs://inventories/lake", 4, 5)
+			other, _ := r.external(lake, "gs://inventories/lake", 4, 1)
 			r.use(lake, other, 6)
 			held = r.everything()
 			result, err = put(stale, 7)

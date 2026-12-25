@@ -309,8 +309,8 @@ func commitTimedOut(ctx context.Context, err error) error {
 func (receiver *InventoryReceiver) commitCopy(ctx, settling context.Context, id extid.StorageID, drop DropOff, copied CopiedListing, listing ImportedListing, request InventoryCommitRequest) (Received, error) {
 	discarded := func(err error) (Received, error) { return Received{Cleanup: copied.Discard()}, err }
 	use := request.Use
-	if use && listing.ScopePrefix != "" {
-		kept, err := receiver.importer.keepsWhole(ctx, id)
+	if use && drop.Origin() == OriginImported {
+		kept, err := receiver.importer.keepsInUse(ctx, id, listing)
 		if err != nil {
 			return discarded(err)
 		}
