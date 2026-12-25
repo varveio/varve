@@ -54,14 +54,21 @@ func TestErrorBodyReadFailureKeepsItsCause(t *testing.T) {
 // an INTERNAL failure naming the status by its code, never by the reason
 // phrase the answer carries.
 func TestARedirectIsInternal(t *testing.T) {
-	for status, want := range map[int]string{
-		http.StatusFound: "302 Found",
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusMovedPermanently, "301 Moved Permanently"},
+		{http.StatusFound, "302 Found"},
+		{http.StatusSeeOther, "303 See Other"},
+		{http.StatusTemporaryRedirect, "307 Temporary Redirect"},
+		{http.StatusPermanentRedirect, "308 Permanent Redirect"},
 	} {
-		t.Run(want, func(t *testing.T) {
+		t.Run(tc.want, func(t *testing.T) {
 			transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				return &http.Response{
-					StatusCode: status,
-					Status:     strconv.Itoa(status) + " upstream /?signature=private",
+					StatusCode: tc.status,
+					Status:     strconv.Itoa(tc.status) + " upstream /?signature=private",
 					Header:     http.Header{"Location": {"http://elsewhere.invalid/"}},
 					Body:       io.NopCloser(strings.NewReader("<html>proxy</html>")),
 					Request:    r,
@@ -77,8 +84,8 @@ func TestARedirectIsInternal(t *testing.T) {
 
 			_, err = errorDoer{client: client}.Do(request)
 			var failure *apierr.Error
-			if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal || !strings.Contains(failure.Message(), want) || strings.Contains(failure.Message(), "private") || failure.HTTPStatus() != status {
-				t.Fatalf("Do error = %v, want INTERNAL naming %q with status %d", err, want, status)
+			if !errors.As(err, &failure) || failure.Code() != apierr.CodeInternal || !strings.Contains(failure.Message(), tc.want) || strings.Contains(failure.Message(), "private") || failure.HTTPStatus() != tc.status {
+				t.Fatalf("Do error = %v, want INTERNAL naming %q with status %d", err, tc.want, tc.status)
 			}
 		})
 	}
@@ -116,28 +123,35 @@ func TestAResponseMemberTheClientDoesNotKnowIsPassedOver(t *testing.T) {
 // none is INTERNAL.
 func TestAnAnswerNotFromVarveSaysWhatToDo(t *testing.T) {
 	for _, test := range []struct {
-		name, retryAfter, body string
-		status                 int
-		want                   string
+		name, contentType, retryAfter, body string
+		status                              int
+		want                                string
 	}{
-		{"no server at the base", "", "<html>404</html>", http.StatusNotFound, "no Varve server answered at %s/demo: check the address (a server under a base path is addressed with it, e.g. https://host/path)"},
-		{"JSON that is no error", "", `{"message":"not found"}`, http.StatusNotFound, "no Varve server answered at %s/demo"},
-		{"limited", "", "<html>slow down</html>", http.StatusTooManyRequests, "the server is limiting requests; try again in a moment"},
-		{"limited for a while", "30", "<html>slow down</html>", http.StatusTooManyRequests, "the server is limiting requests; try again in 30 seconds"},
-		{"bad gateway", "", "<html>502</html>", http.StatusBadGateway, "the server is unavailable right now"},
-		{"unavailable", "", "", http.StatusServiceUnavailable, "the server is unavailable right now"},
-		{"gateway timeout", "", "upstream timed out", http.StatusGatewayTimeout, "the server is unavailable right now"},
-		{"internal error of a proxy", "", "<html>500</html>", http.StatusInternalServerError, "the server is unavailable right now"},
-		{"limited for no time", "0", "", http.StatusTooManyRequests, "the server is limiting requests; try again in a moment"},
+		{"multiple choices", "text/html", "", "<html>choices</html>", http.StatusMultipleChoices, "no Varve server answered at %s/demo: check the address (a server under a base path is addressed with it, e.g. https://host/path)"},
+		{"not modified", "", "", "", http.StatusNotModified, "no Varve server answered at %s/demo: check the address (a server under a base path is addressed with it, e.g. https://host/path)"},
+		{"not modified with json header", "application/json", "", "", http.StatusNotModified, "no Varve server answered at %s/demo: check the address (a server under a base path is addressed with it, e.g. https://host/path)"},
+		{"no server at the base", "text/html", "", "<html>404</html>", http.StatusNotFound, "no Varve server answered at %s/demo: check the address (a server under a base path is addressed with it, e.g. https://host/path)"},
+		{"JSON that is no error", "text/html", "", `{"message":"not found"}`, http.StatusNotFound, "no Varve server answered at %s/demo"},
+		{"limited", "text/html", "", "<html>slow down</html>", http.StatusTooManyRequests, "the server is limiting requests; try again in a moment"},
+		{"limited for a while", "text/html", "30", "<html>slow down</html>", http.StatusTooManyRequests, "the server is limiting requests; try again in 30 seconds"},
+		{"bad gateway", "text/html", "", "<html>502</html>", http.StatusBadGateway, "the server is unavailable right now"},
+		{"unavailable", "text/html", "", "", http.StatusServiceUnavailable, "the server is unavailable right now"},
+		{"gateway timeout", "text/html", "", "upstream timed out", http.StatusGatewayTimeout, "the server is unavailable right now"},
+		{"internal error of a proxy", "text/html", "", "<html>500</html>", http.StatusInternalServerError, "the server is unavailable right now"},
+		{"limited for no time", "text/html", "0", "", http.StatusTooManyRequests, "the server is limiting requests; try again in a moment"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stand := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if test.retryAfter != "" {
 					w.Header().Set("Retry-After", test.retryAfter)
 				}
-				w.Header().Set("Content-Type", "text/html")
+				if test.contentType != "" {
+					w.Header().Set("Content-Type", test.contentType)
+				}
 				w.WriteHeader(test.status)
-				_, _ = io.WriteString(w, test.body)
+				if test.body != "" {
+					_, _ = io.WriteString(w, test.body)
+				}
 			}))
 			defer stand.Close()
 			client, err := Remote(stand.URL+"/demo/api/v1", stand.Client())
@@ -148,8 +162,8 @@ func TestAnAnswerNotFromVarveSaysWhatToDo(t *testing.T) {
 			_, err = client.ListMachinesWithResponse(t.Context(), nil)
 			var failure *apierr.Error
 			want := strings.ReplaceAll(test.want, "%s", stand.URL)
-			if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable || !strings.HasPrefix(failure.Message(), want) || failure.HTTPStatus() != test.status {
-				t.Fatalf("error = %v, want UNAVAILABLE %q", err, want)
+			if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable || !strings.HasPrefix(failure.Message(), want) || failure.HTTPStatus() != test.status || failure.Details()["status"] != test.status {
+				t.Fatalf("error = %v, want UNAVAILABLE %q with status %d", err, want, test.status)
 			}
 		})
 	}
