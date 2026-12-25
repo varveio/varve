@@ -913,9 +913,9 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	defer func() { _ = record.close() }()
 	live := storage.EntrySourceLive
 	for _, id := range []extid.StorageID{filesystem, bucket} {
-		_, entries := record.explore.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10})
-		_, usage := record.explore.SummarizeLive(ctx, id, "", explore.UsageQuery{}, time.Minute, false)
-		_, _, patterns := record.explore.LivePathPatterns(ctx, id, "", time.Minute, false)
+		_, entries := record.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10})
+		_, usage := record.Explore.SummarizeLive(ctx, id, "", explore.UsageQuery{}, time.Minute, false)
+		_, _, patterns := record.Explore.LivePathPatterns(ctx, id, "", time.Minute, false)
 		for what, err := range map[string]error{"page": entries, "usage": usage, "patterns": patterns} {
 			if err == nil {
 				t.Errorf("the live %s of %s was read", what, id)
@@ -924,7 +924,7 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 			}
 		}
 		var refusal *apierr.Error
-		if _, err := record.refresher.RefreshPath(ctx, id, registered[id], storage.PathRefreshRequest{Source: &live}); !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryRequired || refusal.Details()["reason"] != "live_listing_off" {
+		if _, err := record.Refresher.RefreshPath(ctx, id, registered[id], storage.PathRefreshRequest{Source: &live}); !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryRequired || refusal.Details()["reason"] != "live_listing_off" {
 			t.Errorf("a live refresh of %s = %v, want INVENTORY_REQUIRED for live_listing_off", id, err)
 		}
 	}
@@ -939,7 +939,7 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	if _, err := openLive(ctx, stored, false); !errors.Is(err, server.ErrLiveReadOnly) {
 		t.Errorf("opening the Bucket live = %v, want it refused", err)
 	}
-	if _, err := record.reads.ListBucketChildren(ctx, stored, explore.BucketChildrenRequest{ID: bucket, Limit: 10, Live: true}); err == nil {
+	if _, err := record.Reads.ListBucketChildren(ctx, stored, explore.BucketChildrenRequest{ID: bucket, Limit: 10, Live: true}); err == nil {
 		t.Error("the provider's listing of the Bucket was read")
 	}
 }

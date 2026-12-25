@@ -120,8 +120,8 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", newCursorSecret(), nil)
-	refresher := storage.NewRefresher(changedHandleStore{store}, record.resolver, record.service, nil)
+	record := composeRecord(store, home, "test", newCursorSecret(), nil)
+	refresher := storage.NewRefresher(changedHandleStore{store}, record.Resolver, record.Service, nil)
 	source := storage.EntrySourceInventory
 	if _, err := refresher.RefreshPath(ctx, id, "top", storage.PathRefreshRequest{Source: &source}); err != nil {
 		t.Fatalf("a read of the inventory in use = %v, want it read from the handle of its own snapshot", err)

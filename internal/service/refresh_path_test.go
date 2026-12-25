@@ -276,9 +276,9 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
 	ctx, cancel := context.WithCancel(t.Context())
-	refresher := storage.NewRefresher(store, cancelingResolver{RefreshResolver: record.resolver, cancel: cancel}, record.service, nil)
+	refresher := storage.NewRefresher(store, cancelingResolver{RefreshResolver: record.Resolver, cancel: cancel}, record.Service, nil)
 
 	if _, err := refresher.RefreshPath(ctx, harness.id, "data", storage.PathRefreshRequest{}); err == nil {
 		t.Fatal("a canceled refresh succeeded")
@@ -472,8 +472,8 @@ func (harness refreshHarness) hookedRefresher(t *testing.T, before, after func()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
-	return storage.NewRefresher(store, hookedResolver{RefreshResolver: record.resolver, before: before, after: after}, record.service, nil)
+	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	return storage.NewRefresher(store, hookedResolver{RefreshResolver: record.Resolver, before: before, after: after}, record.Service, nil)
 }
 
 // TestRefreshPathReadsAPathRegisteredWhileItReads registers a file under

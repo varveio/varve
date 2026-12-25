@@ -69,7 +69,7 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 	machine := thisMachine()
 	machine.Markers = volumeDisk{id: id.String(), device: device}
 	service := teststorage.New(store, machine, storage.Readers{}, nil, nil)
-	refresher := storage.NewRefresher(store, compose(store, record.home, "test", newCursorSecret(), nil).resolver, service, nil)
+	refresher := storage.NewRefresher(store, composeRecord(store, record.home, "test", newCursorSecret(), nil).Resolver, service, nil)
 
 	backend := record.backend
 	backend.Refresher = refresher
