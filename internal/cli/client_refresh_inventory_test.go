@@ -5,24 +5,23 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/service"
 )
 
-// Client path refreshes record observations only and do not update the
-// inventory in use.
-
-// TestReadOnClientPublishesObservationsAndNotesInventoryNotUpdated refreshes a
-// registered folder on a client disk that has an inventory in use. The path's
-// observation updates, inventory_id is nil, and human output notes on stderr
-// that the inventory in use was not updated. An unregistered folder is
-// PATH_NOT_REGISTERED.
-func TestReadOnClientPublishesObservationsAndNotesInventoryNotUpdated(t *testing.T) {
+// TestReadOnClientWritesTheDisksInventory refreshes both an unregistered and a
+// registered folder on a client disk that has an inventory in use: each sends
+// its refresh patch through a reserved drop-off (beginPathRefresh,
+// reserveDropOff, uploadDropOffFile, completePathRefresh), updates the
+// inventory in use, and a bounded read reserves no drop-off.
+func TestReadOnClientWritesTheDisksInventory(t *testing.T) {
 	disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
 	h := disksHost(disks)
 	served, seen := proxied(t, listener, nil)
@@ -32,43 +31,79 @@ func TestReadOnClientPublishesObservationsAndNotesInventoryNotUpdated(t *testing
 	}
 	scratch := storageID(t, served, "scratch")
 
-	// Unregistered folder is refused even when an inventory is in use.
-	unregistered := run("refresh", "scratch:a", "-o", "json")
-	if code, _ := errorCode(t, unregistered); unregistered.exit != 1 || code != "PATH_NOT_REGISTERED" {
-		t.Fatalf("refresh scratch:a (not registered) = %+v, want PATH_NOT_REGISTERED", unregistered)
-	}
-
-	if registered := run("register", "scratch:a", "--no-refresh"); registered.exit != 0 {
-		t.Fatalf("register scratch:a = %+v", registered)
-	}
+	// Write a new file and refresh the unregistered folder into the inventory.
 	if err := os.WriteFile(filepath.Join(disks[0], "a", "two"), []byte("two bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	beforeCalls := len(seen.queries)
+	unregistered := run("refresh", "scratch:a", "-o", "json")
+	var unregResult apiv1.RefreshResult
+	if err := json.Unmarshal([]byte(unregistered.stdout), &unregResult); err != nil || unregistered.exit != 0 {
+		t.Fatalf("refresh scratch:a (unregistered) = %+v", unregistered)
+	}
+	if unregResult.InventoryID == nil || unregResult.Subtree == nil || unregResult.Subtree.FileCount != 2 {
+		t.Errorf("refresh scratch:a = %s, want inventory_id set and 2 files", unregistered.stdout)
+	}
 
-	// JSON output reports updated observation with inventory_id nil.
+	// Verify the exact drop-off request sequence: begin -> reserve -> upload(s) -> complete.
+	var seq []string
+	for _, q := range seen.queries[beforeCalls:] {
+		switch {
+		case strings.HasPrefix(q, "POST /api/v1/storage/"+scratch+"/path/refresh/begin"):
+			seq = append(seq, "begin")
+		case strings.HasPrefix(q, "POST /api/v1/storage/"+scratch+"/drop-offs?"), q == "POST /api/v1/storage/"+scratch+"/drop-offs":
+			seq = append(seq, "reserve")
+		case strings.HasPrefix(q, "PUT /api/v1/storage/"+scratch+"/drop-offs/files"):
+			if len(seq) == 0 || seq[len(seq)-1] != "upload" {
+				seq = append(seq, "upload")
+			}
+		case strings.HasPrefix(q, "POST /api/v1/storage/"+scratch+"/path/refresh/complete"):
+			seq = append(seq, "complete")
+		}
+	}
+	if strings.Join(seq, ",") != "begin,reserve,upload,complete" {
+		t.Errorf("patch refresh request sequence = %v, want [begin reserve upload complete]", seq)
+	}
+
+	// Register scratch:a and refresh again; inventory_id is populated and no
+	// inventory-not-updated note is printed.
+	if registered := run("register", "scratch:a", "--no-refresh"); registered.exit != 0 {
+		t.Fatalf("register scratch:a = %+v", registered)
+	}
+	if err := os.WriteFile(filepath.Join(disks[0], "a", "three"), []byte("three"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	refreshedJSON := run("refresh", "scratch:a", "-o", "json")
 	var result apiv1.RefreshResult
 	if err := json.Unmarshal([]byte(refreshedJSON.stdout), &result); err != nil || refreshedJSON.exit != 0 {
 		t.Fatalf("refresh scratch:a -o json = %+v", refreshedJSON)
 	}
-	if result.Registration == nil || result.Registration.Observation == nil || result.Registration.Observation.Subtree.FileCount != 2 || result.InventoryID != nil {
-		t.Errorf("refresh scratch:a = %s, want 2 files and nil inventory_id", refreshedJSON.stdout)
+	if result.Registration == nil || result.Registration.Observation == nil || result.Registration.Observation.Subtree.FileCount != 3 || result.InventoryID == nil {
+		t.Errorf("refresh scratch:a = %s, want 3 files and non-nil inventory_id", refreshedJSON.stdout)
 	}
 
-	// Human output notes on stderr that the inventory in use was not updated.
-	refreshed := run("refresh", "scratch:a")
-	if refreshed.exit != 0 || !strings.Contains(refreshed.stderr, "the inventory in use was not updated") {
-		t.Errorf("refresh scratch:a = %+v, want stderr note that the inventory in use was not updated", refreshed)
+	// A bounded read publishes figures alone and reserves no drop-off.
+	reservesBefore := seen.asked("POST /api/v1/storage/" + scratch + "/drop-offs")
+	bounded := run("refresh", "scratch:a", "--max-entries", "100", "-o", "json")
+	var boundedResult apiv1.RefreshResult
+	if err := json.Unmarshal([]byte(bounded.stdout), &boundedResult); err != nil || bounded.exit != 0 {
+		t.Fatalf("refresh scratch:a --max-entries 100 = %+v", bounded)
+	}
+	if boundedResult.InventoryID != nil {
+		t.Errorf("bounded refresh inventory_id = %v, want nil", *boundedResult.InventoryID)
+	}
+	if reservesAfter := seen.asked("POST /api/v1/storage/" + scratch + "/drop-offs"); reservesAfter != reservesBefore {
+		t.Errorf("bounded refresh reserved %d drop-offs, want 0", reservesAfter-reservesBefore)
 	}
 	if count := seen.asked("POST /api/v1/storage/" + scratch + "/inventories/commit"); count != 1 {
 		t.Errorf("the disk's listing was sent %d times, want once", count)
 	}
 }
 
-// TestBucketReadOnClientPublishesObservationsOnly refreshes a registered prefix
-// of a Bucket read by the client. The server never reads the Bucket, and human
-// output notes when an inventory in use was not updated.
-func TestBucketReadOnClientPublishesObservationsOnly(t *testing.T) {
+// TestBucketReadOnClientUpdatesInventory refreshes a prefix of a Bucket read by
+// the client. The server never reads the Bucket, and both the path observation
+// and the inventory in use reflect the new object.
+func TestBucketReadOnClientUpdatesInventory(t *testing.T) {
 	store, served, seen := bucketHereRecord(t)
 	run := func(args ...string) commandRun { return runAgainst(t, served, args...) }
 	if sent := run("refresh", "lake:"); sent.exit != 0 {
@@ -79,9 +114,13 @@ func TestBucketReadOnClientPublishesObservationsOnly(t *testing.T) {
 	}
 
 	store.Put("logs/c", 7, "STANDARD")
-	refreshed := run("refresh", "lake:logs/")
-	if refreshed.exit != 0 || !strings.Contains(refreshed.stderr, "the inventory in use was not updated") {
-		t.Fatalf("refresh lake:logs/ = %+v, want success with inventory-not-updated note", refreshed)
+	refreshed := run("refresh", "lake:logs/", "-o", "json")
+	var result apiv1.RefreshResult
+	if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
+		t.Fatalf("refresh lake:logs/ = %+v", refreshed)
+	}
+	if result.InventoryID == nil {
+		t.Errorf("refresh lake:logs/ inventory_id = nil, want updated inventory")
 	}
 
 	shown := run("show", "lake:logs/", "-o", "json")
@@ -93,6 +132,11 @@ func TestBucketReadOnClientPublishesObservationsOnly(t *testing.T) {
 		t.Errorf("show lake:logs/ = %s, want 3 objects observed", shown.stdout)
 	}
 
+	listed := run("ls", "lake:logs/", "-o", "json")
+	if listed.exit != 0 || !strings.Contains(listed.stdout, `"logs/c"`) {
+		t.Errorf("ls lake:logs/ after refresh = %+v, want logs/c in updated inventory", listed)
+	}
+
 	lake := storageID(t, served, "lake")
 	if count := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh"); count != 0 {
 		t.Errorf("the server was asked to read the Bucket %d times", count)
@@ -101,10 +145,10 @@ func TestBucketReadOnClientPublishesObservationsOnly(t *testing.T) {
 
 // TestReadsOfABucketReadOnClient checks ls, du and summary of a Bucket read by
 // the client: --live is refused before anything is read with an inventory
-// create step, --refresh on a registered prefix exits 1 noting the inventory in
-// use was not updated, and the server never reads the Bucket.
+// create step, --refresh updates the inventory in use via drop-off patch and
+// prints the updated figures, and the server never reads the Bucket.
 func TestReadsOfABucketReadOnClient(t *testing.T) {
-	_, served, seen := bucketHereRecord(t)
+	store, served, seen := bucketHereRecord(t)
 	run := func(args ...string) commandRun { return runAgainst(t, served, args...) }
 	if sent := run("refresh", "lake:"); sent.exit != 0 {
 		t.Fatalf("refresh lake: = %+v", sent)
@@ -112,13 +156,14 @@ func TestReadsOfABucketReadOnClient(t *testing.T) {
 	if registered := run("register", "lake:logs/", "--no-refresh"); registered.exit != 0 {
 		t.Fatalf("register lake:logs/ = %+v", registered)
 	}
+	store.Put("logs/c", 7, "STANDARD")
 
 	for _, command := range []string{"ls", "du", "summary"} {
 		if live := run(command, "lake:logs/", "--live"); live.exit != 1 || !strings.Contains(live.stderr, "inventory create") {
 			t.Errorf("%s lake:logs/ --live = %+v, want a refusal with an inventory create step", command, live)
 		}
-		if refreshed := run(command, "lake:logs/", "--refresh"); refreshed.exit != 1 || !strings.Contains(refreshed.stderr, "inventory in use was not updated") {
-			t.Errorf("%s lake:logs/ --refresh = %+v, want exit 1 noting inventory in use was not updated", command, refreshed)
+		if refreshed := run(command, "lake:logs/", "--refresh"); refreshed.exit != 0 {
+			t.Errorf("%s lake:logs/ --refresh = %+v, want exit 0", command, refreshed)
 		}
 	}
 
@@ -154,4 +199,83 @@ func TestReadRefreshOnTheMachineOfADisk(t *testing.T) {
 	if after := runAgainstOn(t, h, listener, "show", "scratch:b", "-o", "json"); after.stdout != before.stdout {
 		t.Errorf("scratch:b after a refused --refresh = %s, want %s", after.stdout, before.stdout)
 	}
+}
+
+// TestClientPatchRefreshRetriesOnPlanUnknownAndTransientFailures verifies that
+// the CLI starts a whole new refresh attempt (begin -> walk -> reserve ->
+// upload -> complete) on plan_unknown (e.g. server restart), retries a 408 or
+// INTERNAL once on the same handle, and succeeds cleanly.
+func TestClientPatchRefreshRetriesOnPlanUnknownAndTransientFailures(t *testing.T) {
+	t.Run("plan_unknown on reserve begins wholly again and succeeds", func(t *testing.T) {
+		disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
+		h := disksHost(disks)
+		var intercepted atomic.Int32
+		served, seen := proxied(t, listener, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/drop-offs") && intercepted.Add(1) == 2 {
+				// First drop-off is for root inventory create; second is for
+				// the patch refresh. Simulate server restart returning plan_unknown.
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":{"code":"PATH_REFRESH_CONFLICT","message":"unknown plan","details":{"storage_id":"fs_test","path":null,"reason":"plan_unknown"}}}`))
+				return
+			}
+			forward.ServeHTTP(w, r)
+		})
+		run := func(args ...string) commandRun { return runAgainstOn(t, h, served, args...) }
+		if sent := run("refresh", "scratch:"); sent.exit != 0 {
+			t.Fatalf("refresh scratch: = %+v", sent)
+		}
+		if err := os.WriteFile(filepath.Join(disks[0], "a", "added.txt"), []byte("ok"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		refreshed := run("refresh", "scratch:a", "-o", "json")
+		var result apiv1.RefreshResult
+		if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
+			t.Fatalf("refresh scratch:a after plan_unknown = %+v", refreshed)
+		}
+		if result.InventoryID == nil {
+			t.Errorf("inventory_id = nil, want updated inventory after retry")
+		}
+		scratch := storageID(t, served, "scratch")
+		if begins := seen.asked("POST /api/v1/storage/" + scratch + "/path/refresh/begin"); begins != 2 {
+			t.Errorf("beginPathRefresh called %d times, want 2 (initial + retry after plan_unknown)", begins)
+		}
+	})
+
+	t.Run("408 on completePathRefresh retries once on the same handle", func(t *testing.T) {
+		disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
+		h := disksHost(disks)
+		var completes atomic.Int32
+		served, seen := proxied(t, listener, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/path/refresh/complete") && completes.Add(1) == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusRequestTimeout)
+				_, _ = w.Write([]byte(`{"error":{"code":"INVALID_REQUEST","message":"timed out","details":{}}}`))
+				return
+			}
+			forward.ServeHTTP(w, r)
+		})
+		run := func(args ...string) commandRun { return runAgainstOn(t, h, served, args...) }
+		if sent := run("refresh", "scratch:"); sent.exit != 0 {
+			t.Fatalf("refresh scratch: = %+v", sent)
+		}
+		if err := os.WriteFile(filepath.Join(disks[0], "a", "added.txt"), []byte("ok"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		refreshed := run("refresh", "scratch:a", "-o", "json")
+		var result apiv1.RefreshResult
+		if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
+			t.Fatalf("refresh scratch:a after 408 = %+v", refreshed)
+		}
+		if result.InventoryID == nil {
+			t.Errorf("inventory_id = nil, want updated inventory")
+		}
+		scratch := storageID(t, served, "scratch")
+		if begins := seen.asked("POST /api/v1/storage/" + scratch + "/path/refresh/begin"); begins != 1 {
+			t.Errorf("beginPathRefresh called %d times, want 1 (same handle retried after 408)", begins)
+		}
+		if got := completes.Load(); got != 2 {
+			t.Errorf("completePathRefresh called %d times, want 2", got)
+		}
+	})
 }

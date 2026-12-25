@@ -32,6 +32,7 @@ That inventory must be [`refreshable`](schemas/Inventory.md#refreshable), and th
 In the same transaction, that inventory takes a new version holding what the read found.
 The paths the read serves keep `live` observations that name the inventory in `inventory_id`.
 Each registered path above the folder or prefix takes the new version's figure from the inventory, observed when the read ended.
+If the server cannot lock the inventory for the refresh, it answers `UNAVAILABLE` and publishes nothing.
 A read that cannot be written into it publishes as any live read.
 
 A read of a registered path that left something out is not written into the inventory.
@@ -66,11 +67,14 @@ For paths below a verified mount boundary the read does not speak for the path, 
 
 For each path, apply the first rule that fits. Write all results in one transaction or none.
 
-1. If the path already has an observation whose `observed_at` is later than this read's end, keep it (`superseded`). An observation is never replaced by an older read.
-2. If the read does not speak for the path, keep what it has (`not_reached`). A read that found nothing there and left something out cannot say the path is gone. The omission can be anywhere in the read. The path may lie under a folder the read could not open or beyond the entry where a limit stopped it. It may instead lie beside the omission in a folder the read went through to its end.
-3. A path at which the read found something gets a new observation, whole. Set its `coverage` to `truncated` when the read left anything out at or under that path. The same applies when an inventory left something out and its listing does not record where ([`InventoryResult.coverage`](schemas/InventoryResult.md#coverage)). A folder the read met and could not open therefore gets a `truncated` observation.
-4. If the read found nothing there and left nothing out, record `absent` when the path was registered before the read began. Its `registered_at` must be earlier than the read's beginning, for a live read as for an inventory. A path that was registered, or unregistered and registered again, while a long walk ran has a `registered_at` later than the walk's beginning.
-5. Otherwise the path keeps what it has (`registered_later`): no read reports gone a path that was registered after the read began.
+1. For a client's read (`completePathRefresh`), if the path was registered after the plan began and was not in the plan's `paths`, refuse with `PATH_REFRESH_CONFLICT` (`path_registered`), or keep it as `not_reached` when `allow_new_registrations` is true.
+2. Freshness: compare the path's existing observation `observed_at` (truncated to microseconds) against this read's cutoff—the plan's `began_at` for a client's read, or this read's end for any other read. Keep the observation (`superseded`) when its `observed_at` is strictly later than that cutoff, **unless** this read is published as a new version of the inventory in use and that existing observation's `inventory_id` names that same inventory. When a new version replaces that inventory's rows, it replaces observations naming that inventory regardless of timestamp.
+3. If the read does not speak for the path, keep what it has (`not_reached`). A read that found nothing there and left something out cannot say the path is gone. The omission can be anywhere in the read. The path may lie under a folder the read could not open or beyond the entry where a limit stopped it. It may instead lie beside the omission in a folder the read went through to its end.
+4. A path at which the read found something gets a new observation, whole. Set its `coverage` to `truncated` when the read left anything out at or under that path. The same applies when an inventory left something out and its listing does not record where ([`InventoryResult.coverage`](schemas/InventoryResult.md#coverage)). A folder the read met and could not open therefore gets a `truncated` observation.
+5. If the read found nothing there and left nothing out, record `absent` when the path was registered before the read began. Its `registered_at` must be earlier than the read's beginning, for a live read as for an inventory. A path that was registered, or unregistered and registered again, while a long walk ran has a `registered_at` later than the walk's beginning.
+6. Otherwise the path keeps what it has (`registered_later`): no read reports gone a path that was registered after the read began.
+
+Registered paths above a new inventory version follow the same freshness rule (rule 2): an observation dated strictly after the cutoff is kept unless it names the inventory whose rows the version replaces.
 
 The counts and any known sizes of a `truncated` observation are lower bounds only. No response gives them as the size of the path without saying so.
 The observation's `coverage` says so. Where sizes are added up, `truncated_count` says so.

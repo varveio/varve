@@ -1,37 +1,65 @@
 # completePathRefresh: rules
 
-Complete a client's refresh of a path: the client sends what it found at the paths of the refresh plan ([`beginPathRefresh`](beginPathRefresh.md)) as JSON, and the server publishes the observations.
+Complete a client's refresh of a path: the client sends what it found at the paths of the refresh plan ([`beginPathRefresh`](beginPathRefresh.md)) as JSON, and optionally names a drop-off holding an inventory patch (`handle` and `patch_manifest_digest`).
 The answer is the [`RefreshResult`](../../openapi/components/schemas/RefreshResult.yaml) of a live `refreshPath` of the path: its `source` is `live`, and the observations it writes are `live` ones.
-Client path refreshes update registered-path observations and do not update the inventory in use.
+When a patch is published as a new version of the inventory in use, `RefreshResult.inventory_id` names that inventory; when observations alone are published, `inventory_id` is null.
+A 200 answer confirms that the completion succeeded, not that a patch was published or that any path changed (`updated_count` can be 0).
+
+For patch format, validation reasons, and when a patch is declined versus refused, see [completePathRefresh-patch.md](completePathRefresh-patch.md).
 
 ## The order of the checks
 
 The first check that fails decides the answer.
+A read-only server refuses the operation with `READ_ONLY` before any check ([`Server`](schemas/Server.md#a-read-only-server)).
+No refusal publishes anything or deletes the drop-off.
 
-1. **Body.** Check the request body (`INVALID_REQUEST`), as [The first checks of a body](request-checks.md#the-first-checks-of-a-body) say, with this operation's own budget of 32 MiB ([*The size of a body*](request-checks.md#the-size-of-a-body)). `plan_token`, `paths` and `results` must be given.
+1. **Body.** Check [the form of the body](request-checks.md#the-first-checks-of-a-body) (`INVALID_REQUEST`), with this operation's budget of 32 MiB (413 when exceeded). `plan_token`, `paths` and `results` are required. Give `handle` and `patch_manifest_digest` together, or omit both (`INVALID_REQUEST`, `field` naming the missing member).
 2. **Storage and path.** Look up the storage (`STORAGE_NOT_FOUND`), and check the path for `INVALID_PATH`.
-3. **Plan.** `plan_token` must be one this server process made, unchanged, for this storage and path (`INVALID_REQUEST` with `field` `plan_token`), and `paths` those of the plan, unchanged and in its order (`INVALID_REQUEST` with `field` `paths`).
-   A plan past its `expires_at` (or retired early) is `PATH_REFRESH_CONFLICT` with the reason `expired`, and one a completion used already is `PATH_REFRESH_CONFLICT` with the reason `plan_used`: begin again with `beginPathRefresh`.
-   A completion that is refused leaves its plan as it was.
-   Once the server asks the record to publish a read, its plan is used, unless the record establishes that nothing was published.
-   A failure, or a client that leaves, can leave that unknown: begin a new refresh.
-4. **Storage kind.** The checks 3 to 5 of `beginPathRefresh`, in its order: the storage may have changed since the plan.
-5. **Results.** Check [the results](#the-results) (`INVALID_REQUEST`, with `field` the member at fault, as `results[2].observation.kind`).
-6. **Publication.** Publish the read as one read of `refreshPath` ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)), against the registered paths as they are when it publishes.
-   The path named must still be registered (`PATH_NOT_REGISTERED`).
-   A path registered under it after the plan began, which the read was not asked about, refuses the publication with `PATH_REFRESH_CONFLICT` and the reason `path_registered`, unless the request says `allow_new_registrations`: that path then keeps what it had, as `not_reached`.
-   With `require_full`, a `truncated` observation or a path kept as `not_reached` refuses it with `INCOMPLETE_COVERAGE`, as for `refreshPath`.
+3. **Plan.** A malformed `plan_token` is `INVALID_REQUEST` (`field` `plan_token`). A well-formed token not issued by this handler is `PATH_REFRESH_CONFLICT` (`plan_unknown`). A token for another storage or path is `INVALID_REQUEST` (`field` `plan_token`), and `paths` differing from the plan is `INVALID_REQUEST` (`field` `paths`).
+4. **Plan state.** An expired or retired plan is `PATH_REFRESH_CONFLICT` (`expired`). A plan held by a running completion or already used is `PATH_REFRESH_CONFLICT` (`plan_used`).
+5. **Handle (with `handle`).** The handle must name an open, non-expired drop-off for this storage reserved with this exact `plan_token`. Otherwise `INVALID_REQUEST`, `field` `handle`, `reason` `handle_not_valid`.
+6. **Storage kind and results.** Checks 3 to 5 of `beginPathRefresh`, then [the results](#the-results) (`INVALID_REQUEST`, `field` naming the offending member).
+7. **Unregistered folder kind.** If the path was not registered at the plan on a Filesystem and `results` show it is not a folder, answer `PATH_NOT_REGISTERED`.
+8. **Drop-off admission (with `handle`).** Concurrency limits share slots with `commitInventory`. If the server is at its limit or a file is still uploading to the drop-off, answer `UNAVAILABLE` (503).
+9. **Patch turn and re-checks (with `handle`).** Only one patch completion applies at a time; others wait. Once its turn arrives, re-check the storage (checks 2 and 6), check that an unregistered path was not registered manually since the plan (`PATH_REFRESH_CONFLICT`, `path_registered`), check that the inventory in use is still the plan's base (`PATH_REFRESH_CONFLICT`, `inventory_changed`), check that a registered path is still registered (`PATH_NOT_REGISTERED`) and that no path was registered under it without `allow_new_registrations` (`PATH_REFRESH_CONFLICT`, `path_registered`), and check `require_full` for an unregistered path (`INCOMPLETE_COVERAGE`).
+10. **Patch and version (with `handle`).** Lock the inventory (failing to lock is `UNAVAILABLE`), validate `patch.json`, ranges, parts, and rows ([completePathRefresh-patch.md](completePathRefresh-patch.md)), and copy the parts into a new version. For an unregistered path whose patch cannot be applied, answer `INCOMPLETE_COVERAGE` if the read left something out, or `PATH_NOT_REGISTERED` otherwise.
+11. **Publication.** Publish in one transaction ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)), re-checking storage, reader, registrations, inventory base (with a version), and `require_full`.
 
-A read-only server refuses the operation with `READ_ONLY` before any of these checks.
-A refusal publishes nothing.
+Without `handle`, steps 5, 8, 9 (turn and base check), and 10 are skipped; an unregistered path without a patch cannot publish.
+Any drop-off reserved for the plan is ignored when `handle` is omitted and stays until expiry.
 
-`PATH_REFRESH_CONFLICT` asks for the refresh to be made again: a new plan, a new read and a new completion.
-A client makes at most three reads of one refresh, as `refreshPath` does, and sends `allow_new_registrations: true` with the third.
+### Time limit and interruptions (with `handle`)
+
+From the end of step 8 until the server asks the record to publish, a patch completion has a 30-minute deadline (including time spent waiting for its patch turn and the inventory lock).
+Once the new version is written on disk, client disconnect no longer cancels the completion, while the 30-minute deadline still applies until publication begins.
+If the 30 minutes run out before publication begins, answer 408 (`INVALID_REQUEST`, no `field`); the plan is returned unused and the drop-off stays usable.
+If the disk runs out of space while copying or writing the version, answer `UNAVAILABLE`; other server I/O failures answer `INTERNAL`.
+Once the server asks the record to publish a version, publication runs to completion without a deadline.
+
+### Plan and drop-off lifecycle
+
+A refusal or failure before the server asks the record to publish, or a record refusal establishing that nothing was written, returns the plan unused and leaves the drop-off open until expiry so the same handle can complete again.
+On 200, the plan is used and the server ends the drop-off and deletes its files (a cleanup failure is logged without failing the 200).
+If the server asks the record to publish and cannot establish that nothing was written (`INTERNAL`, `UNAVAILABLE`, or disconnect during a figures-alone publication), the outcome is unknown: the plan stays used and the drop-off stays until expiry.
+
+`PATH_REFRESH_CONFLICT` asks for a fresh attempt: a new plan, read, and completion.
+A client makes at most three reads of one refresh, sending `allow_new_registrations: true` with the last.
+
+### Repeating an unanswered or failed completion
+
+After no answer, `UNAVAILABLE`, `INTERNAL`, or 408, a client may resend the same completion once (or retry `UNAVAILABLE` periodically).
+What the repeat's answer proves about the earlier attempt:
+
+- **200:** The earlier attempt published nothing (a plan publishes once).
+- **A refusal after step 4** (such as `inventory_changed` or a `handle` error): The earlier attempt published nothing; handle the refusal as usual.
+- **`plan_used`:** The earlier attempt published, may have published, or is still running. Begin a new refresh.
+- **Any other refusal or error:** Outcome unknown; follow the refusal or report the error once retries are spent.
 
 ## When the read began and ended
 
-The read began at the plan's `began_at` and ended when the server received the completion, both by the server's clock.
-So a path registered after the plan is never published `absent`, and no clock of the client's is trusted.
+The read began at the plan's `began_at` and ended when the server received the completion (before waiting for the patch turn), both by the server's clock, clamped to at least `began_at`.
+No clock of the client's is trusted.
+Freshness compares existing observations against `began_at`, except that a new inventory version replaces observations naming that same inventory ([*Publication rules*](refreshPath-publication.md#publication-rules)).
 
 ## The results
 

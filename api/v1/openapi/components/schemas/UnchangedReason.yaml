@@ -3,7 +3,9 @@ description: >-
   Which rule of `refreshPath` (*What a read publishes* in
   spec/api/refreshPath-publication.md) kept a
   path's observation as it was. `superseded`: the path has an
-  observation from a read that ended later. `not_reached`: the
+  observation dated after this read's end, or after its plan's
+  `began_at` for a client's read, unless this read's new inventory
+  version replaces that observation's inventory. `not_reached`: the
   read does not speak for the path: it found nothing there and
   left something out, here or anywhere else, so it cannot say
   the path is gone. `registered_later`: the read left nothing

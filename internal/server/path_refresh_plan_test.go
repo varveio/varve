@@ -352,8 +352,8 @@ func TestPathRefreshPlanExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = client.CompletePathRefreshWithResponse(t.Context(), "scratch", &apiv1.CompletePathRefreshParams{Path: "a"}, body)
-	if code, details := failure(t, err); code != "INVALID_REQUEST" || details["field"] != "plan_token" {
-		t.Errorf("completePathRefresh to another server process = %s %v, want INVALID_REQUEST plan", code, details)
+	if code, details := failure(t, err); code != "PATH_REFRESH_CONFLICT" || details["reason"] != "plan_unknown" {
+		t.Errorf("completePathRefresh to another server process = %s %v, want PATH_REFRESH_CONFLICT plan_unknown", code, details)
 	}
 }
 

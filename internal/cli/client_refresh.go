@@ -4,15 +4,22 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"time"
 
+	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -38,6 +45,12 @@ func (limits clientLimits) allowsAnother() bool {
 	return limits.deadline.IsZero() || time.Now().Before(limits.deadline)
 }
 
+// unlimited reports whether the read has no entry or duration bound and covers
+// the whole target, so it may write an inventory patch.
+func (limits clientLimits) unlimited() bool {
+	return limits.maxEntries == 0 && limits.deadline.IsZero() && !limits.alone
+}
+
 // maxClientRefreshAttempts is the most reads one refresh makes, as
 // refreshPath's own limit.
 const maxClientRefreshAttempts = 3
@@ -49,9 +62,21 @@ type clientRefreshJob struct {
 	limits clientLimits
 }
 
-// refreshOnClient reads the path at itself and publishes the observations. It
-// reads again when a path is registered under at meanwhile
-// (PATH_REFRESH_CONFLICT). Its last read keeps such a path as not_reached.
+// patchCapture carries the inputs and output of capturing a client refresh
+// patch during one walk.
+type patchCapture struct {
+	arm             ArmPatch
+	base            []byte
+	baseListsFolder bool
+	mode            storage.CaptureMode
+	dir             string
+	written         []byte
+}
+
+// refreshOnClient reads the path at itself and publishes the observations (and
+// inventory patch when the plan offers an inventory base). It reads again when
+// a conflict occurs (PATH_REFRESH_CONFLICT). Its last read keeps paths
+// registered during the read as not_reached.
 func (s *session) refreshOnClient(ctx context.Context, at resolved, reader clientReader, limits clientLimits) (*apiv1.RefreshResult, []byte, error) {
 	job := clientRefreshJob{at: at, reader: reader, limits: limits}
 	for attempt := 1; ; attempt++ {
@@ -67,20 +92,42 @@ func (s *session) refreshOnClient(ctx context.Context, at resolved, reader clien
 // time limit, keeps a path registered during the read as not_reached instead
 // of failing with PATH_REFRESH_CONFLICT.
 func (s *session) refreshOnClientOnce(ctx context.Context, job clientRefreshJob, last bool) (*apiv1.RefreshResult, []byte, error) {
-	plan, err := s.beginOnClient(ctx, job.at)
+	plan, err := s.beginOnClient(ctx, job.at, job.limits.unlimited())
 	if err != nil {
 		return nil, nil, err
 	}
-	results, err := s.readPlanned(ctx, job, *plan)
+
+	var patch *patchCapture
+	if plan.InventoryBase != nil && s.app.armPatch != nil {
+		dir, err := os.MkdirTemp("", "varve-patch-")
+		if err != nil {
+			return nil, nil, localFailure("the refresh patch could not be staged", err)
+		}
+		defer os.RemoveAll(dir)
+		kind := extid.Filesystem
+		if job.at.storage.Kind == apiv1.StorageKindBucket {
+			kind = extid.Bucket
+		}
+		patch = &patchCapture{
+			arm:             s.app.armPatch,
+			base:            plan.InventoryBase.Manifest,
+			baseListsFolder: plan.InventoryBase.BaseListsFolder,
+			mode:            storage.RangeCaptureMode(kind, plan.Registered, job.limits.requireFull),
+			dir:             dir,
+		}
+	}
+
+	results, err := s.readPlanned(ctx, job, *plan, patch)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.completeOnClient(ctx, job, *plan, results, last || !job.limits.allowsAnother())
+	return s.completeOnClient(ctx, job, *plan, results, patch, last || !job.limits.allowsAnother())
 }
 
 // beginOnClient begins the refresh of at.
-func (s *session) beginOnClient(ctx context.Context, at resolved) (*apiv1.PathRefreshPlan, error) {
-	begun, err := s.client.BeginPathRefreshWithResponse(ctx, string(at.storage.ID), &apiv1.BeginPathRefreshParams{Path: at.path})
+func (s *session) beginOnClient(ctx context.Context, at resolved, includeBase bool) (*apiv1.PathRefreshPlan, error) {
+	params := &apiv1.BeginPathRefreshParams{Path: at.path, IncludeInventoryBase: &includeBase}
+	begun, err := s.client.BeginPathRefreshWithResponse(ctx, string(at.storage.ID), params)
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +137,12 @@ func (s *session) beginOnClient(ctx context.Context, at resolved) (*apiv1.PathRe
 // readPlanned reads the paths of plan, or only the path named under
 // job.limits.alone. Once it read any path, it gives each it did not read as
 // blocked.
-func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan) ([]apiv1.PathReadResult, error) {
+func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, patch *patchCapture) ([]apiv1.PathReadResult, error) {
 	paths := plan.Paths
 	if job.limits.alone && len(paths) > 1 {
 		paths = paths[:1]
 	}
-	results, err := job.reader.read(ctx, job.at.path, paths, job.limits, job.at.label())
+	results, err := job.reader.read(ctx, job.at.path, paths, job.limits, patch, job.at.label())
 	if err != nil {
 		return nil, err
 	}
@@ -110,9 +157,10 @@ func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan ap
 	return results, nil
 }
 
-// completeOnClient publishes results, the read of plan. last allows paths
+// completeOnClient publishes results, the read of plan, uploading any captured
+// patch to a drop-off reserved with plan.PlanToken first. last allows paths
 // registered during the read, kept as not_reached.
-func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, results []apiv1.PathReadResult, last bool) (*apiv1.RefreshResult, []byte, error) {
+func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, results []apiv1.PathReadResult, patch *patchCapture, last bool) (*apiv1.RefreshResult, []byte, error) {
 	body := apiv1.CompletePathRefreshRequest{PlanToken: plan.PlanToken, Paths: plan.Paths, Results: results}
 	if job.limits.requireFull {
 		body.RequireFull = new(true)
@@ -121,29 +169,190 @@ func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, pl
 		body.AllowNewRegistrations = new(true)
 	}
 
-	response, err := s.client.CompletePathRefreshWithResponse(ctx, string(job.at.storage.ID), &apiv1.CompletePathRefreshParams{Path: job.at.path}, body)
+	if patch != nil && len(patch.written) > 0 {
+		handle, digest, err := s.uploadRefreshPatch(ctx, string(job.at.storage.ID), plan.PlanToken, patch)
+		if err != nil {
+			return nil, nil, err
+		}
+		body.Handle = &handle
+		body.PatchManifestDigest = &digest
+	}
+
+	response, err := persistentlyComplete(ctx, func() (*apiv1.CompletePathRefreshResponse, error) {
+		resp, err := s.client.CompletePathRefreshWithResponse(ctx, string(job.at.storage.ID), &apiv1.CompletePathRefreshParams{Path: job.at.path}, body)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := answered(resp.JSON200, resp.Status()); err != nil {
+			return resp, err
+		}
+		return resp, nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	result, err := answered(response.JSON200, response.Status())
-	return result, response.Body, err
+	return response.JSON200, response.Body, nil
+}
+
+// patchPartList decodes the part paths listed in patch.json for uploading.
+type patchPartList struct {
+	Parts []struct {
+		Path string `json:"path"`
+	} `json:"parts"`
+}
+
+// uploadRefreshPatch reserves an upload drop-off bound to planToken, uploads
+// patch.json and each part listed in it, and returns the drop-off handle and
+// patch_manifest_digest.
+func (s *session) uploadRefreshPatch(ctx context.Context, storageID, planToken string, patch *patchCapture) (string, string, error) {
+	var listed patchPartList
+	if err := json.Unmarshal(patch.written, &listed); err != nil {
+		return "", "", localFailure("the refresh patch could not be read", err)
+	}
+	reserved, err := persistently(ctx, busyServer, func() (*apiv1.ReserveDropOffResponse, error) {
+		resp, err := s.client.ReserveDropOffWithResponse(ctx, storageID, apiv1.ReserveDropOffRequest{
+			Kind:      apiv1.DropOffKindUpload,
+			PlanToken: &planToken,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := answered(resp.JSON201, resp.Status()); err != nil {
+			return resp, err
+		}
+		return resp, nil
+	})
+	if err != nil {
+		return "", "", err
+	}
+	handle := reserved.JSON201.Handle
+
+	// Upload patch.json first, then each part in listed order.
+	if err := s.uploadDropOffBytes(ctx, storageID, handle, storage.PatchManifestName, patch.written); err != nil {
+		return "", "", err
+	}
+	if len(listed.Parts) > 0 {
+		dir, err := localfs.OpenFolder(patch.dir)
+		if err != nil {
+			return "", "", localFailure("the refresh patch could not be read", err)
+		}
+		defer dir.Close()
+		for _, part := range listed.Parts {
+			if err := s.uploadDropOffFolderFile(ctx, storageID, handle, dir, part.Path); err != nil {
+				var local *heldFileError
+				if errors.As(err, &local) {
+					return "", "", localFailure("the refresh patch could not be read", local.err)
+				}
+				return "", "", err
+			}
+		}
+	}
+
+	sum := sha256.Sum256(patch.written)
+	return handle, storage.ManifestDigest(hex.EncodeToString(sum[:])), nil
+}
+
+func (s *session) uploadDropOffBytes(ctx context.Context, storageID, handle, name string, data []byte) error {
+	_, err := persistently(ctx, busyServer, func() (*apiv1.UploadDropOffFileResponse, error) {
+		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
+		resp, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, storageID, params, "application/octet-stream", io.NopCloser(bytes.NewReader(data)), wholeBody(int64(len(data))))
+		if err != nil {
+			return nil, err
+		}
+		_, err = answered(resp.JSON200, resp.Status())
+		return resp, err
+	})
+	return err
+}
+
+func (s *session) uploadDropOffFolderFile(ctx context.Context, storageID, handle string, dir *localfs.Folder, name string) error {
+	_, err := persistently(ctx, busyServer, func() (*apiv1.UploadDropOffFileResponse, error) {
+		content, err := dir.OpenPath(name)
+		if err != nil {
+			return nil, &heldFileError{err}
+		}
+		defer content.Close()
+		info, err := content.Stat()
+		if err != nil {
+			return nil, &heldFileError{err}
+		}
+		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
+		resp, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, storageID, params, "application/octet-stream", io.NopCloser(content), wholeBody(info.Size()))
+		if err != nil {
+			return nil, err
+		}
+		_, err = answered(resp.JSON200, resp.Status())
+		return resp, err
+	})
+	return err
+}
+
+// persistentlyComplete retries completePathRefresh on transient failures per
+// the contract: UNAVAILABLE once a second up to one minute, and a lost answer,
+// INTERNAL, or 408 once.
+func persistentlyComplete[R any](ctx context.Context, send func() (R, error)) (R, error) {
+	var since time.Time
+	retriedOnce := false
+	for {
+		response, err := send()
+		switch {
+		case err == nil || ctx.Err() != nil:
+			return response, err
+		case apiclient.Unanswered(err) || serverFailed(err, apierr.CodeInternal) || isRequestTimeout(err):
+			if retriedOnce {
+				return response, err
+			}
+			retriedOnce = true
+		case busyServer(err):
+			if since.IsZero() {
+				since = time.Now()
+			}
+			if time.Since(since) >= busyAllowance {
+				return response, err
+			}
+			select {
+			case <-ctx.Done():
+				return response, ctx.Err()
+			case <-time.After(busyPause):
+			}
+		default:
+			return response, err
+		}
+	}
+}
+
+func isRequestTimeout(err error) bool {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	_, foreign := failure.Details()["status"]
+	return !foreign && failure.HTTPStatus() == http.StatusRequestTimeout
 }
 
 // readDiskOnClient reads path and paths in one walk. It enters no other device
 // and follows no symbolic link.
-func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits) ([]apiv1.PathReadResult, error) {
+func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, error) {
 	bound, err := localfs.NewSource(readerVersion).Bind(storage.FormatFilesystemLocator(disk.path))
 	if err != nil {
 		return nil, err
 	}
 	// The root the read opens by name must be the top clientDiskFor checked.
 	bound.RequireRoot(disk.top)
-	return observeOnClient(ctx, bound, path, paths, limits)
+	return observeOnClient(ctx, bound, path, paths, limits, patch)
 }
 
 // observeOnClient reads path and paths with observer within limits. A read
 // that a limit stopped before it found anything at path gives no result.
-func observeOnClient(ctx context.Context, observer observation.MultiSource, path string, paths []string, limits clientLimits) ([]apiv1.PathReadResult, error) {
+func observeOnClient(ctx context.Context, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, error) {
+	var collect func() ([]byte, error)
+	if patch != nil && patch.arm != nil {
+		var err error
+		collect, err = patch.arm(observer, path, patch.base, patch.baseListsFolder, patch.mode, patch.dir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	bounds := observation.Limits{MaxEntries: limits.maxEntries}
 	if !limits.deadline.IsZero() {
 		// At least a nanosecond: a limit of zero would be none.
@@ -156,6 +365,13 @@ func observeOnClient(ctx context.Context, observer observation.MultiSource, path
 	}
 	if err != nil {
 		return nil, err
+	}
+	if collect != nil {
+		written, err := collect()
+		if err != nil {
+			return nil, err
+		}
+		patch.written = written
 	}
 
 	results := make([]apiv1.PathReadResult, len(found))

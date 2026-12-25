@@ -65,6 +65,10 @@ type rangePrepare struct {
 	// (resolverOptions.beforeWalk); nil outside tests.
 	beforeWalk func()
 
+	// patch, when set, writes the walk as a client refresh patch into
+	// patch.dir rather than installing a new version directly.
+	patch *patchOut
+
 	// result is the version swath wrote, valid when prepared is true; err
 	// is why it wrote none, nil while it has not been asked.
 	result   refresh.Result
@@ -155,7 +159,7 @@ func (prepare *rangePrepare) walkObjects(ctx context.Context, live *source.Sourc
 func (prepare *rangePrepare) prepareWalk(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (summary listing.WalkSummary, refused bool, err error) {
 	handed := false
 	var emitErr error
-	result, err := refresh.Prepare(ctx, refresh.Request{
+	result, err := prepare.write(ctx, refresh.Request{
 		Source:             live,
 		DatasetDir:         prepare.location,
 		BaseManifestSHA256: prepare.base,
@@ -262,4 +266,66 @@ func (prepare *rangePrepare) version() (refresh.Result, error) {
 		return refresh.Result{}, prepare.err
 	}
 	return refresh.Result{}, errReadNotWhole
+}
+
+// patchOut is where a client's read writes its walk: a patch of the version
+// whose manifest is base, with its parts in dir.
+type patchOut struct {
+	base []byte
+	dir  string
+
+	// written is the patch, valid when the walk's write succeeded.
+	written refresh.Patch
+}
+
+// write writes the walk request asks for as a version of the inventory, or, for
+// a client's read, as a patch of it. The result of a patch names no version.
+func (prepare *rangePrepare) write(ctx context.Context, request refresh.Request) (refresh.Result, error) {
+	if prepare.patch == nil {
+		return refresh.Prepare(ctx, request)
+	}
+	patch, read, err := refresh.ReadPatch(ctx, refresh.ReadPatchRequest{
+		Source:           request.Source,
+		BaseManifest:     prepare.patch.base,
+		PatchDir:         prepare.patch.dir,
+		Prefix:           request.Prefix,
+		Workers:          request.Workers,
+		SortBuffer:       request.SortBuffer,
+		AllowUnread:      request.AllowUnread,
+		AllowOtherDevice: request.AllowOtherDevice,
+		Emit:             request.Emit,
+	})
+	if err == nil {
+		prepare.patch.written = patch
+	}
+	read.Replaced = patch.Ranges
+	return read, err
+}
+
+// apply writes patch, staged at a held drop-off, into the inventory's folder
+// as a version built on base via PatchFiles. When swath writes none,
+// prepare.err records the classified error (C16-C18 refusal, reserve error,
+// group-1/3 decline, or group-2 I/O failure) and the inventory's owner lock is
+// released.
+func (prepare *rangePrepare) apply(ctx context.Context, patch refresh.Patch, received storage.ReceivedPatch) {
+	files := &patchFilesSource{
+		open:    received.OpenPart,
+		reserve: received.Reserve,
+		parts:   patch.Parts,
+	}
+	result, err := refresh.ApplyPatch(ctx, refresh.ApplyPatchRequest{
+		DatasetDir:         prepare.location,
+		BaseManifestSHA256: prepare.base,
+		Patch:              patch,
+		PatchFiles:         files,
+		Limits:             receivedLimitsWithin(prepare.limits.datasetLimits(0)),
+		NotBefore:          received.BeganAt,
+		NotAfter:           received.EndedAt,
+	})
+	if err == nil {
+		prepare.result, prepare.prepared = result, true
+		return
+	}
+	prepare.unlock()
+	prepare.err = classifyApplyPatchError(ctx, patch, received, files, result, err)
 }

@@ -104,10 +104,6 @@ func (s *session) refreshReadOnClient(ctx context.Context, command *cobra.Comman
 	if err := s.writeRefreshAnswer(ctx, at, *refreshed, answer); err != nil {
 		return err
 	}
-	if s.app.format != formatJSON && at.storage.InventoryID != nil && refreshed.InventoryID == nil {
-		s.app.note(command, "the inventory in use was not updated; client path refreshes record observations only",
-			step{"to replace the inventory", s.app.commandLine(programName+" refresh", at.label()+":")})
-	}
 	return nil
 }
 

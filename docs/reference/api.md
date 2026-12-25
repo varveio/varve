@@ -83,6 +83,7 @@ Body: `RefreshRequest`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | yes |
+| `include_inventory_base` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -91,7 +92,7 @@ Body: `RefreshRequest`
 
 ### completePathRefresh
 
-[`POST /storage/{storage}/path/refresh/complete`](../../api/v1/openapi/paths/storage-by-storage-path-refresh-complete.yaml): Complete a client's refresh of a path with its observations
+[`POST /storage/{storage}/path/refresh/complete`](../../api/v1/openapi/paths/storage-by-storage-path-refresh-complete.yaml): Complete a client's refresh of a path with its observations and optional patch
 
 | Parameter | In | Required |
 |---|---|---|
@@ -666,7 +667,7 @@ Body: `CreateInventoryRequest`
 
 ### reserveDropOff
 
-[`POST /storage/{storage}/drop-offs`](../../api/v1/openapi/paths/storage-by-storage-drop-offs.yaml): Reserve a place to put a listing's files
+[`POST /storage/{storage}/drop-offs`](../../api/v1/openapi/paths/storage-by-storage-drop-offs.yaml): Reserve a place to put a listing's or refresh patch's files
 
 | Parameter | In | Required |
 |---|---|---|

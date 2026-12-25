@@ -462,3 +462,90 @@ func TestOpenFileFollowsNoLink(t *testing.T) {
 	}
 	wantLink("a")
 }
+
+// TestPlanDropOffBindingAndHeldFiles verifies plan-token reservation rules
+// (upload only, plan expiry), handle binding across Open (C5 & K1), cleanup
+// lifetime, and reading through the held files directory descriptor even when
+// files is renamed and replaced concurrently.
+func TestPlanDropOffBindingAndHeldFiles(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	planDigest := strings.Repeat("a", 64)
+	otherDigest := strings.Repeat("b", 64)
+	planExpiry := home.clock.now().UTC().Truncate(time.Microsecond).Add(2 * time.Hour)
+
+	// Only upload is offered for a plan drop-off.
+	_, err := drops.Reserve(t.Context(), dropoff.Reservation{
+		Storage:         lake,
+		Kind:            dropoff.ServerFolder,
+		PlanTokenDigest: planDigest,
+		ExpiresAt:       planExpiry,
+		Check:           there,
+	})
+	wantRefusal(t, err, refusal{code: "INVALID_REQUEST", status: 400, field: "kind", reason: "kind_not_offered"})
+
+	made, err := drops.Reserve(t.Context(), dropoff.Reservation{
+		Storage:         lake,
+		Kind:            dropoff.Upload,
+		PlanTokenDigest: planDigest,
+		ExpiresAt:       planExpiry,
+		Check:           there,
+	})
+	if err != nil {
+		t.Fatalf("Reserve plan drop-off = %v", err)
+	}
+	if !made.ExpiresAt.Equal(planExpiry) {
+		t.Errorf("ExpiresAt = %v, want %v", made.ExpiresAt, planExpiry)
+	}
+	mustPut(t, drops, made.Handle, "patch.json", "original")
+
+	// K1: a listing commit (empty PlanTokenDigest) refuses a plan handle.
+	_, err = drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: made.Handle, Check: taken})
+	wantRefusal(t, err, badHandle)
+
+	// C5: another plan digest refuses the handle, and a listing handle is
+	// refused when opened with a plan digest.
+	_, err = drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: made.Handle, PlanTokenDigest: otherDigest, Check: taken})
+	wantRefusal(t, err, badHandle)
+	listing := reserve(t, drops, lake, dropoff.Upload)
+	_, err = drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: listing.Handle, PlanTokenDigest: planDigest, Check: taken})
+	wantRefusal(t, err, badHandle)
+
+	// Opening with the matching plan digest holds the verified files folder.
+	held, err := drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: made.Handle, PlanTokenDigest: planDigest, Check: taken})
+	if err != nil {
+		t.Fatalf("Open plan drop-off = %v", err)
+	}
+	// Clean before expiry keeps the plan drop-off; even past expiry while held
+	// the files stay readable.
+	home.clock.pass(3 * time.Hour)
+	if err := drops.Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, held, "patch.json", "original")
+
+	// Rename files while held and replace it with another folder holding
+	// different content: OpenFile still reads through the held descriptor.
+	sum := sha256.Sum256([]byte(made.Handle))
+	filesPath := filepath.Join(home.folder, lake.String(), hex.EncodeToString(sum[:16]), "files")
+	if err := os.Rename(filesPath, filepath.Join(t.TempDir(), "moved")); err == nil {
+		if err := os.MkdirAll(filesPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(filesPath, "patch.json"), []byte("replaced"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wantContent(t, held, "patch.json", "original")
+	} else {
+		testtemp.SkipOpenFolderRename(t, err)
+	}
+
+	held.Close()
+	// After Close past expiry, Clean removes the expired plan drop-off.
+	if err := drops.Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(filesPath)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("expired plan drop-off folder still exists after Clean: %v", err)
+	}
+}

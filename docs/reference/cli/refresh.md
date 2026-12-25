@@ -27,9 +27,9 @@ the server has stored of it.
 
 A Bucket read by the client is read on the client, with your
 credentials, and sent to the server, which refuses to read it.
-Client path refreshes record observations without updating the
-inventory in use; run a root refresh or `inventory create` to
-replace the inventory.
+When the inventory in use is refreshable and the read is
+unlimited, Varve uploads an inventory patch and updates the
+inventory in use in the same transaction.
 
 ## Usage
 
@@ -70,7 +70,7 @@ varve refresh TARGET
 
 ## Operation
 
-- read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, [`beginPathRefresh`](../api.md#beginpathrefresh), a read on the client, then [`completePathRefresh`](../api.md#completepathrefresh) with the observations; at the root, [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)
+- read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, [`beginPathRefresh`](../api.md#beginpathrefresh), a read on the client, optionally [`reserveDropOff`](../api.md#reservedropoff) and [`uploadDropOffFile`](../api.md#uploaddropofffile) for a refresh patch, then [`completePathRefresh`](../api.md#completepathrefresh); at the root, [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)
 - otherwise: [`refreshPath`](../api.md#refreshpath)
 
 ## Output

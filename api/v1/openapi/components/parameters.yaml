@@ -223,6 +223,19 @@ ForceParam:
     type: boolean
     default: false
   example: false
+IncludeInventoryBaseParam:
+  name: include_inventory_base
+  in: query
+  description: >-
+    Whether the refresh plan gives the inventory base: the version of
+    the inventory in use the read may be written into. False gives
+    none, for a read that a limit may stop and that is written into no
+    version: the server opens none of the inventory's files for it.
+    spec/api/beginPathRefresh.md has the rules.
+  schema:
+    type: boolean
+    default: true
+  example: true
 RefreshParam:
   name: refresh
   in: query
@@ -448,9 +461,10 @@ DropOffFileNameParam:
   in: query
   required: true
   description: >-
-    The file's path in the drop-off: `manifest.json`, or the path the
-    manifest gives a part. Components are joined by `/`, and none is
-    empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+    The file's path in the drop-off: `manifest.json` or `patch.json`, or
+    the path the manifest or patch gives a part. Components are joined by
+    `/`, and none is empty, `.` or `..` (*The name* in
+    spec/api/uploadDropOffFile.md).
   schema:
     type: string
     minLength: 1

@@ -265,6 +265,48 @@ func TestSettleAncestorsKeepsAPathPreparedAsUnchanged(t *testing.T) {
 	}
 }
 
+// TestSettleAncestorsFreshnessRules1And2 verifies rule 1 (client read compares
+// against BeganAt) and rule 2 (observations naming the updated inventory are
+// replaced regardless of timestamp) for registered paths above the refreshed
+// path.
+func TestSettleAncestorsFreshnessRules1And2(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	began := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	ended := began.Add(time.Minute)
+	invA := storage.InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: "a"}
+	invB := storage.InventoryVersion{InventoryID: extid.Payload{2}, ManifestSHA256: "z"}
+	directory := storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 3}}
+
+	update := storage.InventoryVersionUpdate{
+		Expected:       invA,
+		ManifestSHA256: "b",
+		Read:           storage.PathRead{StorageID: id, Path: "a/b", BeganAt: began, EndedAt: ended, ClientRead: true},
+		Ancestors:      []storage.AncestorObservation{{Path: "a", Record: directory}},
+	}
+	atPtr := func(ts time.Time) *time.Time { return &ts }
+	for _, tc := range []struct {
+		name        string
+		observedAt  *time.Time
+		version     *storage.InventoryVersion
+		wantPublish bool
+	}{
+		{"at began_at publishes", atPtr(began), nil, true},
+		{"1us after began_at with no inventory kept", atPtr(began.Add(time.Microsecond)), nil, false},
+		{"1us after began_at with other inventory kept", atPtr(began.Add(time.Microsecond)), &invB, false},
+		{"later with same inventory replaced by rule 2", atPtr(ended.Add(5 * time.Minute)), &invA, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pubs, err := update.SettleAncestors([]storage.AncestorState{{Path: "a", ObservedAt: tc.observedAt, Version: tc.version}})
+			if err != nil {
+				t.Fatalf("SettleAncestors = %v", err)
+			}
+			if got := len(pubs) == 1; got != tc.wantPublish {
+				t.Errorf("published = %t, want %t", got, tc.wantPublish)
+			}
+		})
+	}
+}
+
 // TestSettleAncestorsRefusesASavedFigureOfAnotherVersion: a path above
 // the refreshed one whose figure was derived from its saved observation is
 // published only while that observation is still of the expected version.

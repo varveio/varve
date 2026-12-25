@@ -108,11 +108,13 @@ type InventoryInUse struct {
 
 // RegisteredPathState is a registered path's row as a refresh settles it:
 // when its observation ended, nil for none, that observation's coverage,
-// empty for none, and when it was registered.
+// empty for none, the inventory that observation names (read from it or
+// written into it), nil for none, and when it was registered.
 type RegisteredPathState struct {
 	Path         string
 	ObservedAt   *time.Time
 	Coverage     observation.Coverage
+	InventoryID  *extid.Payload
 	RegisteredAt time.Time
 
 	// Automatic is an automatic registration: the read writes its
@@ -334,18 +336,19 @@ func (read PathRead) SettleRegistered(rows []RegisteredPathState) (SettledRead, 
 
 // settleOne is one path's observation, or the reason it keeps what it has.
 func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, UnchangedReason) {
-	if row.ObservedAt != nil && row.ObservedAt.After(read.EndedAt) {
+	// Registered after the read captured its paths, so the read cannot say whether
+	// it found something there. For a client's read this runs before freshness so
+	// a path registered and measured since the plan is refused as path_registered
+	// (or kept as not_reached with allow_new_registrations) rather than superseded.
+	uncaptured := !read.Captured[row.Path]
+	if uncaptured && read.ClientRead {
+		return ObservationRecord{}, unchangedUncaptured
+	}
+	if read.superseded(row.ObservedAt, row.InventoryID) {
 		return ObservationRecord{}, UnchangedSuperseded
 	}
 	if record, found := read.Found[row.Path]; found {
 		return read.stamped(record), ""
-	}
-	// Registered after the read captured its paths, so the read cannot say whether
-	// it found something there. The server cannot make a client's read again, and
-	// refuses one whether or not it left something out.
-	uncaptured := !read.Captured[row.Path]
-	if uncaptured && read.ClientRead {
-		return ObservationRecord{}, unchangedUncaptured
 	}
 	if read.LeftOut || read.Blocked[row.Path] {
 		return ObservationRecord{}, UnchangedNotReached
@@ -357,6 +360,25 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 		return ObservationRecord{}, UnchangedRegisteredLater
 	}
 	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), ""
+}
+
+// superseded reports whether an existing observation dated observedAt and
+// naming inventoryID is kept over read. Rule 2 (before rule 1): a read written
+// into a new version of an inventory never keeps an observation that names
+// that same inventory. Rule 1: a client's read compares against BeganAt, and
+// any other read against EndedAt, both truncated to microseconds.
+func (read PathRead) superseded(observedAt *time.Time, inventoryID *extid.Payload) bool {
+	if observedAt == nil {
+		return false
+	}
+	if read.WrittenInto != nil && inventoryID != nil && *inventoryID == read.WrittenInto.InventoryID {
+		return false
+	}
+	cutoff := read.EndedAt
+	if read.ClientRead {
+		cutoff = read.BeganAt
+	}
+	return Instant(*observedAt).After(Instant(cutoff))
 }
 
 // stamped is record as this read publishes it: observed at the read's end,

@@ -107,6 +107,171 @@ func TestSettleRefusesAnInventoryReadWithoutItsID(t *testing.T) {
 	}
 }
 
+// TestSettleFreshnessRules1And2 verifies rule 1 (client read compares against
+// BeganAt; server read compares against EndedAt), rule 2 (a read written into
+// an inventory replaces observations naming that inventory regardless of date,
+// for both client and server reads), decision (d) (client uncaptured paths are
+// checked before freshness), figures-alone reads keeping later observations
+// naming the inventory in use, and require_full succeeding with updated_count 0
+// when every path is superseded.
+func TestSettleFreshnessRules1And2(t *testing.T) {
+	began := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
+	ended := began.Add(time.Minute)
+	invA := extid.Payload{0xaa}
+	invB := extid.Payload{0xbb}
+	verA := &InventoryVersion{InventoryID: invA, ManifestSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	dir := ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &StatsRecord{Count: 4}}
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+
+	atPtr := func(ts time.Time) *time.Time { return &ts }
+	cases := []struct {
+		name           string
+		clientRead     bool
+		writtenInto    *InventoryVersion
+		keepUncaptured bool
+		requireFull    bool
+		captured       bool
+		row            RegisteredPathState
+		wantUpdated    int64
+		wantReason     UnchangedReason
+		wantErr        error
+	}{
+		{
+			name:        "client at began_at publishes",
+			clientRead:  true,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began)},
+			wantUpdated: 1,
+		},
+		{
+			name:       "client 1us after began_at superseded",
+			clientRead: true,
+			captured:   true,
+			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond))},
+			wantReason: UnchangedSuperseded,
+		},
+		{
+			name:        "client version rule 2 replaces later observation of same inventory",
+			clientRead:  true,
+			writtenInto: verA,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(5 * time.Minute)), InventoryID: &invA},
+			wantUpdated: 1,
+		},
+		{
+			name:        "client version keeps later observation of another inventory",
+			clientRead:  true,
+			writtenInto: verA,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond)), InventoryID: &invB},
+			wantReason:  UnchangedSuperseded,
+		},
+		{
+			name:       "client figures alone keeps later observation naming inventory in use",
+			clientRead: true,
+			captured:   true,
+			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond)), InventoryID: &invA},
+			wantReason: UnchangedSuperseded,
+		},
+		{
+			name:        "server read publishes observation between began_at and ended_at",
+			clientRead:  false,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(30 * time.Second))},
+			wantUpdated: 1,
+		},
+		{
+			name:        "server version rule 2 replaces observation after ended_at of same inventory",
+			clientRead:  false,
+			writtenInto: verA,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(5 * time.Minute)), InventoryID: &invA},
+			wantUpdated: 1,
+		},
+		{
+			name:        "server version keeps observation after ended_at of another inventory",
+			clientRead:  false,
+			writtenInto: verA,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(time.Microsecond)), InventoryID: &invB},
+			wantReason:  UnchangedSuperseded,
+		},
+		{
+			name:        "server version keeps observation after ended_at of no inventory",
+			clientRead:  false,
+			writtenInto: verA,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(time.Microsecond))},
+			wantReason:  UnchangedSuperseded,
+		},
+		{
+			name:       "client path registered and measured since plan refused before date (decision d)",
+			clientRead: true,
+			captured:   false,
+			row:        RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedAt: atPtr(began.Add(2 * time.Second))},
+			wantErr:    errPathRegisteredDuringRead,
+		},
+		{
+			name:           "client path registered and measured since plan kept not_reached with allow_new_registrations",
+			clientRead:     true,
+			keepUncaptured: true,
+			captured:       false,
+			row:            RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedAt: atPtr(began.Add(2 * time.Second))},
+			wantReason:     UnchangedNotReached,
+		},
+		{
+			name:        "every path superseded with require_full succeeds with updated_count 0",
+			clientRead:  true,
+			requireFull: true,
+			captured:    true,
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond))},
+			wantReason:  UnchangedSuperseded,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			read := PathRead{
+				StorageID:      id,
+				Path:           "data",
+				Source:         ObservationSourceLive,
+				WrittenInto:    tc.writtenInto,
+				BeganAt:        began,
+				EndedAt:        ended,
+				ClientRead:     tc.clientRead,
+				KeepUncaptured: tc.keepUncaptured,
+				RequireFull:    tc.requireFull,
+				Captured:       map[string]bool{},
+				Found:          map[string]ObservationRecord{},
+			}
+			if tc.captured {
+				read.Captured[tc.row.Path] = true
+				read.Found[tc.row.Path] = dir
+			}
+			settled, err := read.Settle([]RegisteredPathState{tc.row})
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("Settle err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Settle unexpected err = %v", err)
+			}
+			if settled.Result.UpdatedCount != tc.wantUpdated {
+				t.Errorf("UpdatedCount = %d, want %d", settled.Result.UpdatedCount, tc.wantUpdated)
+			}
+			if tc.wantReason != "" {
+				if len(settled.Result.Unchanged) != 1 || settled.Result.Unchanged[0].Reason != tc.wantReason {
+					t.Errorf("Unchanged = %+v, want reason %q", settled.Result.Unchanged, tc.wantReason)
+				}
+			} else if len(settled.Result.Unchanged) != 0 {
+				t.Errorf("Unchanged = %+v, want empty", settled.Result.Unchanged)
+			}
+		})
+	}
+}
+
 // TestSettleNamesTheFullReadingATruncatedOneReplaces gives the answer the
 // time of the path named's earlier observation only when that one was full
 // and the read gives the path a truncated one: not for a first reading,

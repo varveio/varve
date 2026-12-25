@@ -1,7 +1,7 @@
 # uploadDropOffFile: rules
 
-Send one file of a listing to a drop-off whose `kind` is `upload` ([`reserveDropOff`](reserveDropOff.md)).
-The client sends each file in a request of its own, in any order, and then calls [`commitInventory`](commitInventory.md).
+Send one file of a listing or refresh patch to a drop-off whose `kind` is `upload` ([`reserveDropOff`](reserveDropOff.md)).
+The client sends each file in a request of its own, in any order, and then calls [`commitInventory`](commitInventory.md) or [`completePathRefresh`](completePathRefresh.md).
 
 ## The order of the checks
 
@@ -23,7 +23,7 @@ Once the answer is 200, the file is on the server's disk and survives a restart.
 
 ## The name
 
-`name` is the file's path in the drop-off: `manifest.json`, or the path the manifest gives a part.
+`name` is the file's path in the drop-off: `manifest.json` or `patch.json`, or the path the manifest or patch gives a part (for a patch, `patches/<sha256>.parquet`).
 It is at most 1,024 bytes of UTF-8, in components joined by `/`.
 A name with an empty component, `.`, `..`, `\` or NUL is `INVALID_REQUEST` with `field` `name`. So is one that begins or ends with `/`.
 
