@@ -1,10 +1,8 @@
 {
   "bucket": {
     "slug": "archive",
-    "kind": "bucket",
-    "protocol": "s3",
-    "settings": {
-      "bucket": "example-archive",
+    "uri": "s3://example-archive",
+    "options": {
       "region": "auto",
       "endpoint_url": "https://account.r2.cloudflarestorage.com"
     }

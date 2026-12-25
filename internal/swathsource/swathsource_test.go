@@ -63,7 +63,7 @@ func describe(entry listing.Entry) string {
 // swath reads an endpoint's host, and no other.
 func TestWalkRefused(t *testing.T) {
 	s3 := func(endpoint string) storage.BucketRecord {
-		return storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example", EndpointURL: &endpoint}
+		return storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example", Options: map[string]string{"endpoint_url": endpoint}}
 	}
 	for _, test := range []struct {
 		name   string

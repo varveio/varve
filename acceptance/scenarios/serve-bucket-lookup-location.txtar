@@ -22,7 +22,7 @@ env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
 cp flag redirect
 varve storage add s3://example-shared --slug wr --s3-region eu-west-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --lookup-location -o json
 stdin stdout
-exec jq -e '.created and .storage.settings.region == "us-east-1"'
+exec jq -e '.created and .storage.options.region == "us-east-1"'
 interrupt
 
 -- flag --

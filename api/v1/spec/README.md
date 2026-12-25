@@ -3,7 +3,8 @@
 These files are written by hand. Nothing generates them: edit them here,
 as [STYLE.md](STYLE.md) says. They are part of the contracts and a
 protected path like the rest of `api/v1/`. Edit structured contract data under [`api/v1/cli/`](../cli/) and
-[`api/v1/openapi/`](../openapi/), with provider definitions under `api/v1/providers/`.
+[`api/v1/openapi/`](../openapi/). The
+options of a Bucket and their flags come from Swath's protocols, through [`internal/storage`](../../../internal/storage/).
 Run `make generate` for the two machine-readable YAML bundles and the pages
 under `docs/reference/`.
 

@@ -56,9 +56,10 @@ $ varve storage add s3://example-archive --slug archive --s3-region eu-west-1 \
     --endpoint-url https://objects.example.net
 Added Bucket archive
 …
-Region:               eu-west-1
-Endpoint:             https://objects.example.net
-Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Endpoint URL:           https://objects.example.net
+Path-style addressing:  yes
+Region:                 eu-west-1
+Cost estimate:          at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
 …
 stderr> …
 ```

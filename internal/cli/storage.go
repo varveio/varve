@@ -65,7 +65,7 @@ func storageColumns(ctx context.Context, s *session) []column[apiv1.Storage] {
 			func(v apiv1.Storage) any { return v.Tags }),
 		textColumn("OPTIONS", "options", wideOnly,
 			func(v apiv1.Storage) string { return settingsCell(shownOptions(v)) },
-			func(v apiv1.Storage) any { return v.Options }),
+			func(v apiv1.Storage) any { return tsvOptions(v) }),
 		textColumn("PRICING SETTINGS", "pricing_settings", wideOnly,
 			func(v apiv1.Storage) string { return settingsCell(pricingMembers(v)) },
 			func(v apiv1.Storage) any { return v.PricingSettings }),
@@ -139,6 +139,18 @@ func shownOptions(shown apiv1.Storage) []setting {
 		}
 		options = append(options, setting{name, value})
 	}
+	return options
+}
+
+// tsvOptions are a Bucket's options with the endpoint redacted as
+// shownOptions shows it, nil for a Filesystem.
+func tsvOptions(shown apiv1.Storage) apiv1.OptionValues {
+	endpoint, stated := shown.Options[storage.OptionEndpointURL].(string)
+	if !stated {
+		return shown.Options
+	}
+	options := maps.Clone(shown.Options)
+	options[storage.OptionEndpointURL] = redactedEndpoint(endpoint)
 	return options
 }
 

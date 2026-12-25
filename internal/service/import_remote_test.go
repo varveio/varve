@@ -19,7 +19,7 @@ func TestRemoteBucketImportSizesWaitForAnAnalysis(t *testing.T) {
 	swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	expected := swathtest.LoadExpectation(t, swathtest.S3Objects)
 	record := newWiredRecord(t)
-	status, created := record.Call(t, http.MethodPost, "/api/v1/storage", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "fixture-bucket", "region": "us-east-1"}}`)
+	status, created := record.Call(t, http.MethodPost, "/api/v1/storage", `{"uri": "s3://fixture-bucket", "options": {"region": "us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, created)
 	}

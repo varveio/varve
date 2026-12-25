@@ -321,18 +321,18 @@ func TestBucketBelongsToACloudAccountOfItsCloud(t *testing.T) {
 
 	logs := s3Bucket("logs", "us-east-1")
 	logs.CloudAccount = &aws.ID
-	logs.AWSProfile = stringPointer("audit")
+	logs.Options["profile"] = "audit"
 	created, _ := addBucket(t, service, logs)
-	if created.CloudAccount == nil || *created.CloudAccount != aws.ID || *created.AWSProfile != "audit" {
+	if created.CloudAccount == nil || *created.CloudAccount != aws.ID || created.Options["profile"] != "audit" {
 		t.Fatalf("AddBucket() = %+v", created)
 	}
 	// Adding the recorded Bucket again without them keeps both.
 	again, added := addBucket(t, service, s3Bucket("logs", "us-east-1"))
-	if added || *again.CloudAccount != aws.ID || *again.AWSProfile != "audit" {
+	if added || *again.CloudAccount != aws.ID || again.Options["profile"] != "audit" {
 		t.Fatalf("AddBucket(again) = (%+v, %v)", again, added)
 	}
 	otherProfile := s3Bucket("logs", "us-east-1")
-	otherProfile.AWSProfile = stringPointer("other")
+	otherProfile.Options["profile"] = "other"
 	refusedBucket(t, service, otherProfile, apierr.CodeStorageConflict)
 
 	// An S3 Bucket is not in a Google Cloud project, and a Bucket at a
@@ -341,7 +341,7 @@ func TestBucketBelongsToACloudAccountOfItsCloud(t *testing.T) {
 	wrongCloud.CloudAccount = &gcp.ID
 	refusedBucket(t, service, wrongCloud, apierr.CodeInvalidRequest)
 	minio := s3Bucket("minio", "us-east-1")
-	minio.EndpointURL = stringPointer("https://minio.example.test")
+	minio.Options["endpoint_url"] = "https://minio.example.test"
 	minio.CloudAccount = &aws.ID
 	refusedBucket(t, service, minio, apierr.CodeInvalidRequest)
 
@@ -356,14 +356,14 @@ func TestSameNamedBucketsAtAnEndpointAndOnAWSAreTwoBuckets(t *testing.T) {
 	onAWS, _ := addBucket(t, service, s3Bucket("logs", "us-east-1"))
 	remote := s3Bucket("logs", "us-east-1")
 	remote.Slug = stringPointer("minio-logs")
-	remote.EndpointURL = stringPointer("https://MINIO.example.test:443/")
+	remote.Options["endpoint_url"] = "https://MINIO.example.test:443/"
 	atEndpoint, added := addBucket(t, service, remote)
-	if !added || atEndpoint.ID == onAWS.ID || *atEndpoint.EndpointURL != "https://minio.example.test" {
+	if !added || atEndpoint.ID == onAWS.ID || atEndpoint.Endpoint() != "https://minio.example.test" {
 		t.Fatalf("AddBucket(endpoint) = (%+v, %v)", atEndpoint, added)
 	}
 	// The endpoint is compared in its normalized form.
 	same := s3Bucket("logs", "us-east-1")
-	same.EndpointURL = stringPointer("https://minio.example.test")
+	same.Options["endpoint_url"] = "https://minio.example.test"
 	if again, added := addBucket(t, service, same); added || again.ID != atEndpoint.ID {
 		t.Fatalf("AddBucket(same endpoint) = (%+v, %v)", again, added)
 	}
@@ -379,10 +379,10 @@ func TestAWSProfileLengthCountsCharacters(t *testing.T) {
 
 	// 128 characters fit however many bytes they take; 129 do not.
 	fits := s3Bucket("logs", "us-east-1")
-	fits.AWSProfile = stringPointer(strings.Repeat("é", 128))
+	fits.Options["profile"] = strings.Repeat("é", 128)
 	addBucket(t, service, fits)
 	long := s3Bucket("other", "us-east-1")
-	long.AWSProfile = stringPointer(strings.Repeat("a", 129))
+	long.Options["profile"] = strings.Repeat("a", 129)
 	refusedBucket(t, service, long, apierr.CodeInvalidRequest)
 }
 

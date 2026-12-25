@@ -73,7 +73,7 @@ func TestReceiptNamesItsInventory(t *testing.T) {
 	} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive": {ok(archive)},
-			"GET /api/v1/storage/disk":    {ok(`{"id": "` + disk + `", "slug": "disk", "kind": "filesystem", "settings": {"path": "/srv/disk", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`)},
+			"GET /api/v1/storage/disk":    {ok(`{"id": "` + disk + `", "slug": "disk", "kind": "filesystem", "filesystem": {"path": "/srv/disk", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`)},
 			c.route:                       {ok(c.answer)},
 		})
 		runAgainst(t, server, c.args...).check(t, commandRun{stdout: c.want})

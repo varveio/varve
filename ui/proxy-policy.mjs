@@ -3,6 +3,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
+import protocols from "../api/v1/protocols.json" with { type: "json" };
+
 export const cspNoncePlaceholder = "__VARVE_CSP_NONCE__";
 
 const baseContentSecurityPolicy = "default-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
@@ -97,6 +99,7 @@ export const v1Routes = [
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
+  { method: "GET", pattern: "/protocols" },
   { method: "GET", pattern: "/cloud-accounts", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/tag-keys", optional: ["include_varve", "limit", "cursor"] },
   {
@@ -382,36 +385,43 @@ const repeatsChecked = new Set(["v1InventoryCommitBody", "v1PathCreateBody", "v1
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
 
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 /**
- * storageSettings are the members the browser's form sends in each kind of storage it adds, each
- * with the JSON value it admits; an AWS profile, a cloud account, an endpoint URL and the other
- * members stay with the CLI. Setup sends mount_only only as true, so a folder left after an
- * unmount is refused rather than registered on the filesystem that holds it.
+ * filesystemMembers are the members the browser's form sends of a Filesystem it adds, each with the
+ * JSON value it admits. Setup sends mount_only only as true, so a folder left after an unmount is
+ * refused rather than registered on the filesystem that holds it.
  */
-const storageSettings = new Map([
-  ["filesystem", new Map([["path", isString], ["write_marker", isBoolean], ["mount_only", (value) => value === true]])],
-  ["s3", new Map([["bucket", isString], ["region", isString], ["path_style", isBoolean]])],
-  ["gcs", new Map([["bucket", isString]])],
-]);
+const filesystemMembers = new Map([["path", isString], ["write_marker", isBoolean], ["mount_only", (value) => value === true]]);
 
-/** Checks the create selectors and the member allowlist for the selected settings. */
+/**
+ * isStorageCreateBody reports whether body adds one Filesystem, or one Bucket by its URI, with only
+ * what the browser's form sends: what names a credential, an endpoint, a cloud account, a reader or
+ * a pricing setting stays with the CLI.
+ */
 function isStorageCreateBody(body) {
-  if (!Object.keys(body).every((name) => ["kind", "protocol", "settings", "slug"].includes(name))) return false;
+  const only = (...names) => Object.keys(body).every((name) => names.includes(name));
   if (Object.hasOwn(body, "slug") && !isString(body.slug)) return false;
-
-  let selected;
-  if (body.kind === "filesystem" && !Object.hasOwn(body, "protocol")) {
-    selected = "filesystem";
-  } else if (body.kind === "bucket" && (body.protocol === "s3" || body.protocol === "gcs")) {
-    selected = body.protocol;
-  } else {
-    return false;
+  if (Object.hasOwn(body, "filesystem")) {
+    return only("slug", "filesystem") && isObject(body.filesystem) &&
+      Object.entries(body.filesystem).every(([name, value]) => filesystemMembers.get(name)?.(value) === true);
   }
 
-  const { settings } = body;
-  const members = storageSettings.get(selected);
-  return settings !== null && typeof settings === "object" && !Array.isArray(settings) &&
-    Object.entries(settings).every(([key, value]) => members.get(key)?.(value) === true);
+  if (!only("slug", "uri", "options", "anonymous") || !isString(body.uri)) return false;
+  if (Object.hasOwn(body, "anonymous") && !isBoolean(body.anonymous)) return false;
+  return !Object.hasOwn(body, "options") || areOptionsAdmitted(body.uri, body.options);
+}
+
+/**
+ * areOptionsAdmitted reports whether options is an object of options the protocol of uri describes,
+ * each a string or a boolean, and none that names an endpoint or a credential. An option it does not
+ * know is refused, since nothing tells what it names.
+ */
+function areOptionsAdmitted(uri, options) {
+  if (!isObject(options)) return false;
+  const protocol = protocols.items.find(({ scheme }) => uri.startsWith(`${scheme}://`));
+  return Object.entries(options).every(([name, value]) =>
+    protocol?.options.some((option) => option.name === name && option.class === "plain") && (isString(value) || isBoolean(value)));
 }
 
 /**

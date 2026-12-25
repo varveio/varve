@@ -174,7 +174,7 @@ func TestRequestBodyMemberRefusals(t *testing.T) {
 	}{
 		{"/api/v1/storage", `{"zebra":1}`, "zebra", ""},
 		{"/api/v1/storage", `{"zebra":1,"aardvark":2}`, "zebra", ""},
-		{"/api/v1/storage", `{"zebra":1,"kind":"bucket","kind":"filesystem"}`, "kind", ""},
+		{"/api/v1/storage", `{"zebra":1,"uri":"s3://a","uri":"s3://b"}`, "uri", ""},
 		{"/api/v1/storage/review/paths", `{"zebra":1,"aardvark":2}`, "zebra", ""},
 		{"/api/v1/storage/review/paths/batch", `{"items":[{"path":"a","zebra":1}]}`, "items[0].zebra", ""},
 		{"/api/v1/storage/review/paths/batch", `{"items":[{"path":"a","zebra":1}],"aardvark":2}`, "items[0].zebra", ""},

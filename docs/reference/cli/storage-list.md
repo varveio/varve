@@ -61,17 +61,12 @@ Columns of `storage`:
 | LIVE | `live_listing` | wide; `yes` or `no` |
 | INVENTORY | `inventory_id` | wide |
 | TAGS | `tags` | wide; `key=value` in key order, separated by a space |
-| REGION | `region` | Wide output shows the location reported by the provider. |
-| ENDPOINT | `endpoint_url` | wide; `settings.endpoint_url` with credentials, query and fragment redacted |
-| PROFILE | `s3.profile` | wide; `settings.profile` |
+| OPTIONS | `options` | Wide output shows the options a Bucket was given. |
+| PRICING SETTINGS | `pricing_settings` | Wide output shows what was stated of a Bucket for its price. |
 | CLOUD-ACCOUNT | `cloud_account_id` | wide |
-| MARKER | `filesystem.marker_required` | wide; expected or not expected for a Filesystem in the table; from `settings.marker_required` |
+| MARKER | `filesystem.marker_required` | wide; expected or not expected for a Filesystem in the table; from `filesystem.marker_required` |
 | CREATED | `created_at` | wide |
 | UPDATED | `updated_at` | wide |
-| STORAGE ACCOUNT | `storage_account` | wide; `settings.storage_account` |
-| PATH STYLE | `path_style` | Wide output shows whether an S3 Bucket uses path-style addressing. |
-| REDUNDANCY | `redundancy` | wide; `settings.redundancy` |
-| ACCOUNT KIND | `account_kind` | wide; `settings.account_kind` |
 | INVENTORY RETENTION | `inventory_retention` | wide; `latest`, `two` or `all` |
 | INVENTORY DIGEST | `inventory_use.manifest_digest` | TSV only. Digest of the inventory in use. |
 | INVENTORY PUBLISHED | `inventory_use.published_at` | TSV only. Publication time of the inventory in use. |

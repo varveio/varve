@@ -61,7 +61,7 @@ func TestBucketRefreshAgainstFakeGCSServer(t *testing.T) {
 	writeGCSObject(t, ctx, provider, bucketName, "outside.txt", []byte("out"))
 
 	record := openV1Record(t)
-	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: bucketName}), LiveListing: new(true)})
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("gs://" + bucketName), LiveListing: new(true)})
 	if err != nil {
 		t.Fatalf("create configured Bucket: %v", err)
 	}

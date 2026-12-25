@@ -82,6 +82,9 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 	bucket.Reader = (*storage.BucketReader)(body.Reader)
 	bucket.LookupLocation = body.LookupLocation != nil && *body.LookupLocation
 	if body.Options != nil {
+		if err := checkOptionTypes(bucket.Provider, *body.Options); err != nil {
+			return storage.NewBucket{}, err
+		}
 		bucket.Options = optionsFromWire(*body.Options)
 	}
 	if stated := body.PricingSettings; stated != nil {

@@ -15,7 +15,7 @@ import (
 // process's names.
 func TestAGCSListingIsSentToTheChildsEmulator(t *testing.T) {
 	t.Setenv("STORAGE_EMULATOR_HOST", "parent.invalid:4443")
-	target := storage.ListingTarget{Bucket: &storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "bucket"}, Anonymous: true}
+	target := storage.ListingTarget{Bucket: &storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "bucket"}, Anonymous: true}
 
 	listing, err := (&listingProcess{}).listingDocument(target, 1, []string{"STORAGE_EMULATOR_HOST=child.invalid:4443"})
 	if err != nil || listing.Connection.Endpoint != "http://child.invalid:4443/storage/v1/" {

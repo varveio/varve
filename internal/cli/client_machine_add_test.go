@@ -174,9 +174,9 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 		t.Fatalf("storage add of a folder = %+v: %v", added, err)
 	}
 	devbox := decoded[apiv1.Machine](t, runAgainst(t, listener, "machine", "show", "devbox", "-o", "json"))
-	settings, err := result.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
+	settings := result.Storage.Filesystem
+	if settings == nil {
+		t.Fatalf("storage add answered %+v, want a Filesystem", result.Storage)
 	}
 	if !result.Created || settings.MachineID != devbox.ID || settings.Path != disks[0] {
 		t.Errorf("storage add of a folder added %+v at %s, want a Filesystem of devbox at %s", result.Storage, settings.Path, disks[0])
@@ -340,9 +340,9 @@ func TestVarveMachineStorageAddByTheMountsOwnPath(t *testing.T) {
 		t.Fatalf("storage add through another path = %+v", added)
 	}
 	result := decoded[apiv1.CreateStorageResult](t, added)
-	settings, err := result.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
+	settings := result.Storage.Filesystem
+	if settings == nil {
+		t.Fatalf("storage add answered %+v, want a Filesystem", result.Storage)
 	}
 	if settings.Path != disks[0] || result.RegistrationResult == nil || result.RegistrationResult.Registration.Path != "Users/lab" {
 		t.Errorf("storage add through another path added %s and registered %+v, want %s and Users/lab", settings.Path, result.RegistrationResult, disks[0])

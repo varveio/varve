@@ -94,7 +94,7 @@ func scopedImportBucket(t *testing.T) (*v1Record, string) {
 	t.Helper()
 	record := openV1Record(t)
 	id := record.offlineBucket(t, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}),
+		URI: new("gs://fixture-gcs"),
 	})
 	return record, id
 }

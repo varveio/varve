@@ -30,41 +30,32 @@ var errRefusedInventory = errors.New("Swath inventory refused")
 
 // inventorySource is what an inventory of one Filesystem or Bucket must
 // list, from the resource's identity and never from where the dataset is
-// stored: the source kind and container (a bucket's or Azure container's
-// name) or root (a Filesystem's path) swath records in the manifest, an
-// Azure container's storage account, and the one current-entry schema varve
-// presents for that resource.
+// stored: the source kind and container (a Bucket's name) or root (a
+// Filesystem's path) swath records in the manifest, and the one
+// current-entry schema varve presents for that resource.
 type inventorySource struct {
-	kind           string
-	container      string
-	storageAccount string
-	root           string
-	schema         reader.SchemaID
-	resource       string
+	kind      string
+	container string
+	root      string
+	schema    reader.SchemaID
+	resource  string
 	// uri is a Bucket's URI (storage.BucketURI); empty for a Filesystem
 	// and for a provider this binary does not know.
 	uri string
+	// namespaced is true when a Bucket's name is unique only within the
+	// namespace its URI names, so its listing must name that URI.
+	namespaced bool
 }
 
-// azureSourceKind is the source kind swath records for an Azure container.
-const azureSourceKind = "azure"
-
-// bucketInventorySource is a Bucket's: an S3 bucket or Cloud Storage bucket
-// by its name, and an Azure container by its name within storageAccount,
-// since a container's name is unique only within its storage account.
-// storageAccount is ignored for S3 and GCS.
-func bucketInventorySource(provider storage.BucketProvider, storageAccount, name string) inventorySource {
+// bucketInventorySource is a Bucket's, as its protocol describes the listings
+// swath writes of it. One of a provider this binary does not know has no
+// schema, so no listing is its.
+func bucketInventorySource(provider storage.BucketProvider, namespace, name string) inventorySource {
 	source := inventorySource{kind: string(provider), container: name, resource: "Bucket"}
-	source.uri = storage.BucketURI(storage.BucketRecord{Provider: provider, Namespace: storageAccount, Name: name})
-	switch provider {
-	case storage.BucketProviderS3:
-		source.schema = reader.S3ObjectsV1
-	case storage.BucketProviderGCS:
-		source.schema = reader.GCSObjectsV1
-	case storage.BucketProviderAzure:
-		source.kind = azureSourceKind
-		source.storageAccount = storageAccount
-		source.schema = reader.AzureObjectsV1
+	if protocol, known := storage.ProtocolOf(provider); known {
+		source.kind, source.schema = protocol.SourceKind, protocol.Schema
+		source.uri = storage.BucketURI(storage.BucketRecord{Provider: provider, Namespace: namespace, Name: name})
+		source.namespaced = protocol.NamespaceInAddress()
 	}
 	return source
 }
@@ -308,8 +299,9 @@ func filterNames(filters []reader.Filter) []string {
 }
 
 // acceptSource checks that the manifest's source is this one: a bucket by
-// its kind and name, an Azure container also by the storage account its
-// source.uri names, and a Filesystem by its kind and root (sameRoot).
+// its kind and name, one whose name is unique only within a namespace also by
+// its source.uri, which one '/' may end, and a Filesystem by its kind and root
+// (sameRoot).
 func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
 	var info reader.SourceInfo
 	if listed != nil {
@@ -324,38 +316,14 @@ func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
 		return missingMember("source.container")
 	case info.Container != nil && *info.Container != source.container:
 		return refuseInventory("source.container %q, not %q", *info.Container, source.container)
-	case source.kind == azureSourceKind:
-		return source.acceptAzureURI(info.URI)
-	case source.root == "":
+	case source.root == "" && !source.namespaced:
 		return nil
 	case info.URI == nil || *info.URI == "":
 		return missingMember("source.uri")
-	case !sameRoot(source.root, *info.URI):
+	case source.namespaced && strings.TrimSuffix(*info.URI, "/") != source.uri:
+		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)
+	case source.root != "" && !sameRoot(source.root, *info.URI):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.root)
-	}
-	return nil
-}
-
-// acceptAzureURI checks that an Azure listing's source.uri is
-// az://storage-account/container, optionally followed by one separator,
-// naming this container's storage account and name: the container's name
-// alone does not tell one storage account's listing from another's.
-func (source inventorySource) acceptAzureURI(uri *string) error {
-	if uri == nil || *uri == "" {
-		return missingMember("source.uri")
-	}
-
-	want := "az://" + source.storageAccount + "/" + source.container
-	path, ok := strings.CutPrefix(*uri, "az://")
-	if !ok {
-		return refuseInventory("source.uri %q is not an az:// URI; expected %q", *uri, want)
-	}
-	storageAccount, container, _ := strings.Cut(strings.TrimSuffix(path, "/"), "/")
-	switch {
-	case storageAccount != source.storageAccount:
-		return refuseInventory("source.uri %q names storage account %q, not %q", *uri, storageAccount, source.storageAccount)
-	case container != source.container:
-		return refuseInventory("source.uri %q, not %q", *uri, want)
 	}
 	return nil
 }

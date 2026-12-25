@@ -64,12 +64,7 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 	record := openV1Record(t)
 	endpoint := "https://minio.nonexistent.invalid:9000"
 	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
-			Bucket:      "archive",
-			Region:      "lab",
-			EndpointURL: &endpoint,
-			PathStyle:   new(pathStyle),
-		}),
+		URI: new("s3://archive"), Options: &apiv1.OptionValues{"region": "lab", "endpoint_url": endpoint, "path_style": pathStyle},
 		LiveListing: new(true),
 	})
 	if err != nil {

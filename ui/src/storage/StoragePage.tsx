@@ -3,7 +3,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { type Machine, machineListQuery, machineQuery } from "../api/v1/machines";
 import { APIFailure, lookupHandle } from "../api/v1/request";
-import { type Storage, storageListQuery, storageQuery, storageSettings } from "../api/v1/storage";
+import { type Storage, storageListQuery, storageQuery } from "../api/v1/storage";
 import { machineHref, machinePathname, parseBucketPathname, parseMachinePathname, parseStoragePathname, StoragePathURLParseError, type RecordSearch, resourceHref } from "../navigation";
 import { AppError } from "../app/App";
 import { StorageNotFound } from "../explorer/StorageExplorer";
@@ -77,7 +77,7 @@ function StorageAt({ pathname, search, segment, storage }: { pathname: string; s
 
   // A page reached by an ID keeps linking by it, so that address is never redirected.
   const byID = segment.toLowerCase() === storage.id;
-  const parent = machines.data?.find((machine) => machine.id === storageSettings(storage, "filesystem")?.machine_id);
+  const parent = machines.data?.find((machine) => machine.id === storage.filesystem?.machine_id);
   const filesystems = parent && list.data ? machineFilesystems(list.data, parent) : undefined;
   const location = { kind: storage.kind, relativePath, resource: { ...storageResource(storage, machines.data ?? [], own.machine, own.features), byID, filesystems } };
   // A Filesystem's path is normalized; a Bucket's key is literal, so its address stays as it is.

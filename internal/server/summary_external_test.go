@@ -50,7 +50,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 
 	t.Run("bucket", func(t *testing.T) {
 		slug, region := "archive", "us-central1"
-		added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderGCS, LocationType: new("region"), Name: "fixture-gcs", Slug: &slug, Region: &region})
+		added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "fixture-gcs", Slug: &slug, Pricing: storage.BucketPricing{Location: &region, LocationType: new("region")}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +168,7 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	ctx := t.Context()
 	backend := openTestBackend(t)
 	slug, region := "archive", "us-central1"
-	added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderGCS, LocationType: new("region"), Name: "fixture-gcs", Slug: &slug, Region: &region})
+	added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "fixture-gcs", Slug: &slug, Pricing: storage.BucketPricing{Location: &region, LocationType: new("region")}})
 	if err != nil {
 		t.Fatal(err)
 	}

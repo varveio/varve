@@ -39,7 +39,9 @@ export const work = {
   inventory_id: null,
   created_at: "2026-11-18T10:02:11.482019334Z",
   updated_at: "2026-11-18T10:05:40.006120933Z",
-  settings: { machine_id: devbox.id, path: "/mnt/work", marker_required: false, boot_volume_group: null },
+  filesystem: { machine_id: devbox.id, path: "/mnt/work", marker_required: false, boot_volume_group: null },
+  options: null,
+  pricing_settings: null,
   protocol: null,
   cloud_account_id: null,
   reader: null,
@@ -60,7 +62,9 @@ export const archive = {
   updated_at: "2026-11-19T11:41:20.118204530Z",
   protocol: "s3",
   cloud_account_id: "ca_d6jc2tgfctc5g3p2m7h0",
-  settings: { bucket: "example-archive", region: "eu-west-1", endpoint_url: null, path_style: false, profile: null },
+  filesystem: null,
+  options: { region: "eu-west-1" },
+  pricing_settings: null,
   reader: "client",
 } satisfies Storage;
 
@@ -203,7 +207,7 @@ function legacyMount(item: Record<string, any>) {
 function legacyStorage(resource: Record<string, any>): Storage {
   if (String(resource.id).startsWith("fs_")) {
     const path = String(resource.locator ?? "file:///").slice("file://".length);
-    return { ...work, id: resource.id, slug: resource.slug ?? null, settings: { ...work.settings, machine_id: resource.machine?.id ?? devbox.id, path, boot_volume_group: resource.boot_volume_group ?? null } } as Storage;
+    return { ...work, id: resource.id, slug: resource.slug ?? null, filesystem: { ...work.filesystem, machine_id: resource.machine?.id ?? devbox.id, path, boot_volume_group: resource.boot_volume_group ?? null } } as Storage;
   }
 
   return { ...archive, id: resource.id, slug: resource.slug ?? resource.name } as Storage;
@@ -258,12 +262,13 @@ export function legacyWire(old: Fetch): Fetch {
     }
     if (url === "/api/v1/storage" && init?.method === "POST") {
       const request = JSON.parse(String(init.body));
-      if (request.kind === "filesystem") {
-        const { path, write_marker: marker, mount_only: mountOnly } = request.settings;
+      if (request.filesystem) {
+        const { path, write_marker: marker, mount_only: mountOnly } = request.filesystem;
         const body = { locator: `file://${String(path).split("/").map(encodeURIComponent).join("/")}`, ...(request.slug ? { slug: request.slug } : {}), ...(marker ? { write_marker: true } : {}), ...(mountOnly ? { mount_only: true } : {}) };
         return answer("/api/filesystems", { ...init, body: JSON.stringify(body) }, (created) => ({ storage: legacyStorage(created.filesystem), created: true, registration_result: null, marker: created.marker ? { path: `${path}/.varveio-fs`, outcome: created.marker.outcome === "replaced" ? "written" : created.marker.outcome, error: created.marker.outcome === "failed" ? { code: "MARKER_CONFLICT", message: "", details: { reason: "not_writable" }, request_id: null } : null } : null }));
       }
-      const bucket = request.protocol === "s3" ? { provider: "s3", name: request.settings.bucket, region: request.settings.region, ...(request.settings.path_style ? { use_path_style: true } : {}) } : { provider: "gcs", name: request.settings.bucket };
+      const [scheme, name] = String(request.uri).split("://");
+      const bucket = scheme === "s3" ? { provider: "s3", name, region: request.options.region, ...(request.options.path_style ? { use_path_style: true } : {}) } : { provider: "gcs", name };
       return answer("/api/buckets", { ...init, body: JSON.stringify({ ...bucket, ...(request.slug ? { slug: request.slug } : {}) }) }, (created) => ({ storage: legacyStorage(created.bucket), created: true, registration_result: null, marker: null }));
     }
     if (url === "/api/v1/record") {

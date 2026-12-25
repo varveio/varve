@@ -870,10 +870,10 @@ func (s *session) describeInvalidRequest(ctx context.Context, details failureDet
 	message.sentence = s.memberAsFlag(field, message.sentence)
 
 	switch {
+	case command == "storage add" && field == "uri":
+		message.sentence = s.memberAsOperand(field, message.sentence)
 	case command == "storage add" && field == "filesystem.path":
-		if rest, found := strings.CutPrefix(message.sentence, `"filesystem.path" `); found {
-			message.sentence = fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
-		}
+		message.sentence = s.memberAsOperand(field, message.sentence)
 		message.steps = []step{{"to add a folder", "choose an existing folder that is not a symbolic link"}}
 	case (command == "storage add" || command == "storage edit") && field == "cloud_account_id":
 		if needs, ok := s.link.otherProvider(); ok {
@@ -888,6 +888,15 @@ func (s *session) describeInvalidRequest(ctx context.Context, details failureDet
 		message.steps = []step{s.clientReaderStep(ctx, details)}
 	}
 
+	return message
+}
+
+// memberAsOperand is message with the member field it starts with named as
+// the word typed for the command's operand.
+func (s *session) memberAsOperand(field, message string) string {
+	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
+		return fmt.Sprintf("%q %s", displayWord(s.command.Flags().Arg(0)), rest)
+	}
 	return message
 }
 

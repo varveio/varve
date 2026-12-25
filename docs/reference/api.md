@@ -4,8 +4,8 @@
 
 The operations of the HTTP API under `/api/v1`, by path. Each command's page
 names the operation it calls. The fields of each schema are defined in the
-[OpenAPI schemas](../../api/v1/openapi/components/schemas/) and, for provider
-settings, [`api/v1/providers/`](../../api/v1/providers/).
+[OpenAPI schemas](../../api/v1/openapi/components/schemas/), and the options
+of each protocol's Buckets in [`protocols.json`](../../api/v1/protocols.json).
 
 ## Operations
 

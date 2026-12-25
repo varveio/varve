@@ -1097,7 +1097,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		text.steps = []step{{"to add it", add}}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
-		if publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
+		if protocol.Anonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
 			text.steps = append(text.steps, step{"to read a public Bucket once", s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
 		}
 	}

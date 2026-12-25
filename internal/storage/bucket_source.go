@@ -36,6 +36,9 @@ func (record BucketRecord) Source(anonymous bool, emulator string) (address stri
 		}
 		stored = protocol.PublicOptions(stored)
 	}
+	if err := protocol.checkRequired(stored); err != nil {
+		return "", source.Options{}, err
+	}
 	options, err = protocol.decode(stored)
 	if err != nil {
 		return "", source.Options{}, err

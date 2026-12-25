@@ -42,9 +42,9 @@ func (s *Service) addOtherMachineFilesystemRequest(ctx context.Context, machine 
 	case request.RefreshStated:
 		return FilesystemAdded{}, invalidBucketMember("refresh", "is not taken by a Filesystem of another machine, which registers nothing when it is added")
 	case request.MountOnlyFalse:
-		return FilesystemAdded{}, invalidBucketMember("settings.mount_only", "is false; a Filesystem of another machine is added by the top of its mount")
+		return FilesystemAdded{}, invalidBucketMember("filesystem.mount_only", "is false; a Filesystem of another machine is added by the top of its mount")
 	case request.WriteMarker:
-		return FilesystemAdded{}, invalidBucketMember("settings.write_marker", "is true; the server does not reach the disk of another machine, whose client writes the marker")
+		return FilesystemAdded{}, invalidBucketMember("filesystem.write_marker", "is true; the server does not reach the disk of another machine, whose client writes the marker")
 	}
 
 	return s.AddOtherMachineFilesystem(ctx, OtherMachineFilesystem{
@@ -70,10 +70,10 @@ func (s *Service) addOtherMachineFilesystemRequest(ctx context.Context, machine 
 func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMachineFilesystem) (FilesystemAdded, error) {
 	current, declared, ok := storagepath.MachinePathLocators(request.Path)
 	if !ok {
-		return FilesystemAdded{}, invalidBucketMember("settings.path", `is not an absolute path as that machine spells it: /mnt/work, D:\data or \\server\share, with no component that is empty, . or .. or that Windows reserves, and no / at the end of a path that begins with one`)
+		return FilesystemAdded{}, invalidBucketMember("filesystem.path", `is not an absolute path as that machine spells it: /mnt/work, D:\data or \\server\share, with no component that is empty, . or .. or that Windows reserves, and no / at the end of a path that begins with one`)
 	}
 	if group := request.BootVolumeGroup; group != nil && (len(group.Firmlinks) > maxFirmlinks || fileuri.HasWindowsVolume(request.Path) || !ValidBootVolumeGroup(*group)) {
-		return FilesystemAdded{}, invalidBucketMember("settings.boot_volume_group", fmt.Sprintf("is not the group of a Mac's boot disk: at most %d firmlinks in the order of machine_path, each an absolute path other than / and a path inside the Filesystem, that agree with one another", maxFirmlinks))
+		return FilesystemAdded{}, invalidBucketMember("filesystem.boot_volume_group", fmt.Sprintf("is not the group of a Mac's boot disk: at most %d firmlinks in the order of machine_path, each an absolute path other than / and a path inside the Filesystem, that agree with one another", maxFirmlinks))
 	}
 	description, tags, err := storageRoot(request.Description, request.Tags)
 	if err != nil {

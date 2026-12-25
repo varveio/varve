@@ -8,7 +8,7 @@ to refer to in later commands.
 
 A Filesystem is one mounted filesystem, such as a disk mounted at
 `/mnt/work` on `devbox`. A Bucket is an S3, S3-compatible or Google
-Cloud Storage bucket, or an Azure Blob container.
+Cloud Storage bucket, an Azure Blob container or a Vercel Blob store.
 
 A Filesystem holds folders and files. A Bucket holds objects with keys,
 which can share a prefix. Varve keeps the kind and location with each

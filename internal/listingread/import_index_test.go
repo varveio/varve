@@ -30,7 +30,7 @@ func TestImportLimits(t *testing.T) {
 func TestImportIndexBoundary(t *testing.T) {
 	location := swathtest.GCSListing(t)
 	swathtest.ServeS3(t, location)
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 	ctx := t.Context()
 	location := swathtest.GCSListing(t)
 	swathtest.ServeS3(t, location)
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)
 	}

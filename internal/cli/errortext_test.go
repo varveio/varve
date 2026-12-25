@@ -79,7 +79,7 @@ func TestContractSteps(t *testing.T) {
 	}
 	cases := []struct {
 		name     string
-		provider apiv1.StorageProtocol
+		protocol string
 		command  *cobra.Command
 		failure  *apierr.Error
 		want     string
@@ -100,9 +100,9 @@ func TestContractSteps(t *testing.T) {
 		},
 		{
 			name:     "a member storage add gives by a flag",
-			provider: apiv1.StorageProtocolS3,
+			protocol: "s3",
 			command:  commandAt(t, "storage add", map[string]string{"s3-region": "us-east-1"}),
-			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.region" is in another AWS partition, where the name is another bucket`, map[string]any{"field": "settings.region"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"options.region" is in another AWS partition, where the name is another bucket`, map[string]any{"field": "options.region"}),
 			want:     "error: --s3-region is in another AWS partition, where the name is another bucket\n",
 		},
 		{
@@ -113,24 +113,24 @@ func TestContractSteps(t *testing.T) {
 		},
 		{
 			name:     "a GCS location without its type",
-			provider: apiv1.StorageProtocolGcs,
+			protocol: "gcs",
 			command:  commandAt(t, "storage add", map[string]string{"gcs-location": "us", "gcs-location-type": ""}),
-			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.location_type" is needed with "settings.location": region, dual-region or multi-region`, map[string]any{"field": "settings.location_type"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"pricing_settings.location_type" is needed with "pricing_settings.location": region, dual-region or multi-region`, map[string]any{"field": "pricing_settings.location_type"}),
 			want:     "error: --gcs-location-type is needed with --gcs-location: region, dual-region or multi-region\n",
 		},
 		{
 			name:     "a GCS location type without its location",
-			provider: apiv1.StorageProtocolGcs,
+			protocol: "gcs",
 			command:  commandAt(t, "storage add", map[string]string{"gcs-location-type": "region"}),
-			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.location_type" needs "settings.location"`, map[string]any{"field": "settings.location_type"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"pricing_settings.location_type" needs "pricing_settings.location"`, map[string]any{"field": "pricing_settings.location_type"}),
 			want:     "error: --gcs-location-type needs --gcs-location\n",
 		},
 		{
 			name:     "a value that is the name of a member",
-			provider: apiv1.StorageProtocolGcs,
-			command:  commandAt(t, "storage add", map[string]string{"slug": "settings.location", "gcs-location": "us"}),
-			failure:  apierr.New(apierr.CodeInvalidRequest, `"slug" "settings.location" is invalid`, map[string]any{"field": "slug"}),
-			want:     "error: --slug \"settings.location\" is invalid\n",
+			protocol: "gcs",
+			command:  commandAt(t, "storage add", map[string]string{"slug": "pricing_settings.location", "gcs-location": "us"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"slug" "pricing_settings.location" is invalid`, map[string]any{"field": "slug"}),
+			want:     "error: --slug \"pricing_settings.location\" is invalid\n",
 		},
 		{
 			name:    "a folder storage edit moves to",
@@ -202,7 +202,7 @@ func TestContractSteps(t *testing.T) {
 			if err := c.command.ParseFlags([]string{"fxlink"}); err != nil {
 				t.Fatal(err)
 			}
-			s := session{app: &app{host: thisHost()}, command: c.command, client: client, storageProvider: c.provider}
+			s := session{app: &app{host: thisHost()}, command: c.command, client: client, storageProtocol: c.protocol}
 			if got := describedText(t, &s, c.failure); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
@@ -300,13 +300,13 @@ func TestHostNotFound(t *testing.T) {
 	}{
 		{
 			name:   "region",
-			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "settings": {"bucket": "archive", "region": "us-east1", "endpoint_url": null, "path_style": false, "profile": null}}`,
+			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "uri": "s3://archive", "options": {"region": "us-east1"}}`,
 			host:   "s3.us-east1.amazonaws.com",
 			want:   "error: archive cannot be reached: the host s3.us-east1.amazonaws.com was not found; its region or endpoint is likely wrong\n  to change its region: varve storage edit archive --s3-region REGION\n",
 		},
 		{
 			name:   "endpoint",
-			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "settings": {"bucket": "archive", "region": "lab", "endpoint_url": "https://minio.nonexistent.invalid:9000", "path_style": true, "profile": null}}`,
+			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "uri": "s3://archive", "options": {"region": "lab", "endpoint_url": "https://minio.nonexistent.invalid:9000", "path_style": true}}`,
 			host:   "minio.nonexistent.invalid",
 			want:   "error: archive cannot be reached: the host minio.nonexistent.invalid was not found; its endpoint is likely wrong\n  to use another endpoint: add the Bucket again with --endpoint-url\n",
 		},

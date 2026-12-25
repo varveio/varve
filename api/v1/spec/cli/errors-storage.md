@@ -9,7 +9,7 @@ FIELD names the flag setting `details.field` for the requested kind and protocol
 | Condition | Sentence |
 |---|---|
 | `--lookup-location` and a field the lookup can set | `SLUG is recorded already, and its FIELD is not the one this add would record` |
-| `storage edit` and field `settings.path` | `SLUG is recorded at that path` |
+| `storage edit` and field `filesystem.path` | `SLUG is recorded at that path` |
 | Otherwise | Use the ordinary sentence in the [error entry](../../cli/errors/STORAGE_CONFLICT.yaml). |
 
 ## The single field edit step
@@ -20,7 +20,7 @@ Otherwise, when `storage edit` has a flag for the conflicting field and that fie
 | Requested storage | Editable fields outside the groups |
 |---|---|
 | Applicable kinds and protocols | `slug`, `description`, a key of `tags`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous` |
-| S3 also | `settings.region`, `settings.profile` |
+| Any Bucket also | Any member of `options` but `endpoint_url` |
 
 Begin with `to change it: varve storage edit SLUG `. Append the long flag and the value typed to `storage add`, so the command runs as printed. Example: `to change it: varve storage edit work --slug second`.
 
@@ -28,7 +28,7 @@ Begin with `to change it: varve storage edit SLUG `. Append the long flag and th
 |---|---|
 | Short name | Long name, for example `--description` for `-d`. |
 | `--tag` | Only the pair for the conflicting key, for example `--tag site=lab-3`. |
-| `--live-listing` or `--no-live-listing` | The one typed. |
+| A flag with a `--no-` form, such as `--live-listing` or `--s3-path-style` | The one typed. |
 | S3 lookup conflict on an omitted `--anonymous` | Omit the step. |
 
 ## The grouped edit step
@@ -39,8 +39,8 @@ Keep each value as typed.
 
 | Requested protocol and conflicting fields | Flag order |
 |---|---|
-| GCS: `settings.location`, `settings.location_type`, `settings.data_locations` ([`GCSPatch`](../../providers/gcs.yaml)) | `--gcs-location`, `--gcs-location-type`, then every `--gcs-data-location` in typed order. |
-| Azure: `settings.region`, `settings.account_kind`, `settings.redundancy` ([`AzureBlobPatch`](../../providers/azure_blob.yaml)) | `--azure-region`, `--azure-account-kind`, `--azure-redundancy`. |
+| GCS: `pricing_settings.location`, `pricing_settings.location_type`, `pricing_settings.data_locations` | `--gcs-location`, `--gcs-location-type`, then every `--gcs-data-location` in typed order. |
+| Azure: `pricing_settings.region`, `pricing_settings.account_kind`, `pricing_settings.redundancy` | `--azure-region`, `--azure-account-kind`, `--azure-redundancy`. |
 
 Examples: `to change it: varve storage edit results --gcs-location us --gcs-location-type multi-region` and `to change it: varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy LRS`.
 A location alone fails when its type is missing. A region alone fails when its kind and redundancy are missing.
@@ -58,20 +58,11 @@ For this `storage add` conflict, the typed `--gcs-location-type` is not `dual-re
 
 | Result of the read | Step |
 |---|---|
-| The Bucket has two recorded data locations (`settings.data_locations` is non-null) | `SLUG is recorded with two data locations, which only a dual-region has: forget its location first (--remove-gcs-location), then state the new one`. Omit the `varve storage edit` command. |
+| The Bucket has two recorded data locations (`pricing_settings.data_locations` is given) | `SLUG is recorded with two data locations, which only a dual-region has: forget its location first (--remove-gcs-location), then state the new one`. Omit the `varve storage edit` command. |
 | The read does not answer with the Bucket | `SLUG could not be read again: if it is recorded with two data locations, forget its location first (--remove-gcs-location), then state the new one`. Give no `varve storage edit` command: the CLI cannot determine whether it would run. |
 | The Bucket has no recorded data locations | Use the [grouped edit step](#the-grouped-edit-step). |
 
-The [patch](../../providers/gcs.yaml) (`GCSPatch`) permits `data_locations` only for a `dual-region`. No flag removes just the two data locations.
-
-## The fixed path style step
-
-For `storage add` with field `settings.path_style`, `storage edit` has no flag to change it. The [S3 patch](../../providers/s3.yaml) (`S3Patch`) fixes path style at add time.
-This is the only field that can differ without an edit flag: `settings.endpoint_url` identifies the Bucket and never differs.
-
-Print `path style is fixed when a Bucket is added: leave out --s3-path-style to keep SLUG as it is` and no `varve storage edit` command.
-Use whichever of `--s3-path-style` or `--no-s3-path-style` was typed in both sentence and step.
-For the negated switch, the phrases are `its --no-s3-path-style is not the one given` and `leave out --no-s3-path-style to keep SLUG as it is`.
+[`PricingSettings`](../../openapi/components/schemas/PricingSettings.yaml) permits `data_locations` only for a `dual-region`. No flag removes just the two data locations.
 
 ## The unlistable storage message
 
@@ -105,7 +96,7 @@ Inside a registration receipt (`refresh.error`), `register` prints the message i
 For `region_redirect`, print `to fix the region: varve storage edit SLUG --s3-region REGION` when `details.region` is present.
 Otherwise print `to check the region: repeat storage add with --lookup-location`.
 
-For S3, GCS and Azure, use the Bucket's `access_denied` wording for both explicit and implicit live reads.
+For a Bucket of any protocol, use the Bucket's `access_denied` wording for both explicit and implicit live reads.
 This includes `ls`, `du` and `summary` with `--live` or with no inventory in use. Print no separate step.
 A read is anonymous when the Bucket setting or `--anonymous` requests it.
 
@@ -114,14 +105,14 @@ S3 and GCS location lookups follow the request's `--anonymous` flag.
 
 For an unrecorded Bucket, print the URI operation’s message. Failed S3 region discovery prints `S3 region discovery failed for URI. Retry with --s3-region REGION.`
 
-For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was not found; ` followed by the applicable explanation, except for GCS.
+For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was not found; ` followed by the explanation in this table.
 
 | Storage whose host was not found | Ending |
 |---|---|
 | S3 without an endpoint | `its region or endpoint is likely wrong`. Example: `archive cannot be reached: the host archive.s3.us-east1.amazonaws.com was not found; its region or endpoint is likely wrong`. |
 | S3 with an endpoint | `its endpoint is likely wrong` |
 | Azure container | `its storage account name is likely wrong` |
-| GCS Bucket | End at `was not found`, with no `; `. |
+| Any other Bucket | End at `was not found`, with no `; `. |
 
 ## Steps for an unknown host
 
@@ -129,7 +120,7 @@ For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was
 |---|---|
 | S3 Bucket without an endpoint | `to change its region: varve storage edit SLUG --s3-region REGION`. Example: `to change its region: varve storage edit archive --s3-region REGION`. |
 | S3 Bucket with an endpoint | `to use another endpoint: add the Bucket again with --endpoint-url`. Give the explanation without a command. The endpoint is fixed at add time and `storage edit` has no flag for it. |
-| Azure container or GCS Bucket | No step. |
+| Any other Bucket | No step. |
 
 ## The cloud account conflict sentence
 

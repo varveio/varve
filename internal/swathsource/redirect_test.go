@@ -44,14 +44,11 @@ func TestBucketReadRefusesARedirectToAnotherScheme(t *testing.T) {
 
 	isolateAWSEnvironment(t, endpoint)
 
-	region, pathStyle := "us-east-1", true
 	bucket := storage.BucketRecord{
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "fixture-bucket",
-		Region:       &region,
-		EndpointURL:  &endpoint.URL,
-		UsePathStyle: &pathStyle,
+		Provider:  storage.BucketProviderS3,
+		Namespace: "aws",
+		Name:      "fixture-bucket",
+		Options:   map[string]string{"region": "us-east-1", "endpoint_url": endpoint.URL, "path_style": "true"},
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

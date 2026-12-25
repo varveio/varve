@@ -17,8 +17,7 @@ The HTTP client lives in [apiclient](../../internal/apiclient). For commands tha
 additional calls, see the
 [one-command rule and its exceptions](../../api/v1/spec/cli/one-command-one-operation.md).
 
-Edit the [CLI fragments](../../api/v1/cli/), [OpenAPI fragments](../../api/v1/openapi/)
-and applicable [provider definitions](../../api/v1/providers/). The
+Edit the [CLI fragments](../../api/v1/cli/) and [OpenAPI fragments](../../api/v1/openapi/). The
 [contract prose](../../api/v1/spec/README.md) owns the shared rules.
 
 Run `make generate` to rebuild the machine-readable bundles, generated types, help and reference
@@ -39,6 +38,9 @@ The server hosts the [embedded UI](../../internal/ui) built from the
 [Storage](../../internal/storage) owns catalog, registration, refresh and inventory
 lifecycle operations and defines the interfaces it needs from the record and readers.
 [Storage paths](../../internal/storagepath) supplies path operations.
+Storage also holds [what Varve adds to each Swath protocol](../../internal/storage/provider.go):
+the flags of its options, the options it requires and its pricing settings. A protocol
+new in Swath needs no entry there.
 
 [Explore](../../internal/explore) owns read-only exploration and reads the record only
 through `explore.Store`. It browses, resolves Bucket folders, reads public Buckets, and

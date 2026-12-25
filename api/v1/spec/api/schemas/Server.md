@@ -141,8 +141,8 @@ server, and refuse with `INVENTORY_REQUIRED` a storage that has
 none. `features` lists no `live.` name and not
 `inventory.create`, and so says what the server reads; each
 storage reports its stored settings all the same, its
-`live_listing` included. An S3 Bucket's
-`settings.profile` is reported null, whatever the record holds.
+`live_listing` included. A Bucket's `options` leave out each of class
+`credential_ref`, such as `profile`, whatever the record holds.
 
 **No object store read.** An inventory kept in an object store
 (`s3://`, `gs://`, `az://`) is not read, not even its manifest,
@@ -228,7 +228,7 @@ where on its machine it keeps the record: `getRecord` reports
 no host name: `default_machine_slug` is null.
 
 **What it still shows.** As on any server, a Filesystem reports
-its absolute `settings.path` and `uri`, and a Filesystem that
+its absolute `filesystem.path` and `uri`, and a Filesystem that
 holds the home shows it among its folders, with
 [Varve's own paths](../wire-rules.md#varves-own-paths) in it. The
 record's own machine reports its `slug`, which is the host's

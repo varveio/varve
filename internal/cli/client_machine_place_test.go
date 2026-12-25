@@ -310,9 +310,9 @@ func TestVarveMachineAmongMachinesAndMounts(t *testing.T) {
 	t.Setenv(machineVariable, string(devbox.ID))
 	work := decoded[apiv1.CreateStorageResult](t, runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work", "-o", "json"))
 	nested := decoded[apiv1.CreateStorageResult](t, runAgainst(t, listener, "storage", "add", filepath.Join(inner, "deep"), "--slug", "nested", "-o", "json"))
-	settings, err := nested.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
+	settings := nested.Storage.Filesystem
+	if settings == nil {
+		t.Fatalf("storage add answered %+v, want a Filesystem", nested.Storage)
 	}
 	if settings.Path != inner || settings.MachineID != devbox.ID || nested.RegistrationResult == nil || nested.RegistrationResult.Registration.Path != "deep" {
 		t.Errorf("storage add of a folder on the inner disk added %s for %s and registered %+v, want %s for devbox and deep", settings.Path, settings.MachineID, nested.RegistrationResult, inner)

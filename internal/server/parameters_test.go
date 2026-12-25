@@ -34,7 +34,7 @@ func TestSchemeSlugWrites(t *testing.T) {
 		method, route, media, body string
 		status                     int
 	}{
-		{"POST", "/storage", "application/json", `{"slug":"ssh","kind": "bucket", "protocol": "s3", "settings":{"bucket":"example-archive","region":"eu-west-1"}}`, 400},
+		{"POST", "/storage", "application/json", `{"slug":"ssh","uri": "s3://example-archive", "options": {"region":"eu-west-1"}}`, 400},
 		{"PATCH", "/record/machine", "application/merge-patch+json", `{"slug":"https"}`, 400},
 		{"PATCH", "/record/machine", "application/merge-patch+json", `{"slug":"data"}`, 200},
 	} {
@@ -66,7 +66,7 @@ func TestSchemeSlugWrites(t *testing.T) {
 
 func TestFilesystemAddReservedHostname(t *testing.T) {
 	record := newMachineRecordOn(t, "Https")
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(fmt.Sprintf(`{"slug":"work","kind": "filesystem", "settings":{"path":%q}}`, t.TempDir())))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(fmt.Sprintf(`{"slug":"work","filesystem": {"path":%q}}`, t.TempDir())))
 	req.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	NewHandler(record.backend).ServeHTTP(response, req)

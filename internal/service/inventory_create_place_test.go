@@ -74,7 +74,7 @@ func TestCreateInventoryListsThePlaceItChecked(t *testing.T) {
 		t.Fatal("createInventory never read the active inventory")
 	}
 
-	move, err := json.Marshal(map[string]any{"kind": "filesystem", "settings": map[string]any{"path": placeB}})
+	move, err := json.Marshal(map[string]any{"filesystem": map[string]any{"path": placeB}})
 	if err != nil {
 		t.Fatal(err)
 	}

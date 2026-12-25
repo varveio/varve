@@ -56,11 +56,7 @@ func TestALoggedHandlerLogsARecordFailureToItsLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var settings apiv1.NewStorageSettings
-	if err := settings.FromNewFilesystem(apiv1.NewFilesystem{Path: t.TempDir()}); err != nil {
-		t.Fatal(err)
-	}
-	_, err = client.AddStorageWithResponse(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: settings})
+	_, err = client.AddStorageWithResponse(t.Context(), apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: t.TempDir()}})
 
 	var failure *apierr.Error
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")

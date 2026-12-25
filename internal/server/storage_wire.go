@@ -6,6 +6,7 @@ package server
 import (
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/varveio/swath/source"
 
@@ -201,6 +202,27 @@ func newFilesystem(body apiv1.CreateStorageRequest) (storage.NewFilesystem, erro
 		request.Tags = *body.Tags
 	}
 	return request, nil
+}
+
+// checkOptionTypes refuses a boolean for an option of provider's protocol
+// that is text, and text for one that is a boolean. An option the protocol
+// does not have is left for the domain to refuse.
+func checkOptionTypes(provider storage.BucketProvider, values apiv1.OptionValues) error {
+	protocol, _ := storage.ProtocolOf(provider)
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		option, known := protocol.Option(name)
+		if !known || values[name] == nil {
+			continue
+		}
+		_, given := values[name].(bool)
+		switch wanted := option.Type == source.OptionBool; {
+		case wanted && !given:
+			return invalidMember("options."+name, "is not a boolean")
+		case !wanted && given:
+			return invalidMember("options."+name, "is not a string")
+		}
+	}
+	return nil
 }
 
 // optionsFromWire is a request's options as the record keeps them, as text.

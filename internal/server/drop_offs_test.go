@@ -138,7 +138,7 @@ func TestReserveDropOffAnswers(t *testing.T) {
 // request also breaks a later one.
 func TestReserveDropOffRefusals(t *testing.T) {
 	record := openSendRecord(t, nil, smallDropOffs)
-	if status, added := record.post(t, "/storage", "application/json", `{"slug": "lake", "kind": "bucket", "protocol": "s3", "reader": "server", "settings": {"bucket": "example-lake", "region": "eu-west-1"}}`); status != http.StatusCreated {
+	if status, added := record.post(t, "/storage", "application/json", `{"slug": "lake", "uri": "s3://example-lake", "reader": "server", "options": {"region": "eu-west-1"}}`); status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, added)
 	}
 	for _, test := range []struct {

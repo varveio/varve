@@ -76,7 +76,7 @@ const storage = { id: storageID, kind: "bucket" as const, name: "my-core-archive
 function renderRecord({ canEdit = true, layout = "card", row = busy }: { canEdit?: boolean; layout?: "card" | "page"; row?: PathRow } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   queryClient.setQueryData(pathRecordQuery(storageID, "").queryKey, root);
-  queryClient.setQueryData(storageListQuery.queryKey, [{ id: storageID, kind: "bucket", slug: "my-core-archive", protocol: "s3", settings: { bucket: "my-core-archive" } } as unknown as Storage]);
+  queryClient.setQueryData(storageListQuery.queryKey, [{ id: storageID, kind: "bucket", slug: "my-core-archive", protocol: "s3", uri: "s3://my-core-archive" } as unknown as Storage]);
   const component = () => <PathRecord canEdit={canEdit} layout={layout} path={row.path} row={row} storage={storage} />;
   const router = createRouter({ routeTree: createRootRoute({ component }), history: createMemoryHistory({ initialEntries: ["/"] }), trailingSlash: "preserve" });
   return { queryClient, ...render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>) };

@@ -391,7 +391,7 @@ func TestRegistrationBatchKeepsLiteralBucketPathsAndRoot(t *testing.T) {
 	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 	record := storage.BucketRecord{
 		ID: extid.Payload{94}, Slug: "batch-bucket", Provider: storage.BucketProviderS3, Namespace: "aws",
-		Name: "batch-bucket", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false),
+		Name: "batch-bucket", Options: map[string]string{"region": "region-1", "path_style": "false"},
 		CreatedAt: now, UpdatedAt: now,
 	}
 	addTestBucket(t, store, record)

@@ -53,7 +53,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 
 ## Rules of one schema
 
-- [`AzureBlobSettings`](schemas/AzureBlobSettings.md)
+- [`BucketOptions`](schemas/BucketOptions.md)
 - [`CloudAccount`](schemas/CloudAccount.md)
 - [`CreateStorageRequest`](schemas/CreateStorageRequest.md)
 - [`EntryKind`](schemas/EntryKind.md)
@@ -65,7 +65,6 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`Inventory`](schemas/Inventory.md)
 - [`InventoryResult`](schemas/InventoryResult.md)
 - [`Measure`](schemas/Measure.md)
-- [`NewS3Bucket`](schemas/NewS3Bucket.md)
 - [`Observation`](schemas/Observation.md)
 - [`PathFilter`](schemas/PathFilter.md)
 - [`PathGroup`](schemas/PathGroup.md)

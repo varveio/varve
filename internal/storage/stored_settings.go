@@ -21,7 +21,7 @@ import (
 // looks a row up by. An absent key is no value; no key is ever null.
 type bucketSettings struct {
 	Options map[string]string `json:"options,omitempty"`
-	Pricing *BucketPricing    `json:"pricing,omitempty"`
+	Pricing json.RawMessage   `json:"pricing,omitempty"`
 	// Anonymous is stored only when true: the Bucket is read without
 	// credentials.
 	Anonymous bool `json:"anonymous,omitempty"`
@@ -40,17 +40,22 @@ func EncodeBucketSettings(record BucketRecord) ([]byte, error) {
 
 	settings := bucketSettings{Options: record.Options, Anonymous: record.Anonymous}
 	if !record.Pricing.IsZero() {
-		settings.Pricing = &record.Pricing
+		pricing, err := encodeSettings(record.Pricing)
+		if err != nil {
+			return nil, err
+		}
+		settings.Pricing = pricing
 	}
 	return encodeSettings(settings)
 }
 
 // DecodeBucketSettings reads a Bucket's stored settings into record, whose
 // provider says which it can have, and leaves its other members alone. An
-// option this binary does not know, or whose value it does not take, which
-// another binary wrote, is left out, and record.UnreadSettings reports it. Of
-// a Bucket of a provider it does not know it reads only whether the Bucket is
-// read anonymously, the one setting every Bucket has.
+// option or a pricing setting this binary does not know, or whose value it
+// does not take, which another binary wrote, is left out, and
+// record.UnreadSettings reports it. Of a Bucket of a provider it does not know
+// it reads only whether the Bucket is read anonymously, the one setting every
+// Bucket has.
 func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
 	var settings bucketSettings
 	unread, err := decodeSettings(stored, &settings)
@@ -63,20 +68,26 @@ func DecodeBucketSettings(record *BucketRecord, stored []byte) error {
 		return nil
 	}
 
-	record.Options, record.UnreadSettings = nil, unread
+	record.Options, record.Pricing = nil, BucketPricing{}
 	for name, value := range settings.Options {
-		if _, known := protocol.Option(name); !known {
-			record.UnreadSettings = true
+		if taken, err := protocol.optionValue(name, value); err != nil || taken != value {
+			unread = true
 			continue
 		}
 		*record = record.WithOption(name, value)
 	}
 	if settings.Pricing != nil {
-		record.Pricing = *settings.Pricing
+		unreadPricing, err := decodeSettings(settings.Pricing, &record.Pricing)
+		if err != nil {
+			return fmt.Errorf("database contains invalid bucket pricing settings: %w", err)
+		}
+		unread = unread || unreadPricing
 	}
-	if !record.UnreadSettings && !ValidStoredBucket(*record) {
-		record.UnreadSettings = true
+	if !ValidStoredBucket(*record) {
+		unread = true
+		record.Pricing = BucketPricing{}
 	}
+	record.UnreadSettings = unread
 	return nil
 }
 

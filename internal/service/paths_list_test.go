@@ -27,7 +27,7 @@ func TestListPathsThroughTheComposedBackend(t *testing.T) {
 	})
 	ctx := t.Context()
 
-	created, err := client.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "results", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results"}}`))
+	created, err := client.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "results", "uri": "gs://example-results"}`))
 	if err != nil || created.StatusCode() != http.StatusCreated {
 		t.Fatalf("createStorage = %v %s", err, created.Body)
 	}

@@ -14,8 +14,8 @@ func TestRefreshBucketSourceRefusals(t *testing.T) {
 	for _, bucket := range []struct {
 		name, settings string
 	}{
-		{"s3", `{"kind":"bucket","live_listing":false,"protocol":"s3","settings":{"bucket":"example-archive","region":"eu-west-1"}}`},
-		{"azure", `{"kind":"bucket","live_listing":false,"protocol":"azure_blob","settings":{"storage_account":"mediastore","container":"images"}}`},
+		{"s3", `{"uri": "s3://example-archive", "live_listing":false, "options": {"region":"eu-west-1"}}`},
+		{"azure", `{"uri": "az://mediastore/images", "live_listing":false}`},
 	} {
 		t.Run(bucket.name, func(t *testing.T) {
 			record := newWiredRecord(t)

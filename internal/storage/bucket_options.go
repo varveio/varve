@@ -188,27 +188,14 @@ func (protocol BucketProtocol) addressForm() string {
 func (protocol BucketProtocol) checkOptions(given map[string]string) (map[string]string, error) {
 	options := maps.Clone(given)
 	for _, name := range slices.Sorted(maps.Keys(options)) {
-		option, known := protocol.Option(name)
-		if !known {
-			return nil, invalidOption(name, "is not an option of "+protocol.rules.noun)
+		value, err := protocol.optionValue(name, options[name])
+		if err != nil {
+			return nil, err
 		}
-		switch option.Class {
-		case source.ClassEndpoint:
-			endpoint, err := normalizeBucketEndpoint(options[name])
-			if err != nil {
-				return nil, invalidOption(name, "is not an endpoint: "+err.Error())
-			}
-			options[name] = endpoint
-		case source.ClassCredentialRef:
-			if !credentialName(options[name]) {
-				return nil, invalidOption(name, "is not the name of a credential")
-			}
-		}
+		options[name] = value
 	}
-	for _, option := range protocol.Options {
-		if _, stated := options[option.Name]; option.Required && !stated {
-			return nil, invalidOption(option.Name, "is needed by "+protocol.rules.noun)
-		}
+	if err := protocol.checkRequired(options); err != nil {
+		return nil, err
 	}
 
 	decoded, err := protocol.decode(options)
@@ -222,6 +209,39 @@ func (protocol BucketProtocol) checkOptions(given map[string]string) (map[string
 		return nil, nil
 	}
 	return options, nil
+}
+
+// checkRequired refuses options without one a Bucket cannot do without.
+func (protocol BucketProtocol) checkRequired(options map[string]string) error {
+	for _, option := range protocol.Options {
+		if _, stated := options[option.Name]; option.Required && !stated {
+			return invalidOption(option.Name, "is needed by "+protocol.rules.noun)
+		}
+	}
+	return nil
+}
+
+// optionValue is value as the option named name stores it, or the refusal of
+// an option the protocol does not have or a value it does not take.
+func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
+	option, known := protocol.Option(name)
+	if !known {
+		return "", invalidOption(name, "is not an option of "+protocol.rules.noun)
+	}
+	switch option.Class {
+	case source.ClassEndpoint:
+		endpoint, err := normalizeBucketEndpoint(value)
+		if err != nil {
+			return "", invalidOption(name, "is not an endpoint: "+err.Error())
+		}
+		value = endpoint
+	case source.ClassCredentialRef:
+		if !credentialName(value) {
+			return "", invalidOption(name, "is not the name of a credential")
+		}
+	}
+	_, err := protocol.decode(map[string]string{name: value})
+	return value, err
 }
 
 // decode is options, and those Varve sets itself, as Swath takes them.

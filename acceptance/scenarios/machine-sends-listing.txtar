@@ -40,7 +40,7 @@ env TMPDIR=$ELSEWHERE TMP=$ELSEWHERE
 
 varve storage add $MOUNT --slug scratch -o json
 stdin stdout
-exec jq -e --arg mount $MOUNT '.created and .storage.settings.path == $mount'
+exec jq -e --arg mount $MOUNT '.created and .storage.filesystem.path == $mount'
 varve storage show scratch
 stdout '^Machine: +pc \(this machine\)$'
 

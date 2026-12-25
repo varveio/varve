@@ -206,8 +206,8 @@ The words are in [`reserved.yaml`]({{.Root}}{{cliFragment "reserved" ""}}).
 
 The operations of the HTTP API under `/api/v1`, by path. Each command's page
 names the operation it calls. The fields of each schema are defined in the
-[OpenAPI schemas]({{.Root}}api/v1/openapi/components/schemas/) and, for provider
-settings, [`api/v1/providers/`]({{.Root}}api/v1/providers/).
+[OpenAPI schemas]({{.Root}}api/v1/openapi/components/schemas/), and the options
+of each protocol's Buckets in [`protocols.json`]({{.Root}}api/v1/protocols.json).
 
 ## Operations
 {{range .Operations}}

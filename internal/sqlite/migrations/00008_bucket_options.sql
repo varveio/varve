@@ -5,8 +5,8 @@
 -- Before, they were one flat object whose region was an S3 Bucket's option
 -- and any other Bucket's place for pricing.
 --
--- Goose applies this migration in one transaction with its version row. A
--- row already in the new form has none of the old keys, and is left alone.
+-- Goose applies this migration in one transaction with its version row. It
+-- leaves a row already in the new form as it is.
 UPDATE bucket_bindings
 SET
   settings = json_patch(
@@ -27,12 +27,12 @@ SET
       ),
       'pricing', json(
         CASE
-          WHEN provider = 'gcs' THEN json_object(
+          WHEN provider = 'gcs' AND settings -> '$.region' IS NOT NULL THEN json_object(
             'location', settings ->> '$.region',
             'location_type', settings ->> '$.location_type',
             'data_locations', settings -> '$.dual_regions'
           )
-          WHEN provider = 'azblob' THEN json_object(
+          WHEN provider = 'azblob' AND settings -> '$.region' IS NOT NULL THEN json_object(
             'region', settings ->> '$.region',
             'account_kind', settings ->> '$.account_kind',
             'redundancy', settings ->> '$.redundancy'

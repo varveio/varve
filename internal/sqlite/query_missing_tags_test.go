@@ -23,15 +23,14 @@ func TestQueryMissingTags(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	filesystem := testFilesystem(t, store)
 	record := storage.BucketRecord{
-		ID:           extid.Payload{3},
-		Slug:         "missing",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "missing",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:        extid.Payload{3},
+		Slug:      "missing",
+		Provider:  storage.BucketProviderS3,
+		Namespace: "aws",
+		Name:      "missing",
+		Options:   map[string]string{"region": "us-east-1", "path_style": "false"},
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	addTestBucket(t, store, record)
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}

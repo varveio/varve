@@ -21,10 +21,10 @@ func TestAddFilesystemOfTheServersOwnMachineByIDWritesItsMarker(t *testing.T) {
 	record := newDiskRecord(t, "one", "two")
 	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
 	first := storageOf(record.add(t, body(`"slug": "first", `+folder(one)), http.StatusCreated))
-	machine := first["settings"].(map[string]any)["machine_id"].(string)
+	machine := first["filesystem"].(map[string]any)["machine_id"].(string)
 
 	added := record.add(t, body(`"slug": "second", `+folder(two, `"write_marker": true`, `"machine_id": "`+machine+`"`)), http.StatusCreated)
-	settings := storageOf(added)["settings"].(map[string]any)
+	settings := storageOf(added)["filesystem"].(map[string]any)
 	wantJSON(t, []any{settings["machine_id"], settings["marker_required"]}, `["`+machine+`", true]`)
 	marker := filepath.Join(two, ".varveio-fs")
 	wantJSON(t, added["marker"], `{"outcome": "written", "path": `+quote(marker)+`, "error": null}`)

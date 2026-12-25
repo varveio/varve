@@ -38,17 +38,16 @@ func TestOpenReadInReadOnlyFolderSucceedsWhenCheckpointed(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	addTestBucket(t, store, storage.BucketRecord{
-		ID:           extid.Payload{1},
-		Slug:         "ro-bucket",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "ro-bucket",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		Anonymous:    true,
-		LiveListing:  true,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:          extid.Payload{1},
+		Slug:        "ro-bucket",
+		Provider:    storage.BucketProviderS3,
+		Namespace:   "aws",
+		Name:        "ro-bucket",
+		Options:     map[string]string{"region": "us-east-1", "path_style": "false"},
+		Anonymous:   true,
+		LiveListing: true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	})
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -110,17 +109,16 @@ func TestOpenReadInReadOnlyFolderIsolatesConcurrentWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	addTestBucket(t, store, storage.BucketRecord{
-		ID:           extid.Payload{10},
-		Slug:         "first-bucket",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "first-bucket",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		Anonymous:    true,
-		LiveListing:  true,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:          extid.Payload{10},
+		Slug:        "first-bucket",
+		Provider:    storage.BucketProviderS3,
+		Namespace:   "aws",
+		Name:        "first-bucket",
+		Options:     map[string]string{"region": "us-east-1", "path_style": "false"},
+		Anonymous:   true,
+		LiveListing: true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	})
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -144,17 +142,16 @@ func TestOpenReadInReadOnlyFolderIsolatesConcurrentWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	addTestBucket(t, writer, storage.BucketRecord{
-		ID:           extid.Payload{11},
-		Slug:         "second-bucket",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "second-bucket",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		Anonymous:    true,
-		LiveListing:  true,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:          extid.Payload{11},
+		Slug:        "second-bucket",
+		Provider:    storage.BucketProviderS3,
+		Namespace:   "aws",
+		Name:        "second-bucket",
+		Options:     map[string]string{"region": "us-east-1", "path_style": "false"},
+		Anonymous:   true,
+		LiveListing: true,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	})
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)

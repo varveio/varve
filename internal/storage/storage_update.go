@@ -42,8 +42,9 @@ func ParseStorageRef(param string) StorageRef {
 // StorageUpdate is one patch of a Filesystem or a Bucket, applied whole or
 // not at all. A nil member is left as it is. ClearTags removes every tag
 // but Varve's own, whose keys begin ReservedKeyPrefix; otherwise each key
-// of Tags sets that tag, or removes it when its value is nil. Filesystem, S3, GCS and Azure are the patch's objects for one kind or
-// provider; a storage of another refuses the object, an empty one included.
+// of Tags sets that tag, or removes it when its value is nil. Filesystem is
+// taken only by a Filesystem, and Options and Pricing only by a Bucket, an
+// empty one included.
 // Inventory, when not nil, changes the inventory in use in the same
 // transaction (api/v1/spec/api/schemas/StoragePatch.md#inventory_id).
 type StorageUpdate struct {

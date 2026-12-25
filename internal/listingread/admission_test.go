@@ -153,7 +153,7 @@ func TestAReadThatPanicsGivesItsAdmissionBack(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	handle := fixtureHandle(t, directory)
-	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}

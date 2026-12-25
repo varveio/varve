@@ -70,8 +70,7 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 	p := &figureProbe{v1Record: openV1Record(t)}
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if f.bucket {
-		created, err := p.AddStorage(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs),
-			Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false)})
+		created, err := p.AddStorage(t.Context(), apiv1.CreateStorageRequest{URI: new("gs://fixture-gcs"), LiveListing: new(false)})
 		if err != nil {
 			t.Fatal(err)
 		}

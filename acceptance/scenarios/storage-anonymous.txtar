@@ -23,7 +23,7 @@ varve storage show open
 stdout '^Access: +anonymous$'
 varve storage show open -o json
 stdin stdout
-exec jq -e '.kind == "bucket" and .anonymous == true and .settings.profile == null and .cloud_account_id == null'
+exec jq -e '.kind == "bucket" and .anonymous == true and (.options | has("profile") | not) and .cloud_account_id == null'
 
 # The listing sends no credentials, and the inventory says so.
 varve inventory create open -o json
@@ -64,24 +64,24 @@ absent signed
 
 -- want/added.txt --
 Added Bucket open
-Address:              open:
-Slug:                 open
-ID:                   @BK@
-Kind:                 bucket
-Protocol:             s3
-URI:                  s3://example-public
-Live listing:         on
-Inventory retention:  two
-Inventory:            none
-Cloud account:        none
-Access:               anonymous
-Reader:               server
-Region:               us-east-1
-Endpoint:             http://127.0.0.1:@S3@
-Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
-Path style:           yes
-Added:                @ADDED@
-Updated:              @ADDED@
+Address:                open:
+Slug:                   open
+ID:                     @BK@
+Kind:                   bucket
+Protocol:               s3
+URI:                    s3://example-public
+Live listing:           on
+Inventory retention:    two
+Inventory:              none
+Cloud account:          none
+Access:                 anonymous
+Reader:                 server
+Endpoint URL:           http://127.0.0.1:@S3@
+Path-style addressing:  yes
+Region:                 us-east-1
+Cost estimate:          at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Added:                  @ADDED@
+Updated:                @ADDED@
 -- provider.py --
 # Stands in for an S3 endpoint on this machine, so that a bucket is listed
 # exactly as the scenario says and no network is used.

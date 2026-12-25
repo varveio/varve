@@ -21,16 +21,16 @@ stdout '^201$'
 cp body.json machine.json
 exec sh add.sh drive.json
 stdout '^201$'
-exec jq -e '.created and .storage.settings.path == "D:\\data"' body.json
+exec jq -e '.created and .storage.filesystem.path == "D:\\data"' body.json
 exec sh add.sh drive-again.json
 stdout '^200$'
-exec jq -e '.created == false and .storage.settings.path == "D:\\data"' body.json
+exec jq -e '.created == false and .storage.filesystem.path == "D:\\data"' body.json
 exec sh add.sh share.json
 stdout '^201$'
-exec jq -e '.storage.settings.path == "\\\\NAS\\Lab"' body.json
+exec jq -e '.storage.filesystem.path == "\\\\NAS\\Lab"' body.json
 exec sh add.sh relative.json
 stdout '^400$'
-exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "settings.path"' body.json
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "filesystem.path"' body.json
 
 varve register 'pc:d:/data/runs/42' --no-refresh -o json
 stdin stdout
@@ -54,7 +54,7 @@ exec jq -e '.error.code == "FILESYSTEM_CONFLICT" and .error.details.reason == "o
 # add.sh FILE adds the Filesystem of the machine in machine.json at the
 # path FILE gives.
 set -eu
-jq -n --slurpfile path "$1" --slurpfile machine machine.json '{kind: "filesystem", settings: {path: $path[0], machine_id: $machine[0].machine.id}}' >request.json
+jq -n --slurpfile path "$1" --slurpfile machine machine.json '{filesystem: {path: $path[0], machine_id: $machine[0].machine.id}}' >request.json
 exec sh call.sh POST /storage - request.json
 -- pc.json --
 {"slug": "pc"}

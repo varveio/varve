@@ -370,13 +370,12 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			tc.check(t, sum)
 
 			backend := openRecord(t)
-			slug, region := "archive", "us-central1"
+			slug := "archive"
 			added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{
-				Provider:     storage.BucketProviderGCS,
-				LocationType: new("region"),
-				Name:         "fixture-gcs",
-				Slug:         &slug,
-				Region:       &region,
+				Provider: storage.BucketProviderGCS,
+				Name:     "fixture-gcs",
+				Slug:     &slug,
+				Pricing:  storage.BucketPricing{Location: new("us-central1"), LocationType: new("region")},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -804,7 +803,7 @@ func TestWriteSummary(t *testing.T) {
 // print or a disk of another machine.
 func TestSummaryRefusals(t *testing.T) {
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
-	const filesystem = `{"id":"` + id + `","slug":"work","kind":"filesystem","live_listing":true,"settings":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work"}}`
+	const filesystem = `{"id":"` + id + `","slug":"work","kind":"filesystem","live_listing":true,"filesystem":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work"}}`
 	timeLimit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	large := func(reason string) standInAnswer {
 		return refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 0, "limit_entries": 1000000, "file_count": 2345678, "reason": "`+reason+`"}`)

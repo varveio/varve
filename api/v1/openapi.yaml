@@ -978,9 +978,8 @@ paths:
       summary: Update a storage in the record
       description: |
         Varve applies the JSON Merge Patch in one transaction and returns the
-        updated storage. Use it to change the slug, edit settings or put an
-        inventory in use. If you send `settings`, also specify the target kind
-        and, for a Bucket, its protocol.
+        updated storage. Use it to change the slug, edit a Bucket's options or
+        pricing settings, or put an inventory in use.
 
         When you change a Filesystem's mount point, Varve checks the new mount
         and marker. Files stay on disk and registrations keep their relative

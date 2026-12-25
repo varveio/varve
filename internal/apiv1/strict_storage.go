@@ -86,15 +86,15 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 			return memberError(name, "is not taken by a Filesystem")
 		}
 	}
+	if err := checkStorageTags(members, tagsMember{}); err != nil {
+		return err
+	}
 	// PricingSettings are in answers too, where a member a later server adds
 	// is let through, so they are checked here and not when decoded.
 	if raw, given := members["pricing_settings"]; given {
 		if _, err := readObject(raw, "pricing_settings", pricingMembers(false)); err != nil {
 			return err
 		}
-	}
-	if err := checkStorageTags(members, tagsMember{}); err != nil {
-		return err
 	}
 	if err := checkOptionValues(members, false); err != nil {
 		return err

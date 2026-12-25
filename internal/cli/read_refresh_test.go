@@ -22,7 +22,7 @@ const readRefreshDisk = "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
 
 func readRefreshRoutes() map[string][]standInAnswer {
 	const disk = `{"id":"fs_d6jc2s8fctc5g3p2m7g0","slug":"work","kind":"filesystem","live_listing":true,
-		"inventory_id":"` + standInInventoryID + `","settings":{"path":"/mnt/work","machine_id":"mch_d6jc2rofctc5g3p2m7f0"}}`
+		"inventory_id":"` + standInInventoryID + `","filesystem":{"path":"/mnt/work","machine_id":"mch_d6jc2rofctc5g3p2m7f0"}}`
 	return map[string][]standInAnswer{
 		"GET /api/v1/storage/work":                      {ok(disk)},
 		"GET /api/v1/record":                            {ok(`{"own_machine":` + standInMachine + `}`)},
@@ -52,7 +52,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 	listed := ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)
 	r2 := func(routes map[string][]standInAnswer) {
 		routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"server","protocol":"s3","live_listing":true,
-			"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"lake","region":"auto","endpoint_url":"https://fixture.r2.cloudflarestorage.com"}}`)}
+			"inventory_id":"` + standInInventoryID + `","uri":"s3://lake","options":{"region":"auto","endpoint_url":"https://fixture.r2.cloudflarestorage.com"}}`)}
 	}
 	// onClient is lake, read on the client, in region with the inventory inUse
 	// in use.
@@ -63,7 +63,7 @@ func TestReadRefreshRefusals(t *testing.T) {
 				endpoint = `"https://fixture.r2.cloudflarestorage.com"`
 			}
 			routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"client","protocol":"s3","live_listing":true,
-				"inventory_id":` + inUse + `,"settings":{"bucket":"lake","region":"` + region + `","endpoint_url":` + endpoint + `}}`)}
+				"inventory_id":` + inUse + `,"uri":"s3://lake","options":{"region":"` + region + `","endpoint_url":` + endpoint + `}}`)}
 			routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(inventory)}
 		}
 	}
@@ -260,7 +260,7 @@ const readRefreshDirectoryBucket = "/api/v1/storage/bk_d6jc2s8fctc5g3p2m7g0"
 
 func directoryBucketReadRoutes() map[string][]standInAnswer {
 	const bucket = `{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"server","protocol":"s3","live_listing":true,
-		"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"logs--use1-az4--x-s3","region":"us-east-1"}}`
+		"inventory_id":"` + standInInventoryID + `","uri":"s3://logs--use1-az4--x-s3","options":{"region":"us-east-1"}}`
 	return map[string][]standInAnswer{
 		"GET /api/v1/storage/lake":                      {ok(bucket)},
 		"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"origin":"imported","files_kept":"in_place","refreshable":false,"status":"completed"}`)},

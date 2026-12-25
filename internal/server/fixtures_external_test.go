@@ -71,8 +71,7 @@ func addRefreshFilesystem(t *testing.T, serve http.Handler, slug, path string, m
 	t.Helper()
 	body, err := json.Marshal(map[string]any{
 		"slug": slug,
-		"kind": "filesystem",
-		"settings": map[string]any{
+		"filesystem": map[string]any{
 			"path":         path,
 			"write_marker": marker,
 		},
@@ -105,11 +104,10 @@ func refreshRequestJSON(t *testing.T, serve http.Handler, method, target, body s
 
 func filesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings {
 	t.Helper()
-	settings, err := st.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatalf("decode filesystem settings: %v", err)
+	if st.Filesystem == nil {
+		t.Fatalf("storage %s has no filesystem settings", st.ID)
 	}
-	return settings
+	return *st.Filesystem
 }
 
 // refreshAndWaitInUse refreshes the storage slug from its root and waits

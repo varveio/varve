@@ -23,15 +23,14 @@ func TestQueryModifiedAtFollowsKindWithNullsUnknown(t *testing.T) {
 		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, base)
 	}
 	bucket := storage.BucketRecord{
-		ID:           extid.Payload{72},
-		Slug:         "archive",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "archive",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: boolPointer(false),
-		CreatedAt:    base,
-		UpdatedAt:    base,
+		ID:        extid.Payload{72},
+		Slug:      "archive",
+		Provider:  storage.BucketProviderS3,
+		Namespace: "aws",
+		Name:      "archive",
+		Options:   map[string]string{"region": "us-east-1", "path_style": "false"},
+		CreatedAt: base,
+		UpdatedAt: base,
 	}
 	addTestBucket(t, store, bucket)
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}

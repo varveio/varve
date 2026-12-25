@@ -80,10 +80,10 @@ it("asks the inventory of a storage URL of this same storage as of a plain path,
     return Response.json({ kind: "prefix", entry: null, children: [], subtree: { file_count: 3, size_bytes: 2048 } });
   }));
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://other-bucket", settings: { ...archive.settings, bucket: "other-bucket" } };
+  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://other-bucket" };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(storageListQuery.queryKey, [archive, other]);
-  const bucket = (archive.settings as { bucket: string }).bucket;
+  const bucket = archive.uri.slice("s3://".length);
   const attributes = { "run.work-dir": `s3://${bucket}/work/sigma`, "run.cache-dir": "s3://other-bucket/cache" };
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><RelatedPaths attributes={attributes} listed storageID={archive.id} /></QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
@@ -121,7 +121,7 @@ it("lists a Filesystem path's attributes that end in a slash, and links and asks
 
 it("links a storage URL to the object it names, and to the prefix where it ends in a slash, in this storage and another", async () => {
   const asked = askedPaths();
-  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://example-runs", settings: { ...archive.settings, bucket: "example-runs" } };
+  const other = { ...archive, id: "bk_00000000000000000001", slug: "other", uri: "s3://example-runs" };
   renderRelated({
     "x.other-file": "s3://example-runs/run1/driver.log",
     "x.other-path": "s3://example-runs/run1/",

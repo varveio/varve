@@ -24,7 +24,7 @@ import (
 func newLocationFixture(t *testing.T) commitFixture {
 	t.Helper()
 	fixture := newCommitFixture(t)
-	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "fixture-bucket", "region": "us-east-1"}}`, http.StatusCreated)
+	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://fixture-bucket", "options": {"region": "us-east-1"}}`, http.StatusCreated)
 	fixture.id, fixture.inPlace = added["storage"].(map[string]any)["id"].(string), true
 	return fixture
 }
@@ -170,7 +170,7 @@ func TestCommitOfALocationInAClientsBucket(t *testing.T) {
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
 	// Of the same name at another endpoint, which is treated as the same.
-	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "kind": "bucket", "protocol": "s3", "reader": "client", "settings": {"bucket": "datasets", "region": "eu-west-1", "endpoint_url": "https://objects.example"}}`, http.StatusCreated)
+	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "uri": "s3://datasets", "reader": "client", "options": {"region": "eu-west-1", "endpoint_url": "https://objects.example"}}`, http.StatusCreated)
 	fixture.serving("s3://datasets/")
 	refused(t, fixture.record.Handler, datasetsRun, nil, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location", "reason": "client_reader", "storage_id": added["storage"].(map[string]any)["id"]})
 	if ids := fixture.inventories(t, "archive"); len(ids) != 0 || remote.RequestCount() != 0 {
@@ -320,8 +320,8 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "lab", "a"), "hello")
 	remote.ServeAlso(t, "disk", swathtest.OneFilesystemListing(t, root))
-	disk := mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(root)+`}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
-	held := mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "datasets", "region": "us-east-1"}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
+	disk := mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(root)+`}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
+	held := mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "uri": "s3://datasets", "options": {"region": "us-east-1"}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
 	mustCall(t, handler, http.MethodPost, "/api/v1/storage/work/paths", `{"path": "lab", "refresh": false}`, http.StatusCreated)
 	mustCall(t, handler, http.MethodPost, "/api/v1/storage/archive/paths", `{"path": "a/", "refresh": false}`, http.StatusCreated)
 	fixture.serving("s3://datasets/")
@@ -391,7 +391,7 @@ func TestAListingKeptInAClientsBucketIsNotRead(t *testing.T) {
 func TestTheReaderChangesBeforeALocationIsInUse(t *testing.T) {
 	swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	fixture := newLocationFixture(t)
-	held := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "datasets", "region": "us-east-1"}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
+	held := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "datasets", "uri": "s3://datasets", "options": {"region": "us-east-1"}}`, http.StatusCreated)["storage"].(map[string]any)["id"]
 	fixture.serving("s3://datasets/")
 	handler := fixture.over(t, eventStore{Store: fixture.record.store, inserted: func() {
 		mustCall(t, fixture.record.Handler, http.MethodPatch, "/api/v1/storage/datasets", `{"reader": "client"}`, http.StatusOK)

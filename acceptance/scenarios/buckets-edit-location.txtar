@@ -27,10 +27,10 @@ cmp stdout media.json
 varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy LRS
 varve storage show media -o json
 stdin stdout
-exec jq -e '.settings == {"account_kind": "StorageV2", "container": "images", "redundancy": "LRS", "region": "eastus", "storage_account": "mediastore"}'
+exec jq -e '.uri == "az://mediastore/images" and .pricing_settings == {"account_kind": "StorageV2", "redundancy": "LRS", "region": "eastus"}'
 
 varve storage add gs://example-results
 varve storage edit example-results --gcs-location us --gcs-location-type multi-region
 varve storage show example-results -o json
 stdin stdout
-exec jq -e '.settings == {"bucket": "example-results", "data_locations": null, "location": "us", "location_type": "multi-region"}'
+exec jq -e '.uri == "gs://example-results" and .pricing_settings == {"location": "us", "location_type": "multi-region"}'

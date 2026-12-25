@@ -22,7 +22,7 @@ func TestQueryDirectTagsOnBucket(t *testing.T) {
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	record := storage.BucketRecord{
 		ID: extid.Payload{93}, Slug: "direct-tags", Provider: storage.BucketProviderS3, Namespace: "aws",
-		Name: "direct-tags", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false),
+		Name: "direct-tags", Options: map[string]string{"region": "region-1", "path_style": "false"},
 		CreatedAt: now, UpdatedAt: now,
 	}
 	addTestBucket(t, store, record)

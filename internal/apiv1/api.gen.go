@@ -8286,9 +8286,8 @@ type ClientInterface interface {
 	// UpdateStorageWithBody Update a storage in the record
 	//
 	// Varve applies the JSON Merge Patch in one transaction and returns the
-	// updated storage. Use it to change the slug, edit settings or put an
-	// inventory in use. If you send `settings`, also specify the target kind
-	// and, for a Bucket, its protocol.
+	// updated storage. Use it to change the slug, edit a Bucket's options or
+	// pricing settings, or put an inventory in use.
 	//
 	// When you change a Filesystem's mount point, Varve checks the new mount
 	// and marker. Files stay on disk and registrations keep their relative
@@ -8307,9 +8306,8 @@ type ClientInterface interface {
 	// UpdateStorageWithApplicationMergePatchPlusJSONBody Update a storage in the record
 	//
 	// Varve applies the JSON Merge Patch in one transaction and returns the
-	// updated storage. Use it to change the slug, edit settings or put an
-	// inventory in use. If you send `settings`, also specify the target kind
-	// and, for a Bucket, its protocol.
+	// updated storage. Use it to change the slug, edit a Bucket's options or
+	// pricing settings, or put an inventory in use.
 	//
 	// When you change a Filesystem's mount point, Varve checks the new mount
 	// and marker. Files stay on disk and registrations keep their relative
@@ -9615,9 +9613,8 @@ func (c *Client) GetStorage(ctx context.Context, storage StorageParam, reqEditor
 // UpdateStorageWithBody Update a storage in the record
 //
 // Varve applies the JSON Merge Patch in one transaction and returns the
-// updated storage. Use it to change the slug, edit settings or put an
-// inventory in use. If you send `settings`, also specify the target kind
-// and, for a Bucket, its protocol.
+// updated storage. Use it to change the slug, edit a Bucket's options or
+// pricing settings, or put an inventory in use.
 //
 // When you change a Filesystem's mount point, Varve checks the new mount
 // and marker. Files stay on disk and registrations keep their relative
@@ -9646,9 +9643,8 @@ func (c *Client) UpdateStorageWithBody(ctx context.Context, storage StorageParam
 // UpdateStorageWithApplicationMergePatchPlusJSONBody Update a storage in the record
 //
 // Varve applies the JSON Merge Patch in one transaction and returns the
-// updated storage. Use it to change the slug, edit settings or put an
-// inventory in use. If you send `settings`, also specify the target kind
-// and, for a Bucket, its protocol.
+// updated storage. Use it to change the slug, edit a Bucket's options or
+// pricing settings, or put an inventory in use.
 //
 // When you change a Filesystem's mount point, Varve checks the new mount
 // and marker. Files stay on disk and registrations keep their relative
@@ -14701,9 +14697,8 @@ type ClientWithResponsesInterface interface {
 	// UpdateStorageWithBodyWithResponse Update a storage in the record
 	//
 	// Varve applies the JSON Merge Patch in one transaction and returns the
-	// updated storage. Use it to change the slug, edit settings or put an
-	// inventory in use. If you send `settings`, also specify the target kind
-	// and, for a Bucket, its protocol.
+	// updated storage. Use it to change the slug, edit a Bucket's options or
+	// pricing settings, or put an inventory in use.
 	//
 	// When you change a Filesystem's mount point, Varve checks the new mount
 	// and marker. Files stay on disk and registrations keep their relative
@@ -14722,9 +14717,8 @@ type ClientWithResponsesInterface interface {
 	// UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse Update a storage in the record
 	//
 	// Varve applies the JSON Merge Patch in one transaction and returns the
-	// updated storage. Use it to change the slug, edit settings or put an
-	// inventory in use. If you send `settings`, also specify the target kind
-	// and, for a Bucket, its protocol.
+	// updated storage. Use it to change the slug, edit a Bucket's options or
+	// pricing settings, or put an inventory in use.
 	//
 	// When you change a Filesystem's mount point, Varve checks the new mount
 	// and marker. Files stay on disk and registrations keep their relative
@@ -18491,9 +18485,8 @@ func (c *ClientWithResponses) GetStorageWithResponse(ctx context.Context, storag
 // UpdateStorageWithBodyWithResponse Update a storage in the record
 //
 // Varve applies the JSON Merge Patch in one transaction and returns the
-// updated storage. Use it to change the slug, edit settings or put an
-// inventory in use. If you send `settings`, also specify the target kind
-// and, for a Bucket, its protocol.
+// updated storage. Use it to change the slug, edit a Bucket's options or
+// pricing settings, or put an inventory in use.
 //
 // When you change a Filesystem's mount point, Varve checks the new mount
 // and marker. Files stay on disk and registrations keep their relative
@@ -18518,9 +18511,8 @@ func (c *ClientWithResponses) UpdateStorageWithBodyWithResponse(ctx context.Cont
 // UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse Update a storage in the record
 //
 // Varve applies the JSON Merge Patch in one transaction and returns the
-// updated storage. Use it to change the slug, edit settings or put an
-// inventory in use. If you send `settings`, also specify the target kind
-// and, for a Bucket, its protocol.
+// updated storage. Use it to change the slug, edit a Bucket's options or
+// pricing settings, or put an inventory in use.
 //
 // When you change a Filesystem's mount point, Varve checks the new mount
 // and marker. Files stay on disk and registrations keep their relative

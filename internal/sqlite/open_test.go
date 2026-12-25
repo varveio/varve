@@ -406,15 +406,14 @@ func TestPathObservationRepositoryRejectsFileKindForBucket(t *testing.T) {
 	observedAt := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	store := testStore(t)
 	record := storage.BucketRecord{
-		ID:           extid.Payload{2},
-		Slug:         "archive",
-		Provider:     storage.BucketProviderS3,
-		Namespace:    "aws",
-		Name:         "archive",
-		Region:       stringPointer("region-1"),
-		UsePathStyle: boolPointer(false),
-		CreatedAt:    observedAt,
-		UpdatedAt:    observedAt,
+		ID:        extid.Payload{2},
+		Slug:      "archive",
+		Provider:  storage.BucketProviderS3,
+		Namespace: "aws",
+		Name:      "archive",
+		Options:   map[string]string{"region": "region-1", "path_style": "false"},
+		CreatedAt: observedAt,
+		UpdatedAt: observedAt,
 	}
 	addTestBucket(t, store, record)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}

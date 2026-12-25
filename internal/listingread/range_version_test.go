@@ -49,7 +49,7 @@ func TestCaptureRangeCancellationLetsRemovalProceed(t *testing.T) {
 	}
 	handle := fixtureHandle(t, files.Folder())
 	handle.Managed = true
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestCaptureRangeRefusesALaterVersionThanItWasAskedFor(t *testing.T) {
 	current.Managed, current.InventoryID = true, &extid.Payload{1}
 	replaced := current
 	replaced.ManifestSHA256 = strings.Repeat("0", 64)
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}

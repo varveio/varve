@@ -16,7 +16,7 @@ func TestCheckStorageIdentity(t *testing.T) {
 		return Resource{Filesystem: &record}
 	}
 	bucket := func(change func(*BucketRecord)) Resource {
-		record := BucketRecord{ID: extid.Payload{1}, Slug: "a", Name: "a", EndpointURL: new("https://a")}
+		record := BucketRecord{ID: extid.Payload{1}, Slug: "a", Name: "a", Options: map[string]string{"endpoint_url": "https://a"}}
 		change(&record)
 		return Resource{Bucket: &record}
 	}
@@ -39,8 +39,8 @@ func TestCheckStorageIdentity(t *testing.T) {
 		{"a first slug", folder, filesystem(func(r *FilesystemRecord) { r.Slug = new("a") }), true},
 		{"a bucket without its slug", objects, bucket(func(r *BucketRecord) { r.Slug = "" }), false},
 		{"an equal endpoint", objects, bucket(func(*BucketRecord) {}), true},
-		{"another endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = new("https://b") }), false},
-		{"no endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = nil }), false},
+		{"another endpoint", objects, bucket(func(r *BucketRecord) { r.Options = map[string]string{"endpoint_url": "https://b"} }), false},
+		{"no endpoint", objects, bucket(func(r *BucketRecord) { r.Options = nil }), false},
 		{"another name", objects, bucket(func(r *BucketRecord) { r.Name = "b" }), false},
 	} {
 		if err := CheckStorageIdentity(test.current, test.changed); (err == nil) != test.ok {

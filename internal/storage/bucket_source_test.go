@@ -13,18 +13,15 @@ import (
 
 func TestBucketSource(t *testing.T) {
 	region, endpoint, own, account := "eu-west-1", "http://127.0.0.1:9000", "audit", "prod-read"
-	pathStyle, virtualHost := true, false
-	s3 := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &virtualHost}
-	atEndpoint := s3
-	atEndpoint.EndpointURL, atEndpoint.UsePathStyle = &endpoint, &pathStyle
+	s3 := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": region, "path_style": "false"}}
+	atEndpoint := s3.WithOption("endpoint_url", endpoint).WithOption("path_style", "true")
 	accountProfile := s3
 	accountProfile.CloudAccountAWSProfile = &account
-	ownProfile := accountProfile
-	ownProfile.AWSProfile = &own
+	ownProfile := accountProfile.WithOption("profile", own)
 	recordedAnonymous := ownProfile
 	recordedAnonymous.Anonymous = true
 	gcs := storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "research"}
-	publicGCS, err := storage.NewPublicBucketRecord(storage.BucketProviderGCS, "", "research", "")
+	publicGCS, err := storage.NewPublicBucketRecord(storage.NewBucket{Provider: storage.BucketProviderGCS, Name: "research"})
 	if err != nil {
 		t.Fatal(err)
 	}

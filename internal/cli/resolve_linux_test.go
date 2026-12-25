@@ -50,7 +50,7 @@ func TestTargetNotUTF8IsAMistake(t *testing.T) {
 	}
 
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/lab": {ok(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "lab", "kind": "filesystem", "settings": {"path": "/srv/lab", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`)},
+		"GET /api/v1/storage/lab": {ok(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "lab", "kind": "filesystem", "filesystem": {"path": "/srv/lab", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`)},
 		"GET /api/v1/record": {ok(`{"home_path": "/srv/record", "own_machine": null, "server": {"read_only": false},
 			"status": {"here": {"state": "outside_recorded_filesystem"}, "counts": {"filesystem_count": 0, "bucket_count": 0, "registered_path_count": 0}}}`)},
 	})

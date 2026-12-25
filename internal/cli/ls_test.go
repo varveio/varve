@@ -51,10 +51,10 @@ const (
 // known, says that its folder totals come from a saved listing; a flat
 // Azure namespace read anonymously suggests du of the prefix.
 func TestLsSourceLines(t *testing.T) {
-	const gcs = `"protocol":"gcs","settings":{"bucket":"lab"}`
-	const s3 = `"protocol":"s3","settings":{"bucket":"lab","region":"eu-west-1"}`
-	const r2 = `"protocol":"s3","settings":{"bucket":"lab","endpoint_url":"https://example.r2.cloudflarestorage.com"}`
-	const azure = `"protocol":"azure_blob","settings":{"container":"lab"}`
+	const gcs = `"id":"bk_d6jc2u0fctc5g3p2m7hg","protocol":"gcs","uri":"gs://lab","options":{}`
+	const s3 = `"id":"bk_d6jc2u0fctc5g3p2m7hg","protocol":"s3","uri":"s3://lab","options":{"region":"eu-west-1"}`
+	const r2 = `"id":"bk_d6jc2u0fctc5g3p2m7hg","protocol":"s3","uri":"s3://lab","options":{"endpoint_url":"https://example.r2.cloudflarestorage.com"}`
+	const azure = `"id":"bk_d6jc2u0fctc5g3p2m7hg","protocol":"azure_blob","uri":"az://mediastore/lab","options":{}`
 	const du = "For folder totals: varve du lab:runs/"
 	const saved = "Folder totals in ls come from a saved listing."
 
@@ -330,7 +330,7 @@ func TestLsContentsBoundsATruncatedListing(t *testing.T) {
 func TestPathsNoneRegistered(t *testing.T) {
 	const bucketID = "bk_d6jc2u0fctc5g3p2m7hg"
 	const fsID = "fs_d6jc2s8fctc5g3p2m7g0"
-	const archiveFS = `{"id":"` + fsID + `","slug":"archive","kind":"filesystem","live_listing":true,"settings":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work"}}`
+	const archiveFS = `{"id":"` + fsID + `","slug":"archive","kind":"filesystem","live_listing":true,"filesystem":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work"}}`
 	const nearestHeader = "storage_id\tpath\tkind\tfile_count\tsize_bytes\tobserved_at\tallocated_bytes\tlast_modified_at\tcoverage\tregistered_at\ttags\tdescription\tattributes\tunsized_files\tunmeasured_entries\n"
 	const queryHeader = "storage_id\tpath\tkind\tfile_count\tsize_bytes\tobserved_at\tallocated_bytes\tlast_modified_at\tcoverage\tregistered_at\ttags\tdescription\tunsized_files\tunmeasured_entries\n"
 	archive := func(id, storage, record string) map[string][]standInAnswer {
@@ -402,7 +402,7 @@ func TestLsPathNotInInventory(t *testing.T) {
 
 	// work is a Filesystem of devbox, the record's own machine, with an
 	// inventory in use, that lists live.
-	work := strings.Replace(standInWork, `"settings": {`, `"settings": {"machine_id":"mch_d6jc2rofctc5g3p2m7f0",`, 1)
+	work := strings.Replace(standInWork, `"filesystem": {`, `"filesystem": {"machine_id":"mch_d6jc2rofctc5g3p2m7f0",`, 1)
 	work = strings.TrimSuffix(work, "}") + `,"inventory_id":"` + standInInventoryID + `","live_listing":true}`
 	notLive := strings.Replace(work, `"live_listing":true`, `"live_listing":false`, 1)
 	routes := func(slug, id, storage, record string, entries standInAnswer) map[string][]standInAnswer {

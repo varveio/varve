@@ -15,8 +15,10 @@ Read this guide and [CONTRIBUTING.md](CONTRIBUTING.md) before changing Varve.
    `docs/glossary.md` defines terms. `docs/internals/` explains the
    implementation and never overrides the contracts.
 
-Edit `api/v1/cli/` and `api/v1/openapi/`, or `api/v1/providers/` for provider
-regions. Run `make generate` to rebuild the committed machine-readable bundles. For a
+Edit `api/v1/cli/` and `api/v1/openapi/`. The flags of a Bucket's options, between
+`# options:begin` and `# options:end`, come from Swath's protocols through
+`internal/storage`. Run `make generate` to rebuild them and the committed
+machine-readable bundles. For a
 bundle conflict, resolve the fragments and regenerate. See CONTRIBUTING.md
 for porting contract edits from a pull request that changed the bundles directly.
 

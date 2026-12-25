@@ -77,7 +77,7 @@ func TestAnAzureListingSwathRefusesForItsNamespaceIsNotListable(t *testing.T) {
 			slug := "fixtureacct-fixture-container"
 			if test.s3 {
 				slug = "archive"
-				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1"}}`)
+				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "us-east-1"}}`)
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, created)
 				}
@@ -162,7 +162,7 @@ func TestARecoveredAzureListingSwathRefusedForItsNamespaceIsNotListable(t *testi
 			record := newListerRecord(t)
 			var storageID extid.StorageID
 			if test.s3 {
-				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1"}}`)
+				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "us-east-1"}}`)
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, created)
 				}

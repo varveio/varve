@@ -18,13 +18,13 @@ func addressFixture() (mac, linux, pc apiv1.Machine, filesystems []apiv1.Storage
 	linux = apiv1.Machine{ID: "mch_d6jc2rofctc5g3p2m7e0", Slug: "box"}
 	pc = apiv1.Machine{ID: "mch_d6jc2rofctc5g3p2m7d0", Slug: "pc"}
 	filesystems = []apiv1.Storage{
-		{ID: "fs_d6jc2s8fctc5g3p2m7g0", Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{
+		{ID: "fs_d6jc2s8fctc5g3p2m7g0", Kind: apiv1.StorageKindFilesystem, Filesystem: &apiv1.FilesystemSettings{
 			MachineID: mac.ID, Path: "/System/Volumes/Data",
 			BootVolumeGroup: &apiv1.BootVolumeGroup{Firmlinks: []apiv1.Firmlink{{MachinePath: "/Users", FilesystemPath: "Users"}}},
-		})},
-		{ID: "fs_d6jc2s8fctc5g3p2m7h0", Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: mac.ID, Path: "/System/Volumes/Data/mnt/Données A"})},
-		{ID: "fs_d6jc2s8fctc5g3p2m7i0", Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: linux.ID, Path: "/"})},
-		{ID: "fs_d6jc2s8fctc5g3p2m7j0", Kind: apiv1.StorageKindFilesystem, Settings: filesystemSettingsFixture(apiv1.FilesystemSettings{MachineID: pc.ID, Path: `D:\`})},
+		}},
+		{ID: "fs_d6jc2s8fctc5g3p2m7h0", Kind: apiv1.StorageKindFilesystem, Filesystem: &apiv1.FilesystemSettings{MachineID: mac.ID, Path: "/System/Volumes/Data/mnt/Données A"}},
+		{ID: "fs_d6jc2s8fctc5g3p2m7i0", Kind: apiv1.StorageKindFilesystem, Filesystem: &apiv1.FilesystemSettings{MachineID: linux.ID, Path: "/"}},
+		{ID: "fs_d6jc2s8fctc5g3p2m7j0", Kind: apiv1.StorageKindFilesystem, Filesystem: &apiv1.FilesystemSettings{MachineID: pc.ID, Path: `D:\`}},
 	}
 
 	return mac, linux, pc, filesystems

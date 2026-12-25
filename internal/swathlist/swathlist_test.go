@@ -24,9 +24,9 @@ import (
 // TestBucketListingTakesTheInventorysMode lists a Bucket recorded anonymous
 // since its inventory was made with credentials, and the other way round.
 func TestBucketListingTakesTheInventorysMode(t *testing.T) {
-	region, profile, pathStyle := "eu-west-1", "prod-read", false
+	region, profile := "eu-west-1", "prod-read"
 	for _, anonymous := range []bool{false, true} {
-		bucket := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile, Anonymous: !anonymous}
+		bucket := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": region, "path_style": "false", "profile": profile}, Anonymous: !anonymous}
 		want := source.Options{Anonymous: anonymous, S3: source.S3Options{Region: region}}
 		if !anonymous {
 			want.S3.Profile = profile
@@ -42,12 +42,12 @@ func TestBucketListingTakesTheInventorysMode(t *testing.T) {
 // through the document a child reads, and checks that it reads the same
 // listing and gives swath the options it describes.
 func TestListingRoundTripsThroughTheDocument(t *testing.T) {
-	region, profile, pathStyle := "eu-west-1", "prod-read", true
-	s3, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile}, "", false)
+	region, profile := "eu-west-1", "prod-read"
+	s3, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": region, "path_style": "true", "profile": profile}}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	azure, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, StorageAccount: "fixtureacct", Name: "fixture-container"}, "", true)
+	azure, err := BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Namespace: "fixtureacct", Name: "fixture-container"}, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestListingRoundTripsThroughTheDocument(t *testing.T) {
 
 	s3.Output, s3.Report = "inv_one", "inv_one.1.report.json"
 	options := s3.options(nil, nil)
-	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", Connection: &source.Options{S3: source.S3Options{Region: region, Profile: "prod-read", PathStyle: pathStyle}}}
+	want := swath.ListOptions{Source: "s3://archive", Output: "inv_one", Report: "inv_one.1.report.json", Connection: &source.Options{S3: source.S3Options{Region: region, Profile: "prod-read", PathStyle: true}}}
 	if !reflect.DeepEqual(options, want) {
 		t.Fatalf("options() = %+v, want %+v", options, want)
 	}

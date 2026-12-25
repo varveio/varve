@@ -80,7 +80,7 @@ func openSendRecord(t testing.TB, logger *slog.Logger, shape func(*server.Backen
 	}
 	_, machine := record.post(t, "/machines", "application/json", `{"slug": "sandbox"}`)
 	machineID := machine["machine"].(map[string]any)["id"].(string)
-	status, added := record.post(t, "/storage", "application/json", `{"kind": "filesystem", "slug": "scratch", "settings": {"path": `+swathtest.JSONFilesystemPath(record.disk)+`, "machine_id": "`+machineID+`"}}`)
+	status, added := record.post(t, "/storage", "application/json", `{"slug": "scratch", "filesystem": {"path": `+swathtest.JSONFilesystemPath(record.disk)+`, "machine_id": "`+machineID+`"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, added)
 	}

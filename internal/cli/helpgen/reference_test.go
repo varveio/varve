@@ -116,7 +116,7 @@ func TestReferenceCreditsContractSources(t *testing.T) {
 		{"errors.md", "\n## NOT_A_DATA_TOOL\n"},
 		{"errors.md", "The words are in [`reserved.yaml`](../../api/v1/cli/reserved.yaml)."},
 		{"errors.md", "[`api/v1/cli/reserved.yaml`](../../api/v1/cli/reserved.yaml)"},
-		{"api.md", "[`api/v1/providers/`](../../api/v1/providers/)"},
+		{"api.md", "[`protocols.json`](../../api/v1/protocols.json)"},
 	} {
 		if !strings.Contains(pages[check.page], check.text) {
 			t.Errorf("%s is missing %q", check.page, check.text)

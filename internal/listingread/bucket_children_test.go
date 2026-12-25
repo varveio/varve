@@ -231,9 +231,7 @@ func testBucketStorageID() extid.StorageID {
 }
 
 func testBucketRecord() storage.BucketRecord {
-	region := "test"
-	pathStyle := true
-	return storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: &region, UsePathStyle: &pathStyle, LiveListing: true}
+	return storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "test", "path_style": "true"}, LiveListing: true}
 }
 
 // TestBucketChildrenSourceRefusesWhatItCannotRead lists live a Bucket of a

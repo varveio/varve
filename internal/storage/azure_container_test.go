@@ -15,14 +15,14 @@ import (
 )
 
 func azureContainer(name, storageAccount string) storage.NewBucket {
-	return storage.NewBucket{Provider: storage.BucketProviderAzure, Name: name, StorageAccount: storageAccount}
+	return storage.NewBucket{Provider: storage.BucketProviderAzure, Name: name, Namespace: storageAccount}
 }
 
 func TestAzureContainerIsNamedWithinItsStorageAccount(t *testing.T) {
 	service := testService(t)
 
 	created, added := addBucket(t, service, azureContainer("raw", "acmedata"))
-	if !added || created.Namespace != "acmedata" || !created.LiveListing || created.Region != nil {
+	if !added || created.Namespace != "acmedata" || !created.LiveListing || created.Options != nil || !created.Pricing.IsZero() {
 		t.Fatalf("AddBucket() = (%+v, %v)", created, added)
 	}
 	// The same container again is the recorded one.
@@ -44,15 +44,15 @@ func TestAzureContainerValidation(t *testing.T) {
 	on := true
 
 	refused := map[string]func(*storage.NewBucket){
-		"no storage account":      func(bucket *storage.NewBucket) { bucket.StorageAccount = "" },
-		"storage account in caps": func(bucket *storage.NewBucket) { bucket.StorageAccount = "AcmeData" },
+		"no storage account":      func(bucket *storage.NewBucket) { bucket.Namespace = "" },
+		"storage account in caps": func(bucket *storage.NewBucket) { bucket.Namespace = "AcmeData" },
 		"storage account too long": func(bucket *storage.NewBucket) {
-			bucket.StorageAccount = "a123456789012345678901234"
+			bucket.Namespace = "a123456789012345678901234"
 		},
 		"container in caps":       func(bucket *storage.NewBucket) { bucket.Name = "Raw" },
 		"container too short":     func(bucket *storage.NewBucket) { bucket.Name = "ab" },
 		"container double hyphen": func(bucket *storage.NewBucket) { bucket.Name = "raw--data" },
-		"a region":                func(bucket *storage.NewBucket) { bucket.Region = stringPointer("eastus") },
+		"a region":                func(bucket *storage.NewBucket) { bucket.Pricing.Region = stringPointer("eastus") },
 	}
 	for name, change := range refused {
 		bucket := azureContainer("raw", "acmedata")
@@ -119,30 +119,30 @@ func TestAzureContainersHaveIndependentPricing(t *testing.T) {
 	service := testService(t)
 	priced := func(name, storageAccount, region, accountKind, redundancy string) storage.NewBucket {
 		bucket := azureContainer(name, storageAccount)
-		bucket.Region, bucket.AccountKind, bucket.Redundancy = &region, &accountKind, &redundancy
+		bucket.Pricing = storage.BucketPricing{Region: &region, AccountKind: &accountKind, Redundancy: &redundancy}
 		return bucket
 	}
 
 	raw, _ := addBucket(t, service, priced("raw", "acmedata", "EastUS", "StorageV2", "LRS"))
-	if raw.Region == nil || raw.AccountKind == nil || raw.Redundancy == nil || *raw.Region != "eastus" || *raw.AccountKind != "StorageV2" || *raw.Redundancy != "LRS" {
+	if want := (storage.BucketPricing{Region: new("eastus"), AccountKind: new("StorageV2"), Redundancy: new("LRS")}); !reflect.DeepEqual(raw.Pricing, want) {
 		t.Fatalf("AddBucket(raw) = %+v", raw)
 	}
 	// An omitted setting stays unset on the new container.
-	if curated, _ := addBucket(t, service, azureContainer("curated", "acmedata")); curated.Region != nil || curated.AccountKind != nil || curated.Redundancy != nil {
+	if curated, _ := addBucket(t, service, azureContainer("curated", "acmedata")); !curated.Pricing.IsZero() {
 		t.Fatalf("AddBucket(curated) = %+v", curated)
 	}
 	addBucket(t, service, priced("exports", "acmedata", "eastus", "StorageV2", "LRS"))
-	if archive, _ := addBucket(t, service, priced("archive", "acmedata", "eastus", "StorageV2", "GRS")); archive.Redundancy == nil || *archive.Redundancy != "GRS" {
+	if archive, _ := addBucket(t, service, priced("archive", "acmedata", "eastus", "StorageV2", "GRS")); archive.Pricing.Redundancy == nil || *archive.Pricing.Redundancy != "GRS" {
 		t.Fatalf("AddBucket(archive) = %+v", archive)
 	}
 	// Adding a recorded container again without them keeps them.
-	if again, added := addBucket(t, service, azureContainer("raw", "acmedata")); added || again.Redundancy == nil || *again.Redundancy != "LRS" {
+	if again, added := addBucket(t, service, azureContainer("raw", "acmedata")); added || again.Pricing.Redundancy == nil || *again.Pricing.Redundancy != "LRS" {
 		t.Fatalf("AddBucket(raw again) = (%+v, %v)", again, added)
 	}
 
 	// The three are given together, in Azure's own words.
 	partial := azureContainer("partial", "otherdata")
-	partial.Region = stringPointer("eastus")
+	partial.Pricing.Region = stringPointer("eastus")
 	refusedBucket(t, service, partial, apierr.CodeInvalidRequest)
 	refusedBucket(t, service, priced("unknown", "otherdata", "eastus", "Premium", "LRS"), apierr.CodeInvalidRequest)
 }
@@ -172,19 +172,19 @@ func TestUpdateStorageWithAllContainers(t *testing.T) {
 	}{
 		{
 			name:   "WithoutAllContainers",
-			update: storage.StorageUpdate{Azure: &storage.AzureUpdate{Region: set("centralus")}},
+			update: storage.StorageUpdate{Pricing: &storage.PricingUpdate{Region: set("centralus")}},
 			named:  pricing{"centralus", "StorageV2", "LRS"},
 			docs:   pricing{"westus", "BlobStorage", "GRS"},
 		},
 		{
 			name:   "CopiesWhatTheUpdateLeaves",
-			update: storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Redundancy: set("ZRS")}},
+			update: storage.StorageUpdate{AllContainers: true, Pricing: &storage.PricingUpdate{Redundancy: set("ZRS")}},
 			named:  pricing{"eastus", "StorageV2", "ZRS"},
 			docs:   pricing{"eastus", "StorageV2", "ZRS"},
 		},
 		{
 			name:    "CopiesOnlyPricing",
-			update:  storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Redundancy: set("ZRS")}},
+			update:  storage.StorageUpdate{AllContainers: true, Pricing: &storage.PricingUpdate{Redundancy: set("ZRS")}},
 			members: true,
 			named:   pricing{"eastus", "StorageV2", "ZRS"},
 			docs:    pricing{"eastus", "StorageV2", "ZRS"},
@@ -197,7 +197,7 @@ func TestUpdateStorageWithAllContainers(t *testing.T) {
 		},
 		{
 			name:   "CopiesNone",
-			update: storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Region: null, AccountKind: null, Redundancy: null}},
+			update: storage.StorageUpdate{AllContainers: true, Pricing: &storage.PricingUpdate{Region: null, AccountKind: null, Redundancy: null}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestUpdateStorageWithAllContainers(t *testing.T) {
 			service := testService(t)
 			priced := func(name, account, region, kind, redundancy string) storage.NewBucket {
 				bucket := azureContainer(name, account)
-				bucket.Region, bucket.AccountKind, bucket.Redundancy = &region, &kind, &redundancy
+				bucket.Pricing = storage.BucketPricing{Region: &region, AccountKind: &kind, Redundancy: &redundancy}
 				return bucket
 			}
 			prod := addCloudAccount(t, service, "prod", storage.CloudProviderAzure)
@@ -250,7 +250,7 @@ func TestUpdateStorageWithAllContainers(t *testing.T) {
 					}
 					return *setting
 				}
-				return pricing{value(bucket.Region), value(bucket.AccountKind), value(bucket.Redundancy)}
+				return pricing{value(bucket.Pricing.Region), value(bucket.Pricing.AccountKind), value(bucket.Pricing.Redundancy)}
 			}
 			if got := pricingOf(updated.Bucket); got != test.named {
 				t.Errorf("videos pricing = %+v, want %+v", got, test.named)

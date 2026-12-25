@@ -479,7 +479,7 @@ func TestAReadOnlyServerShowsNoHome(t *testing.T) {
 	inventory, _ := record.CompletedListing(t)
 	const profile = "lab-readonly-profile"
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, AWSProfile: new(profile)})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region, storage.OptionProfile: profile}})
 	for _, target := range []string{"/api/v1/storage", "/api/v1/storage/archive", "/api/v1/storage/work", "/api/v1/inventories/" + inventory, "/api/v1/record"} {
 		_, shown := record.serve(http.MethodGet, target, "")
 		if len(shownByAReadOnlyServer(shown, profile)) == 0 {

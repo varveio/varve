@@ -55,7 +55,7 @@ func TestOneOpenerReachesEveryLiveRead(t *testing.T) {
 	t.Cleanup(func() { _ = record.close() })
 	serve := wiredServer(t, record.backend())
 
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + endpoint.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + endpoint.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	if status, added := serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
@@ -94,7 +94,7 @@ func TestLocalOnlyReadsNoRemoteInventory(t *testing.T) {
 
 	ctx := t.Context()
 	handle := storage.InventoryHandleRecord{Location: "s3://datasets/run/", Snapshot: []byte("pins"), ManifestSHA256: strings.Repeat("0", 64)}
-	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestDatasetLimitsReachEveryRead(t *testing.T) {
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	swathtest.ServeS3(t, directory)
 	handle := fixtureHandle(t, directory)
-	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +205,11 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	swathtest.ServeS3(t, directory)
 	handle := fixtureHandle(t, directory)
-	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bucketRecord := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1")}
+	bucketRecord := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1"}}
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{2}}}
 
 	record := newListerRecord(t)

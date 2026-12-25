@@ -287,7 +287,7 @@ commands:
       - name: s3-region
         value: REGION
         needs: anonymous
-        sends: s3_region
+        sends: 'option=region=REGION'
         help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
@@ -707,7 +707,7 @@ commands:
       - name: s3-region
         value: REGION
         needs: anonymous
-        sends: s3_region
+        sends: 'option=region=REGION'
         help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
@@ -824,7 +824,7 @@ commands:
       - name: s3-region
         value: REGION
         needs: anonymous
-        sends: s3_region
+        sends: 'option=region=REGION'
         help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
@@ -1490,17 +1490,12 @@ commands:
         - [LIVE, live_listing, 'wide; `yes` or `no`']
         - [INVENTORY, inventory_id, wide]
         - [TAGS, tags, 'wide; `key=value` in key order, separated by a space']
-        - [REGION, region, 'Wide output shows the location reported by the provider. [Rules](spec/cli/commands/storage-list.md#the-region-column).']
-        - [ENDPOINT, endpoint_url, 'wide; `settings.endpoint_url` with credentials, query and fragment redacted']
-        - [PROFILE, s3.profile, 'wide; `settings.profile`']
+        - [OPTIONS, options, 'Wide output shows the options a Bucket was given. [Rules](spec/cli/commands/storage-list.md#the-options-column).']
+        - [PRICING SETTINGS, pricing_settings, 'Wide output shows what was stated of a Bucket for its price. [Rules](spec/cli/commands/storage-list.md#the-pricing-settings-column).']
         - [CLOUD-ACCOUNT, cloud_account_id, wide]
-        - [MARKER, filesystem.marker_required, 'wide; expected or not expected for a Filesystem in the table; from `settings.marker_required`']
+        - [MARKER, filesystem.marker_required, 'wide; expected or not expected for a Filesystem in the table; from `filesystem.marker_required`']
         - [CREATED, created_at, wide]
         - [UPDATED, updated_at, wide]
-        - [STORAGE ACCOUNT, storage_account, 'wide; `settings.storage_account`']
-        - [PATH STYLE, path_style, 'Wide output shows whether an S3 Bucket uses path-style addressing. [Rules](spec/cli/commands/storage-list.md#the-path-style-column).']
-        - [REDUNDANCY, redundancy, 'wide; `settings.redundancy`']
-        - [ACCOUNT KIND, account_kind, 'wide; `settings.account_kind`']
         - [INVENTORY RETENTION, inventory_retention, 'wide; `latest`, `two` or `all`']
         - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
         - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
@@ -1532,7 +1527,7 @@ commands:
       - 'Protocol: For a Bucket, show `protocol`.'
       - 'URI: `uri`'
       - 'Machine: For a Filesystem, name the machine that owns it. [Rules](spec/cli/commands/storage-show.md#the-machine-line).'
-      - 'Path: For a Filesystem, show `settings.path`.'
+      - 'Path: For a Filesystem, show `filesystem.path`.'
       - 'Volume ID: For a Filesystem with a known volume ID, show its kind and value. [Rules](spec/cli/commands/storage-show.md#the-volume-id-line).'
       - 'Marker: For a Filesystem, print `required` or `not required`.'
       - 'Description: When set, show `description`.'
@@ -1548,14 +1543,12 @@ commands:
       - 'Cloud account: For a Bucket, show the linked account or `none`. [Rules](spec/cli/commands/storage-show.md#the-cloud-account-line).'
       - 'Access: With anonymous access enabled, print `anonymous`.'
       - 'Reader: For a Bucket, `reader`: `client` or `server`.'
-      - 'Region: For S3 or Azure with a region, show `settings.region`.'
-      - 'Endpoint: For S3 with a recorded endpoint, show `settings.endpoint_url`.'
+      - 'Region, Endpoint URL and others: For a Bucket, one line for each option it has, by the option’s label. [Rules](spec/cli/commands/storage-show.md#the-option-lines).'
       - 'Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. [Rules](spec/cli/commands/storage-show.md#the-cost-estimate-line).'
-      - 'Path style: With `settings.path_style` enabled, print `yes`.'
-      - 'Profile: For S3 with a recorded profile, show `settings.profile`.'
       - 'Location: For GCS with a recorded location, show it with its location type and data regions when present. [Rules](spec/cli/commands/storage-show.md#the-location-line).'
-      - 'Account kind: For Azure with an account kind, show `settings.account_kind`.'
-      - 'Redundancy: For Azure with recorded redundancy, show `settings.redundancy`.'
+      - 'Region: For Azure with a region, show `pricing_settings.region`.'
+      - 'Account kind: For Azure with an account kind, show `pricing_settings.account_kind`.'
+      - 'Redundancy: For Azure with recorded redundancy, show `pricing_settings.redundancy`.'
       - 'Added: `created_at`'
       - 'Updated: `updated_at`'
     examples:
@@ -1802,6 +1795,35 @@ commands:
       - 'For `written`, print `Wrote marker PATH`; for `present`, print `Marker already at PATH`.'
     examples:
       - varve storage write-marker work
+
+  # ── Protocols ────────────────────────────────────────────────────────────
+  - name: protocol
+    group: things
+    summary: See what kinds of Bucket Varve can add
+    usage: varve protocol COMMAND
+    commands: [list]
+    description: |
+      A Bucket is read by the protocol its address names, such as s3 for
+      s3://BUCKET. Use this command to see the protocols and their options.
+
+  - name: protocol list
+    summary: List the kinds of Bucket Varve can add
+    usage: varve protocol list
+    operation: listProtocols
+    formats: [table, wide, tsv, json]
+    description: |
+      Varve shows how to write the address of each kind of Bucket and the
+      flags of storage add that give its options. Through a server, these
+      are the kinds that server can add. Varve contacts no provider.
+    columns:
+      items:
+        - [NAME, name, '']
+        - [ADDRESS, address, '`scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`']
+        - [LABEL, label, '']
+        - [OPTIONS, options, 'the `flag` of each option, with its dashes, separated by a space']
+    examples:
+      - varve protocol list
+      - varve protocol list -o json
 
   # ── Machines ─────────────────────────────────────────────────────────────
   - name: machine
@@ -3436,7 +3458,7 @@ errors:
     sentence: 'Use the server’s message unless the requested cloud account belongs to another provider. For a URI naming several Buckets, ask for one slug. [Rules](spec/cli/errors.md#the-invalid-request-sentence).'
     message: 'Names the member or parameter at fault as the command line spells it where it has a flag (`--s3-region`), otherwise as the contract does.'
     steps:
-      - 'For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
+      - 'For `storage add` of a folder refused on `filesystem.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
       - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
       - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
       - 'For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](spec/cli/sending-a-listing.md#refusals).'
@@ -3548,7 +3570,6 @@ errors:
       - 'For `storage add` with an editable ungrouped field, show how to apply the typed value unless the lookup step takes precedence. [Rules](spec/cli/errors-storage.md#the-single-field-edit-step).'
       - 'For `storage add` with a grouped setting, show the typed group flags in edit order, subject to the lookup and GCS exceptions. [Rules](spec/cli/errors-storage.md#the-grouped-edit-step).'
       - 'For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](spec/cli/errors-storage.md#changing-a-recorded-dual-region).'
-      - 'For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](spec/cli/errors-storage.md#the-fixed-path-style-step).'
   - code: FILESYSTEM_CONFLICT
     sentence: 'Print the server''s message, which names the other Filesystem.'
   - code: STORAGE_NOT_EMPTY

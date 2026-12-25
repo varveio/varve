@@ -25,7 +25,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 		return liveObjectLister(), nil
 	})
 
-	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, LiveListing: new(false), Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-bucket", Region: "us-east-1"})})
+	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{LiveListing: new(false), URI: new("s3://fixture-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
 	if err != nil || created.Storage.LiveListing {
 		t.Fatalf("create Bucket = (%+v, %v), want live listing off", created.Storage, err)
 	}
@@ -62,7 +62,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 func TestFilesystemLiveListingIsOnUntilTurnedOff(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
-	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()})})
+	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: t.TempDir()}})
 	if err != nil || !created.Storage.LiveListing {
 		t.Fatalf("create Filesystem = (%+v, %v), want live listing on", created.Storage, err)
 	}

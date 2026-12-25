@@ -5,7 +5,7 @@ import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useSta
 import { createInventory } from "../api/v1/inventories";
 import { listMachineMounts, machineKeys, machineListQuery, type Mount } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
-import { addStorage, type MarkerOutcome, storageBody, storageKeys, storageSettings } from "../api/v1/storage";
+import { addStorage, type MarkerOutcome, storageKeys } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { LocationLink } from "../components/LocationLink";
 import { Badge } from "../components/ui/badge";
@@ -345,17 +345,16 @@ function SetupList({ addedIDs, guided, items, kept, onAdded, onScanMore, onScanS
     setState(item.path, { step: "adding" });
     let id: string | undefined;
     try {
-      const request = storageBody({
-        member: "filesystem",
-        settings: {
+      const request = {
+        filesystem: {
           path: item.path,
-          mount_only: true,
+          mount_only: true as const,
           ...(writesMarker(item) ? { write_marker: true } : {}),
         },
-      });
+      };
       const { storage, marker } = await addStorage(request);
       id = storage.id;
-      outcome.current.machineID ??= storageSettings(storage, "filesystem")?.machine_id;
+      outcome.current.machineID ??= storage.filesystem?.machine_id;
       if (mounted.current) onAdded(item.path, id);
       const written = marker;
       if (written) outcome.current.markers[item.path] = written;

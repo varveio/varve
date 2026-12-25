@@ -197,7 +197,7 @@ A query that starts with `-` is read as the flag's value: `-q -area:work` and `-
 
 | TARGET after resolution | Fields sent to the operation |
 |---|---|
-| Storage path, such as `work:atlas`, `ID:path`, or an `s3://`, `gs://` or `az://` URI | Send `filter.storage_ids` with that one storage and `filter.under_path` with the path. |
+| Storage path, such as `work:atlas`, `ID:path`, or an `s3://`, `gs://`, `az://` or `vercel://` URI | Send `filter.storage_ids` with that one storage and `filter.under_path` with the path. |
 | `machine:/path`, or a local path or `file://` URI that a path map entry fits or that is read without `--endpoint` | Send `filter.machine` with the machine ID and the absolute path. |
 | `machine:` alone | Send the machine ID without a path. |
 | Unmapped local path through a server | Send `filter.storage_ids` and `filter.under_path` only after [placement by the disk marker](../targets-scope.md#place-an-unmapped-local-path-through-a-server) succeeds. |

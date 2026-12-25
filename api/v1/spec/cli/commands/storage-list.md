@@ -7,14 +7,17 @@
 In a table, use [the root address](../targets-display.md#print-a-path-in-text), such as `archive:`. For a Filesystem without a slug the form is `machine:/path`, as in `mac:/System/Volumes/Data`.
 In TSV, print `slug` using [the null encoding `\N`](../output-columns.md#encode-a-tsv-value).
 
-## The REGION column
+## The OPTIONS column
 
-Read `settings.region` for S3 and Azure, or `settings.location` for GCS.
+In a table, print the members of `options` in name order as `name=value`, separated by a comma: `endpoint_url=https://minio.lab.example:9000,path_style=true,region=us-east-1`.
+Redact credentials, a query and a fragment in `endpoint_url`. Print `—` for storage with no option.
+In TSV, print the object as [compact JSON](../output-columns.md#encode-a-tsv-value): `{}` for a Bucket with no option and `\N` for a Filesystem.
 
-## The PATH STYLE column
+## The PRICING SETTINGS column
 
-Use `settings.path_style` for an S3 Bucket: `yes` or `no` in a table. Leave the cell empty for any other storage.
-In TSV, use [the wire values and null encoding](../output-columns.md#encode-a-tsv-value): `true`, `false` or `\N`.
+In a table, print the members of `pricing_settings` as the OPTIONS column prints options, in the order of [`PricingSettings`](../../../openapi/components/schemas/PricingSettings.yaml).
+Join two `data_locations` with `+`. Print `—` when nothing is stated.
+In TSV, print the object as compact JSON, and `\N` when it is null.
 
 ## The INVENTORY DIGEST column
 
@@ -30,4 +33,4 @@ When `inventory_use` is null, use [the TSV null value `\N`](../output-columns.md
 
 ## The MACHINE column
 
-In a table, use the slug of the machine identified by `settings.machine_id`. Print `—` for a Bucket.
+In a table, use the slug of the machine identified by `filesystem.machine_id`. Print `—` for a Bucket.

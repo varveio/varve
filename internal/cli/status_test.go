@@ -312,9 +312,9 @@ func TestStatusExamplesFromTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := receipt.Storage
-	filesystem, err := work.Settings.AsFilesystemSettings()
-	if err != nil || work.Kind != apiv1.StorageKindFilesystem {
-		t.Fatalf("storage add did not return Filesystem settings: %v", err)
+	filesystem := work.Filesystem
+	if filesystem == nil || work.Kind != apiv1.StorageKindFilesystem {
+		t.Fatalf("storage add answered %+v, want a Filesystem", work)
 	}
 
 	t.Run("a Filesystem without a slug", func(t *testing.T) {
@@ -330,7 +330,7 @@ func TestStatusExamplesFromTheRecord(t *testing.T) {
 
 	must("storage", "edit", work.ID, "--slug", "work")
 	t.Run("an unmarked Filesystem", func(t *testing.T) {
-		path := placedIn(t, filesystem, root)
+		path := placedIn(t, *filesystem, root)
 		here := status(t).Here
 		if here.State != apiv1.RecordStatusHereStateExact || here.Target == nil || here.Target.StorageID != work.ID || here.Target.Path != path {
 			t.Errorf("here = %+v with target %+v, want the registered path %s:%s", here, here.Target, work.ID, path)

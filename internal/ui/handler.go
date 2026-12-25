@@ -27,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/klauspost/compress/gzhttp"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
@@ -346,9 +347,8 @@ const (
 	// a named listing stay with the CLI.
 	v1RefreshBody
 	// v1StorageCreateBody admits the media type of v1Body and a JSON object
-	// that adds one Filesystem, S3 bucket or GCS bucket with what the
-	// browser's form sends: kind, provider for a Bucket, settings and an
-	// optional slug. storageCreateAdmitted checks the settings allowlist.
+	// that adds one Filesystem, or one Bucket by its URI, with what the
+	// browser's form sends, as storageCreateAdmitted says.
 	v1StorageCreateBody
 	// v1StoragePatchBody admits the media type of v1PathPatchBody and exactly
 	// the JSON body {"inventory_id": string}: the browser puts an inventory in
@@ -430,6 +430,7 @@ var v1Routes = []v1Route{
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
+	{method: http.MethodGet, pattern: "/protocols"},
 	{method: http.MethodGet, pattern: "/cloud-accounts", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/tag-keys", optional: []string{"include_varve", "limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, repeated: []string{"storage_ids", "include", "item_attributes", "group_by", "group_attributes"}, emptyBody: true},
@@ -797,55 +798,75 @@ func checksRepeats(shape requestShape) bool {
 	}
 }
 
-// storageSettings are the members the browser's form sends in each kind of
-// storage it adds, each with the JSON value it admits. Setup sends mount_only
-// only as true, so a folder left after an unmount is refused rather than
-// registered on the filesystem that holds it.
-var storageSettings = map[string]map[string]func(json.RawMessage) bool{
-	"filesystem": {"path": isJSONString, "write_marker": isJSONBoolean, "mount_only": isJSONTrue},
-	"s3":         {"bucket": isJSONString, "region": isJSONString, "path_style": isJSONBoolean},
-	"gcs":        {"bucket": isJSONString},
+// filesystemMembers are the members the browser's form sends of a Filesystem
+// it adds, each with the JSON value it admits. Setup sends mount_only only as
+// true, so a folder left after an unmount is refused rather than registered on
+// the filesystem that holds it.
+var filesystemMembers = map[string]func(json.RawMessage) bool{
+	"path": isJSONString, "write_marker": isJSONBoolean, "mount_only": isJSONTrue,
 }
 
-// storageCreateAdmitted reports whether the selectors choose a browser-supported
-// storage and settings contain only the permitted, correctly typed members.
+// storageCreateAdmitted reports whether object adds one Filesystem, or one
+// Bucket by its URI, with only what the browser's form sends: what names a
+// credential, an endpoint, a cloud account, a reader or a pricing setting
+// stays with the CLI.
 func storageCreateAdmitted(object map[string]json.RawMessage) bool {
-	if !membersAmong(object, "kind", "protocol", "settings", "slug") {
-		return false
-	}
 	if slug, present := object["slug"]; present && !isJSONString(slug) {
 		return false
 	}
+	if raw, present := object["filesystem"]; present {
+		filesystem, ok := jsonObject(raw)
+		if !ok || !membersAmong(object, "slug", "filesystem") {
+			return false
+		}
+		for member, value := range filesystem {
+			if admits, known := filesystemMembers[member]; !known || !admits(value) {
+				return false
+			}
+		}
+		return true
+	}
 
-	var selected string
-	switch {
-	case isJSONStringOf(object["kind"], "filesystem"):
-		if _, present := object["protocol"]; present {
-			return false
-		}
-		selected = "filesystem"
-	case isJSONStringOf(object["kind"], "bucket"):
-		if json.Unmarshal(object["protocol"], &selected) != nil || (selected != "s3" && selected != "gcs") {
-			return false
-		}
-	default:
+	var uri string
+	if !isJSONString(object["uri"]) || json.Unmarshal(object["uri"], &uri) != nil || !membersAmong(object, "slug", "uri", "options", "anonymous") {
 		return false
 	}
-
-	raw := object["settings"]
-	var settings map[string]json.RawMessage
-	if json.Unmarshal(raw, &settings) != nil || settings == nil || repeatsMember(raw) {
+	if anonymous, present := object["anonymous"]; present && !isJSONBoolean(anonymous) {
 		return false
 	}
-	members := storageSettings[selected]
-	for member, value := range settings {
-		admitted, ok := members[member]
-		if !ok || !admitted(value) {
+	raw, present := object["options"]
+	return !present || optionsAdmitted(uri, raw)
+}
+
+// optionsAdmitted reports whether raw is an object of options the protocol of
+// uri describes, each a string or a boolean, and none that names an endpoint
+// or a credential. An option it does not know is refused, since nothing tells
+// what it names.
+func optionsAdmitted(uri string, raw json.RawMessage) bool {
+	options, ok := jsonObject(raw)
+	if !ok {
+		return false
+	}
+	var protocol storage.BucketProtocol
+	if scheme, _, found := strings.Cut(uri, "://"); found {
+		protocol, _ = storage.ProtocolOfScheme(scheme)
+	}
+	for name, value := range options {
+		option, known := protocol.Option(name)
+		if !known || option.Class != source.ClassPlain || !isJSONString(value) && !isJSONBoolean(value) {
 			return false
 		}
 	}
-
 	return true
+}
+
+// jsonObject is raw's members when it is a JSON object that repeats none.
+func jsonObject(raw json.RawMessage) (map[string]json.RawMessage, bool) {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(raw, &object) != nil || object == nil || repeatsMember(raw) {
+		return nil, false
+	}
+	return object, true
 }
 
 // repeatsMember reports whether the JSON object body names one top-level

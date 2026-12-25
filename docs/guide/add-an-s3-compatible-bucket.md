@@ -11,10 +11,13 @@ Set up the credentials for S3 as in [Add a bucket](add-a-bucket.md).
 
 | Store | Endpoint | Region | Addressing |
 | --- | --- | --- | --- |
-| Backblaze B2 | `https://s3.REGION.backblazeb2.com` | The bucket's region | Add `--s3-path-style`. |
-| Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com` | `auto` | Add `--s3-path-style`. |
-| Tigris | `https://t3.storage.dev` | `auto` | The bucket goes in the host name. |
-| Your own store | The store's HTTPS endpoint | The store's signing region | Add `--s3-path-style` if the store expects the bucket in the URL path. |
+| Backblaze B2 | `https://s3.REGION.backblazeb2.com` | The bucket's region | The default works. |
+| Cloudflare R2 | `https://ACCOUNT_ID.r2.cloudflarestorage.com` | `auto` | The default works. |
+| Tigris | `https://t3.storage.dev` | `auto` | Add `--no-s3-path-style`. |
+| Your own store | The store's HTTPS endpoint | The store's signing region | Add `--no-s3-path-style` if the store expects the bucket in the host name. |
+
+At an endpoint, Varve puts the bucket name in the URL path unless you say
+otherwise. You can change it later with `varve storage edit`.
 
 ## 1. Record the endpoint
 
@@ -27,10 +30,10 @@ Varve saves the endpoint and region in the record.
 
 <!-- example: seed=empty -->
 ```console
-$ varve storage add s3://example-archive --endpoint-url https://s3.us-west-004.backblazeb2.com --s3-region us-west-004 --s3-path-style --slug archive
+$ varve storage add s3://example-archive --endpoint-url https://s3.us-west-004.backblazeb2.com --s3-region us-west-004 --slug archive
 Added Bucket archive
 …
-Cost estimate:        at Backblaze B2 pay-as-you-go list prices
+Cost estimate:          at Backblaze B2 pay-as-you-go list prices
 …
 stderr> …
 ```
@@ -39,10 +42,10 @@ For Cloudflare R2, use the endpoint for your account.
 
 <!-- example: seed=empty -->
 ```console
-$ varve storage add s3://example-archive --endpoint-url https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com --s3-region auto --s3-path-style --slug archive
+$ varve storage add s3://example-archive --endpoint-url https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com --s3-region auto --slug archive
 Added Bucket archive
 …
-Cost estimate:        at Cloudflare R2 list prices
+Cost estimate:          at Cloudflare R2 list prices
 …
 stderr> …
 ```
@@ -51,10 +54,10 @@ For Tigris, use the shared Tigris endpoint.
 
 <!-- example: seed=empty -->
 ```console
-$ varve storage add s3://example-archive --endpoint-url https://t3.storage.dev --s3-region auto --slug archive
+$ varve storage add s3://example-archive --endpoint-url https://t3.storage.dev --s3-region auto --no-s3-path-style --slug archive
 Added Bucket archive
 …
-Cost estimate:        at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more
+Cost estimate:          at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more
 …
 stderr> …
 ```
@@ -87,7 +90,7 @@ Check the saved endpoint for your store. Here is the Tigris example.
 ```console
 $ varve storage show archive
 …
-Endpoint:             https://t3.storage.dev
+Endpoint URL:           https://t3.storage.dev
 …
 ```
 

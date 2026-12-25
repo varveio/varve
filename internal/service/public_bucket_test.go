@@ -76,14 +76,14 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 			}))
 			defer provider.Close()
 			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
-				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
+				if !anon || !b.PublicEndpoint() || b.Endpoint() != "" {
 					t.Fatal("unexpected transient binding")
 				}
-				opened = append(opened, *b.Region)
-				b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
+				opened = append(opened, b.Region())
+				b = b.WithOption(storage.OptionEndpointURL, provider.URL).WithOption(storage.OptionPathStyle, "true")
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
 			})
-			read, err := h.inventories.ResolvePublicBucket(t.Context(), "s3://fixture-bucket/prefix/", "")
+			read, err := h.inventories.ResolvePublicBucket(t.Context(), "s3://fixture-bucket/prefix/", nil)
 			if err != nil || read.StorageID() != nil {
 				t.Fatalf("resolve: %+v, %v", read, err)
 			}
@@ -127,7 +127,7 @@ func checkPublicEntryPages(t *testing.T, h browseHarness, uri, region string) {
 	request := explore.EntriesRequest{Limit: 1, Sort: explore.EntrySortName}
 	var firstCursor string
 	for _, name := range []string{"a", "b"} {
-		read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+		read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,8 +139,8 @@ func checkPublicEntryPages(t *testing.T, h browseHarness, uri, region string) {
 		if (page.NextCursor == nil) != (name == "b") {
 			t.Fatalf("unexpected next cursor for %s", name)
 		}
-		if got := read.Region(); strings.HasPrefix(uri, "s3://") && (got == nil || *got != region) {
-			t.Fatalf("page for %s: region %v", name, got)
+		if _, options := read.Options(); strings.HasPrefix(uri, "s3://") && options["region"] != region {
+			t.Fatalf("page for %s: options %v, want the region %s", name, options, region)
 		}
 		if page.NextCursor != nil {
 			firstCursor = *page.NextCursor
@@ -156,7 +156,7 @@ func checkPublicEntryPages(t *testing.T, h browseHarness, uri, region string) {
 	}
 	edited := bytes.ReplaceAll(payload, []byte(region), []byte("us-east-1"))
 	request.Cursor = new(base64.RawURLEncoding.EncodeToString(edited))
-	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestPublicGCSPlacement(t *testing.T) {
 			if test == "paging" {
 				checkPublicEntryPages(t, h, uri, "us-east4")
 			} else {
-				read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+				read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -242,7 +242,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		if !anon || !b.PublicEndpoint() {
 			t.Fatal("unexpected provider binding")
 		}
-		b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
+		b = b.WithOption(storage.OptionEndpointURL, provider.URL).WithOption(storage.OptionPathStyle, "true")
 		return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
 	})
 	backend := h.record.backend
@@ -281,7 +281,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 			if err := json.Unmarshal(out.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := body["storage_id"]; ok || body["uri"] != uri || body["s3_region"] != "eu-west-1" {
+			if _, ok := body["storage_id"]; ok || body["uri"] != uri || !reflect.DeepEqual(body["options"], map[string]any{"region": "eu-west-1"}) {
 				t.Fatalf("%s identity: %s", cmd, &out)
 			}
 			if cmd == "du" {
@@ -312,7 +312,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 	}
 
 	// An exact lookup prices the object once, while its subtree stays empty.
-	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri+"a", "eu-west-1")
+	read, err := h.inventories.ResolvePublicBucket(t.Context(), uri+"a", map[string]string{"region": "eu-west-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			}))
 			defer provider.Close()
 			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
-				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
+				if !anon || !b.PublicEndpoint() || b.Endpoint() != "" {
 					t.Fatal("unexpected transient binding")
 				}
 				location, options, err := b.Source(anon, "")
@@ -370,7 +370,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				}
 				return source.Open(ctx, location, options)
 			})
-			read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
+			read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -420,7 +420,7 @@ func TestPublicBucketCLIErrors(t *testing.T) {
 				if tc.status == 0 {
 					return nil, listing.ErrUnavailable
 				}
-				b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
+				b = b.WithOption(storage.OptionEndpointURL, provider.URL).WithOption(storage.OptionPathStyle, "true")
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
 			})
 			backend := h.record.backend
@@ -567,10 +567,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 	add := func(slug, endpoint string) string {
 		t.Helper()
 		result, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
-			Slug: &slug, Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3),
-			Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
-				Bucket: "fixture-bucket", Region: "us-east-1", EndpointURL: &endpoint, PathStyle: new(true),
-			}),
+			Slug: &slug, URI: new("s3://fixture-bucket"), Options: &apiv1.OptionValues{"region": "us-east-1", "endpoint_url": endpoint, "path_style": true},
 			LiveListing: new(true),
 		})
 		if err != nil {
@@ -602,10 +599,10 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused := func(region *string, code apierr.Code, detail, value string) {
+	refused := func(options *[]string, code apierr.Code, detail, value string) {
 		t.Helper()
 		before := requests.Load()
-		_, err := client.GetPublicBucketUsageWithResponse(t.Context(), &apiv1.GetPublicBucketUsageParams{URI: uri, S3Region: region})
+		_, err := client.GetPublicBucketUsageWithResponse(t.Context(), &apiv1.GetPublicBucketUsageParams{URI: uri, Option: options})
 		var failure *apierr.Error
 		if !errors.As(err, &failure) || failure.Code() != code || requests.Load() != before {
 			t.Fatalf("URI request = %v, extra provider requests %d", err, requests.Load()-before)
@@ -614,7 +611,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 			t.Fatalf("unexpected refusal %v %+v", failure, failure.Details())
 		}
 	}
-	refused(new("us-west-2"), apierr.CodeInvalidRequest, "field", "s3_region")
+	refused(&[]string{"region=us-west-2"}, apierr.CodeInvalidRequest, "field", "option")
 	_, err = record.UpdateStorage(t.Context(), id, apiv1.StoragePatch{LiveListing: wire.Of(false)})
 	if err != nil {
 		t.Fatal(err)

@@ -33,41 +33,41 @@ exec jq -e '.total == 0 and .items == []'
 
 -- want/http-added.txt --
 Added Bucket archive-http
-Address:              archive-http:
-Slug:                 archive-http
-ID:                   @BK@
-Kind:                 bucket
-Protocol:             s3
-URI:                  s3://example-archive
-Live listing:         on
-Inventory retention:  two
-Inventory:            none
-Cloud account:        none
-Reader:               server
-Region:               us-east-1
-Endpoint:             http://minio.lab.example:9000
-Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
-Path style:           yes
-Added:                @ADDED@
-Updated:              @ADDED@
+Address:                archive-http:
+Slug:                   archive-http
+ID:                     @BK@
+Kind:                   bucket
+Protocol:               s3
+URI:                    s3://example-archive
+Live listing:           on
+Inventory retention:    two
+Inventory:              none
+Cloud account:          none
+Reader:                 server
+Endpoint URL:           http://minio.lab.example:9000
+Path-style addressing:  yes
+Region:                 us-east-1
+Cost estimate:          at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Added:                  @ADDED@
+Updated:                @ADDED@
 -- want/http-shown.txt --
-Address:              archive-http:
-Slug:                 archive-http
-ID:                   @BK@
-Kind:                 bucket
-Protocol:             s3
-URI:                  s3://example-archive
-Live listing:         on
-Inventory retention:  two
-Inventory:            none
-Cloud account:        none
-Reader:               server
-Region:               us-east-1
-Endpoint:             http://minio.lab.example:9000
-Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
-Path style:           yes
-Added:                @ADDED@
-Updated:              @ADDED@
+Address:                archive-http:
+Slug:                   archive-http
+ID:                     @BK@
+Kind:                   bucket
+Protocol:               s3
+URI:                    s3://example-archive
+Live listing:           on
+Inventory retention:    two
+Inventory:              none
+Cloud account:          none
+Reader:                 server
+Endpoint URL:           http://minio.lab.example:9000
+Path-style addressing:  yes
+Region:                 us-east-1
+Cost estimate:          at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ
+Added:                  @ADDED@
+Updated:                @ADDED@
 -- want/note.txt --
 note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network
   endpoint: http://minio.lab.example:9000

@@ -1,7 +1,7 @@
 # storage edit changes what it names and nothing else. An S3 region is
 # corrected within its AWS partition, where the name is unique; a bucket at
-# an endpoint is in no partition, so its region is a setting like any other.
-# A setting of another kind of storage is refused.
+# an endpoint is in no partition, so its region is an option like any other.
+# So is its addressing. A flag of another kind of storage is refused.
 
 cp $SCENARIO_HELPERS/error.jq error.jq
 
@@ -33,13 +33,13 @@ cmpvars stdout want/archive-edited.json BK AT UPDATED DAY
 varve storage edit archive --remove-s3-profile
 varve storage show archive -o json
 stdin stdout
-exec jq -e '.settings | has("profile") and .profile == null'
+exec jq -e '.options == {"region": "eu-central-1"}'
 
-varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 --s3-path-style -o json
-varve storage edit archive-lab --s3-region cn-north-1
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 -o json
+varve storage edit archive-lab --s3-region cn-north-1 --no-s3-path-style
 varve storage show archive-lab -o json
 stdin stdout
-exec jq -e '.settings.region == "cn-north-1" and .settings.endpoint_url == "https://minio.lab.example:9000"'
+exec jq -e '.options == {"endpoint_url": "https://minio.lab.example:9000", "path_style": false, "region": "cn-north-1"}'
 
 -- want/archive-edited.json --
 {
@@ -47,12 +47,17 @@ exec jq -e '.settings.region == "cn-north-1" and .settings.endpoint_url == "http
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": "Results kept after a project ends",
+  "filesystem": null,
   "id": "@BK@",
   "inventory_id": null,
   "inventory_retention": "two",
   "inventory_use": null,
   "kind": "bucket",
   "live_listing": true,
+  "options": {
+    "profile": "lab-readonly",
+    "region": "eu-central-1"
+  },
   "pricing": {
     "currency": "USD",
     "dimensions": {},
@@ -61,15 +66,9 @@ exec jq -e '.settings.region == "cn-north-1" and .settings.endpoint_url == "http
     "region": "eu-central-1",
     "service": "aws-s3"
   },
+  "pricing_settings": null,
   "protocol": "s3",
   "reader": "server",
-  "settings": {
-    "bucket": "example-archive",
-    "endpoint_url": null,
-    "path_style": false,
-    "profile": "lab-readonly",
-    "region": "eu-central-1"
-  },
   "slug": "archive",
   "tags": {
     "tier": "cold"

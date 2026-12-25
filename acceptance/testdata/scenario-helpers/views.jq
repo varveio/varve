@@ -82,7 +82,7 @@ def a_filesystem:
 
 def a_storage:
   need(["id", "slug", "kind", "uri", "description", "tags", "live_listing", "inventory_id", "created_at", "updated_at",
-        "settings", "protocol", "cloud_account_id"])
+        "filesystem", "options", "pricing_settings", "protocol", "cloud_account_id"])
   | .uri as $uri
   | (if .kind == "filesystem" and any(file_uri(place.mount); . == $uri) then .uri = "file://MOUNT"
      elif $uri == "file://MOUNT" then error("varve returned file://MOUNT itself as a URI")
@@ -94,7 +94,7 @@ def a_storage:
        .pricing.rates_as_of |= (never("DAY")
          | if type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}\\z") then "DAY" else . end)
      else . end)
-  | if .kind == "filesystem" then .settings |= a_filesystem else . end;
+  | if .kind == "filesystem" then .filesystem |= a_filesystem else . end;
 
 # ── For the scenarios of the inventories section ─────────────────────────
 

@@ -83,21 +83,23 @@ fs_d6jc2s8fctc5g3p2m7g0
       "cloud_account_id": null,
       "created_at": "TIME",
       "description": "Scratch disk",
+      "filesystem": {
+        "boot_volume_group": null,
+        "machine_id": "@MCH@",
+        "marker_required": false,
+        "path": @MOUNTJSON@
+      },
       "id": "@FS@",
       "inventory_id": null,
       "inventory_retention": "two",
       "inventory_use": null,
       "kind": "filesystem",
       "live_listing": true,
+      "options": null,
       "pricing": null,
+      "pricing_settings": null,
       "protocol": null,
       "reader": null,
-      "settings": {
-        "boot_volume_group": null,
-        "machine_id": "@MCH@",
-        "marker_required": false,
-        "path": @MOUNTJSON@
-      },
       "slug": "disk",
       "tags": {
         "site": "lab-2"
@@ -110,12 +112,16 @@ fs_d6jc2s8fctc5g3p2m7g0
       "cloud_account_id": null,
       "created_at": "TIME",
       "description": null,
+      "filesystem": null,
       "id": "@BK@",
       "inventory_id": null,
       "inventory_retention": "two",
       "inventory_use": null,
       "kind": "bucket",
       "live_listing": true,
+      "options": {
+        "region": "eu-west-1"
+      },
       "pricing": {
         "currency": "USD",
         "dimensions": {},
@@ -124,15 +130,9 @@ fs_d6jc2s8fctc5g3p2m7g0
         "region": "eu-west-1",
         "service": "aws-s3"
       },
+      "pricing_settings": null,
       "protocol": "s3",
       "reader": "server",
-      "settings": {
-        "bucket": "example-archive",
-        "endpoint_url": null,
-        "path_style": false,
-        "profile": null,
-        "region": "eu-west-1"
-      },
       "slug": "work",
       "tags": {},
       "updated_at": "TIME",

@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 import { type Machine, machineKeys } from "../api/v1/machines";
-import { listStorage, type Storage, storageKeys, storageSettings } from "../api/v1/storage";
+import { listStorage, type Storage, storageKeys } from "../api/v1/storage";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { parseRecordSearch } from "../navigation";
 import { HomePage } from "../location/LocationPage";
@@ -818,7 +818,7 @@ describe("MachineSetupPage", () => {
   });
 
   it("says the marker check failed for a disk whose marker refuses the add, with the move only for a Filesystem recorded elsewhere", async () => {
-    const elsewhere = { reason: "recorded_elsewhere", marker_path: "/mnt/a/.varveio-fs", marker_id: work.id, found_path: "/mnt/a", storage_id: work.id, slug: "work", machine_id: work.settings.machine_id, recorded_path: "/mnt/work" };
+    const elsewhere = { reason: "recorded_elsewhere", marker_path: "/mnt/a/.varveio-fs", marker_id: work.id, found_path: "/mnt/a", storage_id: work.id, slug: "work", machine_id: work.filesystem.machine_id, recorded_path: "/mnt/work" };
     const unreadable = { reason: "unreadable", marker_path: "/mnt/b/.varveio-fs", marker_id: null, found_path: "/mnt/b" };
     stubAPI({
       items: [mount("/mnt/a"), mount("/mnt/b")],
@@ -857,7 +857,7 @@ describe("MachineSetupPage", () => {
 
     const listed = await listStorage();
     expect(listed.map((storage) => {
-      const settings = storageSettings(storage, "filesystem");
+      const settings = storage.filesystem;
       return [storage.id, storage.slug, settings?.path, settings?.boot_volume_group !== null];
     })).toEqual([
       [fsID(1), null, "/System/Volumes/Data", true],

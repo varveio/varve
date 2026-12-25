@@ -123,7 +123,7 @@ func TestCommitAgain(t *testing.T) {
 // goes by the manifest that was committed.
 func TestCommitOfAListingOfThisMachine(t *testing.T) {
 	fixture := newCommitFixture(t)
-	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "work", "settings": {"path": `+swathtest.JSONFilesystemPath(fixture.disk)+`}}`, http.StatusCreated)
+	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(fixture.disk)+`}}`, http.StatusCreated)
 	status, answer := call(t.Context(), t, fixture.record.Handler, http.MethodPost, "/api/v1/storage/work/drop-offs", "application/json", `{"kind": "upload", "origin": "client"}`)
 	wantRefusal(t, status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "storage"})
 
@@ -345,7 +345,7 @@ func TestCommitOnceAFileIsAdded(t *testing.T) {
 // clientBucket adds the Bucket lake, whose reader is client.
 func (fixture commitFixture) clientBucket(t *testing.T) string {
 	t.Helper()
-	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "lake", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "fixture-gcs"}}`, http.StatusCreated)
+	added := mustCall(t, fixture.record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "lake", "uri": "gs://fixture-gcs", "reader": "client"}`, http.StatusCreated)
 	return added["storage"].(map[string]any)["id"].(string)
 }
 

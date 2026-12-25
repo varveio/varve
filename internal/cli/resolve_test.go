@@ -124,7 +124,7 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 // key keeps an @.
 func TestTraceNamesTheTypedWord(t *testing.T) {
 	filesystem := func(id, slug, path string) string {
-		return `{"id": "` + id + `", "slug": "` + slug + `", "kind": "filesystem", "settings": {"path": ` + strconv.Quote(path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+		return `{"id": "` + id + `", "slug": "` + slug + `", "kind": "filesystem", "filesystem": {"path": ` + strconv.Quote(path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	}
 	filesystems := func(items ...string) map[string][]standInAnswer {
 		return map[string][]standInAnswer{
@@ -205,9 +205,9 @@ func TestFindFirmlinkRows(t *testing.T) {
 		mounted = "fs_d6jc2s8fctc5g3p2m7h0"
 		word    = "file:///usr/local/a"
 	)
-	data := `{"id": "` + dataID + `", "slug": "data", "kind": "filesystem", "settings": {"path": "/System/Volumes/Data", "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
+	data := `{"id": "` + dataID + `", "slug": "data", "kind": "filesystem", "filesystem": {"path": "/System/Volumes/Data", "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
 		"boot_volume_group": {"firmlinks": [{"machine_path": "/usr/local", "filesystem_path": "usr/local"}]}}}`
-	disk := `{"id": "` + mounted + `", "slug": "disk", "kind": "filesystem", "settings": {"path": "/System/Volumes/Data/usr/local", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	disk := `{"id": "` + mounted + `", "slug": "disk", "kind": "filesystem", "filesystem": {"path": "/System/Volumes/Data/usr/local", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	rows := `{"items": [{"storage_id": "` + mounted + `", "path": "a/why?\tnot", "registered_at": "2026-11-24T03:10:00.000000000Z"},
 		{"storage_id": "` + dataID + `", "path": "usr/local/a/b", "registered_at": "2026-11-24T03:10:00.000000000Z"}], "total": 2, "next_cursor": null, "groups": {}}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -244,7 +244,7 @@ func TestFindFirmlinkRows(t *testing.T) {
 // a Filesystem whose path has the shape of a Windows share.
 func TestPlacePlainPathByHostGrammar(t *testing.T) {
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
-	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "settings": {"path": "/\\srv/share", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "filesystem": {"path": "/\\srv/share", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/record":  {ok(`{"own_machine": ` + standInMachine + `}`)},
 		"GET /api/v1/storage": {ok(`{"items": [` + work + `], "total": 1, "next_cursor": null}`)},

@@ -159,7 +159,7 @@ func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	t.Helper()
 	service := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: lake})
 	store := storeOf(t, service)
-	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
+	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Options: map[string]string{"region": "us-east-1"}})
 
 	imported := importedListing(id, extid.Payload{7}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	files := int64(len(lake.objects))
@@ -611,7 +611,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 			kept.count(t)
 			if test.region != "" {
 				// A region no price list names has no class minimums.
-				update := storage.StorageUpdate{S3: &storage.S3Update{Region: &test.region}}
+				update := storage.StorageUpdate{Options: map[string]*string{"region": &test.region}}
 				if _, err := kept.service.UpdateStorage(t.Context(), storage.StorageRef{ID: &kept.id}, update); err != nil {
 					t.Fatal(err)
 				}
@@ -746,7 +746,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		lake := focusLake()
 		kept := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: lake})
 		store := storeOf(t, kept)
-		id := addTestBucket(t, kept, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
+		id := addTestBucket(t, kept, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Options: map[string]string{"region": "us-east-1"}})
 		imported := importedListing(id, extid.Payload{9}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 		imported.ScopePrefix = "a/"
 		putInUse(t, store, imported)

@@ -47,7 +47,7 @@ func newPreflightRecord(t *testing.T, add func(server.Backend) string) preflight
 func addedThroughAPI(t *testing.T, root string) func(server.Backend) string {
 	return func(backend server.Backend) string {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"slug": "work", "kind": "filesystem", "settings": map[string]any{"path": root}})
+		body, err := json.Marshal(map[string]any{"slug": "work", "filesystem": map[string]any{"path": root}})
 		if err != nil {
 			t.Fatal(err)
 		}

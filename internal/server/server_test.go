@@ -31,11 +31,18 @@ import (
 )
 
 // Exercise the contract's examples so that each route reaches its operation.
+// listProtocols alone answers without a record.
 func TestContractRoutes(t *testing.T) {
 	handler := responsecheck.Handler(t, NewHandler(Backend{}))
 	forEachOperation(t, func(string) string { return "work" }, func(t *testing.T, r *http.Request) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
+		if r.URL.Path == "/api/v1/protocols" {
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			return
+		}
 		var envelope struct{ Error map[string]json.RawMessage }
 		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
 			t.Fatal(err)

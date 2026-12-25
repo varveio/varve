@@ -12,7 +12,7 @@ import (
 func TestInventoryAcceptsBucketURI(t *testing.T) {
 	const (
 		bucketID      = "bk_d6jc2u0fctc5g3p2m7hg"
-		bucket        = `{"id":"` + bucketID + `","slug":"archive","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://example-results","settings":{"bucket":"example-results","region":"us-east-1"}}`
+		bucket        = `{"id":"` + bucketID + `","slug":"archive","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://example-results","options":{"region":"us-east-1"}}`
 		storageList   = "GET /api/v1/storage"
 		inventoryList = "GET /api/v1/inventories"
 		create        = "POST /api/v1/storage/" + bucketID + "/inventories"

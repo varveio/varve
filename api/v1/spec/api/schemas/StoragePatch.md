@@ -1,18 +1,13 @@
 # StoragePatch: rules
 
-A common-only patch omits both selectors. A patch with
-`settings` requires `kind` and, for a Bucket, a known `protocol`,
-as on create. A Filesystem must omit `protocol` entirely. These
-selectors assert the target's kind and protocol and select the
-matching schema from `StorageSettingsPatch`. A selector that
-does not match the target is refused with `INVALID_REQUEST`,
-even with empty settings. Unknown or null selectors, selectors
-without settings, and settings that do not match the selected
-schema are also refused with `INVALID_REQUEST`.
-Inside `settings`, absent members stay unchanged and explicit
-null is taken only where the selected patch schema allows it.
+The target's kind and protocol say which members it takes. `filesystem` is
+for a Filesystem. `options`, `pricing_settings`, `cloud_account_id`,
+`reader` and `anonymous: true` are for a Bucket. A member the target does
+not take is refused with `INVALID_REQUEST`.
+[*Options and pricing settings*](../updateStorage.md#options-and-pricing-settings)
+says how those two objects are merged.
 The target's kind and protocol are checked in the transaction
-that applies the settings and common edits together.
+that applies the whole patch.
 
 ## inventory_id
 

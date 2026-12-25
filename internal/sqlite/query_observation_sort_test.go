@@ -117,7 +117,7 @@ func TestQueryValueSortTagFilterMatchesPathSortPopulation(t *testing.T) {
 	store := testStore(t)
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	filesystem := createRegisteredAtFilesystem(t, store, 71, "tagged", now)
-	bucketRecord := storage.BucketRecord{ID: extid.Payload{72}, Slug: "tagged-bucket", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "tagged-bucket", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false), CreatedAt: now, UpdatedAt: now}
+	bucketRecord := storage.BucketRecord{ID: extid.Payload{72}, Slug: "tagged-bucket", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "tagged-bucket", Options: map[string]string{"region": "region-1", "path_style": "false"}, CreatedAt: now, UpdatedAt: now}
 	addTestBucket(t, store, bucketRecord)
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucketRecord.ID}}
 

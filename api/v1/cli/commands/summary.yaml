@@ -41,7 +41,7 @@
       - name: s3-region
         value: REGION
         needs: anonymous
-        sends: s3_region
+        sends: 'option=region=REGION'
         help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'

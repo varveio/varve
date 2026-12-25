@@ -158,10 +158,10 @@ func TestCreateFilesystem(t *testing.T) {
 
 	added := record.add(t, body(`"slug": "work", "tags": {"site": "lab-2"}, `+folder(lab)), http.StatusCreated)
 	work := storageOf(added)
-	wantJSON(t, without(work, "id", "created_at", "updated_at", "settings"), `{"slug": "work", "kind": "filesystem",
+	wantJSON(t, without(work, "id", "created_at", "updated_at", "filesystem"), `{"slug": "work", "kind": "filesystem",
 		"uri": `+quote(diskTestURI(disk))+`, "description": null, "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": null, "inventory_id": null, "inventory_use": null,
-		"protocol": null, "cloud_account_id": null, "pricing": null}`)
-	wantJSON(t, without(work["settings"].(map[string]any), "machine_id"), `{"path": `+quote(disk)+`, "marker_required": false, "boot_volume_group": null, "volume_id": `+wantFilesystemVolumeID+`}`)
+		"protocol": null, "options": null, "pricing_settings": null, "cloud_account_id": null, "pricing": null}`)
+	wantJSON(t, without(work["filesystem"].(map[string]any), "machine_id"), `{"path": `+quote(disk)+`, "marker_required": false, "boot_volume_group": null, "volume_id": `+wantFilesystemVolumeID+`}`)
 	registration := added["registration_result"].(map[string]any)
 	wantJSON(t, []any{added["created"], added["marker"], registration["created"], registration["changed"], registration["refresh"].(map[string]any)["outcome"]},
 		`[true, null, true, true, "succeeded"]`)
@@ -202,13 +202,13 @@ func TestCreateFilesystem(t *testing.T) {
 	}{
 		{body(folder(lab, `"mount_only": true`)), http.StatusConflict, "NOT_A_MOUNT", `{"path": ` + quote(lab) + `, "mount_path": ` + quote(disk) + `, "path_in_mount": "lab"}`},
 		{body(`"cloud_account_id": "ca_d6jc2tgfctc5g3p2m7h0", ` + folder(lab)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`},
-		{body(folder("disk/lab")), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
-		{body(folder(link)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
-		{body(folder(filepath.Join(link, "deeper"))), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
-		{body(folder(filepath.Join(record.dir, "missing"))), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`},
+		{body(folder("disk/lab")), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
+		{body(folder(link)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
+		{body(folder(filepath.Join(link, "deeper"))), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
+		{body(folder(filepath.Join(record.dir, "missing"))), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`},
 		{body(`"slug": "Work", ` + folder(lab)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`},
 		{body(`"tags": {"varve.x": "y"}, ` + folder(lab)), http.StatusBadRequest, "INVALID_KEY", `{"key": "varve.x", "reason": "reserved"}`},
-		{body(folder(lab, `"other": true`)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.other"}`},
+		{body(folder(lab, `"other": true`)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.other"}`},
 	} {
 		record.refused(t, http.MethodPost, "/api/v1/storage", test.body, test.status, test.code, test.details)
 	}
@@ -233,7 +233,7 @@ func TestCreateFilesystemWithoutASlug(t *testing.T) {
 			t.Fatalf("GET %s = %d %v", added["id"], status, shown)
 		}
 		wantJSON(t, shown["slug"], `null`)
-		wantJSON(t, shown["settings"].(map[string]any)["path"], quote(filepath.Join(record.dir, top)))
+		wantJSON(t, shown["filesystem"].(map[string]any)["path"], quote(filepath.Join(record.dir, top)))
 		ids = append(ids, added["id"].(string))
 	}
 	if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
@@ -242,7 +242,7 @@ func TestCreateFilesystemWithoutASlug(t *testing.T) {
 
 	other := storageOf(record.add(t, body(`"slug": null, `+folder(filepath.Join(record.dir, "other"))), http.StatusCreated))
 	wantJSON(t, other["slug"], `null`)
-	record.refused(t, http.MethodPost, "/api/v1/storage", `{"slug": null, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example", "region": "eu-west-1"}}`,
+	record.refused(t, http.MethodPost, "/api/v1/storage", `{"slug": null, "uri": "s3://example", "options": {"region": "eu-west-1"}}`,
 		http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
 
 	repeat := storageOf(record.add(t, body(folder(filepath.Join(record.dir, "Data"))), http.StatusOK))
@@ -271,7 +271,7 @@ func TestCreateFilesystemOnADiskAtTheRoot(t *testing.T) {
 
 	added := record.add(t, body(folder(lab, `"write_marker": true`)), http.StatusCreated)
 	wantJSON(t, storageOf(added)["slug"], `null`)
-	wantJSON(t, storageOf(added)["settings"].(map[string]any)["path"], quote(root))
+	wantJSON(t, storageOf(added)["filesystem"].(map[string]any)["path"], quote(root))
 	wantJSON(t, storageOf(added)["uri"], quote(diskTestURI(root)))
 	wantJSON(t, added["registration_result"].(map[string]any)["registration"].(map[string]any)["path"], quote(filepath.ToSlash(strings.TrimPrefix(lab, root))))
 	marker := added["marker"].(map[string]any)
@@ -287,7 +287,7 @@ func TestMarkerConflictNamesAFilesystemWithoutASlugByItsRoot(t *testing.T) {
 	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
 	added := storageOf(record.add(t, body(folder(one)), http.StatusCreated))
 	id := added["id"].(string)
-	machineID := added["settings"].(map[string]any)["machine_id"].(string)
+	machineID := added["filesystem"].(map[string]any)["machine_id"].(string)
 	status, machine := record.serve(t, http.MethodGet, "/api/v1/machines/"+machineID, "")
 	if status != http.StatusOK {
 		t.Fatalf("GET %s = %d %v", machineID, status, machine)
@@ -313,7 +313,7 @@ func TestCreateFilesystemMarkers(t *testing.T) {
 	one, two, three := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two"), filepath.Join(record.dir, "three")
 	work := storageOf(record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated))
 	id := work["id"].(string)
-	machine := work["settings"].(map[string]any)["machine_id"].(string)
+	machine := work["filesystem"].(map[string]any)["machine_id"].(string)
 	marker := func(top string) string { return filepath.Join(top, ".varveio-fs") }
 
 	// A second record's marker, or a clone's: the ID is unknown here.
@@ -373,7 +373,7 @@ func TestCreateFilesystemWritesItsMarker(t *testing.T) {
 	added := record.add(t, body(`"slug": "work", `+folder(record.path(t, "one/lab"), `"write_marker": true`)), http.StatusCreated)
 	id := storageOf(added)["id"].(string)
 	wantJSON(t, added["marker"], `{"path": `+quote(filepath.Join(one, ".varveio-fs"))+`, "outcome": "written", "error": null}`)
-	wantJSON(t, storageOf(added)["settings"].(map[string]any)["marker_required"], `true`)
+	wantJSON(t, storageOf(added)["filesystem"].(map[string]any)["marker_required"], `true`)
 	if got := record.marker(t, one); got != id+"\n" {
 		t.Fatalf("marker = %q", got)
 	}
@@ -389,7 +389,7 @@ func TestCreateFilesystemWritesItsMarker(t *testing.T) {
 	// marker.
 	denyMarkerCreation(t, record, two)
 	failed := record.add(t, body(`"slug": "two", `+folder(two, `"write_marker": true`)), http.StatusCreated)
-	wantJSON(t, storageOf(failed)["settings"].(map[string]any)["marker_required"], `false`)
+	wantJSON(t, storageOf(failed)["filesystem"].(map[string]any)["marker_required"], `false`)
 	outcome := failed["marker"].(map[string]any)
 	wantJSON(t, []any{outcome["outcome"], outcome["error"].(map[string]any)["code"], outcome["error"].(map[string]any)["details"]},
 		`["failed", "MARKER_CONFLICT", {"reason": "not_writable", "marker_path": `+quote(filepath.Join(two, ".varveio-fs"))+`, "marker_id": null, "found_path": `+quote(two)+`}]`)
@@ -406,7 +406,7 @@ func TestCreateFilesystemWritesItsMarker(t *testing.T) {
 	lost := record.add(t, body(`"slug": "three", `+folder(three, `"write_marker": true`)), http.StatusCreated)
 	outcome = lost["marker"].(map[string]any)
 	wantJSON(t, []any{outcome["outcome"], outcome["error"].(map[string]any)["details"].(map[string]any)["reason"]}, `["failed", "unknown_id"]`)
-	wantJSON(t, storageOf(lost)["settings"].(map[string]any)["marker_required"], `false`)
+	wantJSON(t, storageOf(lost)["filesystem"].(map[string]any)["marker_required"], `false`)
 	if got := record.marker(t, three); got != "fs_d6jc2s8fctc5g3p2m7g0\n" {
 		t.Fatalf("marker = %q", got)
 	}
@@ -421,9 +421,9 @@ func TestFilesystemPathRefusesAParentComponent(t *testing.T) {
 	testtemp.Symlink(t, record.path(t, "two/sub"), filepath.Join(one, "link"))
 	through := filepath.Join(one, "link") + "/.."
 
-	record.refused(t, http.MethodPost, "/api/v1/storage", body(`"slug": "work", `+folder(through, `"write_marker": true`)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+	record.refused(t, http.MethodPost, "/api/v1/storage", body(`"slug": "work", `+folder(through, `"write_marker": true`)), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
 	record.add(t, body(`"slug": "work", `+folder(filepath.Join(record.dir, "two"))), http.StatusCreated)
-	record.refused(t, http.MethodPatch, "/api/v1/storage/work", `{"kind": "filesystem", "settings": {"path": `+quote(through)+`}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", `{"filesystem": {"path": `+quote(through)+`}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.path"}`)
 }
 
 func TestAddFilesystemReportsMountCheckSkipped(t *testing.T) {
@@ -500,7 +500,7 @@ func TestWriteStorageMarker(t *testing.T) {
 		t.Fatalf("write: %d %v", status, written)
 	}
 	wantJSON(t, written["marker"], `{"path": `+quote(markerOne)+`, "outcome": "written", "error": null}`)
-	wantJSON(t, storageOf(written)["settings"].(map[string]any)["marker_required"], `true`)
+	wantJSON(t, storageOf(written)["filesystem"].(map[string]any)["marker_required"], `true`)
 	if got := record.marker(t, one); got != id+"\n" {
 		t.Fatalf("marker = %q", got)
 	}
@@ -541,7 +541,7 @@ WHERE storage_id = ?`, value); err != nil {
 func (record diskRecord) machineOf(t *testing.T, id string) string {
 	t.Helper()
 	_, stored := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
-	return stored["settings"].(map[string]any)["machine_id"].(string)
+	return stored["filesystem"].(map[string]any)["machine_id"].(string)
 }
 
 func (record diskRecord) db(t *testing.T) *sql.DB {

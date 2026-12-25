@@ -104,7 +104,7 @@ A listing with a different provider, scope, or name returns `other_storage`.
 
 ### A listing of an S3 bucket
 
-Because Swath S3 listings record the bucket name without AWS partition or endpoint, an S3 listing with neither partition nor endpoint matches an S3 Bucket by `settings.bucket` alone and records `storage_match: name_only` on the inventory.
+Because Swath S3 listings record the bucket name without AWS partition or endpoint, an S3 listing with neither partition nor endpoint matches an S3 Bucket by its name alone and records `storage_match: name_only` on the inventory.
 An S3 listing that does record a partition or endpoint must match the full storage identity and carries no `storage_match`.
 
 ## Copied or kept in place

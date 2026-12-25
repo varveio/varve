@@ -20,7 +20,7 @@ import (
 func uncountedRecord(t *testing.T, files int64) *listerRecord {
 	t.Helper()
 	record := newListerRecord(t)
-	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}

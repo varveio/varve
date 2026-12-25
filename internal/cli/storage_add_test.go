@@ -6,11 +6,13 @@ package cli
 import (
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -21,13 +23,15 @@ func TestStorageAddOperand(t *testing.T) {
 		bucket  string
 		mistake string
 	}{
-		{word: "s3://example-archive", form: addS3, bucket: "example-archive"},
-		{word: "s3://example-archive/", form: addS3, bucket: "example-archive"},
-		{word: "s3://example-archive/atlas", form: addS3, mistake: "s3://example-archive/atlas names a key; a Bucket is added by s3://example-archive"},
-		{word: "gs://example-results", form: addGCS, bucket: "example-results"},
-		{word: "az://mediastore/images", form: addAzure, bucket: "mediastore/images"},
-		{word: "az://mediastore/images/", form: addAzure, bucket: "mediastore/images"},
-		{word: "az://mediastore/images/2026", form: addAzure, mistake: "az://mediastore/images/2026 names a key; a Bucket is added by az://mediastore/images"},
+		{word: "s3://example-archive", form: "s3://", bucket: "example-archive"},
+		{word: "s3://example-archive/", form: "s3://", bucket: "example-archive"},
+		{word: "s3://example-archive/atlas", form: "s3://", mistake: "s3://example-archive/atlas names a key; a Bucket is added by s3://example-archive"},
+		{word: "gs://example-results", form: "gs://", bucket: "example-results"},
+		{word: "az://mediastore/images", form: "az://", bucket: "mediastore/images"},
+		{word: "az://mediastore/images/", form: "az://", bucket: "mediastore/images"},
+		{word: "az://mediastore/images/2026", form: "az://", mistake: "az://mediastore/images/2026 names a key; a Bucket is added by az://mediastore/images"},
+		{word: "vercel://store_a1B2c3D4", form: "vercel://", bucket: "store_a1B2c3D4"},
+		{word: "vercel://store_a1B2c3D4/2026", form: "vercel://", mistake: "vercel://store_a1B2c3D4/2026 names a key; a Bucket is added by vercel://store_a1B2c3D4"},
 		{word: "file:///mnt/work", form: addPath},
 		{word: "lab", form: addPath},
 	}
@@ -41,11 +45,8 @@ func TestStorageAddOperand(t *testing.T) {
 			continue
 		}
 
-		parts := 1
-		if form == addAzure {
-			parts = 2
-		}
-		bucket, err := uriBucket(c.word, string(form), parts)
+		protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+		bucket, err := uriBucket(c.word, string(form), len(protocol.Address))
 		switch {
 		case c.mistake != "" && (err == nil || err.Error() != c.mistake):
 			t.Errorf("uriBucket(%q) error = %v, want %q", c.word, err, c.mistake)
@@ -114,11 +115,11 @@ func TestStorageAddReceiptIncludesVolumeID(t *testing.T) {
 	slug := "work"
 	storage := filesystemFixture(disk.Path, &slug)
 	const uuid = "303fc42b-5361-4cd1-9fcc-0aaaf9d006ee"
-	storage.Settings = filesystemSettingsFixture(apiv1.FilesystemSettings{
+	storage.Filesystem = &apiv1.FilesystemSettings{
 		MachineID: fixtureMachineID,
 		Path:      disk.Path,
 		VolumeID:  &apiv1.FilesystemVolumeID{Kind: "fs_uuid", Value: uuid},
-	})
+	}
 	routes := filesystemRoutes(t, storage)
 	routes["POST /api/v1/storage"] = []standInAnswer{
 		fixtureAnswer(t, http.StatusCreated, apiv1.CreateStorageResult{Created: true, Storage: storage}),
@@ -195,7 +196,7 @@ func TestStorageAddBucketReceiptMasksEndpointAndEscapesDescription(t *testing.T)
 		"POST /api/v1/storage": {ok(`{"created":true,"storage":{
 			"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"archive","kind":"bucket","reader":"client","protocol":"s3","inventory_retention":"two",
 			"uri":"s3://example-archive?sig=DEMO_TOKEN","description":"lab\u001b\t\u202e data",
-			"settings":{"region":"eu-west-1","endpoint_url":"http://s3.example.test?sig=DEMO_TOKEN"},
+			"options":{"region":"eu-west-1","endpoint_url":"http://s3.example.test?sig=DEMO_TOKEN"},
 			"pricing":{"service":"aws-s3","price_basis":"assumed"}
 		}}`)},
 	})
@@ -214,8 +215,8 @@ func TestStorageAddBucketReceiptMasksEndpointAndEscapesDescription(t *testing.T)
 			"Inventory:            none\n" +
 			"Cloud account:        none\n" +
 			"Reader:               client\n" +
+			"Endpoint URL:         http://s3.example.test[redacted]\n" +
 			"Region:               eu-west-1\n" +
-			"Endpoint:             http://s3.example.test[redacted]\n" +
 			"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
 			"Added:                0001-01-01 00:00 UTC\n" +
 			"Updated:              0001-01-01 00:00 UTC\n",
@@ -256,7 +257,7 @@ func TestStorageAddEmptyFolderStep(t *testing.T) {
 
 func folderNoteBucket(bucket string, live, inUse bool) string {
 	body := strings.TrimSuffix(standInArchive, "}") + `,"protocol":"s3","live_listing":` + strconv.FormatBool(live) +
-		`,"settings":{"bucket":"` + bucket + `","region":"eu-west-1"}`
+		`,"uri":"s3://` + bucket + `","options":{"region":"eu-west-1"}`
 	if inUse {
 		body += `,"inventory_id":"` + standInInventoryID + `"`
 	}
@@ -266,20 +267,23 @@ func folderNoteBucket(bucket string, live, inUse bool) string {
 
 // TestStorageAddSends checks the request storage add sends for a Bucket:
 // --s3-path-style sends path_style true, --no-s3-path-style false, and
-// neither no member (cli.yaml, storage add); an Azure URI's account and
-// container are its two settings members, and a container left out is sent
-// empty, for the operation to refuse.
+// neither no member (cli.yaml, storage add); a URI is sent as typed, and
+// one with no container is the operation's to refuse.
 func TestStorageAddSends(t *testing.T) {
 	for _, c := range []struct {
 		args []string
 		sent string
 	}{
-		{[]string{"s3://archive", "--s3-region", "us-east-1"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","region":"us-east-1"}}`},
-		{[]string{"s3://archive", "--s3-region", "us-east-1", "--s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":true,"region":"us-east-1"}}`},
-		{[]string{"s3://archive", "--s3-region", "us-east-1", "--no-s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":false,"region":"us-east-1"}}`},
-		{[]string{"az://mediastore/images"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"images","storage_account":"mediastore"}}`},
-		{[]string{"az://mediastore/images", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"images","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}}`},
-		{[]string{"az://mediastore"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"","storage_account":"mediastore"}}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1"}, `POST /api/v1/storage {"options":{"region":"us-east-1"},"uri":"s3://archive"}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1", "--s3-path-style"}, `POST /api/v1/storage {"options":{"path_style":true,"region":"us-east-1"},"uri":"s3://archive"}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1", "--no-s3-path-style"}, `POST /api/v1/storage {"options":{"path_style":false,"region":"us-east-1"},"uri":"s3://archive"}`},
+		{[]string{"az://mediastore/images"}, `POST /api/v1/storage {"uri":"az://mediastore/images"}`},
+		{[]string{"az://mediastore/images", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS"}, `POST /api/v1/storage {"pricing_settings":{"account_kind":"StorageV2","redundancy":"LRS","region":"eastus"},"uri":"az://mediastore/images"}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1", "--s3-requester-pays", "--s3-profile", "lab-read"}, `POST /api/v1/storage {"options":{"profile":"lab-read","region":"us-east-1","requester_pays":true},"uri":"s3://archive"}`},
+		{[]string{"gs://results", "--gcs-billing-project", "lab-billing"}, `POST /api/v1/storage {"options":{"billing_project":"lab-billing"},"uri":"gs://results"}`},
+		{[]string{"vercel://store_a1B2c3D4"}, `POST /api/v1/storage {"uri":"vercel://store_a1B2c3D4"}`},
+		{[]string{"vercel://store_a1B2c3D4", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN"}, `POST /api/v1/storage {"options":{"token_env":"MEDIA_READ_WRITE_TOKEN"},"uri":"vercel://store_a1B2c3D4"}`},
+		{[]string{"az://mediastore"}, `POST /api/v1/storage {"uri":"az://mediastore"}`},
 	} {
 		server, stand := serveRoutes(t, map[string][]standInAnswer{
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
@@ -287,6 +291,30 @@ func TestStorageAddSends(t *testing.T) {
 		runAgainst(t, server, append([]string{"storage", "add"}, c.args...)...)
 		sameWrites(t, stand, c.sent)
 	}
+}
+
+// TestStorageAddVercelBlob adds a Vercel Blob store to a record by its
+// address and shows it: no command names the protocol, and none of the
+// store's token, only the variable that holds it.
+func TestStorageAddVercelBlob(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	record := newTestRecord(t)
+	record.must(t, "storage", "add", "vercel://store_a1B2c3D4", "--slug", "media", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN")
+
+	shown := record.must(t, "storage", "show", "media")
+	for _, line := range []string{"Protocol: +vercel_blob", "URI: +vercel://store_a1B2c3D4", "Token variable: +MEDIA_READ_WRITE_TOKEN"} {
+		if !regexp.MustCompile(`(?m)^` + line + `$`).MatchString(shown) {
+			t.Errorf("storage show = %q, want a line %q", shown, line)
+		}
+	}
+	const row = "vercel://store_a1B2c3D4\t{\"token_env\":\"MEDIA_READ_WRITE_TOKEN\"}\t\\N\n"
+	if got := record.must(t, "storage", "list", "--fields", "uri,options,pricing_settings", "-o", "tsv", "--no-header"); got != row {
+		t.Errorf("storage list = %q, want %q", got, row)
+	}
+
+	const refused = "error: \"vercel://bad\" must be vercel://STORE, and \"bad\" is not a valid store id\n"
+	record.run(t, "storage", "add", "vercel://bad").check(t, commandRun{stderr: refused, exit: 1})
 }
 
 // TestStorageAddLookupReceipts checks the request storage add sends with
@@ -314,34 +342,35 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 		{
 			name: "S3, anonymous",
 			args: []string{"s3://archive", "--s3-region", "us-east-1", "--endpoint-url", "http://s3.lab.example", "--s3-path-style", "--anonymous", "--lookup-location"},
-			sent: `POST /api/v1/storage {"anonymous":true,"kind":"bucket","lookup_location":true,"protocol":"s3","settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"region":"us-east-1"}}`,
+			sent: `POST /api/v1/storage {"anonymous":true,"lookup_location":true,"options":{"endpoint_url":"http://s3.lab.example","path_style":true,"region":"us-east-1"},"uri":"s3://archive"}`,
 			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":true,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
 				`"pricing":{"currency":"USD","dimensions":{},"price_basis":"assumed","rates_as_of":"2026-11-24","region":"us-east-1","service":"aws-s3"},"protocol":"s3",` +
-				`"settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"profile":null,"region":"eu-west-1"},"slug":"archive","uri":"s3://archive",` + times + `}}`,
+				`"options":{"endpoint_url":"http://s3.lab.example","path_style":true,"region":"eu-west-1"},"slug":"archive","uri":"s3://archive",` + times + `}}`,
 			stdout: "Added Bucket archive\n" +
-				"Address:              archive:\n" +
-				"Slug:                 archive\n" +
-				"ID:                   bk_d6jc2u0fctc5g3p2m7hg\n" +
-				"Kind:                 bucket\n" +
-				"Protocol:             s3\n" +
-				"URI:                  s3://archive\n" +
-				"Live listing:         on\n" +
-				"Inventory retention:  two\n" +
-				"Inventory:            none\n" +
-				"Cloud account:        none\n" +
-				"Access:               anonymous\n" +
-				"Reader:               client\n" +
-				"Region:               eu-west-1\n" +
-				"Endpoint:             http://s3.lab.example\n" +
-				"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
-				"Path style:           yes\n" + added,
+				"Address:                archive:\n" +
+				"Slug:                   archive\n" +
+				"ID:                     bk_d6jc2u0fctc5g3p2m7hg\n" +
+				"Kind:                   bucket\n" +
+				"Protocol:               s3\n" +
+				"URI:                    s3://archive\n" +
+				"Live listing:           on\n" +
+				"Inventory retention:    two\n" +
+				"Inventory:              none\n" +
+				"Cloud account:          none\n" +
+				"Access:                 anonymous\n" +
+				"Reader:                 client\n" +
+				"Endpoint URL:           http://s3.lab.example\n" +
+				"Path-style addressing:  yes\n" +
+				"Region:                 eu-west-1\n" +
+				"Cost estimate:          at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
+				strings.ReplaceAll(added, ":  ", ":    "),
 		},
 		{
 			name: "GCS",
 			args: []string{"gs://results", "--gcs-location", "eu", "--gcs-location-type", "multi-region", "--lookup-location"},
-			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"gcs","settings":{"bucket":"results","location":"eu","location_type":"multi-region"}}`,
+			sent: `POST /api/v1/storage {"lookup_location":true,"pricing_settings":{"location":"eu","location_type":"multi-region"},"uri":"gs://results"}`,
 			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
-				`"protocol":"gcs","settings":{"bucket":"results","data_locations":null,"location":"us","location_type":"multi-region"},"slug":"results","uri":"gs://results",` + times + `}}`,
+				`"protocol":"gcs","options":{},"pricing_settings":{"location":"us","location_type":"multi-region"},"slug":"results","uri":"gs://results",` + times + `}}`,
 			stdout: "Added Bucket results\n" +
 				"Address:              results:\n" +
 				"Slug:                 results\n" +
@@ -359,9 +388,9 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 		{
 			name: "Azure, skipped",
 			args: []string{"az://mediastore/media", "--lookup-location"},
-			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"container":"media","storage_account":"mediastore"}}`,
+			sent: `POST /api/v1/storage {"lookup_location":true,"uri":"az://mediastore/media"}`,
 			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
-				`"protocol":"azure_blob","settings":{"account_kind":null,"container":"media","redundancy":null,"region":null,"storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
+				`"protocol":"azure_blob","options":{},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
 			stdout: "Added Bucket media\n" +
 				"Address:              media:\n" +
 				"Slug:                 media\n" +
@@ -379,9 +408,9 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 		{
 			name: "Azure, skipped, with the placement typed",
 			args: []string{"az://mediastore/media", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS", "--lookup-location"},
-			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}}`,
+			sent: `POST /api/v1/storage {"lookup_location":true,"pricing_settings":{"account_kind":"StorageV2","redundancy":"LRS","region":"eastus"},"uri":"az://mediastore/media"}`,
 			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"client","live_listing":true,` +
-				`"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
+				`"protocol":"azure_blob","options":{},"pricing_settings":{"account_kind":"StorageV2","redundancy":"LRS","region":"eastus"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
 			stdout: "Added Bucket media\n" +
 				"Address:              media:\n" +
 				"Slug:                 media\n" +

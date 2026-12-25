@@ -24,10 +24,9 @@ func refusal(t *testing.T, err error) *apierr.Error {
 	return refused
 }
 
-// TestBucketSettingsMessages names the provider setting at fault as the
-// member in details.field, and in the message as the member for GCS's
-// location, which the command line names as its flags, and as the flag for
-// Azure's region.
+// TestBucketSettingsMessages names the pricing setting at fault as the
+// member, in details.field and in the message, which the command line names
+// as its flags.
 func TestBucketSettingsMessages(t *testing.T) {
 	for name, test := range map[string]struct {
 		bucket  NewBucket
@@ -35,22 +34,22 @@ func TestBucketSettingsMessages(t *testing.T) {
 		field   string
 	}{
 		"a GCS location without its type": {
-			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", Region: new("us")},
-			message: `"settings.location_type" is needed with "settings.location": region, dual-region or multi-region`,
-			field:   "settings.location_type",
+			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", Pricing: BucketPricing{Location: new("us")}},
+			message: `"pricing_settings.location_type" is needed with "pricing_settings.location": region, dual-region or multi-region`,
+			field:   "pricing_settings.location_type",
 		},
 		"a GCS location type without its location": {
-			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", LocationType: new("region")},
-			message: `"settings.location_type" needs "settings.location"`,
-			field:   "settings.location_type",
+			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", Pricing: BucketPricing{LocationType: new("region")}},
+			message: `"pricing_settings.location_type" needs "pricing_settings.location"`,
+			field:   "pricing_settings.location_type",
 		},
 		"an Azure region alone": {
-			bucket:  NewBucket{Provider: BucketProviderAzure, StorageAccount: "mediastore", Name: "images", Region: new("eastus")},
-			message: "--azure-account-kind is given with --azure-region, --azure-account-kind and --azure-redundancy, all three together",
-			field:   "settings.account_kind",
+			bucket:  NewBucket{Provider: BucketProviderAzure, Namespace: "mediastore", Name: "images", Pricing: BucketPricing{Region: new("eastus")}},
+			message: `"pricing_settings.account_kind" is given with the region, account kind and redundancy, all three together`,
+			field:   "pricing_settings.account_kind",
 		},
 	} {
-		_, err := test.bucket.binding()
+		_, err := test.bucket.Record()
 		refused := refusal(t, err)
 		if refused.Code() != apierr.CodeInvalidRequest || refused.Message() != test.message || refused.Details()["field"] != test.field {
 			t.Errorf("%s: %s %q %v, want INVALID_REQUEST %q with field %s", name, refused.Code(), refused.Message(), refused.Details(), test.message, test.field)

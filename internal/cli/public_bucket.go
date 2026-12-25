@@ -112,5 +112,8 @@ func (s *session) publicBucketLocation(t typedTarget) (location, error) {
 	if err != nil {
 		return location{}, err
 	}
+	if protocol, known := storage.ProtocolOf(bucket.Provider); known && !protocol.Anonymous {
+		return location{}, mistakef("--anonymous cannot be used with %s://, which has no reads without credentials", protocol.Scheme)
+	}
 	return location{storage: &apiv1.Storage{URI: bucket.URI(), Kind: apiv1.StorageKindBucket, Anonymous: true, LiveListing: true}, path: path}, nil
 }

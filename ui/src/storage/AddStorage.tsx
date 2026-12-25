@@ -6,7 +6,7 @@ import { clientsRead } from "../api/clientsRead";
 import { createInventory, importListing } from "../api/v1/inventories";
 import { listMachineMounts, machineKeys, machineListQuery, type Mount, recordQuery } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
-import { addStorage, type NewStorage, storageBody, storageKeys, storageListQuery } from "../api/v1/storage";
+import { addStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
@@ -61,10 +61,10 @@ export function bucketRequest(draft: StorageDraft): { request: NewStorage } | { 
   if (Object.keys(errors).length) return { errors };
 
   const { name: bucket, provider, region, pathStyle, slug } = draft;
-  if (provider === "gcs") return { request: storageBody({ member: provider, settings: { bucket }, slug }) };
+  const named = slug ? { slug } : {};
+  if (provider === "gcs") return { request: { uri: `gs://${bucket}`, ...named } };
 
-  const settings = { bucket, region, ...(pathStyle ? { path_style: true } : {}) };
-  return { request: storageBody({ member: provider, settings, slug }) };
+  return { request: { uri: `s3://${bucket}`, options: { region, ...(pathStyle ? { path_style: true } : {}) }, ...named } };
 }
 
 /**
@@ -75,8 +75,8 @@ export function bucketRequest(draft: StorageDraft): { request: NewStorage } | { 
 export function filesystemRequest(draft: Pick<StorageDraft, "path" | "slug">, writeMarker = false): { request: NewStorage } | { errors: FieldErrors } {
   if (!draft.path.startsWith("/")) return { errors: { path: "Enter the folder's full path, starting with /." } };
 
-  const settings = { path: draft.path, ...(writeMarker ? { write_marker: true } : {}) };
-  return { request: storageBody({ member: "filesystem", settings, slug: draft.slug }) };
+  const filesystem = { path: draft.path, ...(writeMarker ? { write_marker: true } : {}) };
+  return { request: { filesystem, ...(draft.slug ? { slug: draft.slug } : {}) } };
 }
 
 /** readFilesystems reads the record's Filesystems again, or gives nothing when they cannot be read. */

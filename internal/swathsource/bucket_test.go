@@ -223,9 +223,7 @@ func localStackBucket(t *testing.T, ctx context.Context) *storage.BucketRecord {
 		return err
 	})
 
-	region := "us-east-1"
-	pathStyle := true
-	return &storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: name, Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}
+	return &storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: name, Options: map[string]string{"region": "us-east-1", "endpoint_url": endpoint, "path_style": "true"}}
 }
 
 // fakeGCSBucket starts fake-gcs-server, names it in STORAGE_EMULATOR_HOST,

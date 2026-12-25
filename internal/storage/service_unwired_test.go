@@ -46,7 +46,7 @@ func TestServiceWithOnlyARecord(t *testing.T) {
 	}
 	filesystem := added.Resource.ID()
 
-	bucketID := addTestBucket(t, unwired, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), LiveListing: &live})
+	bucketID := addTestBucket(t, unwired, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}, LiveListing: &live})
 
 	t.Run("machine markers", func(t *testing.T) {
 		_, err := unwired.MachineMarkers(ctx)

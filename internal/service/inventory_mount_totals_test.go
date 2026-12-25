@@ -14,7 +14,6 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -72,8 +71,7 @@ func (unclassifiableFilesystemChildren) ListFilesystemChildren(context.Context, 
 func TestLiveFilesystemEntriesMountCount(t *testing.T) {
 	record := openV1Record(t)
 	created, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
-		Kind:        apiv1.StorageKindFilesystem,
-		Settings:    swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()}),
+		Filesystem:  &apiv1.NewFilesystem{Path: t.TempDir()},
 		LiveListing: new(true),
 	})
 	if err != nil {
