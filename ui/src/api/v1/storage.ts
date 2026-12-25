@@ -43,10 +43,16 @@ export function storageOption(storage: Storage, name: string): string | null {
   return value === undefined ? null : String(value);
 }
 
+/** BucketOptions are a Bucket's options by name. */
+export type BucketOptions = components["schemas"]["BucketOptions"];
+
+/** NewBucket says which Bucket and how it is read, as far as both browser bridges admit. */
+export type NewBucket = Pick<components["schemas"]["CheckStorageRequest"], "uri" | "options" | "anonymous">;
+
 /** NewStorage is the create body the browser sends: what both browser bridges admit. */
 export type NewStorage = { slug?: string } & (
   | { filesystem: { path: string; write_marker?: boolean; mount_only?: true } }
-  | { uri: string; options?: Record<string, string | boolean>; anonymous?: boolean }
+  | NewBucket
 );
 
 type StoragePatch = Required<Pick<components["schemas"]["StoragePatch"], "inventory_id">>;
@@ -60,6 +66,14 @@ export type MarkerOutcome = components["schemas"]["MarkerOutcome"];
 /** addStorage adds a Filesystem or a Bucket; storage already recorded answers `created: false`. */
 export async function addStorage(request: NewStorage) {
   return post<CreateStorageResult>(route`/storage`, request);
+}
+
+/** StorageCheck is whether a Bucket could be read, why not, and options that would make it readable. */
+export type StorageCheck = components["schemas"]["StorageCheck"];
+
+/** checkNewStorage tries to read a Bucket that need not be recorded, and records nothing. */
+export async function checkNewStorage(bucket: NewBucket) {
+  return post<StorageCheck>(route`/storage-check`, bucket);
 }
 
 /** updateStorage applies one edit to a storage; `inventory_id` puts that inventory in use. */

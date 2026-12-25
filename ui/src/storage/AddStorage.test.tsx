@@ -4,14 +4,15 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StorageGroups } from "../test/StorageGroups";
-import { AddStoragePage, bucketRequest, compatibleCommands, filesystemRequest, type StorageDraft, typedPathMarker } from "./AddStorage";
+import { AddStoragePage, filesystemRequest, typedPathMarker } from "./AddStorage";
 import { MarkerNotice } from "./marker";
 import { type Mount, recordQuery } from "../api/v1/machines";
+import { protocolsQuery } from "../api/v1/protocols";
 import { pathKeys } from "../api/v1/paths";
 import { get, route } from "../api/v1/request";
 import { recordKeys } from "../record/reads";
 import type { MarkerOutcome } from "../api/v1/storage";
-import { devbox, devboxMounts, legacyWire, page, record, work } from "../test/v1";
+import { devbox, devboxMounts, legacyWire, page, protocols, record, work } from "../test/v1";
 
 /** stubFetch fakes the server with `old`, its old routes, which legacyWire answers the v1 calls through. */
 const stubFetch = (old: Parameters<typeof legacyWire>[0]) => vi.stubGlobal("fetch", legacyWire(old));
@@ -22,52 +23,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const draft = (overrides: Partial<StorageDraft>): StorageDraft => ({ kind: "bucket", path: "", provider: "s3", name: "", region: "", pathStyle: false, slug: "", contents: "none", inventoryLocation: "", anonymous: false, ...overrides });
-
-describe("bucketRequest", () => {
-  it("requires a name, and a region for S3", () => {
-    expect(bucketRequest(draft({}))).toEqual({ errors: { name: "Enter the bucket's name.", region: "S3 needs the bucket's region." } });
-    expect(bucketRequest(draft({ name: "logs" }))).toEqual({ errors: { region: "S3 needs the bucket's region." } });
-    expect(bucketRequest(draft({ provider: "gcs" }))).toEqual({ errors: { name: "Enter the bucket's name." } });
-  });
-
-  it("sends S3's optional path style and slug only when given", () => {
-    expect(bucketRequest(draft({ name: "logs", region: "us-east-1" }))).toEqual({ request: { uri: "s3://logs", options: { region: "us-east-1" } } });
-    expect(bucketRequest(draft({ name: "logs", region: "auto", pathStyle: true, slug: "edge-logs" }))).toEqual({
-      request: { uri: "s3://logs", options: { region: "auto", path_style: true }, slug: "edge-logs" },
-    });
-  });
-
-  it("sends GCS the name and slug alone, whatever the S3 fields hold", () => {
-    expect(bucketRequest(draft({ provider: "gcs", name: "archive", region: "us-east-1", pathStyle: true }))).toEqual({ request: { uri: "gs://archive" } });
-    expect(bucketRequest(draft({ provider: "gcs", name: "archive", slug: "photos" }))).toEqual({ request: { uri: "gs://archive", slug: "photos" } });
-  });
-
-  it("keeps the name and region exactly as typed", () => {
-    expect(bucketRequest(draft({ name: " logs ", region: "us-east-1 " }))).toEqual({ request: { uri: "s3:// logs ", options: { region: "us-east-1 " } } });
-  });
-});
-
-describe("compatibleCommands", () => {
-  it("gives the add the slug its second command names, so a Bucket recorded under another slug stops the line", () => {
-    const draft = { name: "logs", region: "auto", pathStyle: false, slug: "", contents: "none" as const, inventoryLocation: "s3://listings/run/", anonymous: false };
-    expect([compatibleCommands(draft, "none", "posix"), compatibleCommands(draft, "list", "posix"), compatibleCommands(draft, "existing", "posix")]).toEqual([
-      "varve storage add s3://logs --s3-region auto --endpoint-url URL",
-      "varve storage add s3://logs --s3-region auto --endpoint-url URL --slug logs && varve inventory create logs",
-      "varve storage add s3://logs --s3-region auto --endpoint-url URL --slug logs && varve inventory import logs s3://listings/run/",
-    ]);
-  });
-});
-
 describe("filesystemRequest", () => {
   it("sends an absolute path as typed, with the slug and the marker only when given", () => {
-    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/my work/100%" }))).toEqual({ request: { filesystem: { path: "/data/my work/100%" } } });
-    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/work", slug: "work" }), true)).toEqual({ request: { filesystem: { path: "/data/work", write_marker: true }, slug: "work" } });
+    expect(filesystemRequest({ path: "/data/my work/100%", slug: "" })).toEqual({ request: { filesystem: { path: "/data/my work/100%" } } });
+    expect(filesystemRequest({ path: "/data/work", slug: "work" }, true)).toEqual({ request: { filesystem: { path: "/data/work", write_marker: true }, slug: "work" } });
   });
 
   it("refuses a relative or empty path", () => {
     for (const path of ["", "data/work", "~/work"]) {
-      expect(filesystemRequest(draft({ kind: "filesystem", path }))).toEqual({ errors: { path: "Enter the folder's full path, starting with /." } });
+      expect(filesystemRequest({ path, slug: "" })).toEqual({ errors: { path: "Enter the folder's full path, starting with /." } });
     }
   });
 });
@@ -98,10 +62,11 @@ function renderPage(component = AddStoragePage, client = new QueryClient({ defau
   return router;
 }
 
-/** readClient is a cache that has read the record once, as the app has before it shows this page. */
+/** readClient is a cache that has read the record and the protocols, as after a page that loaded. */
 function readClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(recordQuery.queryKey, record);
+  client.setQueryData(protocolsQuery.queryKey, protocols);
   return client;
 }
 
@@ -131,114 +96,25 @@ describe("AddStoragePage", () => {
     const posts = stubAPI({ "/api/buckets": { body: { bucket: bucket({}), created: true } } });
     const router = renderPage();
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    expect(screen.getByText("S3 needs the bucket's region.")).toBeTruthy();
+    expect(screen.getByText("Region is required.")).toBeTruthy();
     expect(posts).toEqual([]);
 
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
-    expect(screen.queryByLabelText("Endpoint URL (optional)")).toBeNull();
-    await userEvent.click(screen.getByLabelText("Use path-style addressing"));
+    await userEvent.selectOptions(screen.getByLabelText("Path-style addressing"), "On");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() => expect(posts).toEqual([{ path: "/api/buckets", body: { provider: "s3", name: "logs", region: "us-east-1", use_path_style: true } }]));
     await waitFor(() => expect(router.state.location.pathname).toBe("/s/logs"));
   });
 
-  it("hands S3-compatible setup off to the CLI before any browser submission", async () => {
-    stubAPI({});
-    const requests = vi.spyOn(globalThis, "fetch");
-    renderPage();
-
-    await userEvent.click(await screen.findByRole("radio", { name: /S3.*compatible/i }));
-
-    // The sentence says why first, then the command, with a word in capitals for what is missing.
-    const note = () => screen.getAllByRole("note").find((item) => item.textContent?.includes("custom endpoint")) as HTMLElement;
-    expect(note().querySelector("p")?.textContent).toBe(
-      "A custom endpoint is set from the command line, not from the browser, so that a browser session cannot point Varve at another host with your credentials. Run this in a terminal that uses the same Varve record, with the service's endpoint in place of URL.",
-    );
-    expect(note().querySelector("pre code")?.textContent).toBe("varve storage add s3://BUCKET --s3-region REGION --endpoint-url URL");
-    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
-
-    // What the person types fills the command in, quoted as one word each; the box adds path style.
-    await userEvent.type(screen.getByLabelText("Bucket name"), "lab data");
-    await userEvent.type(screen.getByLabelText("Region"), "auto");
-    await userEvent.click(screen.getByLabelText("Use path-style addressing"));
-    await userEvent.type(screen.getByLabelText("Slug (optional)"), "lab");
-    await userEvent.click(screen.getByLabelText(/List it now/));
-    expect(note().querySelector("pre code")?.textContent).toBe("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory create lab");
-    await userEvent.click(screen.getByLabelText(/Use an existing inventory/));
-    await userEvent.type(screen.getByLabelText("Inventory location"), "s3://listings/run/");
-    expect(note().querySelector("pre code")?.textContent).toBe("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab s3://listings/run/");
-
-    // Copy takes exactly that line; once the region changes, "Copied." no longer stands beside it.
-    const writeText = vi.fn(async () => undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    await userEvent.click(within(note()).getByRole("button", { name: "Copy command" }));
-    expect(writeText).toHaveBeenCalledWith("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab s3://listings/run/");
-    expect(within(note()).getByText("Copied.")).toBeTruthy();
-    await userEvent.type(screen.getByLabelText("Region"), "-2");
-    expect(note().querySelector("pre code")?.textContent).toMatch(/--s3-region auto-2 /);
-    expect(within(note()).queryByText("Copied.")).toBeNull();
-
-    // Enter in a field sends nothing: this tab has no Add.
-    await userEvent.type(screen.getByLabelText("Region"), "{Enter}");
-    expect(requests.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
-  });
-
-  it("leaves an AWS profile and a cloud account to the command line, with the typed Bucket in the command", async () => {
-    stubAPI({});
-    renderPage();
-
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "archive");
-    await userEvent.type(screen.getByLabelText("Region"), "eu-west-1");
-    await userEvent.click(screen.getByText("Read it with an AWS profile or a cloud account"));
-    expect(screen.getByRole("note").querySelector("p")?.textContent).toMatch(/^An AWS profile or a cloud account is chosen from the command line, not from the browser/);
-    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe("varve storage add s3://archive --s3-region eu-west-1 --s3-profile NAME");
-
-    await userEvent.click(screen.getByLabelText("Google Cloud Storage"));
-    await userEvent.click(screen.getByText("Link it to a cloud account"));
-    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe("varve storage add gs://archive --cloud-account CLOUD_ACCOUNT");
-  });
-
-  it("carries the typed slug into both credential commands, and the path style into the AWS one", async () => {
-    stubAPI({});
-    renderPage();
-
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "archive");
-    await userEvent.type(screen.getByLabelText("Region"), "eu-west-1");
-    await userEvent.click(screen.getByLabelText("Use path-style addressing"));
-    await userEvent.type(screen.getByLabelText("Slug (optional)"), "old logs");
-    await userEvent.click(screen.getByText("Read it with an AWS profile or a cloud account"));
-    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe("varve storage add s3://archive --s3-region eu-west-1 --s3-path-style --s3-profile NAME --slug 'old logs'");
-
-    await userEvent.click(screen.getByLabelText("Google Cloud Storage"));
-    await userEvent.click(screen.getByText("Link it to a cloud account"));
-    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe("varve storage add gs://archive --cloud-account CLOUD_ACCOUNT --slug 'old logs'");
-  });
-
-  it("asks GCS for the name alone", async () => {
-    const posts = stubAPI({ "/api/buckets": { body: { bucket: bucket({ provider: "gcs", slug: "archive", name: "archive", region: null, use_path_style: null }), created: true } } });
-    renderPage();
-
-    await userEvent.click(await screen.findByLabelText("Google Cloud Storage"));
-
-    expect(screen.queryByLabelText("Region")).toBeNull();
-    expect(screen.queryByLabelText("Endpoint URL (optional)")).toBeNull();
-
-    await userEvent.type(screen.getByLabelText("Bucket name"), "archive");
-    await userEvent.type(screen.getByLabelText("Slug (optional)"), "photos");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
-
-    await waitFor(() => expect(posts).toEqual([{ path: "/api/buckets", body: { provider: "gcs", name: "archive", slug: "photos" } }]));
-  });
-
   it("opens the existing bucket the server returns", async () => {
     stubAPI({ "/api/buckets": { body: { bucket: bucket({ slug: "old-logs" }), created: false } } });
     const router = renderPage();
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
@@ -249,7 +125,7 @@ describe("AddStoragePage", () => {
     stubAPI({ "/api/buckets": { status: 409, body: refusal("SLUG_REQUIRED", "a slug is required") } });
     const router = renderPage();
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "new");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "new");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
@@ -350,7 +226,7 @@ describe("AddStoragePage", () => {
     }));
     const router = renderPage();
 
-    expect(await screen.findByText("Adding a Bucket writes the record. An optional GCS location lookup also reads Bucket metadata. Adding a Filesystem reads the mount table and the marker at the mount top, and takes a first observation of the folder.")).toBeTruthy();
+    expect(await screen.findByText("Adding a Bucket only writes the record. Adding a Filesystem reads the mount table and the marker at the mount top, and takes a first observation of the folder.")).toBeTruthy();
     await userEvent.click(await screen.findByLabelText("Filesystem"));
     expect(screen.getByText("A folder on the server’s machine. A Filesystem starts at the top of a mount. Varve registers a folder inside it as a path and takes its first observation.")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Folder path"), "/mnt/work/atlas");
@@ -374,14 +250,14 @@ describe("AddStoragePage", () => {
 
     // Add, sent while the server cannot be reached, says so once, for the page, and keeps what was typed.
     vi.stubGlobal("fetch", offline);
-    await userEvent.type(screen.getByLabelText("Bucket name"), "logs");
+    await userEvent.type(screen.getByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(offline.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
     expect(await screen.findByText(/The Varve API could not be reached/)).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Add" })).toBeTruthy();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect((screen.getByLabelText("Bucket name") as HTMLInputElement).value).toBe("logs");
+    expect((screen.getByRole("textbox", { name: "Bucket" }) as HTMLInputElement).value).toBe("logs");
 
     // A later request that reaches the server takes the page's error away, though Add failed;
     // the connection state is the module's own, so later tests start connected too.
@@ -389,7 +265,7 @@ describe("AddStoragePage", () => {
     await act(async () => { await get(route`/record`); });
     await waitFor(() => expect(screen.queryByText(/The Varve API could not be reached/)).toBeNull());
     expect(screen.queryAllByRole("alert")).toHaveLength(0);
-    expect((screen.getByLabelText("Bucket name") as HTMLInputElement).value).toBe("logs");
+    expect((screen.getByRole("textbox", { name: "Bucket" }) as HTMLInputElement).value).toBe("logs");
   });
 
   it("takes the browser's bridge answering 502 UNAVAILABLE for Add as the server not reached, said once for the page", async () => {
@@ -402,7 +278,7 @@ describe("AddStoragePage", () => {
     }));
     renderPage(AddStoragePage, readClient());
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -410,7 +286,7 @@ describe("AddStoragePage", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.queryByText(/Varve API is unavailable/)).toBeNull();
     expect(await screen.findByRole("button", { name: "Add" })).toBeTruthy();
-    expect((screen.getByLabelText("Bucket name") as HTMLInputElement).value).toBe("logs");
+    expect((screen.getByRole("textbox", { name: "Bucket" }) as HTMLInputElement).value).toBe("logs");
   });
 
   it("adds a Filesystem by a path on the machine running varve", async () => {
@@ -470,10 +346,10 @@ describe("AddStoragePage", () => {
 
     // The box is ticked for a bucket first: a Filesystem's listing must not carry it over.
     await userEvent.click(await screen.findByLabelText(/List it now/));
-    await userEvent.click(screen.getByLabelText(/List without credentials/));
+    await userEvent.click(await screen.findByLabelText(/Read without credentials/));
     await userEvent.click(screen.getByLabelText("Filesystem"));
     expect((screen.getByLabelText(/List it now/) as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByLabelText(/List without credentials/)).toBeNull();
+    expect(screen.queryByLabelText(/Read without credentials/)).toBeNull();
     expect(screen.getByLabelText(/Use an existing inventory/)).toBeTruthy();
 
     await userEvent.type(screen.getByLabelText("Folder path"), "/data/work");
@@ -486,24 +362,6 @@ describe("AddStoragePage", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/s/work"));
   });
 
-  it("lists a new bucket at once, without credentials when asked", async () => {
-    const posts = stubAPI({
-      "/api/buckets": { body: { bucket: bucket({}), created: true } },
-      [`/api/storage/id/${bucketID}/inventories`]: { body: { inventory: { id: "inv_1" }, created: true } },
-    });
-    const router = renderPage();
-
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
-    await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
-    await userEvent.click(screen.getByLabelText(/List it now/));
-    await userEvent.click(screen.getByLabelText("List without credentials (public bucket)"));
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
-
-    await waitFor(() => expect(posts.map((post) => post.path)).toEqual(["/api/buckets", `/api/storage/id/${bucketID}/inventories`]));
-    expect(posts[1].body).toEqual({ anonymous: true });
-    await waitFor(() => expect(router.state.location.pathname).toBe("/s/logs"));
-  });
-
   it("imports an existing inventory, and says the bucket was added when the import is refused", async () => {
     const posts = stubAPI({
       "/api/buckets": { body: { bucket: bucket({}), created: true } },
@@ -511,7 +369,7 @@ describe("AddStoragePage", () => {
     });
     const router = renderPage();
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByLabelText(/Use an existing inventory/));
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -537,14 +395,14 @@ describe("AddStoragePage", () => {
     }));
     renderPage();
 
-    await userEvent.type(await screen.findByLabelText("Bucket name"), "logs");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() => expect((screen.getByLabelText("Bucket name") as HTMLInputElement).matches(":disabled")).toBe(true));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Bucket" }) as HTMLInputElement).matches(":disabled")).toBe(true));
     expect((screen.getByRole("button", { name: "Adding…" }) as HTMLButtonElement).disabled).toBe(true);
     release(new Response(JSON.stringify(refusal("UNAVAILABLE", "the record is busy")), { status: 503 }));
-    await waitFor(() => expect((screen.getByLabelText("Bucket name") as HTMLInputElement).matches(":disabled")).toBe(false));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "Bucket" }) as HTMLInputElement).matches(":disabled")).toBe(false));
   });
 
   it("links to this machine's filesystems where the server lists its mounts", async () => {
@@ -615,9 +473,9 @@ describe("AddStoragePage's marker", () => {
 
   it("is offered for a Filesystem, never for a Bucket, and says a new filesystem starts at the top of a mount", async () => {
     stubMarker(written);
-    renderPage();
+    renderPage(AddStoragePage, readClient());
 
-    await screen.findByLabelText("Bucket name");
+    await screen.findByRole("textbox", { name: "Bucket" });
     expect(screen.queryByRole("checkbox", { name: label })).toBeNull();
     await userEvent.click(screen.getByLabelText("Filesystem"));
     expect(screen.getByRole("checkbox", { name: label })).toBeTruthy();

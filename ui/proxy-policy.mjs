@@ -120,6 +120,7 @@ export const v1Routes = [
   { method: "PATCH", pattern: "/storage/{storage}/path", required: ["path"], body: "v1PathPatchBody" },
   { method: "POST", pattern: "/storage/{storage}/path/refresh", required: ["path"], body: "v1RefreshBody" },
   { method: "POST", pattern: "/storage", body: "v1StorageCreateBody" },
+  { method: "POST", pattern: "/storage-check", body: "v1StorageCheckBody" },
   { method: "PATCH", pattern: "/storage/{storage}", body: "v1StoragePatchBody" },
   { method: "PATCH", pattern: "/record/machine", body: "v1MachinePatchBody" },
   { method: "PATCH", pattern: "/machines/{machine}", body: "v1NamedMachinePatchBody" },
@@ -144,6 +145,7 @@ const v1MediaTypes = new Map([
   ["v1PathPatchBody", v1MergePatchMediaType],
   ["v1RefreshBody", v1JSONMediaType],
   ["v1StorageCreateBody", v1JSONMediaType],
+  ["v1StorageCheckBody", v1JSONMediaType],
   ["v1StoragePatchBody", v1MergePatchMediaType],
   ["v1MachinePatchBody", v1MergePatchMediaType],
   ["v1NamedMachinePatchBody", v1MergePatchMediaType],
@@ -335,7 +337,8 @@ function usageQueryValueAdmitted(key, escaped) {
  * registration {"path": string}, for a v1 path edit an object whose members
  * are among description, tags and attributes, for a v1 refresh {} or
  * {"source": "live" or "inventory"}, for a v1 storage create what
- * isStorageCreateBody says, for a v1 storage edit {"inventory_id": string},
+ * isStorageCreateBody says, for a v1 storage check what isBucketBody says,
+ * for a v1 storage edit {"inventory_id": string},
  * for a v1 machine edit an object whose members are among slug, description
  * and tags, for a named-machine edit the description and tags allowed by
  * MachinePatch, and for a v1 route that takes no body nothing at all.
@@ -352,7 +355,7 @@ export function isAdmittedBody(raw, shape) {
   if (body === null || typeof body !== "object" || Array.isArray(body)) return false;
 
   if (shape === "v1Body") return true;
-  if (repeatsChecked.has(shape) && repeatsMember(raw, shape === "v1StorageCreateBody" ? 2 : 1)) return false;
+  if (repeatsChecked.has(shape) && repeatsMember(raw, shape === "v1StorageCreateBody" || shape === "v1StorageCheckBody" ? 2 : 1)) return false;
 
   const keys = Object.keys(body);
   if (shape === "v1InventoryCommitBody") return keys.length === 1 && keys[0] === "location" && typeof body.location === "string";
@@ -361,6 +364,7 @@ export function isAdmittedBody(raw, shape) {
   if (shape === "v1PathPatchBody") return keys.every((key) => key === "description" || key === "tags" || key === "attributes");
   if (shape === "v1RefreshBody") return keys.length === 0 || (keys.length === 1 && keys[0] === "source" && (body.source === "live" || body.source === "inventory"));
   if (shape === "v1StorageCreateBody") return isStorageCreateBody(body);
+  if (shape === "v1StorageCheckBody") return isBucketBody(body, "uri", "options", "anonymous");
   if (shape === "v1StoragePatchBody") return keys.length === 1 && keys[0] === "inventory_id" && typeof body.inventory_id === "string";
   if (shape === "v1MachinePatchBody") return keys.every((key) => key === "slug" || key === "description" || key === "tags");
   if (shape === "v1NamedMachinePatchBody") {
@@ -380,7 +384,7 @@ function isNullableNonemptyString(value) {
 }
 
 /** repeatsChecked are the body shapes refused when an object in them repeats a member. */
-const repeatsChecked = new Set(["v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
+const repeatsChecked = new Set(["v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StorageCheckBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
 
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
@@ -396,18 +400,26 @@ const filesystemMembers = new Map([["path", isString], ["write_marker", isBoolea
 
 /**
  * isStorageCreateBody reports whether body adds one Filesystem, or one Bucket by its URI, with only
- * what the browser's form sends: what names a credential, an endpoint, a cloud account, a reader or
- * a pricing setting stays with the CLI.
+ * what the browser's form sends.
  */
 function isStorageCreateBody(body) {
-  const only = (...names) => Object.keys(body).every((name) => names.includes(name));
   if (Object.hasOwn(body, "slug") && !isString(body.slug)) return false;
   if (Object.hasOwn(body, "filesystem")) {
-    return only("slug", "filesystem") && isObject(body.filesystem) &&
+    return hasOnly(body, ["slug", "filesystem"]) && isObject(body.filesystem) &&
       Object.entries(body.filesystem).every(([name, value]) => filesystemMembers.get(name)?.(value) === true);
   }
 
-  if (!only("slug", "uri", "options", "anonymous") || !isString(body.uri)) return false;
+  return isBucketBody(body, "slug", "uri", "options", "anonymous");
+}
+
+const hasOnly = (body, members) => Object.keys(body).every((name) => members.includes(name));
+
+/**
+ * isBucketBody reports whether body describes one Bucket by its URI with members alone. What names a
+ * credential, an endpoint, a cloud account, a reader or a pricing setting stays with the CLI.
+ */
+function isBucketBody(body, ...members) {
+  if (!hasOnly(body, members) || !isString(body.uri)) return false;
   if (Object.hasOwn(body, "anonymous") && !isBoolean(body.anonymous)) return false;
   return !Object.hasOwn(body, "options") || areOptionsAdmitted(body.uri, body.options);
 }
@@ -469,7 +481,7 @@ function jsonStringEnd(raw, start) {
   return index;
 }
 
-const bodyShapes = new Set(["v1Body", "v1NoBody", "v1InventoryCreateBody", "v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
+const bodyShapes = new Set(["v1Body", "v1NoBody", "v1InventoryCreateBody", "v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StorageCheckBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
 
 const notPermitted = {
   status: 405,

@@ -1,3 +1,5 @@
+import protocolList from "../../../api/v1/protocols.json";
+import type { Protocol } from "../api/v1/protocols";
 import type { QueryClient } from "@tanstack/react-query";
 import { vi } from "vitest";
 import type { CloudAccount } from "../api/v1/cloudAccounts";
@@ -271,6 +273,7 @@ export function legacyWire(old: Fetch): Fetch {
       const bucket = scheme === "s3" ? { provider: "s3", name, region: request.options.region, ...(request.options.path_style ? { use_path_style: true } : {}) } : { provider: "gcs", name };
       return answer("/api/buckets", { ...init, body: JSON.stringify({ ...bucket, ...(request.slug ? { slug: request.slug } : {}) }) }, (created) => ({ storage: legacyStorage(created.bucket), created: true, registration_result: null, marker: null }));
     }
+    if (url === "/api/v1/protocols") return Response.json(protocolList);
     if (url === "/api/v1/record") {
       return answer("/api/machine", undefined, (machine) => ({ home_path: "/home/dana/.varveio", own_machine: machine.id ? { ...devbox, id: machine.id, slug: machine.name } : null, default_machine_slug: machine.default_name ?? null, server: { features: [] } }));
     }
@@ -314,3 +317,6 @@ export function legacyWire(old: Fetch): Fetch {
     return old(input, init);
   };
 }
+
+/** protocols are those this build's server reads Buckets by, as GET /protocols lists them. */
+export const protocols = protocolList.items as Protocol[];

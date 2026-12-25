@@ -1,0 +1,122 @@
+import type { Protocol, ProtocolOption } from "../api/v1/protocols";
+import type { BucketOptions, NewBucket } from "../api/v1/storage";
+import { clientSystem, shellWord, type ShellSystem } from "./marker";
+
+/** BucketDraft is a Bucket as typed into the form. Values are sent exactly, never trimmed. */
+export type BucketDraft = {
+  /** The name of its protocol. */
+  protocol: string;
+  /** The parts of its address by name. */
+  address: Record<string, string>;
+  /** Its options by name. An absent or empty one has its default. */
+  options: BucketOptions;
+  /** The cloud account it belongs to, which only the command line sets. */
+  cloudAccount: string;
+  anonymous: boolean;
+};
+
+/** BucketErrors are the messages of the fields that need another value, by address part and by option. */
+export type BucketErrors = { address: Record<string, string>; options: Record<string, string> };
+
+/**
+ * typedAddress splits a whole address, such as `s3://logs`, into its protocol and parts. Any
+ * other text is undefined. Text after the last part stays in it, for the server to refuse.
+ */
+export function typedAddress(text: string, protocols: Protocol[]): Pick<BucketDraft, "protocol" | "address"> | undefined {
+  const [scheme, rest] = text.split(/:\/\/(.*)/s);
+  const protocol = rest === undefined ? undefined : protocols.find((item) => item.scheme === scheme.toLowerCase());
+  if (!protocol) return undefined;
+
+  const words = rest.replace(/\/$/, "").split("/");
+  const last = protocol.address.length - 1;
+  const address = protocol.address.map(({ name }, index) => [name, index === last ? words.slice(last).join("/") : words[index] ?? ""]);
+  return { protocol: protocol.name, address: Object.fromEntries(address) };
+}
+
+/** bucketErrors names the required fields left empty and the values their protocol's patterns refuse. */
+export function bucketErrors(protocol: Protocol, draft: BucketDraft): BucketErrors | undefined {
+  const errors: BucketErrors = { address: {}, options: {} };
+  for (const part of protocol.address) {
+    const error = fieldError(part, draft.address[part.name], true);
+    if (error) errors.address[part.name] = error;
+  }
+  for (const option of offeredOptions(protocol, draft)) {
+    const error = fieldError(option, draft.options[option.name], option.required);
+    if (error) errors.options[option.name] = error;
+  }
+  return Object.keys(errors.address).length || Object.keys(errors.options).length ? errors : undefined;
+}
+
+function fieldError(field: { label: string; pattern?: string }, value: string | boolean | undefined, required: boolean) {
+  if (value === undefined || value === "") return required ? `${field.label} is required.` : undefined;
+  if (typeof value === "string" && field.pattern && !new RegExp(field.pattern).test(value)) return `${field.label} is not valid.`;
+}
+
+/** hasAddress says that every part of the address has a value, so that the Bucket can be checked. */
+export function hasAddress(protocol: Protocol, draft: BucketDraft) {
+  return protocol.address.every(({ name }) => draft.address[name]);
+}
+
+/** bucketRequest is the draft as the API takes it, its options in the protocol's order. */
+export function bucketRequest(protocol: Protocol, draft: BucketDraft): NewBucket {
+  const options = Object.fromEntries(given(protocol, draft).map(({ name }) => [name, draft.options[name]]));
+  return {
+    uri: `${protocol.scheme}://${protocol.address.map(({ name }) => draft.address[name]).join("/")}`,
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(isAnonymous(protocol, draft) ? { anonymous: true } : {}),
+  };
+}
+
+/**
+ * onlyCommandLine says that the browser may not send the option: it names an endpoint or a
+ * credential, or something this page does not know.
+ */
+export const onlyCommandLine = (option: ProtocolOption) => option.class !== "plain";
+
+/** offeredOptions are the options the draft can have: a Bucket read without credentials names none. */
+export function offeredOptions(protocol: Protocol, draft: BucketDraft) {
+  return isAnonymous(protocol, draft) ? protocol.options.filter((option) => option.class === "plain" || option.class === "endpoint") : protocol.options;
+}
+
+/** offersCloudAccount says that the draft can belong to a cloud account: one read without credentials, or at its own endpoint, cannot. */
+export function offersCloudAccount(protocol: Protocol, draft: BucketDraft) {
+  return protocol.cloud_account_provider !== null && !isAnonymous(protocol, draft) && !given(protocol, draft).some((option) => option.class === "endpoint");
+}
+
+/** needsCommandLine says that the draft sets something the browser may not send. */
+export function needsCommandLine(protocol: Protocol, draft: BucketDraft) {
+  return given(protocol, draft).some(onlyCommandLine) || Boolean(draft.cloudAccount && offersCloudAccount(protocol, draft));
+}
+
+const isAnonymous = (protocol: Protocol, draft: BucketDraft) => protocol.anonymous && draft.anonymous;
+
+const given = (protocol: Protocol, draft: BucketDraft) => offeredOptions(protocol, draft).filter(({ name }) => (draft.options[name] ?? "") !== "");
+
+/** placeholder stands for a value not typed yet, as commands write one: `REGION`. */
+const placeholder = (name: string) => name.toUpperCase();
+
+/** addressPlaceholder is an address of the protocol with a word in capitals for each part: `s3://BUCKET`. */
+export const addressPlaceholder = (protocol: Protocol) => `${protocol.scheme}://${protocol.address.map(({ name }) => placeholder(name)).join("/")}`;
+
+/** commandWord is text as one word of a command, or `missing` when it is empty or the client's shell cannot be given it. */
+export function commandWord(text: string, missing: string, system: ShellSystem = clientSystem() ?? "posix") {
+  return (text && shellWord(text, system)) || missing;
+}
+
+/**
+ * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
+ * take for the draft. The address, and with `complete` each required option, has a word in
+ * capitals for a value not typed yet; a check can do without the option and suggest it.
+ */
+export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
+  const address = protocol.address.map(({ name }) => draft.address[name] || placeholder(name)).join("/");
+  const words = [commandWord(`${protocol.scheme}://${address}`, addressPlaceholder(protocol), system)];
+  for (const option of offeredOptions(protocol, draft)) {
+    const value = draft.options[option.name] ?? "";
+    if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
+    else if (value || (complete && option.required)) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
+  }
+  if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push(`--cloud-account ${commandWord(draft.cloudAccount, "CLOUD_ACCOUNT", system)}`);
+  if (isAnonymous(protocol, draft)) words.push("--anonymous");
+  return words;
+}
