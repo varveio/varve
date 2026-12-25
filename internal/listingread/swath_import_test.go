@@ -410,9 +410,6 @@ func TestManagedListingChecksVolumeIDWithoutDevice(t *testing.T) {
 	}
 	defer release()
 
-	savedProbe := rootVolumeProbe
-	t.Cleanup(func() { rootVolumeProbe = savedProbe })
-	rootVolumeProbe.device = func(*os.File) (uint64, bool) { return 0, false }
 	recorded := &storage.VolumeID{Kind: swathlocal.VolumeIDWindowsVolumeGUID, Value: "11111111-1111-4111-8111-111111111111"}
 	different := &storage.VolumeID{Kind: recorded.Kind, Value: "22222222-2222-4222-8222-222222222222"}
 	for _, test := range []struct {
@@ -425,18 +422,21 @@ func TestManagedListingChecksVolumeIDWithoutDevice(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			probed := false
-			rootVolumeProbe.id = func(_ context.Context, opened *os.File) (*storage.VolumeID, error) {
-				probed = true
-				openedInfo, err := opened.Stat()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !os.SameFile(info, openedInfo) {
-					t.Fatalf("settlement probed a directory other than %q", root)
-				}
-				return test.live, nil
+			probe := rootVolumeReader{
+				device: func(*os.File) (uint64, bool) { return 0, false },
+				id: func(_ context.Context, opened *os.File) (*storage.VolumeID, error) {
+					probed = true
+					openedInfo, err := opened.Stat()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !os.SameFile(info, openedInfo) {
+						t.Fatalf("settlement probed a directory other than %q", root)
+					}
+					return test.live, nil
+				},
 			}
-			read, err := readOpenedListing(t.Context(), opened, source, dataset, true, recorded, maxLinkedFiles)
+			read, err := readOpenedListingWith(t.Context(), opened, source, dataset, true, recorded, maxLinkedFiles, probe)
 			if !probed {
 				t.Fatalf("settlement did not probe native root %q", root)
 			}

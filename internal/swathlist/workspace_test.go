@@ -24,18 +24,18 @@ func TestAFolderMovedAsideBetweenItsLookAndItsOpenIsNotAbsent(t *testing.T) {
 		{"a link to the folder", "fs_one.aside"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			home := movedAsideAtOpen(t, func(folder string) {
+			home, ops := movedAsideAtOpen(t, func(folder string) {
 				testtemp.Symlink(t, test.target, folder)
 			})
-			requireNotRealFolder(t, inspectFolder(home))
+			requireNotRealFolder(t, inspectFolder(home, ops))
 		})
 	}
 }
 
 // movedAsideAtOpen makes the workspace fs_one in the home it returns, and
-// has the next open of its folder find the folder moved to fs_one.aside
-// and what replace puts at its path.
-func movedAsideAtOpen(t *testing.T, replace func(folder string)) string {
+// returns workspaceOps that move its folder to fs_one.aside and run replace
+// at its path between look and open.
+func movedAsideAtOpen(t *testing.T, replace func(folder string)) (string, workspaceOps) {
 	t.Helper()
 	home := t.TempDir()
 	workspace, err := OpenWorkspace(home, "inventories", "fs_one")
@@ -47,23 +47,24 @@ func movedAsideAtOpen(t *testing.T, replace func(folder string)) string {
 	}
 
 	folder := filepath.Join(home, "inventories", "fs_one")
-	betweenLookAndOpen = func(name string) {
-		if name != "fs_one" {
-			return
-		}
-		if err := os.Rename(folder, folder+".aside"); err != nil {
-			t.Error(err)
-			return
-		}
-		replace(folder)
+	ops := workspaceOps{
+		beforeOpen: func(name string) {
+			if name != "fs_one" {
+				return
+			}
+			if err := os.Rename(folder, folder+".aside"); err != nil {
+				t.Error(err)
+				return
+			}
+			replace(folder)
+		},
 	}
-	t.Cleanup(func() { betweenLookAndOpen = func(string) {} })
-	return home
+	return home, ops
 }
 
-// inspectFolder is the error of InspectWorkspace of fs_one in home.
-func inspectFolder(home string) error {
-	inspected, err := InspectWorkspace(home, "inventories", "fs_one")
+// inspectFolder is the error of inspecting the workspace fs_one in home.
+func inspectFolder(home string, ops workspaceOps) error {
+	inspected, err := ops.openWorkspace(home, "inventories", "fs_one", false)
 	if err == nil {
 		_ = inspected.Close()
 	}

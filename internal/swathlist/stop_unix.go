@@ -32,7 +32,7 @@ func (child *InventoryChild) Kill() error {
 // its own, to its group (signalGroup). A child that has exited is not an
 // error.
 func (child *InventoryChild) signal(signal syscall.Signal) error {
-	if child.group {
+	if child.group != nil {
 		return child.signalGroup(signal)
 	}
 	err := child.command.Process.Signal(signal)

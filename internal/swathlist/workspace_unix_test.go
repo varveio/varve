@@ -18,13 +18,13 @@ import (
 // and its open: the open does not wait on it, and the folder is not said
 // to be absent.
 func TestAFolderReplacedWithAPipeAtItsOpenIsNotWaitedOn(t *testing.T) {
-	home := movedAsideAtOpen(t, func(folder string) {
+	home, ops := movedAsideAtOpen(t, func(folder string) {
 		if err := syscall.Mkfifo(folder, 0o600); err != nil {
 			t.Error(err)
 		}
 	})
 	done := make(chan error, 1)
-	go func() { done <- inspectFolder(home) }()
+	go func() { done <- inspectFolder(home, ops) }()
 	select {
 	case err := <-done:
 		requireNotRealFolder(t, err)

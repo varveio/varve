@@ -15,7 +15,6 @@ import (
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
-	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
@@ -162,12 +161,7 @@ func (resolver *liveResolver) ListingVolumeMatches(ctx context.Context, binding 
 }
 
 func (resolver *liveResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
-	if resolver.volumeProbe != nil {
-		return resolver.volumeProbe.ReadVolumeID(ctx, root)
-	}
-
-	var probe swathlocal.VolumeProbe
-	return probe.ReadVolumeID(ctx, root)
+	return resolver.volumeProbe.ReadVolumeID(ctx, root)
 }
 
 // listingOnDevice reports whether the listing's top level fits a root on

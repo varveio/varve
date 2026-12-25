@@ -10,9 +10,9 @@ import (
 	"syscall"
 )
 
-// ownProcessGroup leaves command as it is and reports so: only Linux
+// ownProcessGroup leaves command as it is and returns nil: only Linux
 // starts a child in a process group of its own (Command.OwnProcessGroup).
-func ownProcessGroup(*exec.Cmd) bool { return false }
+func ownProcessGroup(*exec.Cmd) processGroup { return nil }
 
 // observeExit and signalGroup are never called: no child here has a
 // process group of its own.

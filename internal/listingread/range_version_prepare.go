@@ -61,10 +61,6 @@ type rangePrepare struct {
 	// shared while swath may write into the inventory's folder.
 	unlock func()
 
-	// beforeWalk, when set, runs as the walk starts
-	// (resolverOptions.beforeWalk); nil outside tests.
-	beforeWalk func()
-
 	// patch, when set, writes the walk as a client refresh patch into
 	// patch.dir rather than installing a new version directly.
 	patch *patchOut

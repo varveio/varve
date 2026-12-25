@@ -786,9 +786,13 @@ func TestAFolderRefreshWhoseCallerLeavesPublishesNothing(t *testing.T) {
 			})
 			browser := newInventoryBrowser(record.lister.store)
 			t.Cleanup(func() { _ = browser.Close() })
-			resolved := resolverOptions{limits: &limits, beforeWalk: func() { leave(errGone) }}
+			resolved := resolverOptions{limits: &limits}
 			store := &offeringStore{Store: record.lister.store}
-			refresher := storage.NewRefresher(store, newRefreshObserverResolver("test", browser, resolved), record.lister.backend.Service, nil)
+			resolver := observingResolver{
+				refreshObserverResolver: newRefreshObserverResolver("test", browser, resolved),
+				beforeWalk:              func() { leave(errGone) },
+			}
+			refresher := storage.NewRefresher(store, resolver, record.lister.backend.Service, nil)
 
 			_, err := refresher.RefreshPath(ctx, record.id, "data", storage.PathRefreshRequest{})
 			if !errorsIsGone(err) {

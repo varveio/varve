@@ -398,8 +398,8 @@ func TestRemoveCopiedInventoryLeavesAnotherDevice(t *testing.T) {
 	for _, name := range []string{manifestName, "a/part", "a/mount/kept"} {
 		writeTestFile(t, filepath.Join(files.Folder(), filepath.FromSlash(name)), "x")
 	}
-	placeOnAnotherDevice(t, filepath.Join(files.Folder(), "a", "mount"))
-	if err := RemoveCopiedInventory(files); err != nil {
+	ops := cleanupOps{deviceOf: placeOnAnotherDevice(t, filepath.Join(files.Folder(), "a", "mount"))}
+	if err := ops.removeCopiedInventory(files); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testTree(t, files.Folder()), []string{"a/", "a/mount/", "a/mount/kept"}; !slices.Equal(got, want) {
@@ -440,7 +440,7 @@ func TestRemoveStorageFolderRemovesOnlyAnEmptyFolder(t *testing.T) {
 // TestRemoveInventoryFilesLeavesAnotherDevice places three of swath's
 // folders on another device, as mounts would be: data, the workspace's
 // spill folder one descent further down, and an empty suspect folder.
-// The device comes from folderDevice, which the test drives because it
+// The device comes from cleanupOps.deviceOf, which the test drives because it
 // cannot mount a file system. Nothing on another device is removed, nor is
 // the empty folder in a mount point's place; the rest is.
 func TestRemoveInventoryFilesLeavesAnotherDevice(t *testing.T) {
@@ -453,11 +453,13 @@ func TestRemoveInventoryFilesLeavesAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"data", ".swath/spill", ".swath/suspect"} {
-		placeOnAnotherDevice(t, filepath.Join(files.Folder(), filepath.FromSlash(name)))
-	}
+	ops := cleanupOps{deviceOf: placeOnAnotherDevice(t,
+		filepath.Join(files.Folder(), "data"),
+		filepath.Join(files.Folder(), ".swath", "spill"),
+		filepath.Join(files.Folder(), ".swath", "suspect"),
+	)}
 
-	if err := RemoveInventoryFiles(t.Context(), files, 1); err != nil {
+	if err := ops.removeInventoryFiles(t.Context(), files, 1); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -477,29 +479,29 @@ func TestRemoveInventoryFilesLeavesAnotherDevice(t *testing.T) {
 	}
 }
 
-// placeOnAnotherDevice makes folderDevice report the folder mount, and
-// every folder in it, on another device than the folder that holds mount,
-// as a file system mounted there would be, until the test ends. The test
-// drives folderDevice because it cannot mount a file system.
-func placeOnAnotherDevice(t *testing.T, mount string) {
+// placeOnAnotherDevice returns a device-lookup function that reports each
+// folder in mounts, and every folder under it, on another device than the
+// folder that holds it, as a file system mounted there would be. The test
+// injects this device lookup because it cannot mount a file system.
+func placeOnAnotherDevice(t *testing.T, mounts ...string) func(fs.FileInfo) (uint64, bool) {
 	t.Helper()
 	var mounted []fs.FileInfo
-	err := filepath.WalkDir(mount, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || !entry.IsDir() {
+	for _, mount := range mounts {
+		err := filepath.WalkDir(mount, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return err
+			}
+			info, err := os.Stat(path)
+			mounted = append(mounted, info)
 			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		info, err := os.Stat(path)
-		mounted = append(mounted, info)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
-	previous := folderDevice
-	t.Cleanup(func() { folderDevice = previous })
-	folderDevice = func(info fs.FileInfo) (uint64, bool) {
-		device, known := previous(info)
+	return func(info fs.FileInfo) (uint64, bool) {
+		device, known := fileDevice(info)
 		if slices.ContainsFunc(mounted, func(folder fs.FileInfo) bool { return os.SameFile(info, folder) }) {
 			device++
 		}
@@ -519,10 +521,10 @@ func TestRemoveInventoryFilesLeavesAMountedManagedFolder(t *testing.T) {
 			home := testDir(t)
 			files := NewInventoryFiles(filepath.Join(home, "inventories"), "fs_one", "inv_one")
 			writeTestListing(t, files, 1)
-			placeOnAnotherDevice(t, filepath.Join(home, mount))
+			ops := cleanupOps{deviceOf: placeOnAnotherDevice(t, filepath.Join(home, mount))}
 			before := testTree(t, home)
 
-			if err := RemoveInventoryFiles(t.Context(), files, 1); err != nil {
+			if err := ops.removeInventoryFiles(t.Context(), files, 1); err != nil {
 				t.Fatal(err)
 			}
 			if after := testTree(t, home); !slices.Equal(after, before) {
@@ -543,9 +545,9 @@ func TestRemoveStorageFolderLeavesAMountedInventoriesFolder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(inventories, "fs_empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	placeOnAnotherDevice(t, inventories)
+	ops := cleanupOps{deviceOf: placeOnAnotherDevice(t, inventories)}
 
-	if err := RemoveStorageFolder(inventories, "fs_empty"); err != nil {
+	if err := ops.removeStorageFolder(inventories, "fs_empty"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := testTree(t, home), []string{"inventories/", "inventories/fs_empty/"}; !slices.Equal(got, want) {
@@ -566,14 +568,14 @@ func TestClearUnfinishedRunLeavesAMount(t *testing.T) {
 			home := testDir(t)
 			run := filepath.Join(home, "inventories", "fs_one", "inv_one")
 			writeTestFile(t, filepath.Join(run, "run.json"), "{}")
-			placeOnAnotherDevice(t, filepath.Join(home, filepath.FromSlash(mount)))
+			deviceOf := placeOnAnotherDevice(t, filepath.Join(home, filepath.FromSlash(mount)))
 
-			workspace, err := InspectWorkspace(home, "inventories", "fs_one")
+			workspace, err := (workspaceOps{deviceOf: deviceOf}).openWorkspace(home, "inventories", "fs_one", false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer workspace.Close()
-			if err := workspace.ClearUnfinishedRun(workspace.Files("inv_one")); err != nil {
+			if err := workspace.clearUnfinishedRun(workspace.Files("inv_one"), cleanupOps{deviceOf: deviceOf}); err != nil {
 				t.Fatal(err)
 			}
 			if got := testTree(t, run); !slices.Equal(got, []string{"run.json"}) {

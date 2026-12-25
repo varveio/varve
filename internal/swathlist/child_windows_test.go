@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ const testRoleVariable = "SWATHLIST_TEST_ROLE"
 const preparationBarrierVariable = "SWATHLIST_TEST_PREPARATION_BARRIER"
 
 // carrierHoldVariable, set to "created", holds a carrier between creating
-// its child and recording it (afterChildCreated).
+// its child and recording it.
 const carrierHoldVariable = "SWATHLIST_TEST_CARRIER_HOLD"
 
 // orphanLimit is how long a held child lives when nothing ends it.
@@ -96,7 +97,7 @@ func TestWindowsListingChildKeepsInputFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := watchChild(command, nil, owned, lines, false, false)
+	child := watchChild(command, nil, owned, lines, false, nil)
 	defer child.Kill()
 	waitWindowsCarrierTest(t, child)
 	end, err := child.End()
@@ -816,13 +817,6 @@ func recordedChildID(t *testing.T, dir string) uint32 {
 // at its child's creation (carrierHoldVariable), it reports the child's
 // process ID there instead and waits to be killed.
 func runCarrierRole(dir string) int {
-	if os.Getenv(carrierHoldVariable) == "created" {
-		afterChildCreated = func(pid uint32) {
-			fmt.Printf("%d\n", pid)
-			_, _ = io.Copy(io.Discard, os.Stdin)
-			os.Exit(1)
-		}
-	}
 	owner, err := CreateLock(filepath.Join(dir, "owner"))
 	if err != nil {
 		return failRole(err)
@@ -836,6 +830,35 @@ func runCarrierRole(dir string) int {
 
 	command, err := thisExecutable()
 	if err != nil {
+		return failRole(err)
+	}
+	if os.Getenv(carrierHoldVariable) == "created" {
+		document, err := json.Marshal(Listing{Source: dir, Output: dir, Report: "report"})
+		if err != nil {
+			return failRole(err)
+		}
+		cmd, err := childCommand(command, document, os.Stderr)
+		if err != nil {
+			return failRole(err)
+		}
+		releaseFolder, err := anchorChild(cmd, folder)
+		if err != nil {
+			return failRole(err)
+		}
+		defer releaseFolder()
+		lines, linesEnd, err := os.Pipe()
+		if err != nil {
+			return failRole(err)
+		}
+		defer lines.Close()
+		defer linesEnd.Close()
+		cmd.Stdout = linesEnd
+		_, err = startOwnedChildWith(cmd, owner.file, func(created windows.ProcessInformation, _ *os.File) error {
+			fmt.Printf("%d\n", created.ProcessId)
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			os.Exit(1)
+			return nil
+		})
 		return failRole(err)
 	}
 	child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, command, os.Stderr, owner, folder, orphanLimit)

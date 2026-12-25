@@ -201,11 +201,10 @@ func TestCreateMarkerShowsItsNameOnlyWhenComplete(t *testing.T) {
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
 	marker := filepath.Join(root, MarkerName)
-	t.Cleanup(func() { beforeMarkerPublish = nil })
-	syncs := recordSyncs(t)
+	ops, syncs := recordingMarkerOps()
 
 	paused := false
-	beforeMarkerPublish = func(staged string) {
+	ops.beforePublish = func(staged string) {
 		paused = true
 		if _, err := os.Lstat(marker); !os.IsNotExist(err) {
 			t.Errorf("the marker's name exists before it is complete: %v", err)
@@ -218,7 +217,7 @@ func TestCreateMarkerShowsItsNameOnlyWhenComplete(t *testing.T) {
 			t.Errorf("syncs before the marker takes its name = %q, want the file's only", got)
 		}
 	}
-	if _, err := disk.CreateMarker(context.Background(), root, "", markerFilesystemID); err != nil {
+	if _, err := disk.createMarker(context.Background(), root, "", markerFilesystemID, ops); err != nil {
 		t.Fatal(err)
 	}
 	if !paused {
@@ -235,8 +234,8 @@ func TestCreateMarkerShowsItsNameOnlyWhenComplete(t *testing.T) {
 
 	other := t.TempDir()
 	disk = MarkerDisk{Locate: topsAt(other)}
-	beforeMarkerPublish = func(string) { writeMarkerFile(t, other, "fs_01000000000000000000") }
-	top, err := disk.CreateMarker(context.Background(), other, "", markerFilesystemID)
+	ops.beforePublish = func(string) { writeMarkerFile(t, other, "fs_01000000000000000000") }
+	top, err := disk.createMarker(context.Background(), other, "", markerFilesystemID, ops)
 	if !errors.Is(err, storage.ErrMarkerExists) || top.ID != "fs_01000000000000000000" {
 		t.Fatalf("a write that loses the name = (%+v, %v), want ErrMarkerExists naming the winner", top, err)
 	}
@@ -251,25 +250,26 @@ func TestCreateMarkerShowsItsNameOnlyWhenComplete(t *testing.T) {
 func TestCreateMarkerNeverPublishesASwappedFile(t *testing.T) {
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
-	t.Cleanup(func() { beforeMarkerPublish = nil })
 
 	substituteID := "fs_01000000000000000000"
-	beforeMarkerPublish = func(staged string) {
-		substitute := filepath.Join(root, "substitute")
-		if err := os.WriteFile(substitute, []byte(substituteID+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		// Root.Rename can replace the staged file while its handle is open.
-		top, err := os.OpenRoot(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer top.Close()
-		if err := top.Rename("substitute", staged); err != nil {
-			t.Fatal(err)
-		}
+	ops := markerOps{
+		beforePublish: func(staged string) {
+			substitute := filepath.Join(root, "substitute")
+			if err := os.WriteFile(substitute, []byte(substituteID+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// Root.Rename can replace the staged file while its handle is open.
+			top, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer top.Close()
+			if err := top.Rename("substitute", staged); err != nil {
+				t.Fatal(err)
+			}
+		},
 	}
-	_, err := disk.CreateMarker(context.Background(), root, "", markerFilesystemID)
+	_, err := disk.createMarker(context.Background(), root, "", markerFilesystemID, ops)
 
 	content, readErr := os.ReadFile(filepath.Join(root, MarkerName))
 	if readErr == nil && string(content) == substituteID+"\n" {
@@ -297,42 +297,41 @@ func TestCreateMarkerStagesInAPrivateDirectory(t *testing.T) {
 	}
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
-	t.Cleanup(func() { beforeMarkerPublish = nil })
 
-	beforeMarkerPublish = func(staged string) {
-		directory := filepath.Dir(staged)
-		if directory == "." || filepath.Dir(directory) != "." {
-			t.Errorf("staged at %s, want a directory of its own in the top", staged)
-			return
-		}
-		info, err := os.Lstat(filepath.Join(root, directory))
-		if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
-			t.Errorf("staging directory = (%v, %v), want a directory with mode 0700", info, err)
-		}
+	ops := markerOps{
+		beforePublish: func(staged string) {
+			directory := filepath.Dir(staged)
+			if directory == "." || filepath.Dir(directory) != "." {
+				t.Errorf("staged at %s, want a directory of its own in the top", staged)
+				return
+			}
+			info, err := os.Lstat(filepath.Join(root, directory))
+			if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+				t.Errorf("staging directory = (%v, %v), want a directory with mode 0700", info, err)
+			}
+		},
 	}
-	if _, err := disk.CreateMarker(context.Background(), root, "", markerFilesystemID); err != nil {
+	if _, err := disk.createMarker(context.Background(), root, "", markerFilesystemID, ops); err != nil {
 		t.Fatal(err)
 	}
 	assertOnlyMarker(t, root, markerFilesystemID)
 }
 
-// recordSyncs records each sync of a marker's file and directory, which
-// still happen, in the order they happen.
-func recordSyncs(t *testing.T) *[]string {
-	t.Helper()
+// recordingMarkerOps returns markerOps that record each sync of a marker's
+// file and directory, which still happen, in the order they happen.
+func recordingMarkerOps() (markerOps, *[]string) {
 	var syncs []string
-	file, directory := syncFile, syncDirectory
-	t.Cleanup(func() { syncFile, syncDirectory = file, directory })
-
-	syncFile = func(opened *os.File) error {
-		syncs = append(syncs, "file")
-		return file(opened)
+	ops := markerOps{
+		syncFile: func(opened *os.File) error {
+			syncs = append(syncs, "file")
+			return flushMarkerFile(opened)
+		},
+		syncDirectory: func(fd int) error {
+			syncs = append(syncs, "directory")
+			return syncDirectoryAt(fd)
+		},
 	}
-	syncDirectory = func(fd int) error {
-		syncs = append(syncs, "directory")
-		return directory(fd)
-	}
-	return &syncs
+	return ops, &syncs
 }
 
 // TestSyncMarkerSyncsOnlyTheMarkerItNames syncs a marker found in place,
@@ -342,13 +341,13 @@ func TestSyncMarkerSyncsOnlyTheMarkerItNames(t *testing.T) {
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
 	ctx := context.Background()
-	syncs := recordSyncs(t)
+	ops, syncs := recordingMarkerOps()
 
-	if err := disk.SyncMarker(ctx, root, markerFilesystemID); err == nil {
+	if err := disk.syncMarker(ctx, root, markerFilesystemID, ops); err == nil {
 		t.Fatal("a sync where there is no marker succeeded")
 	}
 	writeMarkerFile(t, root, "fs_01000000000000000000")
-	if err := disk.SyncMarker(ctx, root, markerFilesystemID); !errors.Is(err, storage.ErrMarkerChanged) {
+	if err := disk.syncMarker(ctx, root, markerFilesystemID, ops); !errors.Is(err, storage.ErrMarkerChanged) {
 		t.Fatalf("a sync of a marker naming another Filesystem = %v, want ErrMarkerChanged", err)
 	}
 	if len(*syncs) != 0 {
@@ -356,7 +355,7 @@ func TestSyncMarkerSyncsOnlyTheMarkerItNames(t *testing.T) {
 	}
 
 	writeMarkerFile(t, root, markerFilesystemID)
-	if err := disk.SyncMarker(ctx, root, markerFilesystemID); err != nil {
+	if err := disk.syncMarker(ctx, root, markerFilesystemID, ops); err != nil {
 		t.Fatal(err)
 	}
 	wantSyncs := "file,directory"
@@ -376,20 +375,20 @@ func TestMarkerWhoseDirectorySyncFailsIsNotAdopted(t *testing.T) {
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
 	ctx := context.Background()
-	flush := syncPublishedMarker
-	t.Cleanup(func() { syncPublishedMarker = flush })
-	syncPublishedMarker = func(*os.File, int) error {
-		return syscall.EINVAL
+	ops := markerOps{
+		syncPublished: func(*os.File, int) error {
+			return syscall.EINVAL
+		},
 	}
 
-	if _, err := disk.CreateMarker(ctx, root, "", markerFilesystemID); !errors.Is(err, syscall.EINVAL) {
+	if _, err := disk.createMarker(ctx, root, "", markerFilesystemID, ops); !errors.Is(err, syscall.EINVAL) {
 		t.Fatalf("a write whose directory sync fails = %v, want EINVAL", err)
 	}
-	found, err := disk.CreateMarker(ctx, root, "", markerFilesystemID)
+	found, err := disk.createMarker(ctx, root, "", markerFilesystemID, ops)
 	if !errors.Is(err, storage.ErrMarkerExists) || found.State != storage.MarkerNamed || found.ID != markerFilesystemID {
 		t.Fatalf("the retry's write = (%+v, %v), want its own marker found there", found, err)
 	}
-	if err := disk.SyncMarker(ctx, root, markerFilesystemID); !errors.Is(err, syscall.EINVAL) {
+	if err := disk.syncMarker(ctx, root, markerFilesystemID, ops); !errors.Is(err, syscall.EINVAL) {
 		t.Fatalf("the retry's sync of the found marker = %v, want EINVAL", err)
 	}
 }
@@ -402,20 +401,20 @@ func TestMarkerOnAFilesystemThatFailedReadOnlyIsNotAdopted(t *testing.T) {
 	root := t.TempDir()
 	disk := MarkerDisk{Locate: topsAt(root)}
 	ctx := context.Background()
-	flush := syncPublishedMarker
-	t.Cleanup(func() { syncPublishedMarker = flush })
-	syncPublishedMarker = func(*os.File, int) error {
-		return syscall.EROFS
+	ops := markerOps{
+		syncPublished: func(*os.File, int) error {
+			return syscall.EROFS
+		},
 	}
 
-	if _, err := disk.CreateMarker(ctx, root, "", markerFilesystemID); !errors.Is(err, syscall.EROFS) {
+	if _, err := disk.createMarker(ctx, root, "", markerFilesystemID, ops); !errors.Is(err, syscall.EROFS) {
 		t.Fatalf("a write whose directory sync fails = %v, want EROFS", err)
 	}
-	found, err := disk.CreateMarker(ctx, root, "", markerFilesystemID)
+	found, err := disk.createMarker(ctx, root, "", markerFilesystemID, ops)
 	if !errors.Is(err, storage.ErrMarkerExists) || found.State != storage.MarkerNamed || found.ID != markerFilesystemID {
 		t.Fatalf("the retry's write = (%+v, %v), want its own marker found there", found, err)
 	}
-	if err := disk.SyncMarker(ctx, root, markerFilesystemID); !errors.Is(err, syscall.EROFS) {
+	if err := disk.syncMarker(ctx, root, markerFilesystemID, ops); !errors.Is(err, syscall.EROFS) {
 		t.Fatalf("the retry's sync of the found marker = %v, want EROFS", err)
 	}
 }

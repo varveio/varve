@@ -38,18 +38,18 @@ const (
 	PatternCountsFresh PatternCounts = "fresh"
 )
 
-// patternBudget bounds the names that the samples of every path hold once
-// folded, each about 92 bytes besides its key (pathshape.Sampler):
-// 4,000,000 of 100 bytes are about 0.8 GB. A read sizes each sample for
-// the paths it counts for, lowers the limit as it keeps more
-// (patternRead.keep), and cuts every sample down to the paths the build
-// leaves (patternRead.adopt), so that a build that registers nothing new
-// samples as one that knew its paths. A test lowers it.
-var patternBudget = 4_000_000
-
 const (
+	// defaultPatternBudget bounds the names that the samples of every path hold
+	// once folded, each about 92 bytes besides its key (pathshape.Sampler):
+	// 4,000,000 of 100 bytes are about 0.8 GB. A read sizes each sample for
+	// the paths it counts for, lowers the limit as it keeps more
+	// (patternRead.keep), and cuts every sample down to the paths the build
+	// leaves (patternRead.adopt), so that a build that registers nothing new
+	// samples as one that knew its paths.
+	defaultPatternBudget = 4_000_000
+
 	// patternLimitLeast and patternLimitMost bound a path's sample: past
-	// patternBudget / 256 scopes, 15,625, the budget gives way.
+	// defaultPatternBudget / 256 scopes, 15,625, the budget gives way.
 	patternLimitLeast = 256
 	patternLimitMost  = 4096
 
@@ -68,9 +68,13 @@ func coverageMargin(uniform int) float64 {
 }
 
 // patternLimit is the names each path's sample holds in a build of scopes
-// paths, the root included.
+// paths, the root included, under defaultPatternBudget.
 func patternLimit(scopes int) int {
-	return min(max(patternBudget/max(scopes, 1), patternLimitLeast), patternLimitMost)
+	return patternLimitFor(scopes, defaultPatternBudget)
+}
+
+func patternLimitFor(scopes, budget int) int {
+	return min(max(budget/max(scopes, 1), patternLimitLeast), patternLimitMost)
 }
 
 // patternRead samples, and counts against rules, the objects of one read of
@@ -87,6 +91,7 @@ func patternLimit(scopes int) int {
 // open on a range's stack, or left at a range's edge, holds one more
 // sample, of at most the limit the read began with and 32 heavy files.
 type patternRead struct {
+	budget int
 	sample bool
 	counts map[string]*pathshape.Count
 
@@ -109,7 +114,11 @@ type patternRead struct {
 // sample, and that counts the objects of the root and of each folder that
 // rules has some for, of a listing of at most files objects.
 func newPatternRead(limit int, sample bool, rules map[string]*pathshape.Rules, files int64) *patternRead {
-	read := &patternRead{sample: sample, counts: map[string]*pathshape.Count{}}
+	return newPatternReadWithBudget(limit, defaultPatternBudget, sample, rules, files)
+}
+
+func newPatternReadWithBudget(limit, budget int, sample bool, rules map[string]*pathshape.Rules, files int64) *patternRead {
+	read := &patternRead{budget: budget, sample: sample, counts: map[string]*pathshape.Count{}}
 	read.limit.Store(int64(limit))
 	for path, r := range rules {
 		if r != nil && (path == "" || strings.HasSuffix(path, "/")) {
@@ -147,8 +156,8 @@ func (read *patternRead) keep(sampler *pathshape.Sampler) {
 	defer read.mu.Unlock()
 	read.kept = append(read.kept, sampler)
 	limit := read.sampleLimit()
-	if len(read.kept)*limit > patternBudget && limit > patternLimitLeast {
-		limit = min(limit, patternLimit(2*len(read.kept)))
+	if len(read.kept)*limit > read.budget && limit > patternLimitLeast {
+		limit = min(limit, patternLimitFor(2*len(read.kept), read.budget))
 		read.limit.Store(int64(limit))
 		for _, kept := range read.kept {
 			kept.Reduce(limit)
@@ -329,7 +338,7 @@ func (read *patternRead) finish() error {
 // than patternBudget / 256, and 32 heavy files each.
 func (read *patternRead) adopt(figures usage.Figures) {
 	paths := slices.Collect(maps.Keys(figures.Paths))
-	limit := min(read.sampleLimit(), patternLimit(len(patternScopes(paths))))
+	limit := min(read.sampleLimit(), patternLimitFor(len(patternScopes(paths)), read.budget))
 	read.limit.Store(int64(limit))
 	read.mu.Lock()
 	read.kept = nil

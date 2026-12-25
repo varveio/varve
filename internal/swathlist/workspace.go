@@ -20,10 +20,13 @@ import (
 // or anything but a folder, or that another replaced while it was opened.
 var ErrNotRealFolder = errors.New("not a folder, or a symbolic link to one")
 
-// betweenLookAndOpen runs in openRealFolder after the folder name was
-// looked at and before it is opened; a test sets it to replace the folder
-// there.
-var betweenLookAndOpen = func(name string) {}
+// workspaceOps holds optional device-lookup and open-ordering seams for opening
+// a workspace. The zero value uses the platform's own device lookup and opens
+// immediately after looking.
+type workspaceOps struct {
+	deviceOf   func(fs.FileInfo) (uint64, bool)
+	beforeOpen func(name string)
+}
 
 // Workspace is one storage's folder in varve's inventories folder,
 // HOME/inventories/STORAGE-ID, opened rooted from the home: each folder
@@ -44,7 +47,7 @@ type Workspace struct {
 // inventories folder inventories of the home, creating each folder that
 // is missing owner-only.
 func OpenWorkspace(home, inventories, storageID string) (*Workspace, error) {
-	return openWorkspace(home, inventories, storageID, true)
+	return (workspaceOps{}).openWorkspace(home, inventories, storageID, true)
 }
 
 // InspectWorkspace opens the workspace as OpenWorkspace does, and creates
@@ -52,20 +55,21 @@ func OpenWorkspace(home, inventories, storageID string) (*Workspace, error) {
 // fs.ErrNotExist, and one that is not a real folder, or is gone between
 // the look and the open, an error matching ErrNotRealFolder.
 func InspectWorkspace(home, inventories, storageID string) (*Workspace, error) {
-	return openWorkspace(home, inventories, storageID, false)
+	return (workspaceOps{}).openWorkspace(home, inventories, storageID, false)
 }
 
-func openWorkspace(home, inventories, storageID string, create bool) (*Workspace, error) {
+func (ops workspaceOps) openWorkspace(home, inventories, storageID string, create bool) (*Workspace, error) {
 	root, err := os.OpenRoot(home)
 	if err != nil {
 		return nil, fmt.Errorf("open the record's home: %w", err)
 	}
 
+	cleanup := cleanupOps{deviceOf: ops.deviceOf}
 	ownDevice := true
 	for _, name := range []string{inventories, storageID} {
-		next, err := openRealFolder(root, name, create)
+		next, err := ops.openRealFolder(root, name, create)
 		if err == nil {
-			own, deviceErr := onOwnDevice(root.FS(), next.FS())
+			own, deviceErr := cleanup.onOwnDevice(root.FS(), next.FS())
 			ownDevice = ownDevice && own && deviceErr == nil
 		}
 		_ = root.Close()
@@ -85,6 +89,10 @@ func openWorkspace(home, inventories, storageID string, create bool) (*Workspace
 // not wait on a named pipe put in the folder's place. The Name of the root
 // it returns can end in "/.", which filepath.Clean removes.
 func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error) {
+	return (workspaceOps{}).openRealFolder(parent, name, create)
+}
+
+func (ops workspaceOps) openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error) {
 	if create {
 		if err := parent.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
@@ -98,7 +106,9 @@ func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error)
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRealFolder}
 	}
 
-	betweenLookAndOpen(name)
+	if ops.beforeOpen != nil {
+		ops.beforeOpen(name)
+	}
 	path := name
 	if runtime.GOOS != "windows" {
 		// On Unix, os.Root opens the last component of a path as any file,

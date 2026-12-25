@@ -683,6 +683,11 @@ func TestStopEndsTheChild(t *testing.T) {
 // Linux starts a child in a group of its own.
 func startChildInGroup(t *testing.T, role, dir string, owner *Lock, ownGroup bool) *InventoryChild {
 	t.Helper()
+	return startChildInGroupWith(t, role, dir, owner, ownGroup, nil)
+}
+
+func startChildInGroupWith(t *testing.T, role, dir string, owner *Lock, ownGroup bool, groupOverride processGroup) *InventoryChild {
+	t.Helper()
 	if ownGroup && runtime.GOOS != "linux" {
 		t.Skip("only Linux starts a child in a process group of its own")
 	}
@@ -694,7 +699,7 @@ func startChildInGroup(t *testing.T, role, dir string, owner *Lock, ownGroup boo
 	}
 	command := thisChild(t)
 	command.OwnProcessGroup = ownGroup
-	child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, command, os.Stderr, owner, folder, 0)
+	child, err := startChildWith(Listing{Source: dir, Output: dir, Report: "report"}, command, os.Stderr, owner, folder, 0, groupOverride)
 	_ = folder.Close()
 	if err != nil {
 		t.Fatal(err)
