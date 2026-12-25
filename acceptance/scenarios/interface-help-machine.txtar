@@ -91,7 +91,8 @@ Show a machine's details.
 
 Varve reads the machine's entry in the record, including its
 description, tags and disk count. Leave out MACHINE to see the
-record's own machine.
+record's own machine, or, through a server with VARVE_MACHINE set,
+the machine it names.
 
 Usage:
   varve machine show [MACHINE]
@@ -142,7 +143,10 @@ Update a machine's slug, description and tags.
 To name this machine before adding its first disk, run
 varve machine edit --slug SLUG. If you leave out MACHINE, Varve
 edits the record's own machine or creates its entry if needed.
-Tags you set here apply only to the machine.
+Through a server with VARVE_MACHINE set, it edits the machine the
+variable names, or creates it; --slug must then be that machine's
+slug, and does not rename it. Tags you set here apply only to the
+machine.
 
 Usage:
   varve machine edit [MACHINE]
@@ -171,9 +175,11 @@ Global flags:
 Show mounted disks and which to add.
 
 Varve reads the server machine's current mount table and the
-record. It shows which mounts you have already added and which to
-add next. You can run this command before naming the machine. It
-walks no disks and changes nothing.
+record; through a server with VARVE_MACHINE set, this machine's
+mount table instead, for the machine the variable names. It shows
+which mounts you have already added and which to add next. You
+can run this command before naming the machine. It walks no disks
+and changes nothing.
 
 Usage:
   varve machine mounts [MACHINE]
@@ -201,7 +207,9 @@ Check disk mounts and their markers.
 Varve checks the Filesystems on the server's own machine that
 require markers. Each recorded path must be a mount point with the
 matching marker. Varve reports failures, marks network or FUSE
-mounts as unchecked, and writes nothing.
+mounts as unchecked, and writes nothing. Through a server with
+VARVE_MACHINE set, it checks the machine the variable names, none
+of whose disks requires a marker yet.
 
 Usage:
   varve machine check [MACHINE]
@@ -221,7 +229,10 @@ Global flags:
 Refresh the listings of this machine's disks.
 
 Varve starts or joins a whole-disk listing for each Filesystem
-recorded for the server's own machine. A listing can take minutes
+recorded for the server's own machine. Through a server with
+VARVE_MACHINE set, it lists each disk of the machine the variable
+names here, one after another, and sends each listing; --no-wait
+cannot be used then. A listing can take minutes
 and saves file names and sizes. It can omit unreadable entries and
 skips the contents of nested mounts on other devices.
 

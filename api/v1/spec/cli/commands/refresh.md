@@ -20,7 +20,7 @@ Without --require-full, a read that left something out publishes what it read: t
 With --require-full, such a read is `INCOMPLETE_COVERAGE`, exit 1, and nothing is written.
 A read that left out something the inventory cannot record is `INCOMPLETE_COVERAGE`, exit 1, with the flag or without it.
 
-With no inventory in use, with an imported one or one a live read cannot be written into, and for a file, a key that does not end in `/` and is not [read as its key prefix](../targets-forms.md#a-bucket-path-without-its-final-slash), or a folder that is not there, the answer is `PATH_NOT_REGISTERED` with its steps, as for any path that is not registered.
+With no inventory in use, with one that is not `refreshable` or that this read cannot be written into, and for a file, a key that does not end in `/` and is not [read as its key prefix](../targets-forms.md#a-bucket-path-without-its-final-slash), or a folder that is not there, the answer is `PATH_NOT_REGISTERED` with its steps, as for any path that is not registered.
 See [*A folder that is not registered* in `refreshPath`](../../api/refreshPath-unregistered-folder.md#a-folder-that-is-not-registered) for the operation’s checks.
 
 ## Refresh a registered path
@@ -68,7 +68,7 @@ With `-o json` it omits the note.
 |---|---|
 | 200 with a registered path | Use the `registered` columns of `paths --nearest` with `-o tsv`. Read `registration` with the observation it has now. |
 | 200 with `registration` null, for an unregistered folder | Use `storage_id` and `path` from the request for TARGET, then `inventory_id`, `updated_count` and `unchanged_count` from the answer. |
-| 202 | Use the row of `inventory list` for the inventory, as `inventory create` prints it. |
+| 202, or a root the client listed | Use the row of `inventory list` for the inventory, as `inventory create` prints it. |
 
 The registered row does not distinguish a new observation from a retained one. With `-o json`, consult `unchanged`.
 
@@ -155,5 +155,6 @@ Print `N registered path(s) under it kept what they had`. Use `unchanged_count` 
 
 ## The root receipt
 
-For a 202 answer, print the inventory line as [`inventory create`](inventory-create.md) does.
-If the inventory was put in use, print `Refreshed slug:` after it, and for a Bucket the [count note](inventory-create.md#analysis-note).
+Print the same one line as `inventory create`: [the inventory line](inventory-create.md#the-inventory-line) alone.
+This is so for a 202 answer, and when [the client listed the storage](../one-command-one-operation.md#the-listing-of-a-storage-on-the-client).
+For a Bucket whose inventory was put in use, print the [count note](inventory-create.md#analysis-note) on standard error.

@@ -68,7 +68,8 @@ func TestMachineAddReceipts(t *testing.T) {
 	)
 
 	runAgainst(t, server, "machine", "show").check(t, commandRun{
-		exit:   1,
-		stderr: "error: this record has no machine yet\n  to name it: varve machine edit --slug SLUG\n",
+		exit: 1,
+		stderr: "error: this record has no machine yet\n  to name it: varve machine edit --slug SLUG\n" +
+			"  to name the machine this command runs on: VARVE_MACHINE=SLUG\n",
 	})
 }

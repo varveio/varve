@@ -9,7 +9,7 @@ A path of any form that resolves to a Filesystem on this machine's disk then [fo
 2. For an operand subject to the [write check](#check-a-typed-path-before-a-write), inspect the typed components before removing `..`.
 3. Remove `.`, `..`, empty components and a trailing separator as text. Follow no symbolic link in the typed path.
 4. Apply [the path map](the-path-map.md#the-path-map).
-5. Through an endpoint, apply [server placement](targets-scope.md#place-an-unmapped-local-path-through-a-server) if no map entry fits. This decides the target.
+5. Through an endpoint, if no map entry fits, place the path on [the machine `VARVE_MACHINE` names](targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names) when it names another machine than the server's own, else apply [server placement](targets-scope.md#place-an-unmapped-local-path-through-a-server). This decides the target.
 6. Otherwise, for a resulting absolute machine path, use the record's own machine unless the map names another. For `find` and `search --in`, apply the [machine scope rules](targets-scope.md#search-under-a-machine-path). For other commands, *Placing a machine's path* in [`FilesystemSettings`](../api/schemas/FilesystemSettings.md) gives the Filesystem and the path inside it.
 
 If ordinary machine-path placement in step 6 finds no recorded Filesystem holding the path, it fails with `STORAGE_NOT_FOUND` and the next step `varve storage add`. On a new record with no Filesystem, this applies to every path requiring that placement.
@@ -63,15 +63,16 @@ The CLI asks the disk only when it reads that Filesystem's disk.
 |---|---|
 | No endpoint, a Filesystem of the record's own machine | That Filesystem's disk, from its `path`. If the Filesystem requires its marker, only while that folder is the top of its mount and holds the marker naming it. |
 | An endpoint, a local path [placed by its marker](targets-scope.md#place-an-unmapped-local-path-through-a-server) | This machine's disk, from the mount top, only while it holds the marker naming that Filesystem |
+| An endpoint, a Filesystem of the machine [`VARVE_MACHINE` names](one-command-one-operation.md#the-machine-a-command-runs-on) | That Filesystem's disk on this machine, from its `path`, only while a read would take it ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)): the top of a mount that holds its marker, or none when the Filesystem requires none. Otherwise none. |
 | An endpoint, any other target | None. The CLI never inspects the server's disk. |
 | A Bucket, a Filesystem of another machine, or the root | None |
 
-The CLI walks the path one component at a time from the folder whose marker it checked.
+The CLI walks the path one component at a time from the folder whose mount and marker it checked: it opens that folder once, checks it on the opened folder, and walks from it, so that another disk put at its path after the check is not read. For a Filesystem of the machine `VARVE_MACHINE` names, that check, as a read would make it, is part of the look and of its two seconds in step 4.
 
 1. Take each component that exists in the spelling its folder holds for it. On a disk that ignores case, `lab/data` becomes `lab/Data`. A disk that minds case leaves each component as typed.
 2. Stop at a component that is missing, cannot be inspected or is on another device than the top. Keep it and the components after it as typed. The components before it keep the disk's spelling: `lab/gone` becomes `Lab/gone` when only `Lab` exists.
 3. Stop after a symbolic link. On Windows a junction counts as a symbolic link. Take the link's own name as its folder spells it, never its target's.
-4. Stop after two seconds, or when the command is interrupted, and keep the whole path as typed. A mount that stops answering delays the command by at most that long.
+4. Stop after two seconds, or when the command is interrupted, and keep the whole path as typed. A mount that stops answering delays the command by at most that long, and never fails it.
 5. If the disk's spelling differs from the typed path, call `getPath` for the typed path. If that path is registered, or the call fails other than with `PATH_NOT_REGISTERED`, keep the typed path.
 
 The CLI reads no contents and refuses nothing at this step.

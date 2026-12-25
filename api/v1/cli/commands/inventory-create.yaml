@@ -2,6 +2,9 @@
     summary: Save a new listing of a whole Filesystem or Bucket
     usage: varve inventory create STORAGE
     operation: createInventory
+    operation_when:
+      - 'for a Filesystem of another machine than the server''s, on that machine, or for a Bucket read by the client through a server at an endpoint: `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'otherwise: `createInventory`'
     formats: [table, tsv, json]
     columns:
       row: 'One row describes the inventory when the command ends. [Rules](spec/cli/commands/inventory-create.md#the-tsv-row).'
@@ -21,6 +24,14 @@
       by default. Before starting, use inventory show to find the
       Location of any listing you need to copy. Resume an interrupted
       listing with inventory resume ID.
+
+      Only the machine of a disk reads it. For a disk of another
+      machine than the server's, run this on that machine: Varve lists
+      the disk there, waits for the listing, and sends it to the server.
+      A Bucket read by the client is listed on the client, with your
+      credentials, and sent in the same way. The server checks the
+      listing and keeps its own copy. VARVE_DROP_OFF_KIND chooses how the
+      listing travels; without it Varve picks a way that fits its size.
     arguments:
       - name: STORAGE
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
@@ -33,6 +44,7 @@
       - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
       - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the analysis as the step. [Rules](spec/cli/commands/inventory-create.md#analysis-note).'
       - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
+      - 'If a listing made on the client is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-create.md#a-listing-the-command-sends).'
       - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
     exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'
     examples:

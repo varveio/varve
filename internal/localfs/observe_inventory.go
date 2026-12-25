@@ -59,6 +59,11 @@ type Inventory struct {
 	// every other path has the coverage its own entries give it.
 	Gaps GapReader
 
+	// Read says that a live read of the paths observed wrote them into the
+	// inventory, with each place it could not read (Gaps). Each counts by its
+	// reason, as that read counted it.
+	Read bool
+
 	// ListedAt is when the listing was published. Every observation is
 	// started and observed then.
 	ListedAt time.Time
@@ -157,15 +162,16 @@ func ObserveInventory(ctx context.Context, inventory Inventory, target observati
 		return nil, err
 	}
 	if inventory.Gaps != nil {
-		if err := refresh.located(inventory.Gaps, inventory.Unreadable); err != nil {
+		if err := refresh.located(inventory.Gaps, inventory.Unreadable, inventory.Read); err != nil {
 			return nil, err
 		}
 	} else {
 		refresh.unlocated(inventory.Unreadable)
 	}
 
-	// An inventory observation can only qualify with its settled run-wide count.
-	refresh.reachedEnd = false
+	// An inventory observation can only qualify with its settled run-wide
+	// count, or as the live read written into it did.
+	refresh.reachedEnd = refresh.reachedEnd && inventory.Read
 	results := refresh.results(inventory.ListedAt, inventory.ListedAt, producerVersion)
 	for i := range results {
 		result := &results[i].Result
@@ -225,9 +231,10 @@ type GapReader interface {
 // it holds even when they were all nested mounts
 // (view.Gaps.UnlocatedOtherDevice): it records no key of a mount, so a
 // later read that clipped it cannot show the mount still stands. Every
-// other plan keeps the coverage its own entries give it.
-func (refresh *refreshPlans) located(gaps GapReader, entries int64) error {
-	if entries <= 0 {
+// other plan keeps the coverage its own entries give it. With read, each place
+// counts as Inventory.Read says, entries or not.
+func (refresh *refreshPlans) located(gaps GapReader, entries int64, read bool) error {
+	if entries <= 0 && !read {
 		return nil
 	}
 
@@ -244,7 +251,12 @@ func (refresh *refreshPlans) located(gaps GapReader, entries int64) error {
 		if err != nil {
 			return err
 		}
-		if len(found.Unread) > 0 || found.Unlocated || found.UnlocatedOtherDevice {
+		switch {
+		case read && !found.Unlocated && !found.UnlocatedOtherDevice:
+			for _, place := range found.Unread {
+				plan.coverage.exclude(place.Reason, false)
+			}
+		case len(found.Unread) > 0 || found.Unlocated || found.UnlocatedOtherDevice:
 			plan.coverage.truncated = true
 			count := entries
 			if !found.Unlocated && !found.UnlocatedOtherDevice {

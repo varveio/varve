@@ -100,6 +100,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/{storage}/path/refresh/begin": {
+        parameters: {
+            query: {
+                /**
+                 * @description The path inside the storage. It must be given, and is empty for the root (`?path=`).
+                 * @example atlas/runs/42
+                 */
+                path: components["parameters"]["PathParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begin a refresh of a path that the client reads
+         * @description The first half of a refresh of a path that the client reads: a path
+         *     of a Filesystem of another machine than the server's, on that
+         *     machine, or of a Bucket whose `reader` is `client`. Varve notes when
+         *     the refresh began and the registered paths it serves: the path named
+         *     and every registered path under it, and answers them in a refresh
+         *     plan. The client reads them and completes the refresh with its
+         *     observations (`completePathRefresh`). The full rules are in
+         *     spec/api/beginPathRefresh.md, beside this file.
+         */
+        post: operations["beginPathRefresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/{storage}/path/refresh/complete": {
+        parameters: {
+            query: {
+                /**
+                 * @description The path inside the storage. It must be given, and is empty for the root (`?path=`).
+                 * @example atlas/runs/42
+                 */
+                path: components["parameters"]["PathParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a client's refresh of a path with its observations
+         * @description Complete a refresh of a path that the client reads with what it
+         *     found at each path of the refresh plan (`beginPathRefresh`), as
+         *     JSON. Varve publishes the observations by the rules of a live
+         *     `refreshPath`. The read ended when Varve receives it. A path
+         *     registered under the path named while the client read refuses the
+         *     completion with `PATH_REFRESH_CONFLICT`, so that the client
+         *     refreshes again. The full rules are in
+         *     spec/api/completePathRefresh.md, beside this file.
+         */
+        post: operations["completePathRefresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/{storage}/path/relink": {
         parameters: {
             query: {
@@ -1223,7 +1301,7 @@ export interface components {
          *
          *     | Code | Status | When | Details |
          *     |---|---|---|---|
-         *     | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
+         *     | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off or client-refresh input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
          *     | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
@@ -1241,7 +1319,7 @@ export interface components {
          *     | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
          *     | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
          *     | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
-         *     | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
+         *     | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
          *     | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
          *     | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
          *     | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
@@ -1258,6 +1336,7 @@ export interface components {
          *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+         *     | `PATH_REFRESH_CONFLICT` | 409 | `completePathRefresh` cannot publish the observations of its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), or a completion used the plan already (`plan_used`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path`, `reason`: `path_registered`, `expired` or `plan_used` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
@@ -1277,19 +1356,20 @@ export interface components {
          *
          *     - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
          *     - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
-         *     - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+         *     - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
          *
          *     **When returned:**
          *
          *     - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-         *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+         *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+         *     - `completePathRefresh` sends a plan token not issued by this server for that path, or results that break its rules (*The results* in spec/api/completePathRefresh.md).
          *     - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
          *     - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
          *
          *     **Details:**
          *
          *     - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
-         *     - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+         *     - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
          *     - `reason` (only in these cases):
          *       - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
          *       - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
@@ -1297,7 +1377,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "PATH_REFRESH_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
@@ -2160,7 +2240,7 @@ export interface components {
          */
         MachineScope: {
             id: components["schemas"]["MachineID"];
-            /** @description An absolute path on the machine, `/`-separated. Absent means the whole machine. */
+            /** @description An absolute path on the machine, `/`-separated. A path of a Windows machine is written with its drive first, `/D:/data` for `D:\data`, or with the server and the share first, `/nas/lab/data` for `\\nas\lab\data`. The machine's Filesystems say whether it is one. Absent means the whole machine. */
             path?: string;
         };
         /**
@@ -5287,7 +5367,7 @@ export interface components {
              * @enum {string}
              */
             id: "-";
-            /** @description An absolute path on that machine, `/`-separated. */
+            /** @description An absolute path on that machine, written as `MachineScope.path` is. */
             path: string;
         };
         /**
@@ -6713,6 +6793,162 @@ export interface components {
             anonymous?: boolean;
         };
         /**
+         * @description A refresh of a path that the client reads, as the server began it
+         *     (`beginPathRefresh`): when it began, the paths it reads, and the plan
+         *     token that the client sends back with what it found
+         *     (`completePathRefresh`).
+         *
+         *     The full rules are in spec/api/beginPathRefresh.md, beside this file.
+         * @example {
+         *       "target": {
+         *         "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
+         *         "path": "atlas/runs/42"
+         *       },
+         *       "began_at": "2026-11-26T09:02:30.120044710Z",
+         *       "expires_at": "2026-11-27T09:02:30.120044710Z",
+         *       "paths": [
+         *         "atlas/runs/42",
+         *         "atlas/runs/42/checkpoints"
+         *       ],
+         *       "registered": true,
+         *       "plan_token": "eyJ2IjoxfQ.c2lnbmF0dXJl"
+         *     }
+         */
+        PathRefreshPlan: {
+            /** @description The path named, its storage's ID and the path. */
+            target: components["schemas"]["StoragePath"];
+            /** @description When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read. */
+            began_at: components["schemas"]["Timestamp"];
+            /** @description After this time, 24 hours after `began_at`, `completePathRefresh` refuses the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`. */
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description The paths the read serves, in byte order: the path named first, then every registered path under it. The client reads each and sends one result for each, in this order. */
+            paths: string[];
+            /** @description Whether the path named is registered. Always true for a registered-path refresh plan. */
+            registered: boolean;
+            /** @description Opaque. Send it back unchanged with the results. It holds no secret. Only the server process that made it accepts it, so a server that restarted refuses it. */
+            plan_token: string;
+        };
+        /**
+         * @description What a client found at the paths of a refresh plan
+         *     (`completePathRefresh`).
+         *
+         *     The full rules are in spec/api/completePathRefresh.md, beside this file.
+         * @example {
+         *       "plan_token": "eyJ2IjoxfQ.c2lnbmF0dXJl",
+         *       "paths": [
+         *         "atlas/runs/42"
+         *       ],
+         *       "results": [
+         *         {
+         *           "path": "atlas/runs/42",
+         *           "reached": true,
+         *           "blocked": false,
+         *           "unwalked": false,
+         *           "observation": {
+         *             "kind": "directory",
+         *             "coverage": "full",
+         *             "entry": null,
+         *             "subtree": {
+         *               "file_count": 1210,
+         *               "size_bytes": 52150001664,
+         *               "allocated_bytes": 52150226944,
+         *               "unsized_files": 0,
+         *               "unmeasured_entries": 0,
+         *               "last_modified_at": "2026-11-26T08:40:10.000000000Z"
+         *             },
+         *             "exclusions": {
+         *               "permission_denied": 0,
+         *               "nested_mount": 0,
+         *               "symlink": 0,
+         *               "over_budget": 0,
+         *               "io_error": 0
+         *             }
+         *           }
+         *         }
+         *       ]
+         *     }
+         */
+        CompletePathRefreshRequest: {
+            /** @description The `plan_token` that `beginPathRefresh` answered, unchanged. */
+            plan_token: string;
+            /** @description The `paths` that `beginPathRefresh` answered, unchanged and in the same order. */
+            paths: string[];
+            /** @description One result for each of `paths`, in the same order; or none at all, when the read stopped before it had found anything at the path named. */
+            results: components["schemas"]["PathReadResult"][];
+            /**
+             * @description Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`, as `refreshPath` does.
+             * @default false
+             */
+            require_full?: boolean;
+            /**
+             * @description Complete even when a path was registered under the path named after the refresh began: that path keeps what it had, as `not_reached`, and the rest is published. Without it, such a path refuses the completion with `PATH_REFRESH_CONFLICT`. A client sends it on the last read it makes.
+             * @default false
+             */
+            allow_new_registrations?: boolean;
+        };
+        /**
+         * @description What a client's read found at one path of a refresh plan.
+         *
+         *     The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+         * @example {
+         *       "path": "atlas/runs/42/checkpoints",
+         *       "reached": true,
+         *       "blocked": false,
+         *       "unwalked": false,
+         *       "observation": {
+         *         "kind": "absent",
+         *         "coverage": "full",
+         *         "entry": null,
+         *         "subtree": null,
+         *         "exclusions": null
+         *       }
+         *     }
+         */
+        PathReadResult: {
+            /** @description The path, as `beginPathRefresh` named it. */
+            path: string;
+            /** @description Whether the read reached the path, so that what it found there may replace the path's observation. A read that did not reach it says nothing of it. */
+            reached: boolean;
+            /**
+             * @description The read cannot say whether anything is at the path, as when a folder above it could not be read.
+             * @default false
+             */
+            blocked?: boolean;
+            /**
+             * @description The read found the path by looking it up, and its walk of the folder above it never met it, as inside a folder that can be searched but not listed.
+             * @default false
+             */
+            unwalked?: boolean;
+            /** @description What the read found at the path; given, and not null, exactly when `reached` is true. */
+            observation?: (components["schemas"]["PathReadObservation"] | components["schemas"]["NullValue"]) | null;
+        };
+        /**
+         * @description What a client's read found at one path, in the facts of an
+         *     `Observation`; the server adds when it was observed and where from.
+         *     `entry`, `subtree` and `exclusions` left out are null.
+         *
+         *     The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+         * @example {
+         *       "kind": "file",
+         *       "coverage": "full",
+         *       "entry": {
+         *         "size_bytes": 13345,
+         *         "allocated_bytes": 16384,
+         *         "last_modified_at": "2026-11-20T09:12:44.000000000Z"
+         *       },
+         *       "subtree": null,
+         *       "exclusions": null
+         *     }
+         */
+        PathReadObservation: {
+            kind: components["schemas"]["ObservedKind"];
+            coverage: components["schemas"]["Coverage"];
+            unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
+            entry?: (components["schemas"]["EntryFacts"] | components["schemas"]["NullValue"]) | null;
+            subtree?: (components["schemas"]["SubtreeFacts"] | components["schemas"]["NullValue"]) | null;
+            exclusions?: (components["schemas"]["Exclusions"] | components["schemas"]["NullValue"]) | null;
+        };
+        /**
          * @description Where a registered path is registered after a relink.
          * @example {
          *       "to_path": "atlas/2026"
@@ -7401,6 +7637,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateInventoryResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    beginPathRefresh: {
+        parameters: {
+            query: {
+                /**
+                 * @description The path inside the storage. It must be given, and is empty for the root (`?path=`).
+                 * @example atlas/runs/42
+                 */
+                path: components["parameters"]["PathParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The refresh plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathRefreshPlan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    completePathRefresh: {
+        parameters: {
+            query: {
+                /**
+                 * @description The path inside the storage. It must be given, and is empty for the root (`?path=`).
+                 * @example atlas/runs/42
+                 */
+                path: components["parameters"]["PathParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompletePathRefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description What the read published, as `refreshPath` answers it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -75,6 +75,36 @@ Body: `RefreshRequest`
 | 202 | `CreateInventoryResult` |
 | default | `Error` |
 
+### beginPathRefresh
+
+[`POST /storage/{storage}/path/refresh/begin`](../../api/v1/openapi/paths/storage-by-storage-path-refresh-begin.yaml): Begin a refresh of a path that the client reads
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+| `path` | query | yes |
+
+| Status | Answer |
+|---|---|
+| 200 | `PathRefreshPlan` |
+| default | `Error` |
+
+### completePathRefresh
+
+[`POST /storage/{storage}/path/refresh/complete`](../../api/v1/openapi/paths/storage-by-storage-path-refresh-complete.yaml): Complete a client's refresh of a path with its observations
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+| `path` | query | yes |
+
+Body: `CompletePathRefreshRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `RefreshResult` |
+| default | `Error` |
+
 ### relinkPath
 
 [`POST /storage/{storage}/path/relink`](../../api/v1/openapi/paths/storage-by-storage-path-relink.yaml): Move path registrations within the same storage
@@ -818,6 +848,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INVENTORY_NOT_USABLE` | 409 |
 | `INVENTORY_NOT_RESUMABLE` | 409 |
 | `INVENTORY_CONFLICT` | 409 |
+| `PATH_REFRESH_CONFLICT` | 409 |
 | `STORAGE_NOT_LISTABLE` | 409 |
 | `INCOMPLETE_COVERAGE` | 422 |
 | `PATH_PATTERNS_TIME_LIMIT` | 422 |

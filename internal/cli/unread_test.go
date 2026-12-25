@@ -22,6 +22,7 @@ func TestOtherDiskOutput(t *testing.T) {
 	const two = "note: 2 folders here are on other disks and are not counted\n"
 	const mount = `{"path":"mount","kind":"directory","issue":"nested_mount","subtree":{"file_count":0,"size_bytes":0,"allocated_bytes":0},"children":[]}`
 	const unknown = `{"path":"unknown","kind":"directory","issue":"entry_error","subtree":{"file_count":0,"size_bytes":0},"children":[]}`
+	work := standInWorkAt(nativeFixturePath("/mnt/work"))
 	for _, fixture := range []struct {
 		name, coverage, children, note string
 		unread, mounts                 int
@@ -52,17 +53,16 @@ func TestOtherDiskOutput(t *testing.T) {
 			registration := fmt.Sprintf(`{"storage_id":%q,"path":"","registered_at":%q,"observation":{"kind":"directory","source":"live","coverage":%q,"observed_at":%q,"subtree":{"file_count":1,"size_bytes":2,"allocated_bytes":8192},"exclusions":{"nested_mount":1}}}`, id, observed, fixture.coverage, observed)
 			usage := "GET /api/v1/storage/" + id + "/usage"
 			routes := map[string][]standInAnswer{
-				"GET /api/v1/storage":                   {ok(`{"items":[` + standInWork + `],"next_cursor":null}`)},
-				"GET /api/v1/storage/" + id:             {ok(standInWork)},
-				"GET /api/v1/storage/work":              {ok(standInWork)},
+				"GET /api/v1/storage":                   {ok(`{"items":[` + work + `],"next_cursor":null}`)},
+				"GET /api/v1/storage/" + id:             {ok(work)},
+				"GET /api/v1/storage/work":              {ok(work)},
 				"GET /api/v1/storage/" + id + "/path":   {ok(registration)},
 				"POST /api/v1/storage/" + id + "/paths": {{http.StatusCreated, `{"created":true,"changed":true,"registration":` + registration + `,"refresh":{"outcome":"succeeded","source":"live"}}`}},
 				usage: {ok(fmt.Sprintf(`{"storage_id":%q,"inventory_id":%q,"observed_at":%q,"path":%q,"kind":"directory","coverage":%q,"unread_entries":%d,"children":[%s],"subtree":%s%s}`,
 					id, standInInventoryID, observed, path, fixture.coverage, fixture.unread, fixture.children, measure, extra))},
 				"GET /api/v1/storage/" + id + "/entries": {ok(fmt.Sprintf(`{"items":[{"path":"mount","display_name":"mount","kind":"directory","issue":"nested_mount"}],"next_cursor":null,"total":1,"listing":{"source":"inventory","coverage":"full","observed_at":%q,"nested_mount_count":%d},"warnings":[]}`, observed, fixture.mounts))},
-				// The record's own machine is not work's, whose path is not read on this disk.
-				"GET /api/v1/record":       {ok(`{"own_machine":null}`)},
-				"POST /api/v1/paths/query": {ok(`{"items":[],"total":0,"next_cursor":null,"groups":{"owner":{"basis":"own","values":[{"value":"dana","path_count":1,"file_count":1}]}}}`)},
+				"GET /api/v1/record":                     {ok(`{"own_machine":` + standInMachine + `}`)},
+				"POST /api/v1/paths/query":               {ok(`{"items":[],"total":0,"next_cursor":null,"groups":{"owner":{"basis":"own","values":[{"value":"dana","path_count":1,"file_count":1}]}}}`)},
 			}
 			server, stand := serveRoutes(t, routes)
 			got := runAgainst(t, server, fixture.args...)
@@ -84,7 +84,7 @@ func TestOtherDiskOutput(t *testing.T) {
 				return
 			}
 			if fixture.name == "mount_top" {
-				const refusal = "error: work:mount is on another disk\n  to add that disk: varve storage add /mnt/work/mount\n"
+				refusal := "error: work:mount is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/mount") + " --mount-only\n"
 				if exit != 1 || out != "" || diagnostic != refusal {
 					t.Errorf("want depth-zero mount refusal %q without figures, got exit %d, %q, %q", refusal, exit, out, diagnostic)
 				}

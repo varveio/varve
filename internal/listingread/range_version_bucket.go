@@ -54,6 +54,13 @@ func (ranges *bucketRanges) arm(_ context.Context, path string, _ swathsource.In
 	return ranges.bucketObserver.arm(path, prepare)
 }
 
+func (ranges *bucketRanges) scopes(_ context.Context, path string, _ swathsource.Inventory, _ *rangePrepare) ([]string, bool, error) {
+	if err := ranges.walks(path); err != nil {
+		return nil, false, err
+	}
+	return []string{path}, false, nil
+}
+
 // walks refuses a read of path that walks no prefix: an exact key
 // (errNoPrefix), or a store whose live walk swath refuses (errWalkRefused).
 func (observer *bucketObserver) walks(path string) error {
@@ -106,7 +113,7 @@ func (ranges *bucketRanges) keepsOthers(context.Context, versionMeasure) (bool, 
 // measured measures paths from the new version's rows as a refresh from
 // the inventory does, each by one fold. A read of a prefix records no places,
 // so read changes nothing.
-func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error) {
+func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure, paths []string, _ bool) ([]observation.TargetResult, error) {
 	observer := &inventoryObserver{
 		unreadEntriesOnly: measure.unreadOnly,
 		inventory:         measure.rows,

@@ -17,7 +17,8 @@ The recorded address also works from another machine.
   machine's root.
 - A URI such as `s3://example-archive/atlas/2026/` names a path in a Bucket
   you have added. Varve also accepts `gs://` and `az://` addresses. A
-  `file://` URI names an absolute path on the record's own machine.
+  `file://` URI names an absolute path on the record's own machine, or,
+  through an endpoint, on the machine `VARVE_MACHINE` names.
 
 Varve normally prints a path as `slug:path`, which you can use as a target
 again. A storage ID can stand in for its slug.
@@ -78,8 +79,10 @@ to the target.
 
 Several mappings can share the same variable, separated by commas. Varve
 uses the deepest matching folder, comparing whole path components. Without
-a match, a command through an endpoint needs the disk's marker to place
-the local path. See the [environment reference](../reference/environment.md).
+a match, a command through an endpoint places the local path among the
+Filesystems of the machine `VARVE_MACHINE` names, or, without the variable,
+needs the disk's marker to place it. See the
+[environment reference](../reference/environment.md).
 
 ## Example
 

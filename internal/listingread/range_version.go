@@ -67,9 +67,16 @@ type versionRanges interface {
 	keepsOthers(ctx context.Context, measure versionMeasure) (bool, error)
 
 	// measured measures each of paths from the new version's rows, as a refresh
-	// from the inventory does. The first path is at or above every other. A path
-	// the listing does not hold is not meaningful.
-	measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error)
+	// from the inventory does. The first path is at or above every other. With
+	// read, each is as the read written into the version read it
+	// (localfs.Inventory.Read). A path the listing does not hold is not
+	// meaningful.
+	measured(ctx context.Context, measure versionMeasure, paths []string, read bool) ([]observation.TargetResult, error)
+
+	// scopes are the keys of the ranges a read of path, armed by prepare
+	// against listed, may walk, and whether listed holds a folder at path. It
+	// arms nothing.
+	scopes(ctx context.Context, path string, listed swathsource.Inventory, prepare *rangePrepare) ([]string, bool, error)
 }
 
 // rangeCapture is one armed read's capture of its range.

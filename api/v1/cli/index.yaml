@@ -284,6 +284,7 @@ errors:
   - {$ref: errors/INVENTORY_NOT_USABLE.yaml}
   - {$ref: errors/INVENTORY_NOT_RESUMABLE.yaml}
   - {$ref: errors/INVENTORY_CONFLICT.yaml}
+  - {$ref: errors/PATH_REFRESH_CONFLICT.yaml}
   - {$ref: errors/STORAGE_NOT_LISTABLE.yaml}
   - {$ref: errors/INCOMPLETE_COVERAGE.yaml}
   - {$ref: errors/PATH_PATTERNS_TIME_LIMIT.yaml}

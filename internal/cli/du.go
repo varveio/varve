@@ -94,6 +94,11 @@ func (a *app) newDu() *cobra.Command {
 					return err
 				}
 			}
+			if live.force || live.anonymous {
+				if err := s.refuseLiveOnClient(at, word); err != nil {
+					return err
+				}
+			}
 			params.Path = &at.path
 			params.Source, params.MaxDurationSeconds, err = live.params(at, s.noInventoryLive(ctx, at))
 			if err != nil {
@@ -130,7 +135,7 @@ func (a *app) newDu() *cobra.Command {
 			if err := s.checkRefreshedInventory(at, usage.InventoryID, word); err != nil {
 				return err
 			}
-			refusal := s.duRefusal(at, usage, a.format == formatTSV)
+			refusal := s.duRefusal(ctx, at, usage, a.format == formatTSV)
 			if a.format == formatJSON {
 				if err := writeJSON(command.OutOrStdout(), response.Body); err != nil || refusal == nil {
 					return err
@@ -326,7 +331,7 @@ func (s *session) duUsage(ctx context.Context, at resolved, params apiv1.GetUsag
 // that an incomplete listing does not have, which du adds up with a
 // warning. With wire, for -o tsv, it spells a path as every command does;
 // otherwise as du's table does (shown). (-o json prints no message.)
-func (s *session) duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
+func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUsage, wire bool) error {
 	spell := at.shown
 	if wire {
 		spell = at.at
@@ -335,12 +340,7 @@ func (s *session) duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error
 	above := spell(duParent(at.storage.Kind, usage.Path))
 
 	if usage.Issue != nil && *usage.Issue == apiv1.EntryIssueNestedMount {
-		path := usage.Path
-		if settings := readStorageSettings(at.storage).filesystem; settings != nil {
-			path = joinMachinePath(settings.Path, path)
-		}
-		return newFailure(apierr.CodeInvalidPath, nil, target+" is on another disk",
-			step{"to add that disk", s.app.commandLine(programName+" storage add", path)})
+		return s.nestedMountRefusal(ctx, at, usage.Path, target)
 	}
 
 	if usage.Kind == nil {
@@ -377,6 +377,31 @@ func (s *session) duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error
 	}
 
 	return nil
+}
+
+// nestedMountRefusal refuses du of path, a folder of at's storage on another
+// disk. Its step adds that disk to the storage's machine, or says that machine
+// must add it.
+func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, target string) error {
+	sentence := target + " is on another disk"
+	label := "to add that disk"
+	settings := readStorageSettings(at.storage).filesystem
+	if settings == nil {
+		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", path)})
+	}
+	top := joinMachinePath(settings.Path, path)
+	machine := func() string { return s.machineSlug(ctx, string(settings.MachineID)) }
+	here := s.namedHere(ctx).holds(settings.MachineID)
+	flags, ok := s.addTopFlags(ctx, settings.MachineID, here, machine)
+	switch {
+	case ok && s.app.grammar().isAbsolute(top):
+		// storage add would read such a path as another one.
+		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", append([]string{top}, flags...)...)})
+	case !here && s.ofAnotherMachine(ctx, at.storage):
+		return newFailure(apierr.CodeInvalidPath, nil, sentence, elsewhereStep(label, machine(), "add it"))
+	default:
+		return newFailure(apierr.CodeInvalidPath, nil, sentence)
+	}
 }
 
 func missingPathText(h host, source, target, parent string) failureText {

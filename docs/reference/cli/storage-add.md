@@ -28,6 +28,12 @@ With --machine, run Varve on that machine against a server
 elsewhere with --endpoint. PATH must be the top of a mount on that
 machine. Varve records it as a disk of that machine without the
 server reading it, and --write-marker writes the marker there.
+VARVE_MACHINE names that machine when --machine is not given.
+
+Through a server with VARVE_MACHINE naming the machine you are
+on, PATH can be any folder: Varve adds the disk it is on by the
+top of its mount, creating the machine if needed, then registers
+the folder and measures it here.
 
 For an S3-compatible endpoint, use HTTPS with a certificate Varve
 trusts. Anyone on the network path can read or change requests
@@ -99,7 +105,6 @@ varve storage add PATH|URI
 It calls [`addStorage`](../api.md#addstorage).
 
 - `PATH|URI`: A Bucket URI supplies its protocol and address. A path supplies the absolute Filesystem path.
-- `--machine`: settings.machine_id, the ID of the machine named (read with `getMachine`).
 
 ## Output
 

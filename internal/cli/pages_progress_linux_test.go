@@ -69,7 +69,7 @@ func TestListProgressLine(t *testing.T) {
 		{
 			args:   []string{"storage", "list", "--all"},
 			first:  `{"items": [` + standInStorage + `], "next_cursor": "c2", "total": 2}`,
-			second: `{"items": [{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "plain", "kind": "bucket"}], "next_cursor": null, "total": 2}`,
+			second: `{"items": [{"id": "bk_d6jc2s8fctc5g3p2m7h0", "slug": "plain", "kind": "bucket", "reader": "server"}], "next_cursor": null, "total": 2}`,
 			frame:  "\r\x1b[2K  reading storage list · 1 of 2 rows · ",
 			want: "ADDRESS  KIND        URI  DESCRIPTION\n" +
 				"work:    filesystem       \n" +

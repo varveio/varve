@@ -404,7 +404,9 @@ disk paths even with --no-refresh.
 
 A new path gets its first measurement from the inventory in use if
 listed there. Otherwise Varve can read storage for up to five
-seconds. Use --no-refresh to skip the measurement.
+seconds; on a disk of another machine than the server's, only when
+you run this on that machine. Use --no-refresh to skip the
+measurement.
 
 In an analyzed Bucket, Varve also reads the inventory under the new
 path, with --no-refresh too, and stores its totals, so that the
@@ -607,6 +609,17 @@ could read, as a lower bound, and leaves the path unregistered.
 With --require-full it saves nothing unless the read is complete.
 
 Live Bucket reads can incur request charges for the owner.
+
+Only the machine of a disk reads it. For a disk of another
+machine than the server's, run this on that machine: Varve reads
+the disk there and sends what it read. Elsewhere Varve reads what
+the server has stored of it.
+
+A Bucket read by the client is read on the client, with your
+credentials, and sent to the server, which refuses to read it.
+Client path refreshes record observations without updating the
+inventory in use; run a root refresh or `inventory create` to
+replace the inventory.
 
 Usage:
   varve refresh TARGET

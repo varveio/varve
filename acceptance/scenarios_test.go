@@ -125,6 +125,7 @@ var wholeMountScenarios = map[string]string{
 	"inventory-status":                         "",
 	"inventory-status-record-removed":          "",
 	"inventory-unread-per-folder":              "lab/sub/locked",
+	"machine-sends-listing":                    "",
 	"refresh-unregistered-unread":              "lab/sub/locked",
 	"refresh-unregistered-unread-again":        "lab/sub/locked",
 	"refresh-unregistered-unread-paths":        "lab/sub/locked",

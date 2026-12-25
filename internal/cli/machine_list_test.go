@@ -24,6 +24,7 @@ func TestMachineListAndFilesystemShowMarkTheServersMachine(t *testing.T) {
 		"GET /api/v1/machines":            {ok(`{"items":[` + standInMachine + "," + otherMachine + `],"total":2,"next_cursor":null}`)},
 		"GET /api/v1/machines/" + ownID:   {ok(standInMachine)},
 		"GET /api/v1/machines/" + otherID: {ok(otherMachine)},
+		"GET /api/v1/machines/other":      {ok(otherMachine)},
 		"GET /api/v1/storage/work":        {ok(work)},
 		"GET /api/v1/storage/remote":      {ok(remote)},
 	})
@@ -48,6 +49,22 @@ func TestMachineListAndFilesystemShowMarkTheServersMachine(t *testing.T) {
 		want := regexp.MustCompile(`(?m)^Machine: +` + regexp.QuoteMeta(test.machine) + `$`)
 		if got.exit != 0 || got.stderr != "" || !want.MatchString(got.stdout) {
 			t.Errorf("storage show %s must print Machine: %s: %+v", test.storage, test.machine, got)
+		}
+	}
+
+	t.Setenv(machineVariable, "other")
+	got := runAgainst(t, server, "machine", "list")
+	if got.exit != 0 || !strings.Contains(got.stdout, "devbox (the server's machine)") || !strings.Contains(got.stdout, "\nother (this machine)") {
+		t.Errorf("machine list with VARVE_MACHINE=other must mark other as this machine: %+v", got)
+	}
+	for _, test := range []struct{ storage, machine string }{
+		{"work", "devbox (the server's machine)"},
+		{"remote", "other (this machine)"},
+	} {
+		got := runAgainst(t, server, "storage", "show", test.storage)
+		want := regexp.MustCompile(`(?m)^Machine: +` + regexp.QuoteMeta(test.machine) + `$`)
+		if got.exit != 0 || !want.MatchString(got.stdout) {
+			t.Errorf("storage show %s with VARVE_MACHINE=other must print Machine: %s: %+v", test.storage, test.machine, got)
 		}
 	}
 }

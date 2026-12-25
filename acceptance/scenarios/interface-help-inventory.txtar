@@ -90,6 +90,14 @@ by default. Before starting, use inventory show to find the
 Location of any listing you need to copy. Resume an interrupted
 listing with inventory resume ID.
 
+Only the machine of a disk reads it. For a disk of another
+machine than the server's, run this on that machine: Varve lists
+the disk there, waits for the listing, and sends it to the server.
+A Bucket read by the client is listed on the client, with your
+credentials, and sent in the same way. The server checks the
+listing and keeps its own copy. VARVE_DROP_OFF_KIND chooses how the
+listing travels; without it Varve picks a way that fits its size.
+
 Usage:
   varve inventory create STORAGE
 

@@ -1,0 +1,49 @@
+# machine-named-by-variable: through a server, VARVE_MACHINE names the
+# machine the command runs on. machine edit creates it, storage add of a
+# folder adds the folder's disk as a Filesystem of that machine and
+# registers the folder, a path of this computer is placed on that disk and
+# read here, and the record keeps no machine of the server's own.
+
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+env VARVE_MACHINE=devbox
+
+! varve machine show
+empty stdout
+stderr '\Aerror: the machine devbox that VARVE_MACHINE names is not recorded yet\n'
+
+varve machine edit --slug devbox -d 'the lab box' -o json
+stdin stdout
+exec jq -e '.slug == "devbox" and .description == "the lab box"'
+varve machine show -o json
+stdin stdout
+exec jq -r .id
+capture DEVBOX stdout '\A(mch_[0-9a-v]{19}[0g])\n\z'
+
+varve storage add lab --slug work -o json
+stdin stdout
+exec jq -e --arg devbox $DEVBOX '.created and .storage.settings.machine_id == $devbox and (.registration_result.registration.path | endswith("lab")) and .registration_result.registration.observation.subtree.file_count == 1'
+varve register lab/runs -o json
+stdin stdout
+exec jq -e '.registration.observation.subtree.file_count == 1'
+varve refresh lab/runs
+varve show lab/runs -o json
+stdin stdout
+exec jq -e '.observation.kind == "directory" and .observation.subtree.size_bytes == 6'
+
+varve machine list
+stdout '^devbox \(this machine\) '
+varve machine mounts -o json
+stdin stdout
+exec jq -e --arg devbox $DEVBOX '.machine_id == $devbox and ([.mounts[] | select(.storage_id != null)] | length) == 1'
+varve status -o json
+stdin stdout
+exec jq -e '.own_machine == null'
+
+-- lab/runs/a.txt --
+alpha

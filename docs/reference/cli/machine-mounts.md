@@ -5,9 +5,11 @@
 Show mounted disks and which to add.
 
 Varve reads the server machine's current mount table and the
-record. It shows which mounts you have already added and which to
-add next. You can run this command before naming the machine. It
-walks no disks and changes nothing.
+record; through a server with VARVE_MACHINE set, this machine's
+mount table instead, for the machine the variable names. It shows
+which mounts you have already added and which to add next. You
+can run this command before naming the machine. It walks no disks
+and changes nothing.
 
 ## Usage
 
@@ -19,7 +21,7 @@ varve machine mounts [MACHINE]
 
 | Argument | What it is |
 |---|---|
-| `MACHINE` | A machine's slug or ID; this record's own when left out |
+| `MACHINE` | A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names |
 
 ## Flags
 
@@ -43,7 +45,8 @@ varve machine mounts [MACHINE]
 
 ## Operation
 
-It calls [`listMachineMounts`](../api.md#listmachinemounts).
+- with MACHINE, or without: [`listMachineMounts`](../api.md#listmachinemounts)
+- without, or naming that machine, through an endpoint with `VARVE_MACHINE` naming another machine than the server's own: no operation; the command reads this machine's mount table and [`listStorage`](../api.md#liststorage), and reports as [`listMachineMounts`](../api.md#listmachinemounts) does.
 
 ## Output
 

@@ -1,0 +1,48 @@
+type: object
+description: |
+  What a client's read found at one path of a refresh plan.
+
+  The full rules are in spec/api/completePathRefresh.md#the-results, beside this file.
+additionalProperties: false
+required: [path, reached]
+properties:
+  path:
+    type: string
+    description: The path, as `beginPathRefresh` named it.
+  reached:
+    type: boolean
+    description: >-
+      Whether the read reached the path, so that what it found there
+      may replace the path's observation. A read that did not reach
+      it says nothing of it.
+  blocked:
+    type: boolean
+    default: false
+    description: >-
+      The read cannot say whether anything is at the path, as when a
+      folder above it could not be read.
+  unwalked:
+    type: boolean
+    default: false
+    description: >-
+      The read found the path by looking it up, and its walk of the
+      folder above it never met it, as inside a folder that can be
+      searched but not listed.
+  observation:
+    oneOf:
+      - $ref: 'PathReadObservation.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: PathReadObservation
+    description: What the read found at the path; given, and not null, exactly when `reached` is true.
+example:
+  path: atlas/runs/42/checkpoints
+  reached: true
+  blocked: false
+  unwalked: false
+  observation:
+    kind: absent
+    coverage: full
+    entry: null
+    subtree: null
+    exclusions: null

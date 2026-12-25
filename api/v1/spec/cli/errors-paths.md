@@ -65,6 +65,11 @@ Only after the add step, `ls`, `du` and `summary` print two more lines in order.
 1. Print `to read it live: retry your command`. Append ` with --live in place of --refresh` if the command requested a refresh.
 2. Print `optional, for faster repeat or offline reads: varve inventory create SLUG`.
 
+Through a server with `VARVE_MACHINE` naming another machine than the server's own, the disk added is one of that machine, which no server reads live ([*A disk of the machine VARVE_MACHINE names*](#a-disk-of-the-machine-varve_machine-names)). Print instead:
+
+1. `then, to list it on this machine: varve inventory create SLUG`.
+2. `then, to read it from that inventory: retry your command without --live or --refresh`.
+
 ## Steps for a missing Bucket URI
 
 1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
@@ -113,6 +118,7 @@ Use the TARGET of the sentence.
 ## The missing machine sentence
 
 When the caller requested the record's own machine and `details.machine` is null, print `this record has no machine yet`.
+When the caller requested, through an endpoint, the machine `VARVE_MACHINE` names and the record does not have it, print `the machine MACHINE that VARVE_MACHINE names is not recorded yet`.
 Otherwise print `no machine is called "MACHINE"`.
 
 ## The other machine sentence
@@ -123,8 +129,34 @@ For the disk, print `SLUG is a disk of the machine MACHINE, not of the one this 
 ## Reading a disk on another machine
 
 For a live `ls`, `du` or `summary` when an inventory is in use, print `to read it from its inventory: leave out --live`.
-With no inventory, run the command on the machine that has the disk.
-A refresh of a root has no step. Only the machine that has the disk can list its root anew.
+No server reads the disk: the client reads it on the machine that has it, and sends what it read ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
+So for a live `ls`, `du` or `summary` with no inventory in use, for their `--refresh` on any machine but the disk's, and for `inventory resume` of a Filesystem, print `to list it on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine and the Filesystem's slug.
+For `refresh` and `inventory create`, print `to run it on MACHINE: ` and the command as it was typed, its TARGET written as `SLUG:path` and its STORAGE as `SLUG`.
+No step gives a command that writes the marker of MACHINE's disk: `storage add` run from this shell checks and marks this machine's disk, which can be another disk at the same path.
+Through an endpoint, when `VARVE_MACHINE` names a machine that is neither MACHINE nor the server's own, and the folder at the Filesystem's path on this machine is the top of a mount that holds no marker, print `only MACHINE, the machine that has it, can write its marker` before it. Otherwise, as with the variable unset, print nothing about the marker.
+
+### A disk of the machine VARVE_MACHINE names
+
+Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names is a disk of this machine ([*The machine a command runs on*](one-command-one-operation.md#the-machine-a-command-runs-on)). Its refusals say so instead:
+
+| Command | Sentence and step |
+|---|---|
+| `ls`, `du` and `summary` read live | `SLUG is a disk of this machine, which varve does not read live through a server yet`, then `to read it from its inventory: leave out --live` when one is in use, else `to list it on this machine: varve inventory create SLUG`. |
+| `storage write-marker` | `the server does not write the marker of SLUG, a disk of this machine`, then `to write it on this machine: varve storage add PATH --mount-only --write-marker`: a folder add would take the disk that holds the folder an unplugged disk leaves at PATH. |
+| `storage edit` that moves it | `SLUG is a disk of this machine, which varve does not move through a server yet`. No step. |
+| `ls`, `du` and `summary` with `--refresh` whose step would read it live | The step is `to list it on this machine: varve inventory create SLUG`, in place of `to read it live`. |
+| Any other | `SLUG is a disk of this machine, and PATH here is not the top of a mount that holds it`, then `to see this machine's disks: varve machine mounts`. |
+
+`refresh`, `inventory create`, `machine refresh` and `ls`, `du` and `summary` with `--refresh` refuse such a Filesystem before any request when the folder at its path here is not found as the Filesystem is recorded: `STORAGE_UNREACHABLE`, made by the command line, with the reason the server gives for a disk of its own.
+
+| Found at its path here | `reason` | Sentence and step |
+|---|---|---|
+| Not the top of a mount, or nothing to open | `not_a_mount` | `SLUG cannot be reached: PATH on this machine is not the top of a mount`, then `to see this machine's disks: varve machine mounts`. |
+| No marker, and the Filesystem requires one (`marker_required`) | `marker_missing` | `SLUG cannot be reached: it requires its marker, and PATH on this machine holds none`, then the same step. |
+| Another Filesystem's marker | `marker_mismatch` | `SLUG cannot be reached: its disk has another Filesystem's marker`, then `to see the Filesystem the marker names: varve storage show ID`. |
+| A marker that cannot be read | `marker_unreadable` | `SLUG cannot be reached: its marker cannot be read: ` and the marker's path. No step. |
+
+An item of `machine refresh` words its error by its `reason`, as for a disk of the server's machine ([*The unreachable storage sentence*](errors-storage.md#the-unreachable-storage-sentence)), and keeps the `request_id` of a refusal the server answered.
 
 ## The sentence for the root of a storage
 
@@ -135,10 +167,11 @@ A refresh of a root has no step. Only the machine that has the disk can list its
 
 ## The unmapped local path steps
 
-For a path on this machine refused through a server, print two steps in order. Neither is a command.
+For a path on this machine refused through a server, print three steps in order. None is a command.
 
 1. Print `to name it in the record: SLUG:path`, as written.
 2. Print `to map it: VARVE_PATH_MAP=`, followed by the PATH of the sentence and `=SLUG:path`.
+3. Print `to name the machine this command runs on: VARVE_MACHINE=SLUG`, as written.
 
 ## The local filename step
 

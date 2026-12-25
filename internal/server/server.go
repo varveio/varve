@@ -85,6 +85,11 @@ type Backend struct {
 	// NOT_IMPLEMENTED.
 	Refresher *storage.Refresher
 
+	// PlanUses records which refresh plans completions used. A caller that
+	// builds a Backend for each request passes each the same one. Backends
+	// that leave it nil share one the handler keeps for its life.
+	PlanUses PlanUses
+
 	// Home is the record's home on the server's machine, as getRecord
 	// reports it; "" leaves getRecord NOT_IMPLEMENTED, unless NoHome.
 	Home string
@@ -143,8 +148,17 @@ type Backend struct {
 	InventoryDeleter *storage.InventoryDeleter
 }
 
-// handlerLife is what a handler keeps for its life.
+// handlerLife is what a handler keeps for its life. A refresh plan is made
+// and completed through one handler, so NewBoundHandler gives the
+// operations of every request the same one.
 type handlerLife struct {
+	// planKey is what the refresh plans of every Backend are signed under.
+	planKey planKey
+
+	// planUses records the used plans of each Backend that gives no PlanUses
+	// of its own.
+	planUses PlanUses
+
 	// uploads bounds the drop-off file uploads sent to the handler.
 	uploads uploadLimits
 }
@@ -155,6 +169,9 @@ type operations struct {
 
 	// anchors seals the anchors of cursors (newOperations).
 	anchors anchorSealer
+
+	// plans signs the refresh plans of backend.
+	plans planSigner
 }
 
 // newOperations serves backend for the handler whose life is life. The key
@@ -162,7 +179,8 @@ type operations struct {
 // Service's cursor secret, so handlers over services given one secret take
 // each other's cursors. A backend without a Service, which serves only
 // reads of the record, seals them under a key of its own, for the handler's
-// life (NewLoggedHandler); NewBoundHandler refuses one. A backend with a
+// life (NewLoggedHandler); NewBoundHandler refuses one. Its refresh plans
+// are signed under a key derived from it (planKey.signer). A backend with a
 // Service and no Explore is refused (errServiceWithoutExplore), and so is
 // one whose Service and Explore were given different cursor secrets
 // (errCursorSecretsDiffer).
@@ -179,7 +197,10 @@ func newOperations(backend Backend, life handlerLife) (*operations, error) {
 		}
 		key = backend.Service.PathAnchorKey()
 	}
-	return &operations{handlerLife: life, backend: backend, anchors: newAnchorSealer(key)}, nil
+	if backend.PlanUses != nil {
+		life.planUses = backend.PlanUses
+	}
+	return &operations{handlerLife: life, backend: backend, anchors: newAnchorSealer(key), plans: life.planKey.signer(key)}, nil
 }
 
 // errServiceWithoutExplore refuses a Backend with a Service and no

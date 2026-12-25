@@ -7,7 +7,10 @@ Update a machine's slug, description and tags.
 To name this machine before adding its first disk, run
 varve machine edit --slug SLUG. If you leave out MACHINE, Varve
 edits the record's own machine or creates its entry if needed.
-Tags you set here apply only to the machine.
+Through a server with VARVE_MACHINE set, it edits the machine the
+variable names, or creates it; --slug must then be that machine's
+slug, and does not rename it. Tags you set here apply only to the
+machine.
 
 ## Usage
 
@@ -19,7 +22,7 @@ varve machine edit [MACHINE]
 
 | Argument | What it is |
 |---|---|
-| `MACHINE` | A machine's slug or ID; this record's own when left out |
+| `MACHINE` | A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names |
 
 ## Flags
 
@@ -51,6 +54,7 @@ varve machine edit [MACHINE]
 
 - with MACHINE: [`updateMachine`](../api.md#updatemachine)
 - without: [`updateRecordMachine`](../api.md#updaterecordmachine), which creates the record's own machine when there is none
+- without, through an endpoint with `VARVE_MACHINE` naming another machine than the server's own: [`updateMachine`](../api.md#updatemachine) of that machine without `slug`, or none when the patch is otherwise empty; or [`addMachine`](../api.md#addmachine) with its slug when the record does not have it, then, when it finds the machine recorded or answers `MACHINE_CONFLICT`, [`updateMachine`](../api.md#updatemachine) of the machine found with the whole patch. A --slug that is not a slug or names another machine, and a removal of a tag key that [`updateMachine`](../api.md#updatemachine) refuses, are refused before any request.
 
 ## Output
 

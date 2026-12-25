@@ -126,10 +126,11 @@ func registeredPathsUnder(ctx context.Context, queries *sqlcgen.Queries, id exti
 
 // PublishPathRefresh settles read against the path and the registered paths
 // under it as their rows are inside one write transaction, and writes every
-// observation the settlement gives, or none when it refuses. A read from
-// the inventory in use publishes only while that inventory, at the manifest
-// it read, is still in use, and is otherwise
-// storage.ErrInventoryVersionChanged. Each write moves the row's refresh
+// observation the settlement gives, or none when it refuses. A read from the
+// inventory in use publishes only while that inventory, at the manifest it
+// read, is still in use, and is otherwise storage.ErrInventoryVersionChanged.
+// A client's read publishes only while a client reads the storage
+// (storage.PathRead.ClientRead). Each write moves the row's refresh
 // generation, so a refresh allocated before it cannot publish over it.
 func (store *Store) PublishPathRefresh(ctx context.Context, id extid.StorageID, read storage.PathRead) (storage.PathRefreshResult, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
@@ -139,6 +140,11 @@ func (store *Store) PublishPathRefresh(ctx context.Context, id extid.StorageID, 
 	defer func() { _ = tx.Rollback() }()
 
 	queries := sqlcgen.New(tx)
+	if read.ClientRead {
+		if err := requireClientRead(ctx, queries, id); err != nil {
+			return storage.PathRefreshResult{}, err
+		}
+	}
 	if version, fromInventory := read.Version(); fromInventory {
 		storagePK, err := getStoragePK(ctx, queries, id)
 		if err != nil {

@@ -19,10 +19,11 @@ import (
 // storageFromResource is the one mapping of a Filesystem or Bucket to the
 // wire; a Filesystem without a slug has a null one. A record the contract
 // cannot show is INTERNAL rather than a response that breaks the schema.
-// The location of a managed or received inventory in use is shown as
-// showInventory shows it. With NoHome, one in use whose handle lacks its ID
-// is INTERNAL, so that the real folder it records is never shown. An
-// external one is shown where it records.
+// storageFromResource converts a persisted storage resource into its API
+// representation. For a server whose home is not shown (NoHome), a managed or
+// received inventory in use is shown by its stand-in name, and one whose
+// handle lacks its ID is INTERNAL, so that the real folder it records is never
+// shown. An external one is shown where it records.
 func (backend Backend) storageFromResource(resource storage.Resource) (apiv1.Storage, error) {
 	id := resource.ID()
 	var slug *apiv1.Slug

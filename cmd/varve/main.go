@@ -22,9 +22,11 @@ import (
 
 	"github.com/spf13/cobra"
 	swath "github.com/varveio/swath/command"
+
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/buildinfo"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/loopback"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
@@ -52,7 +54,7 @@ func main() {
 
 func newRoot(stdout, stderr io.Writer, stop context.CancelFunc) *cobra.Command {
 	build := cli.BuildInfo(releaseStamp())
-	runners := cli.Runners{Serve: serve, UI: runUI, Swath: swathRunner(stop)}
+	runners := cli.Runners{Serve: serve, UI: runUI, Swath: swathRunner(stop), OpenBucket: listingread.OpenLiveBucket}
 	return cli.New(readLocal, connectLocal, stdout, stderr, build, runners)
 }
 

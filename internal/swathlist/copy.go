@@ -170,7 +170,7 @@ func readAllBounded(ctx context.Context, r io.Reader, limit int64) ([]byte, erro
 	return out, nil
 }
 
-func (copied *CopiedListing) folder() *localfs.Folder { return copied.stagedDir }
+func (copied *CopiedListing) folder() *localfs.Folder { return copied.heldFolder }
 
 // CopyParts copies files, those that the manifest names, in their order. It
 // first reserves at the drop-off the bytes that they and the manifest hold

@@ -164,6 +164,11 @@ type PathRead struct {
 	// that left something out publishes only when written into a version
 	// (WrittenInto) and without RequireFull.
 	UnregisteredTarget bool
+
+	// ClientRead is a read a client made and sent. It publishes only while a
+	// client reads the storage (CheckClientRead), as the publishing transaction
+	// finds it.
+	ClientRead bool
 }
 
 // errPathRegisteredDuringRead refuses to settle a read that left nothing
@@ -226,7 +231,9 @@ type SettledRead struct {
 // registered after the read captured its paths, which a read that left
 // nothing out does not otherwise speak for, refuses the settlement with
 // errPathRegisteredDuringRead, so that the caller reads it too; with
-// KeepUncaptured it is kept (not_reached). With RequireFull, a truncated
+// KeepUncaptured it is kept (not_reached). A read of an unregistered target
+// that is now registered by hand is refused so whatever KeepUncaptured says.
+// With RequireFull, a truncated
 // or a not_reached path refuses the whole read with INCOMPLETE_COVERAGE,
 // as does a read of an unregistered target that left something out with
 // RequireFull, or without it when the read is written into no version.
@@ -333,12 +340,17 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if record, found := read.Found[row.Path]; found {
 		return read.stamped(record), ""
 	}
+	// Registered after the read captured its paths, so the read cannot say whether
+	// it found something there. The server cannot make a client's read again, and
+	// refuses one whether or not it left something out.
+	uncaptured := !read.Captured[row.Path]
+	if uncaptured && read.ClientRead {
+		return ObservationRecord{}, unchangedUncaptured
+	}
 	if read.LeftOut || read.Blocked[row.Path] {
 		return ObservationRecord{}, UnchangedNotReached
 	}
-	if !read.Captured[row.Path] {
-		// Registered after the read captured its paths: the read was not
-		// asked about it, and cannot say whether it found something there.
+	if uncaptured {
 		return ObservationRecord{}, unchangedUncaptured
 	}
 	if !row.RegisteredAt.Before(read.BeganAt) {

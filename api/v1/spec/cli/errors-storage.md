@@ -135,6 +135,7 @@ For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was
 
 For `cloud-account edit`, print `the cloud account SLUG has that account ID`.
 Otherwise print `the cloud account SLUG is recorded already, and its FIELD is not the one given`.
+When `details.cloud_account_id` is null, whether `details.field` is null or not, print the server's message as it is.
 
 ## The machine conflict sentence
 

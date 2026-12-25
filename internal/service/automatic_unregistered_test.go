@@ -68,6 +68,8 @@ var automaticElsewhere = map[string]string{
 	"commitInventory":               "it records a listing, whatever is registered",
 	"reserveDropOff":                "it makes a place for a listing, whatever is registered",
 	"uploadDropOffFile":             "it keeps a file of a listing, whatever is registered",
+	"beginPathRefresh":              "a client's refresh of a Bucket read by the client: its plan reads an automatic registration as refreshPath does (storage.Refresher.BeginPathRefresh)",
+	"completePathRefresh":           "it publishes what beginPathRefresh planned, settled as refreshPath settles a read",
 }
 
 // automaticReads are requests that change nothing, the refusals of a

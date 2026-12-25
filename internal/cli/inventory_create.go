@@ -58,6 +58,17 @@ func (a *app) newInventoryCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if reader, err := s.listsOnClient(ctx, storage, anonymous); err != nil || reader != nil {
+				if err != nil {
+					return err
+				}
+				inventory, body, err := s.listOnClient(ctx, reader, noWait)
+				s.noteClientRead(reader, err)
+				if err != nil {
+					return err
+				}
+				return s.waitListingReceipt(ctx, command.OutOrStdout(), body, inventory, "")
+			}
 			response, err := s.client.CreateInventoryWithResponse(ctx, storage, body)
 			if err != nil {
 				return err
@@ -86,6 +97,17 @@ func (a *app) newInventoryCreate() *cobra.Command {
 	}
 
 	return command
+}
+
+// listsOnClient returns the reader when inventory create lists the storage
+// name itself, nil when the server does. A storage that cannot be read is left
+// to createInventory to refuse.
+func (s *session) listsOnClient(ctx context.Context, name string, anonymous bool) (clientReader, error) {
+	named, err := s.getStorage(ctx, name)
+	if err != nil {
+		return nil, ctx.Err()
+	}
+	return s.hereReaderFor(ctx, *named, anonymous)
 }
 
 func (s *session) noteInventoryRetention(ctx context.Context, inventory apiv1.Inventory) {

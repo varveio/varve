@@ -222,8 +222,8 @@ Print advice without a command: `to register them all: give the paths in several
 
 ## The client reader step
 
-`details.reason` is `client_reader` when the server refused to read a Bucket whose [`reader`](../api/schemas/Storage.md#reader) is `client`.
-Print the first step that applies.
+`details.reason` is `client_reader` when the server refused to read a Bucket whose reader is `client` ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
+The Bucket's reader can have changed after the command read it. Print the first step that applies.
 
 | Command | Step |
 |---|---|

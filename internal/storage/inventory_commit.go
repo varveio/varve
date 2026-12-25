@@ -5,14 +5,82 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
+
+// DropOffs are the places where clients put the listings that a commit
+// records (api/v1/spec/api/reserveDropOff.md).
+type DropOffs interface {
+	// Open holds a drop-off for its commit. It checks the handle (CommitKey), then
+	// opening.Check, then whether the commit can run now. The last is UNAVAILABLE
+	// while as many run as may, or another commit or an upload has the drop-off. A
+	// refusal is an *apierr.Error, and holds nothing.
+	Open(ctx context.Context, opening DropOffOpening) (DropOff, error)
+
+	// CommitTurn takes a turn to commit a listing at no drop-off, until the caller
+	// calls release. It is UNAVAILABLE while as many commits run as may.
+	CommitTurn(ctx context.Context) (release func(), err error)
+}
+
+// DropOffOpening names the drop-off to open. Check, given the origin it was
+// reserved with, refuses a commit of that origin.
+type DropOffOpening struct {
+	Storage extid.StorageID
+	Handle  string
+	Check   func(ctx context.Context, origin InventoryOrigin) error
+}
+
+// DropOff is a drop-off held for its commit. Until Close no upload, cleanup or
+// other commit takes it, even once its handle has expired or its storage is
+// removed. A client can still write into one whose files it puts there itself.
+type DropOff interface {
+	// Origin is the origin the drop-off was reserved with.
+	Origin() InventoryOrigin
+
+	// MaxBytes is the most bytes its files may hold together.
+	MaxBytes() int64
+
+	// OpenFile opens the file that the client put at name, its path in the
+	// listing. A link, a special file or a link on the way matches
+	// localfs.ErrNotRegularFile. A name that no file has matches fs.ErrNotExist.
+	OpenFile(name string) (*os.File, error)
+
+	// Reserve counts size bytes for the commit's copy, in place of what it
+	// reserved before, among those the server holds for all drop-offs. Past their
+	// limit it is UNAVAILABLE. Close gives them back.
+	Reserve(ctx context.Context, size int64) error
+
+	// Recording marks on the disk that the inventory is about to be recorded. When
+	// the commit then stops short of End and NotRecorded, the handle names no
+	// drop-off any more, recorded or not. A failure leaves no mark.
+	Recording(ctx context.Context) error
+
+	// NotRecorded takes the mark back, as nothing was recorded.
+	NotRecorded(ctx context.Context) error
+
+	// End ends the drop-off, whose listing is recorded. Its handle names it no
+	// more, and Close has its files removed.
+	End(ctx context.Context) error
+
+	// Close gives the drop-off back.
+	Close()
+}
+
+// CommitKey is what the record keeps of a drop-off's handle, and finds its
+// inventory by. A handle whose inventory is recorded names no drop-off.
+func CommitKey(handle string) string {
+	sum := sha256.Sum256([]byte(handle))
+	return hex.EncodeToString(sum[:])
+}
 
 // InventoryCommitRequest is a listing to record, at the drop-off Handle or,
 // when Location is not empty, at that address in an object store.

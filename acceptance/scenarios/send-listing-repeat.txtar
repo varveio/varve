@@ -1,0 +1,48 @@
+# The connection ends before the server's answer to the commit of a listing
+# arrives. inventory create sends the same commit once more, and prints the
+# inventory that the first one recorded: there is one, in use.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+cp $SCENARIO_HELPERS/serve-front.py front.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+freeport FRONT
+exec python3 front.py $FRONT $PORT &
+waitfor tcp 127.0.0.1:$FRONT
+env VARVE_ENDPOINT=http://127.0.0.1:$FRONT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+rm requests
+cp front.py lose-commit
+varve inventory create wr -o json
+absent lose-commit
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+stdin stdout
+exec jq -e '.created == false and .inventory.in_use'
+varve inventory list wr -o json
+stdin stdout
+exec jq -e --arg inv $INV '[.items[].id] == [$inv]'
+exec python3 sent.py
+cmp stdout commits.txt
+interrupt
+-- sent.py --
+# The commits alone, with LF line ends on Windows too.
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+for line in open("requests"):
+    if line.endswith("/inventories/commit\n"):
+        print(line, end="")
+-- commits.txt --
+POST /api/v1/storage/STORAGE/inventories/commit
+POST /api/v1/storage/STORAGE/inventories/commit

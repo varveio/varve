@@ -269,7 +269,7 @@ func (measure versionMeasure) ancestors(ctx context.Context, ancestors []storage
 		return settled, nil
 	}
 	slices.SortFunc(again, func(left, right string) int { return len(left) - len(right) })
-	measured, err := measure.ranges.measured(ctx, measure, again)
+	measured, err := measure.ranges.measured(ctx, measure, again, false)
 	if err != nil {
 		return nil, err
 	}

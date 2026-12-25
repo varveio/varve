@@ -28,16 +28,28 @@ type host struct {
 	now func() time.Time
 	// after sends the time once the wait is over.
 	after func(wait time.Duration) <-chan time.Time
+	// stepsWait is how long a command waits for an endpoint when only the
+	// steps it prints depend on the answer.
+	stepsWait time.Duration
 	// readScreen reads the terminals stdout and stderr are.
 	readScreen    func(stdout, stderr io.Writer) screen
 	readBuildInfo func() (*debug.BuildInfo, bool)
 	// lookupLocalhost resolves localhost for a plain-HTTP endpoint.
 	lookupLocalhost loopback.LookupFunc
+
+	// readMounts reads the mount table.
+	readMounts func(context.Context) ([]mounts.Entry, error)
+	// bootDisk reads the running machine's macOS boot disk, when it has one.
+	bootDisk storage.BootDisk
+	// deviceOf is the device that holds the folder at path.
+	deviceOf func(path string) (uint64, error)
+	// locatePath finds the mount a folder is on.
+	locatePath func(ctx context.Context, path string, locate localfs.OpenedLocator) (localfs.Place, error)
 	// spellPath spells a path inside a Filesystem whose top is the folder root
 	// as its disk does.
 	spellPath func(ctx context.Context, root, filesystemID, path string) string
-	// bootDisk reads the running machine's macOS boot disk, when it has one.
-	bootDisk storage.BootDisk
+	// spellTop is spellPath for a root whose top accept takes.
+	spellTop func(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string
 }
 
 // thisHost is the machine this process runs on.
@@ -47,11 +59,16 @@ func thisHost() host {
 		env:             os.Getenv,
 		now:             time.Now,
 		after:           time.After,
+		stepsWait:       2 * time.Second,
 		readScreen:      screenOf,
 		readBuildInfo:   debug.ReadBuildInfo,
 		lookupLocalhost: net.DefaultResolver.LookupNetIP,
-		spellPath:       localfs.SpellPath,
+		readMounts:      mounts.Read,
 		bootDisk:        mounts.ThisBootDisk{},
+		deviceOf:        localfs.DeviceOf,
+		locatePath:      localfs.LocatePath,
+		spellPath:       localfs.SpellPath,
+		spellTop:        localfs.SpellTop,
 	}
 }
 

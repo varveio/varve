@@ -15,7 +15,13 @@ properties:
     $ref: 'MachineID.yaml'
   path:
     type: string
-    description: An absolute path on the machine, `/`-separated. Absent means the whole machine.
+    description: >-
+      An absolute path on the machine, `/`-separated. A path of a
+      Windows machine is written with its drive first, `/D:/data` for
+      `D:\data`, or with the server and the share first,
+      `/nas/lab/data` for `\\nas\lab\data`. The machine's
+      Filesystems say whether it is one. Absent means the whole
+      machine.
     minLength: 1
 example:
   id: mch_d6jc2rofctc5g3p2m7f0

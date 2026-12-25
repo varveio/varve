@@ -12,10 +12,10 @@ import (
 )
 
 // TestMachineMountsNamesDiskToAdd checks the step machine mounts writes
-// after its table: the storage add of the first mount that says add and
-// has no Filesystem recorded, a path with control characters as one $'…'
-// word that bash reads back as the path, and nothing without such a mount
-// or under -o json and -o tsv.
+// after its table: the storage add, by its top alone, of the first mount
+// that says add and has no Filesystem recorded. A path with control
+// characters is one $'…' word that bash reads back as the path. There is no
+// step without such a mount, or under -o json and -o tsv.
 func TestMachineMountsNamesDiskToAdd(t *testing.T) {
 	mount := func(path, recommendation, storageID string) string {
 		quoted, err := json.Marshal(path)
@@ -28,11 +28,10 @@ func TestMachineMountsNamesDiskToAdd(t *testing.T) {
 		}
 		return `{"path":` + string(quoted) + `,"kind":"local","filesystem_type":"ext4","device":"/dev/sda1","recommendation":"` + recommendation + `","storage_id":` + recorded + `}`
 	}
-	const hostile = "/media/Dana\tLee\x1b/data"
-	spaced, root := "/media/Dana Lee/data", "/"
-	spacedWord, rootWord, hostileWord := "'/media/Dana Lee/data'", "/", `varve storage add $'/media/Dana\tLee\033/data'`
+	spaced, root, hostile := "/media/Dana Lee/data", "/", "/media/Dana\tLee\x1b/data"
+	spacedWord, rootWord, hostileWord := "'/media/Dana Lee/data'", "/", `varve storage add $'/media/Dana\tLee\033/data' --mount-only`
 	if runtime.GOOS == "windows" {
-		spaced, root = `D:\media\Dana Lee\data`, `D:\`
+		spaced, root, hostile = `D:\media\Dana Lee\data`, `D:\`, "D:\\media\\Dana\tLee\x1b\\data"
 		spacedWord, rootWord = `"D:\media\Dana Lee\data"`, `D:\`
 		hostileWord = "no command can be printed, since it holds a character that cannot be typed here; -o json has it exactly"
 	}
@@ -45,10 +44,10 @@ func TestMachineMountsNamesDiskToAdd(t *testing.T) {
 		flags  []string
 		stderr string
 	}{
-		{"two to add", []string{skipped, mount(spaced, "add", ""), mount(root, "add", "")}, nil, "note: 2 disks marked add are not in the record yet\n  to add a disk: varve storage add " + spacedWord + "\n"},
+		{"two to add", []string{skipped, mount(spaced, "add", ""), mount(root, "add", "")}, nil, "note: 2 disks marked add are not in the record yet\n  to add a disk: varve storage add " + spacedWord + " --mount-only\n"},
 		{"-o json", []string{skipped, mount(spaced, "add", ""), mount(root, "add", "")}, []string{"-o", "json"}, ""},
 		{"-o tsv", []string{skipped, mount(spaced, "add", ""), mount(root, "add", "")}, []string{"-o", "tsv"}, ""},
-		{"the root", []string{skipped, mount(root, "add", "")}, nil, one + "varve storage add " + rootWord + "\n"},
+		{"the root", []string{skipped, mount(root, "add", "")}, nil, one + "varve storage add " + rootWord + " --mount-only\n"},
 		{"control characters", []string{skipped, mount(hostile, "add", "")}, nil, one + hostileWord + "\n"},
 		{"one recorded already", []string{skipped, mount(root, "add", "fs_d6jc2s8fctc5g3p2m7g0")}, nil, ""},
 		{"none to add", []string{skipped}, nil, ""},
@@ -70,7 +69,7 @@ func TestMachineMountsNamesDiskToAdd(t *testing.T) {
 	if runtime.GOOS == "windows" || err != nil {
 		return
 	}
-	word := strings.TrimPrefix(hostileWord, "varve storage add ")
+	word := strings.TrimSuffix(strings.TrimPrefix(hostileWord, "varve storage add "), " --mount-only")
 	if out, err := exec.Command(bash, "-c", "printf %s "+word).Output(); err != nil || string(out) != hostile {
 		t.Errorf("bash reads %q back as %q (%v)", word, out, err)
 	}

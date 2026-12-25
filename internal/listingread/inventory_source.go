@@ -6,7 +6,6 @@ package listingread
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -369,15 +368,7 @@ func sameRoot(root, listed string) bool {
 		inside, ok := storagepath.WindowsRelative(root, listed)
 		return ok && inside == ""
 	}
-	return trimSeparator(root) == trimSeparator(listed)
-}
-
-// trimSeparator removes one trailing path separator from a root path.
-func trimSeparator(root string) string {
-	if n := len(root); n > 0 && (root[n-1] == '/' || root[n-1] == filepath.Separator) {
-		return root[:n-1]
-	}
-	return root
+	return strings.TrimSuffix(root, "/") == strings.TrimSuffix(listed, "/")
 }
 
 func refuseInventory(format string, args ...any) error {

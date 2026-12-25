@@ -327,3 +327,26 @@ func TestRecordKeepsUTF8Description(t *testing.T) {
 		t.Errorf("description %q, want %q", shown.Description, description)
 	}
 }
+
+// register and tag interrupted during a first measurement on the client say
+// the path is registered, as an interrupt during the write's own measurement
+// does.
+func TestRegisterInterruptedWhileItMeasuresHere(t *testing.T) {
+	_, served, _ := bucketHereRecord(t)
+	for _, args := range [][]string{{"register", "lake:new/"}, {"tag", "lake:other/", "team=a"}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		interrupted, _ := proxied(t, served, before(func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/path/refresh/begin") {
+				cancel()
+				<-r.Context().Done()
+			}
+		}))
+		var stdout, stderr bytes.Buffer
+		root := New(nil, nil, &stdout, &stderr, BuildInfo{}, clientRunners)
+		exit := Run(ctx, root, append(args, "--endpoint", interrupted.URL))
+		want := "error: canceled; " + args[1] + " is registered\n"
+		if exit != exitInterrupted || !strings.HasPrefix(stderr.String(), want) {
+			t.Errorf("%v: exit %d, stderr %q; want exit %d and stderr beginning %q", args, exit, stderr.String(), exitInterrupted, want)
+		}
+	}
+}

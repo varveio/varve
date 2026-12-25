@@ -116,6 +116,38 @@ func SpellPath(ctx context.Context, root, filesystemID, path string) string {
 	})
 }
 
+// SpellTop is SpellPath from root, within the same budget, only when accept
+// takes what is there. That is root's mount, and its marker when root is the
+// mount's top, read on the handle the walk starts from. A root whose mount
+// cannot be looked up, or that accept refuses, keeps path as given.
+func SpellTop(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
+	return spellTopWith(ctx, nativeLook{}, root, accept, path)
+}
+
+func spellTopWith(ctx context.Context, look lookOperations, root string, accept func(storage.TopMarker) bool, path string) string {
+	if path == "" || validateCanonicalPath(path) != nil {
+		return path
+	}
+	disk := MarkerDisk{Locate: OpenedMountLocator()}
+	ctx, cancel := context.WithTimeout(ctx, spellingBudget)
+	defer cancel()
+
+	return spellWithin(ctx, path, func(ctx context.Context) (string, error) {
+		opened, top, err := disk.open(ctx, root)
+		if err != nil {
+			return path, nil
+		}
+		defer opened.Close()
+		if top.Top() {
+			top = readMarkerAt(opened, top)
+		}
+		if !accept(top) {
+			return path, nil
+		}
+		return inspectFrom(ctx, look, opened, path, spellForRead)
+	})
+}
+
 // spellingBudget bounds SpellPath, which runs before the command's own
 // time limit applies: a mount that stops answering costs a target this
 // long, and the target then keeps its spelling.

@@ -20,6 +20,14 @@ by default. Before starting, use inventory show to find the
 Location of any listing you need to copy. Resume an interrupted
 listing with inventory resume ID.
 
+Only the machine of a disk reads it. For a disk of another
+machine than the server's, run this on that machine: Varve lists
+the disk there, waits for the listing, and sends it to the server.
+A Bucket read by the client is listed on the client, with your
+credentials, and sent in the same way. The server checks the
+listing and keeps its own copy. VARVE_DROP_OFF_KIND chooses how the
+listing travels; without it Varve picks a way that fits its size.
+
 ## Usage
 
 ```text
@@ -54,7 +62,8 @@ varve inventory create STORAGE
 
 ## Operation
 
-It calls [`createInventory`](../api.md#createinventory).
+- for a Filesystem of another machine than the server's, on that machine, or for a Bucket read by the client through a server at an endpoint: [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory), with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)
+- otherwise: [`createInventory`](../api.md#createinventory)
 
 ## Output
 
@@ -63,6 +72,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 - The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use.
 - After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the analysis as the step.
 - After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing.
+- If a listing made on the client is refused, print the refusal alone.
 - If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt.
 
 Columns of `row`: One row describes the inventory when the command ends.

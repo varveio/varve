@@ -1,0 +1,31 @@
+# Through varve serve, inventory create of a Bucket whose reader is client
+# lists it on the client and sends the listing, and ls answers from that
+# listing without the server reading the Bucket: only the client has
+# credentials.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+varve inventory create wr -o json
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+stdin stdout
+exec jq -e '.inventory | .origin == "client" and .in_use and .result.file_count == 7 and .result.size_bytes == 280'
+rm asked
+varve ls wr:a/ -o json
+absent asked
+stdin stdout
+exec jq -e --arg inv $INV '.listing.source == "inventory" and .listing.inventory_id == $inv and .total == 6'
+interrupt

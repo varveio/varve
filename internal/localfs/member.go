@@ -62,6 +62,22 @@ func MemberIsNotRegular(dir *os.File, name string) bool {
 	return err == nil && info.Mode != modeRegular
 }
 
+// RefusedAsLink reports whether err, from OpenMemberDirectory of name in dir,
+// refuses a symbolic link or junction. Linux refuses a link there as it does a
+// file, so that error alone needs a look at the name.
+func RefusedAsLink(dir *os.File, name string, err error) bool {
+	if isSymlink(err) {
+		return true
+	}
+	if !isNotDirectory(err) || checkMember(context.Background(), name) != nil {
+		return false
+	}
+	defer runtime.KeepAlive(dir)
+
+	info, err := statFileAt(int(dir.Fd()), name)
+	return err == nil && info.Mode == modeSymlink
+}
+
 // checkMember refuses a name that is not one local component before it
 // reaches a descriptor-relative open, which would otherwise walk it.
 func checkMember(ctx context.Context, name string) error {

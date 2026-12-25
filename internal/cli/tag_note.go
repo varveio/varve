@@ -12,8 +12,8 @@ import (
 )
 
 // writeTagReceipt adds the mount-boundary note after the path receipt.
-func (s *session) writeTagReceipt(ctx context.Context, at resolved, result apiv1.PathWriteResult, tags map[string]*string) error {
-	if err := s.writePathReceipt(s.command.OutOrStdout(), at, result, "is unchanged"); err != nil {
+func (s *session) writeTagReceipt(ctx context.Context, at resolved, result apiv1.PathWriteResult, tags map[string]*string, noteServerCreds bool) error {
+	if err := s.writePathReceipt(s.command.OutOrStdout(), at, result, "is unchanged", noteServerCreds); err != nil {
 		return err
 	}
 

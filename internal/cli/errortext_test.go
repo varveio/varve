@@ -106,7 +106,7 @@ func TestContractSteps(t *testing.T) {
 			want:     "error: --s3-region is in another AWS partition, where the name is another bucket\n",
 		},
 		{
-			name:    "a member storage add for another machine gives by a flag",
+			name:    "a member storage add with VARVE_MACHINE gives by a flag",
 			command: commandAt(t, "storage add", map[string]string{"no-refresh": "true"}),
 			failure: apierr.New(apierr.CodeInvalidRequest, `"refresh" is not taken by a Filesystem of another machine, which registers nothing when it is added`, map[string]any{"field": "refresh"}),
 			want:    "error: --no-refresh is not taken by a Filesystem of another machine, which registers nothing when it is added\n",
@@ -150,7 +150,7 @@ func TestContractSteps(t *testing.T) {
 			command: commandAt(t, "storage add", map[string]string{"mount-only": "true"}),
 			failure: apierr.New(apierr.CodeNotAMount, "not a mount", map[string]any{"path": "/mnt/work/atlas", "mount_path": "/mnt/work"}),
 			want: "error: /mnt/work/atlas is not the top of a mount; its disk is mounted at /mnt/work\n" +
-				"  to add that disk and register the folder: leave out --mount-only\n",
+				"  no disk is mounted at /mnt/work/atlas\n",
 		},
 		{
 			name:    "a disk recorded at another path",
@@ -593,10 +593,12 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	record := newTestRecord(t)
 	home, connect := record.home, record.connect
 	readRecord, writeRecord := connect(service.OpenReadBackend), connect(service.OpenBackend)
-	h := thisHost()
-	run := func(args ...string) (int, string, string) {
+	runOn := func(h host, args ...string) (int, string, string) {
 		got := runConnectedOn(t, h, "", readRecord, writeRecord, args...)
 		return got.exit, got.stdout, got.stderr
+	}
+	run := func(args ...string) (int, string, string) {
+		return runOn(thisHost(), args...)
 	}
 	must := func(args ...string) string {
 		t.Helper()
@@ -760,16 +762,16 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	server := readOnly()
 	readFolders := func(state string, terminal bool, reads [][]string, check func(args []string, status int, stderr string)) {
 		t.Helper()
+		h := thisHost()
 		if terminal {
 			// A step is pasted on the terminal it was printed on.
 			h = terminalHost(100, 40)
-			defer func() { h = thisHost() }()
 		}
 		for _, args := range reads {
-			status, _, stderr := run(append(slices.Clone(server), args...)...)
+			status, _, stderr := runOn(h, append(slices.Clone(server), args...)...)
 			check(args, status, stderr)
 			for _, hint := range hintLine.FindAllStringSubmatch(stderr, -1) {
-				if status, _, out := run(strings.Fields(hint[1])[1:]...); status != 0 {
+				if status, _, out := runOn(h, strings.Fields(hint[1])[1:]...); status != 0 {
 					t.Errorf("%s: %v prints %q, which exits %d: %s", state, args, hint[1], status, out)
 				}
 			}
@@ -777,7 +779,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 				if !strings.Contains(stderr, words) {
 					continue
 				}
-				if status, _, out := run(append(slices.Clone(server), read(args)...)...); status != 0 {
+				if status, _, out := runOn(h, append(slices.Clone(server), read(args)...)...); status != 0 {
 					t.Errorf("%s: %v advises %q, and %v exits %d: %s", state, args, words, read(args), status, out)
 				}
 			}

@@ -69,6 +69,8 @@ var readOnlyAnswers = map[string]bool{
 	"updatePath":          false,
 	"unregisterPath":      false,
 	"refreshPath":         false,
+	"beginPathRefresh":    false,
+	"completePathRefresh": false,
 	"relinkPath":          false,
 	"applyPathBatch":      false,
 	"addCloudAccount":     false,

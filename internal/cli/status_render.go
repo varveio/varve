@@ -33,8 +33,15 @@ func (s *session) writeStatus(record *apiv1.Record, where string) error {
 	if record.OwnMachine != nil {
 		machine = printable(string(record.OwnMachine.Slug))
 		if s.endpoint != "" {
-			machine += s.ownMachineWords()
+			machine += " (the server's machine)"
 		}
+	}
+	named := s.namedHere(s.command.Context())
+	switch {
+	case named.recorded():
+		machine = printable(named.slug()) + " (this machine)"
+	case named != nil:
+		machine = printable(named.slug()) + " (this machine, not recorded yet)"
 	}
 
 	out := s.command.OutOrStdout()
@@ -51,7 +58,7 @@ func (s *session) writeStatus(record *apiv1.Record, where string) error {
 		}
 	}
 	// A read-only server refuses machine mounts: there is nothing to run first.
-	if record.OwnMachine == nil && !record.Server.ReadOnly {
+	if (record.OwnMachine == nil || named != nil) && !named.recorded() && !record.Server.ReadOnly {
 		return s.app.writeFirstCommand(s.command, out)
 	}
 	return nil

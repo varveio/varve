@@ -37,7 +37,7 @@ var ErrWalkAgain = errors.New("localfs: the captured walk may have ended early; 
 //
 // The directory captured is the one addressed, when the tree holds a
 // directory there or nothing at all. When it holds an entry of another kind
-// and the listing has a folder there (ListsFolder), it is the directory
+// and the listing has a folder there (BaseListsFolder), it is the directory
 // that holds the path, walked once more, since only that directory's
 // listing states what replaced the folder.
 type FolderCapture struct {
@@ -49,8 +49,8 @@ type FolderCapture struct {
 	// that emit was handed the whole directory, it answers ErrWalkAgain.
 	Walk func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error)
 
-	// ListsFolder says the listing holds a directory at the addressed path.
-	ListsFolder bool
+	// BaseListsFolder says the listing holds a directory at the addressed path.
+	BaseListsFolder bool
 
 	// FolderOnly keeps the capture on an existing directory, never its holder.
 	FolderOnly bool
@@ -187,7 +187,7 @@ func (capture *FolderCapture) scope(addressed refreshPlan) (string, error) {
 		return addressed.key, nil
 	case addressed.kind == observation.KindDirectory && !addressed.otherDevice:
 		return addressed.key, nil
-	case addressed.kind == observation.KindDirectory || !capture.ListsFolder:
+	case addressed.kind == observation.KindDirectory || !capture.BaseListsFolder:
 		return "", ErrNotCaptured
 	}
 
@@ -196,6 +196,19 @@ func (capture *FolderCapture) scope(addressed refreshPlan) (string, error) {
 		return "", ErrNotCaptured
 	}
 	return above, nil
+}
+
+// FolderScopes are the keys of the directories a capture of path may walk: its
+// own, "a/b/", and the directory that holds it. The holder is one only when the
+// listing has a folder there, folderOnly is false, and it is not the root. A
+// read made where the server is not is held to one of them.
+func FolderScopes(path string, baseListsFolder, folderOnly bool) []string {
+	key := directoryKey(path)
+	scopes := []string{key}
+	if above := parentKey(key); baseListsFolder && !folderOnly && above != "" {
+		scopes = append(scopes, above)
+	}
+	return scopes
 }
 
 // finish completes the capture after the refresh's walk, which ended with

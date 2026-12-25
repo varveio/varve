@@ -34,30 +34,60 @@ and reads nothing. The machine the server runs on stays the record's own.
 ## 2. Add the disk from that machine
 
 The server records the disk and reads none of it. Varve on the machine with
-the disk checks that the path is the top of a mount, reads the boot volume
-group on a Mac boot disk, and with `--write-marker` writes `.varveio-fs`
-at the top of the mount without replacing any file. Varve recognizes the disk
-by that marker at that path: when you restore or attach the disk again,
-mount it at the same path.
+the disk writes a marker, `.varveio-fs`, at the top of the mount, and never
+replaces a file there. Varve recognizes the disk by that marker at that path:
+when you restore or attach the disk again, mount it at the same path.
 
 On the machine with the disk, run
 `varve storage add /workspace --machine sandbox --slug scratch --write-marker`.
 
-Because the server cannot reach the disk, live reads of `scratch` are refused.
-To read sizes from it, make a listing on that machine and import it. See
-[Import a listing](import-a-listing.md).
+To leave `--machine` out there, set `VARVE_MACHINE=sandbox`. See the
+[environment reference](../reference/environment.md). For who reads the disk
+from now on, see [Machines](../concepts/storage.md#machines).
+
+## 3. List the disk
+
+Listing the disk saves every file name and size on it, and nothing of their
+contents. It reads only this disk, writes the listing to a temporary folder
+that it then removes, and sends it to the server. Set `TMPDIR` (`TMP` on
+Windows) to a folder on another disk: Varve refuses a temporary folder on this
+disk's mount or device. The listing itself can take
+[at most 1 GiB](known-limits.md#a-listing-over-1-gib-made-on-another-machine).
+The server keeps its copy in the record and puts it in use, which updates the
+disk's registered paths. It deletes older listings sent for the disk, by the
+disk's [retention setting](../concepts/inventories.md#how-many-listings-varve-keeps).
+
+On the machine with the disk, run `varve inventory create scratch`.
+
+Varve first checks that `/workspace` is still the top of its mount and holds
+the marker of `scratch`. Run the command again whenever you want newer sizes,
+for example before the sandbox is removed. `varve refresh scratch:` does the
+same.
+
+## 4. Measure a folder
+
+On the machine with the disk, `varve register scratch:atlas` takes the
+folder's first size there, and `varve refresh scratch:atlas` reads it again,
+as for a disk of the server's machine. Each reads only that folder. Once
+the disk's listing is in use, a refresh also writes the folder into it.
+`varve ls` and `varve du` then read the new contents, and a folder that is
+not registered can be refreshed too
+([Known limits](known-limits.md#a-refresh-does-not-update-every-inventory)).
 
 ## Check it worked
 
 Run `varve storage show scratch` from any client. The `Machine:` line names
 `sandbox` and the `Path:` line shows `/workspace`.
 
-On the machine with the disk, after you register a folder such as
-`scratch:atlas`, `varve show /workspace/atlas` finds the folder through the
-marker, as `varve show scratch:atlas` does.
+On the machine with the disk, `varve show /workspace/atlas` finds the folder
+through the marker, as `varve show scratch:atlas` does.
+
+From any client, `varve inventory list scratch` shows the inventory, with
+`client` under `ORIGIN`. `varve du scratch:` reads its sizes, also after the
+sandbox is gone.
 
 ## Next
 
-- [Import a listing](import-a-listing.md)
 - [Inventories](../concepts/inventories.md)
-- [Storage](../concepts/storage.md#machines)
+- [Listings sent to a server](../concepts/sent-listings.md)
+- [Import a listing](import-a-listing.md)

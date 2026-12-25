@@ -80,6 +80,17 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 	return ctx, progress.end
 }
 
+// refuseLiveOnClient refuses ls, du or summary with a live read of a Bucket
+// that this command must read itself. The server refuses to read one.
+func (s *session) refuseLiveOnClient(at resolved, word string) error {
+	if !s.readsBucketOnClient(at.storage) {
+		return nil
+	}
+	recovery := step{"to list it on this client", s.app.commandLine(programName+" inventory create", at.label())}
+	return newFailure(apierr.CodeInvalidRequest, nil,
+		"--live would have the server read "+at.label()+", which only the client reads", recovery)
+}
+
 // readingLive reports whether the command reads its target live: a flag
 // asks for it, or noInventoryLive says so of the target.
 func (s *session) readingLive() bool {
@@ -88,14 +99,35 @@ func (s *session) readingLive() bool {
 	return live || anonymous || s.target != nil && s.noInventoryLive(s.command.Context(), *s.target)
 }
 
-// noInventoryLive reports whether ls, du or summary reads at live when no
-// flag names a source: when its storage has no inventory in use, unless
-// the server is read-only (serverReadOnly). A read-only server reads no
-// storage live, so it is sent no source and answers INVENTORY_REQUIRED,
-// with steps that work there
+// noInventoryLive reports whether ls, du or summary reads at live when
+// no flag names a source. It is so when its storage has no inventory in use
+// and the server, which is not read-only, reads it live. Otherwise the read is
+// sent no source and answers INVENTORY_REQUIRED, with steps that work there
 // (spec/cli/the-inventory-first-and-live-by-name.md).
 func (s *session) noInventoryLive(ctx context.Context, at resolved) bool {
-	return at.storage.InventoryID == nil && !s.serverReadOnly(ctx)
+	if at.storage.InventoryID != nil || s.serverReadOnly(ctx) {
+		return false
+	}
+	return s.serverReadsLive(ctx, at.storage)
+}
+
+// serverReadsLive reports whether --live can have the server read storage. It
+// is false for a Bucket this command must read itself, and for a Filesystem of
+// another machine. No step then offers --live.
+func (s *session) serverReadsLive(ctx context.Context, storage apiv1.Storage) bool {
+	return !s.readsBucketOnClient(storage) && !s.ofAnotherMachine(ctx, storage)
+}
+
+// ofAnotherMachine reports whether storage is a Filesystem of a machine other
+// than the record's own. Every Filesystem is when the record has no machine of
+// its own.
+func (s *session) ofAnotherMachine(ctx context.Context, storage apiv1.Storage) bool {
+	settings := readStorageSettings(storage).filesystem
+	if settings == nil {
+		return false
+	}
+	record, err := s.getRecord(ctx)
+	return err == nil && (record.OwnMachine == nil || record.OwnMachine.ID != settings.MachineID)
 }
 
 // serverReadOnly reports whether the commands of this session reach a

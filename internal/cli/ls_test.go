@@ -76,7 +76,7 @@ func TestLsSourceLines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var st apiv1.Storage
-			if err := json.Unmarshal([]byte(`{"kind":"bucket",`+tc.fields+`}`), &st); err != nil {
+			if err := json.Unmarshal([]byte(`{"kind":"bucket","reader":"server",`+tc.fields+`}`), &st); err != nil {
 				t.Fatal(err)
 			}
 			listing := apiv1.EntryListing{Source: apiv1.SourceLive}
@@ -355,6 +355,8 @@ func TestPathsNoneRegistered(t *testing.T) {
 			commandRun{stderr: "note: no registered paths under archive:reports\n  to see what is in it: varve ls archive:reports\n" + register}},
 		{"a Bucket with none", archive(bucketID, folderNoteBucket("example-archive", false, false), ""), []string{"paths", "--nearest", "archive:reports"},
 			commandRun{stderr: "note: no registered paths under archive:reports\n  to take an inventory: varve inventory create archive\n" + register}},
+		{"a Bucket read on the client", archive(bucketID, strings.Replace(folderNoteBucket("example-archive", true, false), `"server"`, `"client"`, 1), ""), []string{"paths", "--nearest", "archive:reports"},
+			commandRun{stderr: "note: no registered paths under archive:reports\n  to take an inventory: varve inventory create archive\n" + register}},
 		{"a directory Bucket", archive(bucketID, folderNoteBucket("example-archive--zone--x-s3", true, false), ""), []string{"paths", "--nearest", "archive:reports"},
 			commandRun{stderr: "note: no registered paths under archive:reports\n" + register}},
 		{"a Filesystem that lists live", archive(fsID, archiveFS, `{"own_machine":`+standInMachine+`}`), []string{"paths", "--nearest", "archive:reports"},
@@ -379,10 +381,10 @@ func TestPathsNoneRegistered(t *testing.T) {
 
 // TestLsPathNotInInventory checks ls of a path whose listing is refused.
 // A path the inventory in use lacks (reason not_in_inventory) is said to
-// be absent from it, with the target as typed, also of a storage resolved
-// before its first inventory was put in use, and the step to read it live
-// follows where ls could: a Bucket that lists live and is not a directory
-// Bucket, or a Filesystem of the record's own machine that lists live. A
+// be absent from it, with the target as typed. So is one of a storage resolved
+// before its first inventory was put in use. The step to read it live
+// follows where ls could: storage that the server reads and lists live, and
+// that is not a directory Bucket. A
 // path refused for another reason keeps the server's words, although a
 // usage report read after it, of an inventory put in use since, has
 // nothing at the path. -o json prints the operation's error whole.
@@ -441,6 +443,7 @@ func TestLsPathNotInInventory(t *testing.T) {
 		{"a Bucket that lists live", inArchive(folderNoteBucket("example-archive", true, true)), []string{"ls", "archive:missing"},
 			notInArchive + "  to read it live: varve ls archive:missing --live\n"},
 		{"a Bucket that does not list live", inArchive(folderNoteBucket("example-archive", false, true)), []string{"ls", "archive:missing"}, notInArchive},
+		{"a Bucket read on the client", inArchive(strings.Replace(folderNoteBucket("example-archive", true, true), `"server"`, `"client"`, 1)), []string{"ls", "archive:missing"}, notInArchive},
 		{"a directory Bucket", inArchive(folderNoteBucket("example-archive--zone--x-s3", true, true)), []string{"ls", "archive:missing"}, notInArchive},
 		{"a typed URI", lsRedactRoutes([]standInAnswer{absent}, nil), []string{"ls", "s3://fixture-bucket/missing"},
 			"error: no such path in the inventory in use: s3://fixture-bucket/missing\n"},

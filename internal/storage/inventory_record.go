@@ -80,6 +80,18 @@ func (ownership InventoryOwnership) InRecord() bool {
 	return ownership == InventoryManaged || ownership == InventoryReceived
 }
 
+// InventoryOrigin says who made an inventory's listing, and whether for
+// that inventory. It never changes.
+type InventoryOrigin string
+
+// The three origins: the server listed the storage, a client listed it to
+// make the inventory, or the listing existed already.
+const (
+	OriginServer   InventoryOrigin = "server"
+	OriginClient   InventoryOrigin = "client"
+	OriginImported InventoryOrigin = "imported"
+)
+
 // InventoryCoverage is whether a listing left anything of its storage out.
 type InventoryCoverage string
 

@@ -381,52 +381,77 @@ func TestGroupSourceLine(t *testing.T) {
 	}
 }
 
-// TestFindWindowsMachineScopeFromPOSIX checks the paths that find and status send from a POSIX client.
+// TestFindWindowsMachineScopeFromPOSIX checks the paths that find, search --in
+// and status --under send for a Windows path. When the machine's Filesystems
+// are not at Windows paths, nothing is sent, since the scope would name a
+// folder there.
 func TestFindWindowsMachineScopeFromPOSIX(t *testing.T) {
 	t.Setenv("VARVE_PATH_MAP", "")
 
 	for _, test := range []struct {
-		name, target, want string
+		name         string
+		disks        []string
+		target, want string
 	}{
-		{"linux", "pc:/srv/work", "/srv/work"},
-		{"macos", "pc:/Volumes/Work", "/Volumes/Work"},
-		{"posix-backslash", `pc:/data/a\b`, `/data/a\b`},
-		{"drive", "pc:D:\\work", "/D:/work"},
-		{"share", "pc:\\\\Server\\Share\\Work", "/server/share/Work"},
+		{"linux", []string{"/srv"}, "pc:/srv/work", "/srv/work"},
+		{"macos", []string{"/Volumes/Work"}, "pc:/Volumes/Work", "/Volumes/Work"},
+		{"posix-backslash", []string{"/data"}, `pc:/data/a\b`, `/data/a\b`},
+		{"drive", []string{`D:\`}, `pc:D:\work`, "/D:/work"},
+		{"share", []string{`C:\`}, `pc:\\Server\Share\Work`, "/server/share/Work"},
+		{"a drive of a machine with no Filesystem", nil, `pc:D:\work`, "/D:/work"},
+		{"a drive of a machine that is not Windows", []string{"/C:/x"}, `pc:C:\x`, ""},
+		{"a share of a machine that is not Windows", []string{"/nas/lab"}, `pc:\\nas\lab`, ""},
+		{"a drive of a machine recorded with both forms", []string{`D:\data`, "/C:/x"}, `pc:C:\x`, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			machine := apiv1.Machine{ID: fixtureMachineID, Slug: "pc"}
+			disks := apiv1.StoragePage{Items: []apiv1.Storage{}}
+			for _, disk := range test.disks {
+				disks.Items = append(disks.Items, filesystemFixture(disk, nil))
+			}
 			server, stand := serveRoutes(t, map[string][]standInAnswer{
 				"GET /api/v1/record":       {fixtureAnswer(t, http.StatusOK, apiv1.Record{})},
 				"GET /api/v1/storage/pc":   {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", "{}")},
 				"GET /api/v1/machines/pc":  {fixtureAnswer(t, http.StatusOK, machine)},
+				"GET /api/v1/storage":      {fixtureAnswer(t, http.StatusOK, disks)},
 				"POST /api/v1/paths/query": {filesystemQueryRows(t)},
 			})
 
-			got := runAgainstOn(t, posixHost(), server, "find", test.target, "-o", "json")
-			if got.exit != 0 {
-				t.Fatalf("find exit %d: %s", got.exit, got.stderr)
+			commands := [][]string{{"find", test.target}, {"search", "word", "--in", test.target}}
+			if test.want == "" {
+				for _, args := range append(commands, []string{"status", "--under", test.target}) {
+					got := runAgainstOn(t, posixHost(), server, append(args, "-o", "json")...)
+					if got.exit != 1 || !strings.Contains(got.stderr, `"INVALID_PATH"`) {
+						t.Errorf("%v = %+v, want INVALID_PATH", args, got)
+					}
+				}
+				if sent := append(stand.writes(), stand.queries("GET /api/v1/record")...); strings.Contains(strings.Join(sent, " "), "machine") || strings.Contains(strings.Join(sent, " "), "under") {
+					t.Errorf("sent %q, want no scope", sent)
+				}
+				return
 			}
-			writes := stand.writes()
-			if len(writes) != 1 {
-				t.Fatalf("find sent %v, want one path query", writes)
-			}
-			var query apiv1.PathQuery
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(writes[0], "POST /api/v1/paths/query ")), &query); err != nil {
-				t.Fatal(err)
-			}
-			if query.Filter == nil {
-				t.Fatalf("find query = %+v, want a filter", query)
-			}
-			scope := query.Filter.Machine
-			if scope == nil || scope.ID != machine.ID || scope.Path == nil {
-				t.Fatalf("machine scope = %+v, want machine %s and a path", scope, machine.ID)
-			}
-			if *scope.Path != test.want {
-				t.Errorf("find machine scope path = %q, want %q", *scope.Path, test.want)
+			for index, args := range commands {
+				got := runAgainstOn(t, posixHost(), server, append(args, "-o", "json")...)
+				if got.exit != 0 {
+					t.Fatalf("%v exit %d: %s", args, got.exit, got.stderr)
+				}
+				writes := stand.writes()
+				if len(writes) != index+1 {
+					t.Fatalf("%v sent %v, want one path query more", args, writes)
+				}
+				var query apiv1.PathQuery
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(writes[index], "POST /api/v1/paths/query ")), &query); err != nil {
+					t.Fatal(err)
+				}
+				if query.Filter == nil || query.Filter.Machine == nil || query.Filter.Machine.ID != machine.ID || query.Filter.Machine.Path == nil {
+					t.Fatalf("%v sent %s, want the machine %s and a path", args, writes[index], machine.ID)
+				}
+				if path := *query.Filter.Machine.Path; path != test.want {
+					t.Errorf("%v machine scope path = %q, want %q", args, path, test.want)
+				}
 			}
 
-			got = runAgainst(t, server, "status", "--under", test.target, "-o", "json")
+			got := runAgainstOn(t, posixHost(), server, "status", "--under", test.target, "-o", "json")
 			if got.exit != 0 {
 				t.Fatalf("status exit %d: %s", got.exit, got.stderr)
 			}

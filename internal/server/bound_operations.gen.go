@@ -182,6 +182,14 @@ func (boundOperations) RefreshPath(ctx context.Context, request apiv1.RefreshPat
 	return boundOps(ctx).RefreshPath(ctx, request)
 }
 
+func (boundOperations) BeginPathRefresh(ctx context.Context, request apiv1.BeginPathRefreshRequestObject) (apiv1.BeginPathRefreshResponseObject, error) {
+	return boundOps(ctx).BeginPathRefresh(ctx, request)
+}
+
+func (boundOperations) CompletePathRefresh(ctx context.Context, request apiv1.CompletePathRefreshRequestObject) (apiv1.CompletePathRefreshResponseObject, error) {
+	return boundOps(ctx).CompletePathRefresh(ctx, request)
+}
+
 func (boundOperations) RelinkPath(ctx context.Context, request apiv1.RelinkPathRequestObject) (apiv1.RelinkPathResponseObject, error) {
 	return boundOps(ctx).RelinkPath(ctx, request)
 }

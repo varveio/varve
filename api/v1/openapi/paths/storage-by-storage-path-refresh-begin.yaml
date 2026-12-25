@@ -1,0 +1,28 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+  - $ref: '../components/parameters.yaml#/PathParam'
+post:
+  operationId: beginPathRefresh
+  tags: [refresh]
+  summary: Begin a refresh of a path that the client reads
+  description: |
+    The first half of a refresh of a path that the client reads: a path
+    of a Filesystem of another machine than the server's, on that
+    machine, or of a Bucket whose `reader` is `client`. Varve notes when
+    the refresh began and the registered paths it serves: the path named
+    and every registered path under it, and answers them in a refresh
+    plan. The client reads them and completes the refresh with its
+    observations (`completePathRefresh`). The full rules are in
+    spec/api/beginPathRefresh.md, beside this file.
+  responses:
+    '200':
+      description: The refresh plan.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/PathRefreshPlan.yaml'
+          examples:
+            a_folder_and_one_under_it:
+              $ref: '../components/examples/storage-by-storage-path-refresh-begin.yaml#/PathRefreshPlanRun42'
+    default:
+      $ref: '../components/responses.yaml#/Error'

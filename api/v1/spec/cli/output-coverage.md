@@ -25,7 +25,10 @@ JSON and TSV print no note.
 
 When the target of `du` is itself such a folder, refuse it with exit 1 and no figure.
 Print `error: slug:path is on another disk`.
-Give the step `to add that disk: varve storage add PATH`, where PATH is the folder at the top of that volume.
+For a Filesystem of the record's own machine, give the step `to add that disk: varve storage add PATH --mount-only`, where PATH is the folder at the top of that volume. `--mount-only` is there because the disk can be gone since it was listed: `storage add` of the folder it left would add the disk that holds that folder.
+For a Filesystem of another machine, the step is `to add that disk: only MACHINE, the machine that has it, can add it`, with no command: `storage add` run from this shell would check another machine's disk. MACHINE is its slug, or its ID when it has none.
+Through an endpoint, with `VARVE_MACHINE` naming another machine than the server's own, `storage add` of a PATH is about that machine: the step is `varve storage add PATH --mount-only` for a Filesystem of that machine, with no step where `storage add` cannot add a disk of it ([`machine mounts`](commands/machine-mounts.md)), and `varve storage add PATH --machine MACHINE --mount-only` for a Filesystem of the server's own machine.
+No step names a PATH this machine does not read as absolute, such as a POSIX path of the server's machine on Windows.
 
 ## Unread entries
 

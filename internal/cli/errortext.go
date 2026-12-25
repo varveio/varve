@@ -51,10 +51,14 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		}
 	case apierr.CodeMachineNotFound:
 		if details.isNull("machine") {
-			return failureText{
+			text := failureText{
 				sentence: "this record has no machine yet",
 				steps:    []step{{"to name it", programName + " machine edit --slug SLUG"}},
 			}
+			if s.endpoint != "" {
+				text.steps = append(text.steps, nameThisMachineStep)
+			}
+			return text
 		}
 		return failureText{sentence: fmt.Sprintf("no machine is called %q", details.text("machine"))}
 	case apierr.CodeCloudAccountNotFound:
@@ -153,6 +157,8 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			message.steps = []step{{"to analyze again", s.app.commandLine(programName+" inventory analyze", storage)}}
 		}
 		return message
+	case apierr.CodePathRefreshConflict:
+		return s.describePathRefreshConflict(ctx, details, message)
 	case apierr.CodeCanceled:
 		return failureText{sentence: "canceled"}
 	case apierr.CodeInternal:
@@ -160,8 +166,10 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		return message
 	case apierr.CodeNotAMount:
 		text := failureText{sentence: fmt.Sprintf("%s is not the top of a mount; its disk is mounted at %s", details.text("path"), details.text("mount_path"))}
-		if s.command.CommandPath() == programName+" storage add" && s.command.Flags().Changed("mount-only") && !s.command.Flags().Changed("machine") {
-			text.steps = []step{{"to add that disk and register the folder", "leave out --mount-only"}}
+		if s.command.CommandPath() == programName+" storage add" && s.command.Flags().Changed("mount-only") {
+			// Leaving out --mount-only would add the disk that holds the folder,
+			// which a disk unplugged since a step named it leaves.
+			text.steps = []step{{text: "no disk is mounted at " + details.text("path")}}
 		}
 		return text
 	default:
@@ -175,23 +183,6 @@ func faultSteps() []step {
 		{text: "this is a fault in " + programName + "; --verbose shows the request"},
 		{text: "report it with " + programName + " version output at https://github.com/varveio/varve/issues"},
 	}
-}
-
-// clientReaderStep is the step for a Bucket the server refused to read. See
-// api/v1/spec/cli/errors.md#the-client-reader-step.
-func (s *session) clientReaderStep(ctx context.Context, details failureDetails) step {
-	label := s.storageLabel(ctx, details.text("storage_id"))
-	if s.target != nil && s.target.public == nil && s.target.path != "" && commandName(s.command) == "refresh" {
-		target := s.target.address()
-		line := s.app.commandLine(programName+" refresh", target)
-		if operands := s.command.Flags().Args(); len(operands) > 0 {
-			if again, ok := retyped(s.app.host, s.command, operands[0], target); ok {
-				line = again
-			}
-		}
-		return step{"to refresh it on this client", line}
-	}
-	return step{"to list it on this client", s.app.commandLine(programName+" inventory create", label)}
 }
 
 // describeUsageReadLimit is USAGE_READ_LIMIT for people: why the stored
@@ -396,6 +387,19 @@ func (s *session) describeInventoryRequired(ctx context.Context, details failure
 			target = s.target.address()
 			text.steps = []step{{"to list the registered paths at or under this folder", s.app.commandLine(programName+" paths", target)}}
 		}
+		if machine, other := s.otherMachine(ctx, *st); other && !s.serverReadOnly(ctx) {
+			// Only its machine reads the disk: live for a refresh, or to send a
+			// listing.
+			if commandName(s.command) == "refresh" {
+				if marker, ok := s.markerStep(ctx, details.text("storage_id")); ok {
+					text.steps = append(text.steps, marker)
+				}
+				text.steps = append(text.steps, step{"to run it on " + printable(machine), s.runAgain(slug)})
+			} else {
+				text.steps = append(text.steps, listOnMachineStep(s.app.host, machine, slug))
+			}
+			return text
+		}
 		text.steps = append(text.steps, s.noInventorySteps(ctx, *st, slug, target)...)
 		return text
 	case "live_listing_off":
@@ -416,7 +420,8 @@ const listFolderLiveLabel = "to list this folder live"
 
 // noInventorySteps gives the recovery steps in refusal order that depend
 // on the storage. A target enables the live listing step for callers
-// suggesting ls. A read-only server runs neither step.
+// suggesting ls, where the server reads the storage live. A read-only
+// server runs neither step.
 func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, label, target string) []step {
 	if s.serverReadOnly(ctx) {
 		return nil
@@ -426,6 +431,10 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 		return nil
 	}
 	if fs := settings.filesystem; fs != nil {
+		if s.namedHere(ctx).holds(fs.MachineID) {
+			// This machine lists its disk; no server reads it live.
+			return []step{{"to take an inventory", s.app.commandLine(programName+" inventory create", label)}}
+		}
 		record, err := s.getRecord(ctx)
 		if err != nil || record.OwnMachine == nil || record.OwnMachine.ID != fs.MachineID {
 			return nil
@@ -433,10 +442,52 @@ func (s *session) noInventorySteps(ctx context.Context, storage apiv1.Storage, l
 	}
 
 	var steps []step
-	if target != "" && storage.LiveListing {
+	if target != "" && storage.LiveListing && s.serverReadsLive(ctx, storage) {
 		steps = append(steps, step{listFolderLiveLabel, s.app.targetLine(programName+" ls", target, "--live")})
 	}
 	return append(steps, step{"to take an inventory", s.app.commandLine(programName+" inventory create", label)})
+}
+
+// listOnMachineStep is the step that lists a Filesystem on its own machine,
+// the only one that reads its disk.
+func listOnMachineStep(h host, machine, label string) step {
+	return step{"to list it on " + printable(machine), h.commandLine(programName+" inventory create", label)}
+}
+
+// runAgain is the refused command as typed, with its first operand spelled as
+// the target's address, or as label when it names a storage. It is label alone
+// when the command cannot be typed again.
+func (s *session) runAgain(label string) string {
+	spelled := label
+	if s.target != nil {
+		spelled = s.target.address()
+	}
+	line := s.app.commandLine(programName+" "+commandName(s.command), spelled)
+	if operands := s.command.Flags().Args(); len(operands) > 0 {
+		if again, ok := retyped(s.app.host, s.command, operands[0], spelled); ok {
+			line = again
+		}
+	}
+	return line
+}
+
+// clientReaderStep is the step for a Bucket the server refused to read. See
+// api/v1/spec/cli/errors.md#the-client-reader-step.
+func (s *session) clientReaderStep(ctx context.Context, details failureDetails) step {
+	label := s.storageLabel(ctx, details.text("storage_id"))
+	if s.target != nil && s.target.public == nil && s.target.path != "" && commandName(s.command) == "refresh" {
+		return step{"to refresh it on this client", s.runAgain(label)}
+	}
+	return step{"to list it on this client", s.app.commandLine(programName+" inventory create", label)}
+}
+
+// otherMachine returns the slug of the machine of storage. ok is false unless
+// storage is a Filesystem of a machine other than the server's.
+func (s *session) otherMachine(ctx context.Context, storage apiv1.Storage) (string, bool) {
+	if !s.ofAnotherMachine(ctx, storage) {
+		return "", false
+	}
+	return s.machineSlug(ctx, readStorageSettings(storage).filesystem.MachineID), true
 }
 
 // folderNoteSteps puts the first applicable listing step before registration.
@@ -530,10 +581,16 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		}
 	}
 
+	anew := step{"to list it anew", s.app.commandLine(programName+" inventory create", slug)}
+	if named, err := s.getStorage(ctx, details.text("storage_id")); err == nil {
+		if machine, other := s.otherMachine(ctx, *named); other {
+			anew.label = "to list it anew on " + printable(machine)
+		}
+	}
 	return failureText{
 		sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): its listing is gone, was replaced or cannot be opened", slug, id),
 		steps: []step{
-			{"to list it anew", s.app.commandLine(programName+" inventory create", slug)},
+			anew,
 			{"to use none", s.app.commandLine(programName+" storage edit", slug) + " --no-inventory"},
 			{"to read it again", "put its listing back where it was"},
 		},
@@ -945,14 +1002,27 @@ func (s *session) describeOtherMachine(ctx context.Context, details failureDetai
 		return failureText{sentence: machine + " is not the machine this record is on"}
 	}
 
-	text := failureText{sentence: fmt.Sprintf("%s is a disk of the machine %s, not of the one this record is on", s.storageLabel(ctx, details.text("storage_id")), machine)}
-	switch s.command.Name() {
+	label := s.storageLabel(ctx, details.text("storage_id"))
+	if s.ofNamedMachine(ctx, details.text("storage_id")) {
+		return s.describeHereDisk(ctx, label, details)
+	}
+	text := failureText{sentence: fmt.Sprintf("%s is a disk of the machine %s, not of the one this record is on", label, machine)}
+	switch commandName(s.command) {
 	case "ls", "du", "summary":
 		if s.target != nil && s.target.storage.InventoryID != nil {
 			text.steps = []step{{"to read it from its inventory", "leave out --live"}}
 		} else {
-			text.steps = []step{{"to read it live", "run the command on " + printable(machine)}}
+			// No server reads it live.
+			text.steps = []step{listOnMachineStep(s.app.host, machine, label)}
 		}
+	case "refresh", "inventory create":
+		// Only the machine that has the disk reads it, by its marker.
+		if marker, ok := s.markerStep(ctx, details.text("storage_id")); ok {
+			text.steps = append(text.steps, marker)
+		}
+		text.steps = append(text.steps, step{"to run it on " + printable(machine), s.runAgain(label)})
+	case "inventory resume":
+		text.steps = []step{listOnMachineStep(s.app.host, machine, label)}
 	}
 
 	return text
@@ -990,4 +1060,20 @@ func (s *session) cloudAccountSlug(ctx context.Context, id string) (string, bool
 	}
 
 	return string(response.JSON200.Slug), true
+}
+
+// describePathRefreshConflict words PATH_REFRESH_CONFLICT for a client's
+// refresh. A reason the command does not know keeps the server's words.
+func (s *session) describePathRefreshConflict(ctx context.Context, details failureDetails, message failureText) failureText {
+	target := printableTarget(s.pathTarget(ctx, details))
+	switch details.text("reason") {
+	case "path_registered":
+		message.sentence = target + ", or a path under it, was registered while " + target + " was read"
+	case "expired":
+		message.sentence = "the refresh plan of " + target + " expired"
+	case "plan_used":
+		message.sentence = "the refresh plan of " + target + " was used already"
+	}
+	message.steps = []step{{"to refresh it again", s.app.commandLine(programName+" refresh", s.pathTarget(ctx, details))}}
+	return message
 }

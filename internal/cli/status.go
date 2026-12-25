@@ -106,11 +106,24 @@ func (e statusExamples) read(ctx context.Context, s *session, here typedTarget) 
 func (s *session) statusLocation(ctx context.Context, typed typedTarget) (apiv1.RecordLocation, error) {
 	var answer apiv1.RecordLocation
 	var place location
-	var err error
-	if typed.form == formLocal {
+	named, err := s.namedMachine(ctx)
+	if err != nil {
+		return answer, err
+	}
+	if typed.form == formLocal && named == nil {
 		place, err = s.pathByMarker(ctx, typed.local)
 	} else {
 		place, err = s.locate(ctx, typed)
+	}
+	if err == nil && place.here {
+		// A path that no Filesystem holds stays a path on its machine.
+		placed, placeErr := s.place(ctx, place)
+		switch {
+		case placeErr == nil:
+			place = placed
+		case !isCode(placeErr, apierr.CodeStorageNotFound):
+			return answer, placeErr
+		}
 	}
 	if isCode(err, apierr.CodeStorageNotFound) {
 		unplaced := apiv1.RecordLocation2UnplacedOutsideRecordedFilesystem
@@ -130,7 +143,11 @@ func (s *session) statusLocation(ctx context.Context, typed typedTarget) (apiv1.
 	}
 	if place.storage != nil {
 		s.learnOwnMachine(ctx)
-		err = answer.FromStoragePath(apiv1.StoragePath{StorageID: place.storage.ID, Path: s.diskSpelling(ctx, place)})
+		path, err := s.diskSpelling(ctx, place)
+		if err != nil {
+			return answer, err
+		}
+		err = answer.FromStoragePath(apiv1.StoragePath{StorageID: place.storage.ID, Path: path})
 		return answer, err
 	}
 	if place.machinePath == "" {
@@ -148,7 +165,11 @@ func (s *session) statusLocation(ctx context.Context, typed typedTarget) (apiv1.
 // absolute path on it, as find scopes a query. The server is sent no TARGET.
 func (s *session) recordScope(ctx context.Context, typed typedTarget) (apiv1.RecordScope, error) {
 	var scope apiv1.RecordScope
-	if (typed.form == formLocal && s.endpoint == "") || (typed.form == formURI && typed.scheme == "file") {
+	named, err := s.namedMachine(ctx)
+	if err != nil {
+		return scope, err
+	}
+	if named == nil && ((typed.form == formLocal && s.endpoint == "") || (typed.form == formURI && typed.scheme == "file")) {
 		// The mount report identifies the own machine without another getRecord.
 		response, err := s.client.ListMachineMountsWithResponse(ctx, "-", nil)
 		if err != nil {
@@ -166,20 +187,18 @@ func (s *session) recordScope(ctx context.Context, typed typedTarget) (apiv1.Rec
 		return scope, err
 	}
 
-	at, err := s.locate(ctx, typed)
+	resolved, err := s.resolveScope(ctx, typed, s.learnOwnMachine)
 	if err != nil {
 		return scope, err
 	}
-	if at.storage != nil {
-		s.learnOwnMachine(ctx)
-		err = scope.FromStoragePath(apiv1.StoragePath{StorageID: at.storage.ID, Path: s.diskSpelling(ctx, at)})
+	if at := resolved.at; at.storage != nil {
+		err = scope.FromStoragePath(apiv1.StoragePath{StorageID: at.storage.ID, Path: resolved.path})
 		return scope, err
 	}
 
-	machine := apiv1.MachineScope{ID: at.machine.ID}
-	if at.machinePath != "" {
-		path := at.machineScopePath()
-		machine.Path = &path
+	machine := apiv1.MachineScope{ID: resolved.at.machine.ID}
+	if resolved.path != "" {
+		machine.Path = &resolved.path
 	}
 	err = scope.FromMachineScope(machine)
 

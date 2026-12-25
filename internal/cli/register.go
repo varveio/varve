@@ -134,7 +134,6 @@ func (a *app) newRegister() *cobra.Command {
 		if err := registerRules.check(command); err != nil {
 			return err
 		}
-
 		if err := metadata.checkTagValues(); err != nil {
 			return err
 		}
@@ -185,30 +184,46 @@ func (a *app) newRegister() *cobra.Command {
 				body.Refresh = &refresh
 			}
 
-			response, err := s.client.RegisterPathWithResponse(ctx, string(at.storage.ID), body)
+			result, answer, clientMeasured, err := s.registerPath(ctx, at, body, metadata, nil)
 			if err != nil {
 				return s.interruptedRegistration(ctx, at, err)
 			}
-			result := response.JSON201
-			if result == nil {
-				result = response.JSON200
-			}
-			if result == nil {
-				return unexpected(response.Status())
-			}
 			if a.format == formatJSON {
-				return writeJSON(command.OutOrStdout(), response.Body)
+				return writeJSON(command.OutOrStdout(), answer)
 			}
 
 			if a.format == formatTSV {
 				return s.writePathTSV(ctx, command.OutOrStdout(), result.Registration)
 			}
 
-			return s.writePathReceipt(command.OutOrStdout(), at, *result, "is already registered")
+			return s.writePathReceipt(command.OutOrStdout(), at, *result, "is already registered", !clientMeasured)
 		})
 	}
 
 	return command
+}
+
+// registerPath registers body's path in at's storage and takes the first
+// measurement the server skipped, as measureOnClient does with checked. It
+// returns the answer, 201 or 200, with that measurement in it, its body, and
+// whether the client handled the first measurement.
+func (s *session) registerPath(ctx context.Context, at resolved, body apiv1.CreatePathRequest, metadata metadataFlags, checked func() clientReader) (*apiv1.PathWriteResult, []byte, bool, error) {
+	response, err := s.client.RegisterPathWithResponse(ctx, string(at.storage.ID), body)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	result := response.JSON201
+	if result == nil {
+		result = response.JSON200
+	}
+	if result, err = answered(result, response.Status()); err != nil {
+		return nil, nil, false, err
+	}
+	answer, clientMeasured, err := s.measureOnClient(ctx, clientMeasurement{at: at, result: result, body: response.Body, metadata: metadata, checked: checked})
+	if err != nil {
+		return nil, nil, clientMeasured, err
+	}
+	return result, answer, clientMeasured, nil
 }
 
 // interruptedRegistrationRead is how long register, interrupted, reads
@@ -237,8 +252,8 @@ func (s *session) interruptedRegistration(ctx context.Context, at resolved, err 
 }
 
 // writePathReceipt includes the stored path alongside the write outcome.
-func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
-	if err := s.writeReceipt(writer, at, result, same); err != nil {
+func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string, noteServerCreds bool) error {
+	if err := s.writeReceipt(writer, at, result, same, noteServerCreds); err != nil {
 		return err
 	}
 	if result.Registration == nil {
@@ -284,7 +299,7 @@ func (s *session) writeReceiptPathFields(writer io.Writer, at resolved, path api
 // writeReceipt writes the one line of a write of a path (cli.yaml,
 // register's and edit's `prints`), and the warning of a first reading
 // that failed. same is what follows the path when nothing changed.
-func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
+func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string, noteServerCreds bool) error {
 	if result.Registration == nil {
 		var steps []step
 		if s.folderAfter != nil {
@@ -316,7 +331,7 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 		}
 		s.app.warn(s.command, "the first reading of "+written+" failed: "+failure.Message, steps...)
 	}
-	if firstReadingLive(result.Refresh) {
+	if noteServerCreds && firstReadingLive(result.Refresh) {
 		s.noteCredentialedUse(at.storage)
 	}
 

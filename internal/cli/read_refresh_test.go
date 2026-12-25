@@ -5,7 +5,8 @@ package cli
 
 import (
 	"bytes"
-	"context"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -50,9 +51,35 @@ func TestReadRefreshRefusals(t *testing.T) {
 	}
 	listed := ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)
 	r2 := func(routes map[string][]standInAnswer) {
-		routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","protocol":"s3","live_listing":true,
+		routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"server","protocol":"s3","live_listing":true,
 			"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"lake","region":"auto","endpoint_url":"https://fixture.r2.cloudflarestorage.com"}}`)}
 	}
+	// onClient is lake, read on the client, in region with the inventory inUse
+	// in use.
+	onClient := func(region, inUse, inventory string) func(map[string][]standInAnswer) {
+		return func(routes map[string][]standInAnswer) {
+			endpoint := `"https://objects.example.com"`
+			if region == "auto" {
+				endpoint = `"https://fixture.r2.cloudflarestorage.com"`
+			}
+			routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"client","protocol":"s3","live_listing":true,
+				"inventory_id":` + inUse + `,"settings":{"bucket":"lake","region":"` + region + `","endpoint_url":` + endpoint + `}}`)}
+			routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(inventory)}
+		}
+	}
+	// readOnly has the server serve its record read-only, after edit.
+	readOnly := func(edit func(map[string][]standInAnswer)) func(map[string][]standInAnswer) {
+		return func(routes map[string][]standInAnswer) {
+			edit(routes)
+			routes["GET /api/v1/record"] = []standInAnswer{ok(`{"own_machine":` + standInMachine + `,"server":{"read_only":true}}`)}
+		}
+	}
+	const inUse = `"` + standInInventoryID + `"`
+	const serverListed = `"origin":"server","files_kept":"in_record","refreshable":true`
+	const importedInPlace = `"origin":"imported","files_kept":"in_place","refreshable":false`
+	const clientListed = `{"origin":"client","files_kept":"in_record","refreshable":true,"status":"completed","in_use":true}`
+	const bucketImported = `{` + importedInPlace + `,"status":"completed","in_use":true}`
+	const createLake = "  to take an inventory: varve inventory create lake\n"
 	replace := func(route, old, new string) func(map[string][]standInAnswer) {
 		return func(routes map[string][]standInAnswer) {
 			routes[route][0].body = strings.Replace(routes[route][0].body, old, new, 1)
@@ -85,8 +112,8 @@ func TestReadRefreshRefusals(t *testing.T) {
 		{name: "live listing off", args: []string{"summary", "work:data"}, edit: replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`),
 			stderr: "error: work is not read live\n  to allow live reads: varve storage edit work --live-listing\n"},
 		{name: "another machine", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/record", standInMachine, "null"),
-			stderr: "error: the disk is on another machine\n  to read it live: run varve du --live work:data on devbox\n"},
-		{name: "an imported inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"refreshable":true`, `"refreshable":false`),
+			stderr: "error: the disk is on another machine\n  to list it on devbox: varve inventory create work\n"},
+		{name: "an imported inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, serverListed, importedInPlace),
 			stderr: "error: the inventory in use was imported\n  to read it live: varve du --live work:data\n"},
 		{name: "an inventory no longer in use", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"in_use":true`, `"in_use":false`),
 			stderr: "error: the selected inventory is no longer in use\n  to read it live: varve du --live work:data\n"},
@@ -96,6 +123,30 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve du --live lake:data/\n"},
 		{name: "an R2 prefix, --read-large", args: []string{"summary", "lake:data/", "--read-large"}, edit: r2,
 			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve summary --live lake:data/\n"},
+		// The server reads no such Bucket for --live, which is refused.
+		{name: "a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: onClient("us-east-1", "null", clientListed),
+			stderr: "error: lake has no inventory in use\n" + createLake},
+		{name: "a Bucket read on the client, --live", args: []string{"summary", "lake:data/", "--live"}, edit: onClient("us-east-1", inUse, clientListed),
+			stderr: "error: --refresh needs a full read without --live or --max-duration\n" + createLake},
+		{name: "a Bucket read on the client, a key", args: []string{"du", "lake:data"}, edit: onClient("us-east-1", inUse, clientListed),
+			stderr: "error: --refresh needs a Bucket prefix ending in /\n" + createLake},
+		{name: "a Bucket read on the client, an R2 prefix", args: []string{"du", "lake:data/"}, edit: onClient("auto", inUse, clientListed),
+			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n" + createLake},
+		{name: "a Bucket read on the client, an imported inventory", args: []string{"du", "lake:data/"}, edit: onClient("us-east-1", inUse, bucketImported),
+			stderr: "error: the inventory in use was imported\n" + createLake},
+		{name: "a Bucket read on the client, an inventory no longer in use", args: []string{"du", "lake:data/"}, edit: onClient("us-east-1", inUse, strings.Replace(clientListed, `"in_use":true`, `"in_use":false`, 1)),
+			stderr: "error: the selected inventory is no longer in use\n" + createLake},
+		// A read-only server refuses every step a refused refresh gives.
+		{name: "read-only, a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: readOnly(onClient("us-east-1", "null", clientListed)),
+			stderr: "error: lake has no inventory in use\n"},
+		{name: "read-only, a Bucket read on the client, an imported inventory", args: []string{"summary", "lake:data/"}, edit: readOnly(onClient("us-east-1", inUse, bucketImported)),
+			stderr: "error: the inventory in use was imported\n"},
+		{name: "read-only, a Bucket the server reads", args: []string{"du", "lake:data/"}, edit: readOnly(r2),
+			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n"},
+		{name: "read-only, root", args: []string{"du", "work:"}, edit: readOnly(func(map[string][]standInAnswer) {}),
+			stderr: "error: --refresh needs a folder or prefix below the storage root\n"},
+		{name: "read-only, live listing off", args: []string{"ls", "work:data"}, edit: readOnly(replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`)),
+			stderr: "error: work is not read live\n"},
 		{name: "a file", args: []string{"du", "work:data/sibling"}, live: invalidPath("data/sibling", "selected path is not a container", "not_a_folder"),
 			stderr: "error: --refresh needs a folder on this Filesystem\n  to list the parent folder live: varve ls --live work:data\n"},
 		{name: "below a file", args: []string{"du", "work:data/sub"}, live: invalidPath("data/sub", `selected path is below a file at "data"`, ""),
@@ -208,7 +259,7 @@ func TestReadRefreshThenReads(t *testing.T) {
 const readRefreshDirectoryBucket = "/api/v1/storage/bk_d6jc2s8fctc5g3p2m7g0"
 
 func directoryBucketReadRoutes() map[string][]standInAnswer {
-	const bucket = `{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","protocol":"s3","live_listing":true,
+	const bucket = `{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"server","protocol":"s3","live_listing":true,
 		"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"logs--use1-az4--x-s3","region":"us-east-1"}}`
 	return map[string][]standInAnswer{
 		"GET /api/v1/storage/lake":                      {ok(bucket)},
@@ -233,6 +284,59 @@ func TestReadRefreshDirectoryBucketRefusal(t *testing.T) {
 	}
 }
 
+// TestStepsWithoutTheRecord refuses --refresh, and notes an old inventory,
+// through a server that stalls on the record or fails to read it. Such a
+// server is taken not to be read-only, so the steps are printed.
+func TestStepsWithoutTheRecord(t *testing.T) {
+	const listing = `{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory","inventory_id":"` + standInInventoryID +
+		`","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`
+	for _, test := range []struct {
+		name   string
+		stalls bool
+		record standInAnswer
+	}{
+		// Waited for, the record would have the steps left out.
+		{"stalled", true, ok(`{"own_machine":` + standInMachine + `,"server":{"read_only":true}}`)},
+		{"failed", false, refusal(http.StatusInternalServerError, "INTERNAL", `{}`)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			routes := directoryBucketReadRoutes()
+			maps.Copy(routes, readRefreshRoutes())
+			routes["GET /api/v1/record"] = []standInAnswer{test.record}
+			routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(listing)}
+			routes["GET "+readRefreshDirectoryBucket+"/entries"] = []standInAnswer{ok(listing)}
+			stand, _ := serveRoutes(t, routes)
+			server, _ := proxied(t, stand, before(func(r *http.Request) {
+				if test.stalls && r.URL.Path == "/api/v1/record" {
+					select {
+					case <-r.Context().Done():
+					case <-time.After(10 * time.Second):
+					}
+				}
+			}))
+			h := thisHost()
+			if test.stalls {
+				h.stepsWait = 50 * time.Millisecond
+			}
+
+			runAgainstOn(t, h, server, "du", "lake:prefix/", "--refresh").check(t, commandRun{
+				stderr: "error: Varve cannot list lake: it is an S3 directory bucket, which Varve does not read live\n" +
+					"  to import a fresh listing: varve inventory import lake LOCATION\n", exit: 1})
+
+			// Knowing the disk's machine, the note of work would offer --refresh.
+			for target, step := range map[string]string{
+				"lake:prefix/": "to import a fresh listing: varve inventory import lake LOCATION",
+				"work:data":    "to read it live: varve ls --live work:data",
+			} {
+				aged := runAged(t, h, nil, server.URL, time.Date(2026, 12, 8, 9, 4, 0, 0, time.UTC), true, "ls", target)
+				if want := "note: the inventory is at least 7 days old\n  " + step + "\n"; aged.exit != 0 || aged.stderr != want {
+					t.Errorf("ls %s: exit %d, stderr %q, want %q", target, aged.exit, aged.stderr, want)
+				}
+			}
+		})
+	}
+}
+
 func TestInventoryAgeReports(t *testing.T) {
 	const stamp = `"2026-12-01T09:04:00.000000000Z"`
 	const measure = `{"file_count":0,"size_bytes":0,"allocated_bytes":0}`
@@ -241,15 +345,17 @@ func TestInventoryAgeReports(t *testing.T) {
 		for _, test := range []struct {
 			label, format, wantAge, wantFlag string
 			wait                             time.Duration
-			terminal, imported               bool
+			terminal, imported, readOnly     bool
 		}{
-			{"fresh", "table", "6d ago", "", 7*24*time.Hour - time.Nanosecond, true, false},
-			{"threshold", "table", "7d ago", "--refresh", 7 * 24 * time.Hour, true, false},
-			{"older imported", "table", "29d ago", "--live", 29 * 24 * time.Hour, true, true},
-			{"older directory bucket import", "table", "7d ago", "", 7 * 24 * time.Hour, true, true},
-			{"redirected", "table", "29d ago", "", 29 * 24 * time.Hour, false, false},
-			{"json", "json", "", "", 29 * 24 * time.Hour, true, false},
-			{"tsv", "tsv", "", "", 29 * 24 * time.Hour, true, false},
+			{"fresh", "table", "6d ago", "", 7*24*time.Hour - time.Nanosecond, true, false, false},
+			{"threshold", "table", "7d ago", "--refresh", 7 * 24 * time.Hour, true, false, false},
+			{"older imported", "table", "29d ago", "--live", 29 * 24 * time.Hour, true, true, false},
+			{"older directory bucket import", "table", "7d ago", "", 7 * 24 * time.Hour, true, true, false},
+			{"redirected", "table", "29d ago", "", 29 * 24 * time.Hour, false, false, false},
+			{"json", "json", "", "", 29 * 24 * time.Hour, true, false, false},
+			{"tsv", "tsv", "", "", 29 * 24 * time.Hour, true, false, false},
+			{"older, a read-only server", "table", "29d ago", "", 29 * 24 * time.Hour, true, false, true},
+			{"older imported, a read-only server", "table", "29d ago", "", 29 * 24 * time.Hour, true, true, true},
 		} {
 			t.Run(name+"/"+test.label, func(t *testing.T) {
 				routes := readRefreshRoutes()
@@ -271,6 +377,10 @@ func TestInventoryAgeReports(t *testing.T) {
 				routes["GET "+storagePath+"/entries"] = []standInAnswer{ok(`{"items":[` + item + `],"listing":{"source":"inventory",` + base + `},"warnings":[]}`)}
 				if test.imported {
 					routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(`{"origin":"imported","files_kept":"in_place","refreshable":false,"status":"completed"}`)}
+				}
+
+				if test.readOnly {
+					routes["GET /api/v1/record"] = []standInAnswer{ok(`{"own_machine":` + standInMachine + `,"server":{"read_only":true}}`)}
 				}
 
 				server, stand := serveRoutes(t, routes)
@@ -302,6 +412,11 @@ func TestInventoryAgeReports(t *testing.T) {
 					if stderr.String() != want {
 						t.Errorf("stderr = %q, want %q", stderr, want)
 					}
+				} else if test.readOnly {
+					// The server refuses each step that would renew the listing.
+					if want := "note: the inventory is at least 7 days old\n"; stderr.String() != want {
+						t.Errorf("stderr = %q, want %q", stderr, want)
+					}
 				} else if test.wantFlag == "" {
 					if stderr.Len() != 0 {
 						t.Errorf("unexpected stderr: %s", stderr)
@@ -325,6 +440,38 @@ func TestInventoryAgeReports(t *testing.T) {
 	}
 }
 
+// TestInventoryAgeOfABucketReadOnClient checks the note of an imported
+// inventory seven days old. Its step obtains a fresh listing, since neither a
+// refresh nor a live read can. Through a read-only server the note has no
+// step.
+func TestInventoryAgeOfABucketReadOnClient(t *testing.T) {
+	for _, test := range []struct {
+		name, bucket string
+		readOnly     bool
+		step         string
+	}{
+		{"a Bucket", "example-archive", false, "  to take an inventory: varve inventory create lake\n"},
+		{"a directory bucket", "logs--use1-az4--x-s3", false, "  to import a fresh listing: varve inventory import lake LOCATION\n"},
+		{"a Bucket, a read-only server", "example-archive", true, ""},
+		{"a directory bucket, a read-only server", "logs--use1-az4--x-s3", true, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			routes := directoryBucketReadRoutes()
+			stored := &routes["GET /api/v1/storage/lake"][0]
+			stored.body = strings.NewReplacer(`"reader":"server"`, `"reader":"client"`, "logs--use1-az4--x-s3", test.bucket).Replace(stored.body)
+			routes["GET "+readRefreshDirectoryBucket+"/entries"] = []standInAnswer{ok(`{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory",
+				"inventory_id":"` + standInInventoryID + `","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`)}
+			routes["GET /api/v1/record"] = []standInAnswer{ok(fmt.Sprintf(`{"server":{"read_only":%t}}`, test.readOnly))}
+			server, _ := serveRoutes(t, routes)
+
+			got := runAged(t, thisHost(), nil, server.URL, time.Date(2026, 12, 8, 9, 4, 0, 0, time.UTC), true, "ls", "lake:prefix/")
+			if want := "note: the inventory is at least 7 days old\n" + test.step; got.exit != 0 || got.stderr != want {
+				t.Errorf("exit %d, stderr %q, want %q", got.exit, got.stderr, want)
+			}
+		})
+	}
+}
+
 // runAged runs du, summary or ls once on the machine h with the clock at now,
 // standard output and error on one terminal when sameTerminal, and the server
 // reached through read when it is set, else at endpoint.
@@ -339,13 +486,13 @@ func runAged(t *testing.T, h host, read Connect, endpoint string, now time.Time,
 		return ""
 	}
 	a := &app{
-		host:   h,
-		read:   read,
-		screen: screen{sameTerminal: sameTerminal},
+		host:       h,
+		read:       read,
+		screen:     screen{sameTerminal: sameTerminal},
+		openBucket: clientRunners.OpenBucket,
 	}
 	root := &cobra.Command{Use: "varve", SilenceErrors: true, SilenceUsage: true,
 		PersistentPreRunE: func(command *cobra.Command, _ []string) error { return a.prepare(command) }}
-	root.SetContext(context.WithValue(context.Background(), hostContextKey{}, h))
 	a.flags.add(root)
 	root.AddCommand(a.newDu(), a.newSummary(), a.newLs())
 	root.SetOut(&stdout)

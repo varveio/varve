@@ -889,7 +889,9 @@ commands:
 
       A new path gets its first measurement from the inventory in use if
       listed there. Otherwise Varve can read storage for up to five
-      seconds. Use --no-refresh to skip the measurement.
+      seconds; on a disk of another machine than the server's, only when
+      you run this on that machine. Use --no-refresh to skip the
+      measurement.
 
       In an analyzed Bucket, Varve also reads the inventory under the new
       path, with --no-refresh too, and stores its totals, so that the
@@ -1141,6 +1143,9 @@ commands:
     summary: Update measurements for a path and registered paths below it
     usage: varve refresh TARGET
     operation: refreshPath
+    operation_when:
+      - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, then `completePathRefresh` with the observations; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
+      - 'otherwise: `refreshPath`'
     formats: [table, tsv, json]
     columns:
       row: 'TSV shows the registered path, the counts for an unregistered folder, or the inventory for a root refresh. [Rules](spec/cli/commands/refresh.md#the-tsv-row).'
@@ -1160,6 +1165,17 @@ commands:
       With --require-full it saves nothing unless the read is complete.
 
       Live Bucket reads can incur request charges for the owner.
+
+      Only the machine of a disk reads it. For a disk of another
+      machine than the server's, run this on that machine: Varve reads
+      the disk there and sends what it read. Elsewhere Varve reads what
+      the server has stored of it.
+
+      A Bucket read by the client is read on the client, with your
+      credentials, and sent to the server, which refuses to read it.
+      Client path refreshes record observations without updating the
+      inventory in use; run a root refresh or `inventory create` to
+      replace the inventory.
     arguments:
       - name: TARGET
         help: 'A registered path, a folder or key prefix to read into the inventory, or a root such as work:'
@@ -1189,7 +1205,7 @@ commands:
       - 'If the path kept its previous measurement, the receipt explains why. [Rules](spec/cli/commands/refresh.md#the-kept-line).'
       - 'When registered paths below the target keep their previous measurements, print a note with their count. [Rules](spec/cli/commands/refresh.md#the-unchanged-descendants-note).'
       - 'When a partial reading replaces a complete one, print a note with the date of the replaced reading. [Rules](spec/cli/commands/refresh.md#the-replaced-reading-note).'
-      - 'For a root refresh, report the inventory and confirm when it was put in use. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
+      - 'For a root refresh, print the one inventory line `inventory create` prints. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
       - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
       - 'For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
     exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
@@ -1242,6 +1258,12 @@ commands:
       elsewhere with --endpoint. PATH must be the top of a mount on that
       machine. Varve records it as a disk of that machine without the
       server reading it, and --write-marker writes the marker there.
+      VARVE_MACHINE names that machine when --machine is not given.
+
+      Through a server with VARVE_MACHINE naming the machine you are
+      on, PATH can be any folder: Varve adds the disk it is on by the
+      top of its mount, creating the machine if needed, then registers
+      the folder and measures it here.
 
       For an S3-compatible endpoint, use HTTPS with a certificate Varve
       trusts. Anyone on the network path can read or change requests
@@ -1266,7 +1288,7 @@ commands:
         help: Set retention for inventories Varve makes (latest, two by default, or all)
       - name: mount-only
         for: PATH
-        sends: 'settings.mount_only: true; nothing with --machine for another machine, where the command checks the mount top itself'
+        sends: 'settings.mount_only: true; nothing with --machine for another machine, or through an endpoint for the machine `VARVE_MACHINE` names, where the command checks the mount top itself'
         help: Require the folder to be a mount point
       - name: write-marker
         for: PATH
@@ -1275,10 +1297,11 @@ commands:
       - name: machine
         value: MACHINE
         for: PATH
-        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`). [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
+        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`); without the flag, of the machine `VARVE_MACHINE` names, when it is set. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine). Through an endpoint, the machine `VARVE_MACHINE` names is [added by the top of the folder''s mount](spec/cli/commands/storage-add.md#a-disk-of-the-machine-varve_machine-names).'
         help: "The machine this command runs on, where PATH is, when it is not the server's"
       - <<: *no_refresh
         for: PATH
+        sends: 'refresh: false; through an endpoint for the machine `VARVE_MACHINE` names, `refresh: false` on the `registerPath` of a folder below the top, and no first measurement on this machine'
         help: Register the folder without a first size reading
       - name: anonymous
         for: a URI
@@ -1706,17 +1729,19 @@ commands:
     operation_when:
       - 'with MACHINE: `getMachine`'
       - 'without: `getRecord`, whose `own_machine` is shown; when it is null the failure is `MACHINE_NOT_FOUND`, made by the command line'
+      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: `getMachine` of that machine; when the record does not have it the failure is `MACHINE_NOT_FOUND` naming it, made by the command line.'
     formats: [table, tsv, json]
     columns:
       row: 'the row of `machine list` for the machine'
     description: |
       Varve reads the machine's entry in the record, including its
       description, tags and disk count. Leave out MACHINE to see the
-      record's own machine.
+      record's own machine, or, through a server with VARVE_MACHINE set,
+      the machine it names.
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     lines:
       - 'Slug: `slug`'
       - 'ID: `id`'
@@ -1761,6 +1786,7 @@ commands:
     operation_when:
       - 'with MACHINE: `updateMachine`'
       - 'without: `updateRecordMachine`, which creates the record''s own machine when there is none'
+      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: `updateMachine` of that machine without `slug`, or none when the patch is otherwise empty; or `addMachine` with its slug when the record does not have it, then, when it finds the machine recorded or answers `MACHINE_CONFLICT`, `updateMachine` of the machine found with the whole patch. A --slug that is not a slug or names another machine, and a removal of a tag key that `updateMachine` refuses, are refused before any request.'
     formats: [table, tsv, json]
     columns:
       row: 'the row of `machine list` for the machine as the operation answered it'
@@ -1768,11 +1794,14 @@ commands:
       To name this machine before adding its first disk, run
       varve machine edit --slug SLUG. If you leave out MACHINE, Varve
       edits the record's own machine or creates its entry if needed.
-      Tags you set here apply only to the machine.
+      Through a server with VARVE_MACHINE set, it edits the machine the
+      variable names, or creates it; --slug must then be that machine's
+      slug, and does not rename it. Tags you set here apply only to the
+      machine.
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     flags:
       - <<: *slug
         help: Set the machine's slug
@@ -1794,16 +1823,21 @@ commands:
     summary: Show mounted disks and which to add
     usage: varve machine mounts [MACHINE]
     operation: listMachineMounts
+    operation_when:
+      - 'with MACHINE, or without: `listMachineMounts`'
+      - 'without, or naming that machine, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no operation; the command reads this machine''s mount table and `listStorage`, and reports as `listMachineMounts` does.'
     formats: [table, wide, tsv, json]
     description: |
       Varve reads the server machine's current mount table and the
-      record. It shows which mounts you have already added and which to
-      add next. You can run this command before naming the machine. It
-      walks no disks and changes nothing.
+      record; through a server with VARVE_MACHINE set, this machine's
+      mount table instead, for the machine the variable names. It shows
+      which mounts you have already added and which to add next. You
+      can run this command before naming the machine. It walks no disks
+      and changes nothing.
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     flags:
       - name: all
         sends: 'all: true'
@@ -1830,16 +1864,21 @@ commands:
     summary: Check disk mounts and their markers
     usage: varve machine check [MACHINE]
     operation: checkMachineFilesystemMarkers
+    operation_when:
+      - 'with MACHINE, or without: `checkMachineFilesystemMarkers`'
+      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no operation; the command reads `listStorage` and reports as `checkMachineFilesystemMarkers` does.'
     formats: [table, json]
     description: |
       Varve checks the Filesystems on the server's own machine that
       require markers. Each recorded path must be a mount point with the
       matching marker. Varve reports failures, marks network or FUSE
-      mounts as unchecked, and writes nothing.
+      mounts as unchecked, and writes nothing. Through a server with
+      VARVE_MACHINE set, it checks the machine the variable names, none
+      of whose disks requires a marker yet.
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     prints:
       - 'For each unreachable or unchecked Filesystem, identify it and explain the result. [Rules](spec/cli/commands/machine-check.md#the-filesystem-check-lines).'
       - 'When no Filesystem is unreachable or unchecked, print `Every Filesystem that requires its marker is in place.`'
@@ -1851,12 +1890,18 @@ commands:
     summary: Refresh the listings of this machine's disks
     usage: varve machine refresh [MACHINE]
     operation: refreshMachine
+    operation_when:
+      - 'with MACHINE, or without: `refreshMachine`'
+      - 'without, through an endpoint with `VARVE_MACHINE` naming another machine than the server''s own: no `refreshMachine`; for each Filesystem of that machine the command lists the disk here, then calls `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md). A read-only server is refused before any disk is listed, and so is --no-wait.'
     formats: [table, tsv, json]
     columns:
       inventories: 'One row per returned inventory in answer order, using the columns of `inventory list`. [Rules](spec/cli/commands/machine-refresh.md#the-inventory-rows).'
     description: |
       Varve starts or joins a whole-disk listing for each Filesystem
-      recorded for the server's own machine. A listing can take minutes
+      recorded for the server's own machine. Through a server with
+      VARVE_MACHINE set, it lists each disk of the machine the variable
+      names here, one after another, and sends each listing; --no-wait
+      cannot be used then. A listing can take minutes
       and saves file names and sizes. It can omit unreadable entries and
       skips the contents of nested mounts on other devices.
 
@@ -1869,7 +1914,7 @@ commands:
     arguments:
       - name: MACHINE
         optional: true
-        help: A machine's slug or ID; this record's own when left out
+        help: A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names
     flags:
       - *no_wait
     prints:
@@ -2069,6 +2114,9 @@ commands:
     summary: Save a new listing of a whole Filesystem or Bucket
     usage: varve inventory create STORAGE
     operation: createInventory
+    operation_when:
+      - 'for a Filesystem of another machine than the server''s, on that machine, or for a Bucket read by the client through a server at an endpoint: `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, with the listing made on the client (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'otherwise: `createInventory`'
     formats: [table, tsv, json]
     columns:
       row: 'One row describes the inventory when the command ends. [Rules](spec/cli/commands/inventory-create.md#the-tsv-row).'
@@ -2088,6 +2136,14 @@ commands:
       by default. Before starting, use inventory show to find the
       Location of any listing you need to copy. Resume an interrupted
       listing with inventory resume ID.
+
+      Only the machine of a disk reads it. For a disk of another
+      machine than the server's, run this on that machine: Varve lists
+      the disk there, waits for the listing, and sends it to the server.
+      A Bucket read by the client is listed on the client, with your
+      credentials, and sent in the same way. The server checks the
+      listing and keeps its own copy. VARVE_DROP_OFF_KIND chooses how the
+      listing travels; without it Varve picks a way that fits its size.
     arguments:
       - name: STORAGE
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
@@ -2100,6 +2156,7 @@ commands:
       - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
       - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the analysis as the step. [Rules](spec/cli/commands/inventory-create.md#analysis-note).'
       - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
+      - 'If a listing made on the client is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-create.md#a-listing-the-command-sends).'
       - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
     exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'
     examples:
@@ -3171,6 +3228,12 @@ environment:
     flag: site
     reads: 'Read by `varve ui` alone. [The site file](spec/cli/commands/ui.md#the-site-file).'
     help: 'The site file of varve ui: --site.'
+  - name: VARVE_MACHINE
+    flag: machine
+    reads: 'Names the machine the command runs on, by its slug or ID. Through an endpoint, when it names another machine than the server''s own, every command uses that machine where it would use the record''s own: a MACHINE left out, a path of this computer, and the disks the command reads itself. Only `machine edit` and `storage add` create it. Without an endpoint only `storage add` of a PATH reads it, as --machine. [The machine a command runs on](spec/cli/one-command-one-operation.md#the-machine-a-command-runs-on).'
+    help: |-
+      The machine this command runs on. Through a server, a
+      MACHINE left out and a path here mean that machine.
   - name: VARVE_OUTPUT
     flag: output
     reads: 'A value the command does not take, or no format at all, is read as `table`.'
@@ -3184,9 +3247,10 @@ environment:
   - name: VARVE_DROP_OFF_KIND
     reads: 'Read only by a command that has a listing to send. [Which kind it takes when unset](spec/cli/sending-a-listing.md#choose-how-the-files-travel).'
     help: |-
-      How inventory import of a folder sends a
-      listing it holds: upload or server_folder.
-      When unset, Varve picks one.
+      How inventory create, inventory import of a
+      folder, machine refresh and refresh of a root
+      send a listing they hold: upload or
+      server_folder. When unset, Varve picks one.
   - name: NO_COLOR
     flag: no-color
     reads: 'Anything but the empty value.'
@@ -3264,7 +3328,7 @@ errors:
       - 'For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](spec/cli/sending-a-listing.md#refusals).'
       - 'For `location_not_allowed`, show how to let the server read there, or to import a copy. [Rules](spec/cli/commands/inventory-import.md#refusals).'
       - 'For the reason `client_reader`, show the command that reads the Bucket on the client. [Rules](spec/cli/errors.md#the-client-reader-step).'
-    made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
+    made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch; and `inventory create` and `refresh` of a root return it for `--no-wait` when they list a disk of another machine on that machine, or a Bucket read by the client, on the client, before they list anything (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md). A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
   - code: INVALID_PATH
     sentence: 'Use the server’s message, except for `ls` with `not_in_inventory` and the target refusals the CLI words itself. [Rules](spec/cli/errors-paths.md#the-invalid-path-sentence).'
     message: 'Names the path and says why. For a symbolic link it holds the words `symbolic link`.'
@@ -3321,7 +3385,10 @@ errors:
     sentence: 'Say which machine name is missing or that the record has no machine yet. [Rules](spec/cli/errors-paths.md#the-missing-machine-sentence).'
     steps:
       - 'when the record has none: `to name it: varve machine edit --slug SLUG`'
-    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null.'
+      - 'when the record has none, through an endpoint: `to name the machine this command runs on: VARVE_MACHINE=SLUG`'
+      - 'when `VARVE_MACHINE` names, by a slug a new machine can take, a machine the record does not have: `to record it: varve machine edit --slug MACHINE`, then `to add a disk of it: varve storage add FOLDER`'
+      - 'when `VARVE_MACHINE` names, by an ID or by a slug no machine can take, a machine the record does not have, which no command creates: `to see the machines recorded: varve machine list`, then `to name this machine by its slug: VARVE_MACHINE=SLUG`'
+    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null; and when the machine `VARVE_MACHINE` names is asked for through an endpoint and the record does not have it, with `details.machine` the name the variable gives.'
   - code: CLOUD_ACCOUNT_NOT_FOUND
     sentence: '`no cloud account is called "CLOUD_ACCOUNT"`'
     steps:
@@ -3356,7 +3423,7 @@ errors:
       - 'For `no_inventory`, offer only the steps that apply to the recorded storage, in the order below. [Rules](spec/cli/errors-inventories.md#steps-with-no-inventory-in-use).'
       - 'For `no_inventory` from `ls` alone, show how to list registered paths under the folder. [Rules](spec/cli/errors-inventories.md#the-registered-paths-step).'
       - 'For `no_inventory` from `ls`, when the storage can list the folder live, show how. [Rules](spec/cli/errors-inventories.md#the-live-listing-step).'
-      - 'For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory. [Rules](spec/cli/errors-inventories.md#the-inventory-creation-step).'
+      - 'For `no_inventory` on a local Filesystem or a Bucket other than an S3 directory bucket, show how to take an inventory; on a Filesystem of another machine, how to list it, or for `refresh` run the command, on that machine. [Rules](spec/cli/errors-inventories.md#the-inventory-creation-step).'
       - 'For `live_listing_off`, show how to read the saved listing when applicable, then how to enable live reads. [Rules](spec/cli/errors-inventories.md#the-disabled-live-listing-steps).'
   - code: SLUG_IN_USE
     sentence: '`the slug "SLUG" is the RESOURCE SLUG`, RESOURCE the kind of what has it: `machine`, `Filesystem`, `Bucket` or `cloud account`'
@@ -3377,12 +3444,14 @@ errors:
   - code: NOT_A_MOUNT
     sentence: '`PATH is not the top of a mount; its disk is mounted at MOUNT_PATH`'
     steps:
-      - 'for `storage add --mount-only`: `to add that disk and register the folder: leave out --mount-only`'
+      - 'for `storage add --mount-only`: `no disk is mounted at PATH`. No step says to leave out --mount-only, which would add the disk that holds the folder'
+    made_by_the_command_line: 'By `storage add --machine` for another machine than the server''s, when PATH is not the top of a mount on this machine, before any request that writes.'
   - code: MARKER_CONFLICT
     sentence: the message
     message: 'As `addStorage` states: it prints `marker_path` and names no command.'
     steps:
       - 'For `storage add` with `recorded_elsewhere` and a slug, show how to change the recorded path if this is the same disk. [Rules](spec/cli/errors-storage.md#the-disk-move-step).'
+    made_by_the_command_line: 'By `storage add --machine` for another machine than the server''s, before any request that writes, with the details `addStorage` gives: for `recorded_elsewhere` and `other_machine` read against the machine named and the PATH sent.'
   - code: STORAGE_UNREACHABLE
     sentence: 'Print `SLUG cannot be reached: ` followed by the reason. [Rules](spec/cli/errors-storage.md#the-unreachable-storage-sentence).'
     steps:
@@ -3392,7 +3461,8 @@ errors:
   - code: ON_OTHER_MACHINE
     sentence: 'Identify the machine that owns the disk or the machine named by the operand. [Rules](spec/cli/errors-paths.md#the-other-machine-sentence).'
     steps:
-      - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
+      - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
+      - 'For `refresh` and `inventory create`, show the command run on the disk’s machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
   - code: MACHINE_CONFLICT
     sentence: 'Identify the machine and the setting that differs. [Rules](spec/cli/errors-storage.md#the-machine-conflict-sentence).'
   - code: CLOUD_ACCOUNT_CONFLICT
@@ -3413,7 +3483,7 @@ errors:
   - code: INVENTORY_NOT_USABLE
     sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
     steps:
-      - 'For `inventory use` or import’s `use_error` with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
       - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
@@ -3421,7 +3491,7 @@ errors:
       - 'For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).'
       - 'With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`'
-      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
+      - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`, or for a Filesystem of another machine `to list it anew on MACHINE: varve inventory create SLUG`'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
       - 'For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
   - code: INVENTORY_NOT_RESUMABLE
@@ -3433,6 +3503,10 @@ errors:
     steps:
       - 'For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to analyze again: varve inventory analyze STORAGE`, STORAGE the storage slug'
       - 'On a read-only server, which analyzes nothing, no step'
+  - code: PATH_REFRESH_CONFLICT
+    sentence: 'By `reason`: `path_registered`, `PATH, or a path under it, was registered while PATH was read`; `expired`, `the refresh plan of PATH expired`; `plan_used`, `the refresh plan of PATH was used already`; any other, the server''s message. PATH is the path refreshed as SLUG:path, SLUG the storage slug.'
+    steps:
+      - '`to refresh it again: varve refresh PATH`'
   - code: STORAGE_NOT_LISTABLE
     sentence: the message
     message: 'Say what the lister cannot read and name the storage or unknown provider. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-message).'

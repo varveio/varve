@@ -1,0 +1,73 @@
+# At a server's own socket, or its named pipe on Windows, a listing is sent
+# without a token. One this small goes in requests, as over http. With
+# VARVE_DROP_OFF_KIND=server_folder the command writes the files into the
+# server's folder itself, and uploads none. Each listing goes in use, and is
+# read back from the server's copy.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+# A Unix socket's path is short, however long that of the work directory is.
+[!windows] exec mktemp -d /tmp/varve-socket.XXXXXXXX
+[!windows] capture SHORT stdout
+[!windows] env SERVE_SOCKET=$SHORT/s/varve.sock
+# The server listens on its socket before it listens on the port.
+freeport PORT
+varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+[!windows] env VARVE_ENDPOINT=unix://$SERVE_SOCKET
+[windows] env VARVE_ENDPOINT=$SERVE_SOCKET
+
+varve storage add s3://example-shared --slug wr --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+
+varve inventory create wr -v
+cp stderr trace
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+capture UPLOADED stdout '\A(inv_[0-9a-v]{20}) '
+exec python3 sent.py
+cmp stdout upload.txt
+varve inventory show $UPLOADED -o json
+stdin stdout
+exec jq -e '[.origin, .files_kept, .in_use, .result.file_count, .result.size_bytes] == ["client", "in_record", true, 7, 280]'
+varve du wr: -o json
+stdin stdout
+exec jq -e --arg id $UPLOADED '[.inventory_id, .subtree.file_count, .subtree.size_bytes] == [$id, 7, 280]'
+
+env VARVE_DROP_OFF_KIND=server_folder
+varve inventory create wr -v
+cp stderr trace
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(7 files, 280 B\), in use\n\z'
+capture WRITTEN stdout '\A(inv_[0-9a-v]{20}) '
+exec python3 sent.py
+cmp stdout written.txt
+varve inventory show $WRITTEN -o json
+stdin stdout
+exec jq -e '[.origin, .files_kept, .in_use, .result.file_count, .result.size_bytes] == ["client", "in_record", true, 7, 280]'
+varve du wr: -o json
+stdin stdout
+exec jq -e --arg id $WRITTEN '[.inventory_id, .subtree.file_count, .subtree.size_bytes] == [$id, 7, 280]'
+interrupt
+[!windows] exec rm -r $SHORT
+-- sent.py --
+# The requests of the send alone, as varve -v traced them, in order, with
+# STORAGE for the storage's ID and LF line ends on Windows too.
+import re
+import sys
+
+sys.stdout.reconfigure(newline="\n")
+for line in open("trace", encoding="utf-8"):
+    sent = re.match(r"verbose: ([A-Z]+ /api/v1/storage/)bk_[0-9a-v]{20}(/(?:drop-offs|inventories)[^?\s]*)", line)
+    if sent:
+        print(sent[1] + "STORAGE" + sent[2])
+-- upload.txt --
+POST /api/v1/storage/STORAGE/drop-offs
+PUT /api/v1/storage/STORAGE/drop-offs/files
+PUT /api/v1/storage/STORAGE/drop-offs/files
+POST /api/v1/storage/STORAGE/inventories/commit
+-- written.txt --
+POST /api/v1/storage/STORAGE/drop-offs
+POST /api/v1/storage/STORAGE/inventories/commit

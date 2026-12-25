@@ -160,7 +160,8 @@ var figureOperations = map[string][]string{
 		"relinkPath", "unregisterPath", "applyPathBatch", "addStorage"},
 	"an Inventory's result, as getInventory gives it": {"createInventory", "commitInventory",
 		"listInventories", "cancelInventory", "deleteInventory", "resumeInventory", "refreshMachine"},
-	"queryPaths with its query in the URL, answered alike": {"queryPathsGet"},
+	"queryPaths with its query in the URL, answered alike":                     {"queryPathsGet"},
+	"a read made on the machine of a disk, published as refreshPath publishes": {"completePathRefresh"},
 	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketPathPatterns",
 		"listPublicBucketEntries"},
 }

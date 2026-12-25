@@ -78,6 +78,11 @@ func (folder *Folder) Close() error {
 	return folder.dir.Close()
 }
 
+// Stat returns the FileInfo of the open folder itself.
+func (folder *Folder) Stat() (fs.FileInfo, error) {
+	return folder.dir.Stat()
+}
+
 // reopen opens an independent handle to folder so directory reads use their own
 // cursor.
 func (folder *Folder) reopen() (opened *os.File, err error) {

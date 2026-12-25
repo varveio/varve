@@ -6,8 +6,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -39,13 +42,33 @@ func (a *app) newMachineRefresh() *cobra.Command {
 		}
 
 		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
-			name := machine
+			// Only a MACHINE left out reads VARVE_MACHINE.
+			var implicit implicitMachine
 			if machine == ownMachine {
-				_, own, err := showMachine(ctx, s, ownMachine)
+				var err error
+				if implicit, err = s.implicitMachine(ctx); err != nil {
+					return err
+				}
+			}
+			if named := implicit.here; named != nil {
+				if noWait {
+					return newFailure(apierr.CodeInvalidRequest, nil,
+						"the disks of this machine are listed on the client, by this command, so --no-wait cannot leave the listings to the server",
+						step{"to list them", "leave out --no-wait"})
+				}
+				refreshed, body, madeItems, err := s.refreshHere(ctx, named)
 				if err != nil {
 					return err
 				}
-				machine, name = own.ID, string(own.Slug)
+				return s.writeMachineRefresh(ctx, command.OutOrStdout(), body, *refreshed, named.slug(), true, madeItems)
+			}
+
+			name := machine
+			if machine == ownMachine {
+				if implicit.machine == nil {
+					return implicit.missing(s.app.host)
+				}
+				machine, name = string(implicit.machine.ID), string(implicit.machine.Slug)
 			}
 
 			response, err := s.client.RefreshMachineWithResponse(ctx, machine)
@@ -58,13 +81,13 @@ func (a *app) newMachineRefresh() *cobra.Command {
 			}
 
 			if noWait {
-				return s.writeMachineRefresh(ctx, command.OutOrStdout(), response.Body, *refreshed, name, false)
+				return s.writeMachineRefresh(ctx, command.OutOrStdout(), response.Body, *refreshed, name, false, nil)
 			}
 			body, err := s.waitMachineRefresh(ctx, response.Body, refreshed)
 			if err != nil {
 				return err
 			}
-			return s.writeMachineRefresh(ctx, command.OutOrStdout(), body, *refreshed, name, true)
+			return s.writeMachineRefresh(ctx, command.OutOrStdout(), body, *refreshed, name, true, nil)
 		})
 	}
 
@@ -121,7 +144,7 @@ func withItemInventories(body []byte, inventories map[int]json.RawMessage) ([]by
 
 // writeMachineRefresh prints the settled answer in the selected format and
 // reports unsuccessful listings before returning the command's exit error.
-func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, body []byte, refreshed apiv1.MachineRefresh, machine string, waited bool) error {
+func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, body []byte, refreshed apiv1.MachineRefresh, machine string, waited bool, madeItems map[apiv1.StorageID]string) error {
 	if s.app.format == formatJSON {
 		if err := writeJSON(writer, body); err != nil {
 			return err
@@ -131,14 +154,14 @@ func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, bod
 
 	switch {
 	case s.app.format == formatTSV:
-		if err := s.writeMachineRefreshTSV(ctx, writer, refreshed.Items); err != nil {
+		if err := s.writeMachineRefreshTSV(ctx, writer, refreshed.Items, madeItems); err != nil {
 			return err
 		}
 	case len(refreshed.Items) == 0:
 		s.app.note(s.command, printable(machine)+" has no Filesystems")
 	default:
 		for _, item := range refreshed.Items {
-			if _, err := fmt.Fprintln(writer, printable(s.refreshedLabel(ctx, item))+": "+s.machineRefreshLine(ctx, item)); err != nil {
+			if _, err := fmt.Fprintln(writer, printable(s.refreshedLabel(ctx, item))+": "+s.machineRefreshLine(ctx, item, madeItems)); err != nil {
 				return err
 			}
 		}
@@ -153,14 +176,14 @@ func (s *session) writeMachineRefresh(ctx context.Context, writer io.Writer, bod
 	return machineRefreshEnd(refreshed, waited)
 }
 
-func (s *session) writeMachineRefreshTSV(ctx context.Context, writer io.Writer, items []apiv1.MachineRefreshItem) error {
+func (s *session) writeMachineRefreshTSV(ctx context.Context, writer io.Writer, items []apiv1.MachineRefreshItem, madeItems map[apiv1.StorageID]string) error {
 	inventories := make([]apiv1.Inventory, 0, len(items))
 	for _, item := range items {
 		if item.Inventory != nil {
 			inventories = append(inventories, *item.Inventory)
 			continue
 		}
-		if _, err := fmt.Fprintln(s.command.ErrOrStderr(), s.machineRefreshLine(ctx, item)); err != nil {
+		if _, err := fmt.Fprintln(s.command.ErrOrStderr(), s.machineRefreshLine(ctx, item, madeItems)); err != nil {
 			return err
 		}
 	}
@@ -170,12 +193,15 @@ func (s *session) writeMachineRefreshTSV(ctx context.Context, writer io.Writer, 
 
 // machineRefreshLine is what follows an item's slug: its inventory's line,
 // or "error: " and the sentence of its error.
-func (s *session) machineRefreshLine(ctx context.Context, item apiv1.MachineRefreshItem) string {
+func (s *session) machineRefreshLine(ctx context.Context, item apiv1.MachineRefreshItem, madeItems map[apiv1.StorageID]string) string {
 	if item.Inventory != nil {
 		return inventoryLine(*item.Inventory)
 	}
 	if item.Error == nil {
 		return "error"
+	}
+	if sentence, ok := madeItems[item.StorageID]; ok {
+		return "error: " + printable(sentence)
 	}
 
 	failure := apierr.New(apierr.Code(item.Error.Code), item.Error.Message, item.Error.Details)
@@ -209,4 +235,83 @@ func (s *session) refreshedLabel(ctx context.Context, item apiv1.MachineRefreshI
 	}
 
 	return s.storageLabel(ctx, item.StorageID)
+}
+
+// refreshHere lists each Filesystem of the machine VARVE_MACHINE names here,
+// one after another, and sends each listing. It answers as refreshMachine
+// does: one item for each, those without a slug first in ID order, then by
+// slug. An item whose disk is not found, or whose listing failed, has the
+// error. The listings have ended when it returns.
+func (s *session) refreshHere(ctx context.Context, named *namedMachine) (*apiv1.MachineRefresh, []byte, map[apiv1.StorageID]string, error) {
+	if !named.recorded() {
+		return nil, nil, nil, notRecordedYet(s.app.host, named)
+	}
+	offered, err := s.listingDropOffs(ctx, "the disks of "+printable(named.slug())+" are not listed")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	own, err := s.filesystemsOf(ctx, named.machine.ID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	slices.SortFunc(own, func(a, b apiv1.Storage) int {
+		switch {
+		case (a.Slug == nil) != (b.Slug == nil):
+			if a.Slug == nil {
+				return -1
+			}
+			return 1
+		case a.Slug == nil:
+			return strings.Compare(string(a.ID), string(b.ID))
+		default:
+			return strings.Compare(*a.Slug, *b.Slug)
+		}
+	})
+
+	var madeItems map[apiv1.StorageID]string
+	refreshed := apiv1.MachineRefresh{MachineID: named.machine.ID, Items: []apiv1.MachineRefreshItem{}}
+	for _, filesystem := range own {
+		item := apiv1.MachineRefreshItem{StorageID: filesystem.ID, Slug: filesystem.Slug}
+		sent, err := s.listHere(ctx, filesystem, offered)
+		if ctx.Err() != nil {
+			return nil, nil, nil, ctx.Err()
+		}
+		var made *madeFailure
+		if errors.As(err, &made) {
+			if madeItems == nil {
+				madeItems = map[apiv1.StorageID]string{}
+			}
+			madeItems[filesystem.ID] = made.text.sentence
+		}
+		if err != nil {
+			item.Error = errorBody(err)
+		} else {
+			item.Inventory, item.Created = &sent.Inventory, sent.Created
+		}
+		refreshed.Items = append(refreshed.Items, item)
+	}
+
+	body, err := json.Marshal(refreshed)
+	return &refreshed, body, madeItems, err
+}
+
+// listHere lists filesystem, a disk of this machine, and sends the listing.
+func (s *session) listHere(ctx context.Context, filesystem apiv1.Storage, offered dropOffs) (*apiv1.CreateInventoryResult, error) {
+	reader, err := s.hereReaderFor(ctx, filesystem, false)
+	if err != nil {
+		return nil, err
+	}
+	sent, _, err := s.listAndSend(ctx, reader, s.storageLabel(ctx, string(filesystem.ID)), offered)
+	return sent, err
+}
+
+// errorBody is err as an item's error. A failure that is no error object is
+// INTERNAL with its sentence.
+func errorBody(err error) *apiv1.ErrorBody {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		failure = apierr.New(apierr.CodeInternal, unansweredSentence(err), nil)
+	}
+	body := apiv1.ErrorBodyOf(failure)
+	return &body
 }

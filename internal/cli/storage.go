@@ -422,14 +422,14 @@ func plainHTTPEndpoint(storage apiv1.Storage) (string, bool) {
 // line whose value is null is left out, unless the contract gives the word
 // it prints.
 func storageFields(ctx context.Context, s *session, storage apiv1.Storage, showVolumeID bool) []field {
-	var ownMachineID string
+	var marks machineMarks
 	if filesystem := readStorageSettings(storage).filesystem; filesystem != nil && filesystem.MachineID != "" {
-		ownMachineID = s.ownMachineID(ctx)
+		marks = s.machineMarks(ctx)
 	}
-	return storageDetails(ctx, s, storage, ownMachineID, showVolumeID)
+	return storageDetails(ctx, s, storage, marks, showVolumeID)
 }
 
-func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, ownMachineID string, showVolumeID bool) []field {
+func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, marks machineMarks, showVolumeID bool) []field {
 	root := s.rooted(ctx, storage)
 	rootAddress := root.at("")
 	filesystem := readStorageSettings(storage).filesystem
@@ -452,7 +452,7 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, ownM
 		if filesystem.MarkerRequired {
 			marker = "required"
 		}
-		machine := s.markOwnMachine(s.machineSlug(ctx, filesystem.MachineID), filesystem.MachineID, ownMachineID)
+		machine := marks.mark(s.machineSlug(ctx, filesystem.MachineID), filesystem.MachineID)
 		lines = append(lines,
 			field{"Machine", printable(machine)},
 			field{"Path", printablePath(filesystem.Path)},

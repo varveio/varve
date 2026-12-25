@@ -2,4 +2,7 @@
     sentence: 'Say which machine name is missing or that the record has no machine yet. [Rules](spec/cli/errors-paths.md#the-missing-machine-sentence).'
     steps:
       - 'when the record has none: `to name it: varve machine edit --slug SLUG`'
-    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null.'
+      - 'when the record has none, through an endpoint: `to name the machine this command runs on: VARVE_MACHINE=SLUG`'
+      - 'when `VARVE_MACHINE` names, by a slug a new machine can take, a machine the record does not have: `to record it: varve machine edit --slug MACHINE`, then `to add a disk of it: varve storage add FOLDER`'
+      - 'when `VARVE_MACHINE` names, by an ID or by a slug no machine can take, a machine the record does not have, which no command creates: `to see the machines recorded: varve machine list`, then `to name this machine by its slug: VARVE_MACHINE=SLUG`'
+    made_by_the_command_line: 'When the record''s own machine is asked for and there is none, with `details.machine` null; and when the machine `VARVE_MACHINE` names is asked for through an endpoint and the record does not have it, with `details.machine` the name the variable gives.'

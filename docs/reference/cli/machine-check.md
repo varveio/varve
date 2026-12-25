@@ -7,7 +7,9 @@ Check disk mounts and their markers.
 Varve checks the Filesystems on the server's own machine that
 require markers. Each recorded path must be a mount point with the
 matching marker. Varve reports failures, marks network or FUSE
-mounts as unchecked, and writes nothing.
+mounts as unchecked, and writes nothing. Through a server with
+VARVE_MACHINE set, it checks the machine the variable names, none
+of whose disks requires a marker yet.
 
 ## Usage
 
@@ -19,7 +21,7 @@ varve machine check [MACHINE]
 
 | Argument | What it is |
 |---|---|
-| `MACHINE` | A machine's slug or ID; this record's own when left out |
+| `MACHINE` | A machine's slug or ID; this record's own when left out, or through a server the one VARVE_MACHINE names |
 
 ## Global flags
 
@@ -35,7 +37,8 @@ varve machine check [MACHINE]
 
 ## Operation
 
-It calls [`checkMachineFilesystemMarkers`](../api.md#checkmachinefilesystemmarkers).
+- with MACHINE, or without: [`checkMachineFilesystemMarkers`](../api.md#checkmachinefilesystemmarkers)
+- without, through an endpoint with `VARVE_MACHINE` naming another machine than the server's own: no operation; the command reads [`listStorage`](../api.md#liststorage) and reports as [`checkMachineFilesystemMarkers`](../api.md#checkmachinefilesystemmarkers) does.
 
 ## Output
 

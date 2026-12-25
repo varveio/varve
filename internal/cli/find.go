@@ -516,28 +516,27 @@ func matchFields(match *apiv1.PathMatch) string {
 // its root; a path
 // on a machine sends machine with its ID and the path, unplaced.
 func (s *session) scopeQuery(ctx context.Context, typed typedTarget, filter *apiv1.PathFilter) error {
-	at, err := s.locate(ctx, typed)
+	scope, err := s.resolveScope(ctx, typed, nil)
 	if err != nil {
 		return err
 	}
 
+	at := scope.at
 	if at.storage != nil {
 		ids := []apiv1.StorageID{at.storage.ID}
 		filter.StorageIds = &ids
-		path := s.diskSpelling(ctx, at)
-		filter.UnderPath = &path
-		target := s.addressed(ctx, *at.storage, path)
+		filter.UnderPath = &scope.path
+		target := s.addressed(ctx, *at.storage, scope.path)
 		s.target = &target
 		s.traceTarget(typed.word, s.target.address())
 		return nil
 	}
 
-	scope := apiv1.MachineScope{ID: at.machine.ID}
-	path := at.machineScopePath()
-	if path != "" {
-		scope.Path = &path
+	machine := apiv1.MachineScope{ID: at.machine.ID}
+	if scope.path != "" {
+		machine.Path = &scope.path
 	}
-	filter.Machine = &scope
+	filter.Machine = &machine
 	s.traceTarget(typed.word, string(at.machine.Slug)+":"+at.machinePath)
 
 	return nil

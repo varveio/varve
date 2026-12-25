@@ -4,84 +4,16 @@
 package server_test
 
 import (
-	"errors"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/responsecheck"
-	"github.com/varveio/varve/internal/server"
-	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testobjectstore"
 	"github.com/varveio/varve/internal/wire"
 )
-
-type pushRecord struct {
-	client  *apiv1.ClientWithResponses
-	url     string
-	backend server.Backend
-	home    service.Home
-}
-
-func newPushRecord(t *testing.T) pushRecord {
-	t.Helper()
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeRecord() })
-	api := httptest.NewServer(responsecheck.Handler(t, server.NewHandler(backend)))
-	t.Cleanup(api.Close)
-	client, err := apiclient.Remote(api.URL+"/api/v1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := pushRecord{client: client, url: api.URL + "/api/v1", backend: backend, home: home}
-
-	machine, err := client.AddMachineWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(`{"slug": "sandbox"}`))
-	if err != nil || machine.JSON201 == nil {
-		t.Fatalf("addMachine = %v %v", err, machine)
-	}
-	record.add(t, `{"kind": "filesystem", "slug": "scratch", "settings": {"path": "/workspace/not-on-the-server", "machine_id": "`+machine.JSON201.Machine.ID+`"}}`)
-	record.add(t, `{"kind": "filesystem", "slug": "work", "settings": {"path": "`+filepath.ToSlash(t.TempDir())+`"}}`)
-	return record
-}
-
-func (record pushRecord) add(t *testing.T, body string) {
-	t.Helper()
-	added, err := record.client.AddStorageWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(body))
-	if err != nil || added.JSON201 == nil {
-		t.Fatalf("addStorage %s = %v %s", body, err, added.Body)
-	}
-}
-
-func (record pushRecord) register(t *testing.T, storage string, paths ...string) {
-	t.Helper()
-	refresh := false
-	for _, path := range paths {
-		registered, err := record.client.RegisterPathWithResponse(t.Context(), storage, apiv1.CreatePathRequest{Path: path, Refresh: &refresh})
-		if err != nil || registered.JSON201 == nil {
-			t.Fatalf("registerPath %s = %v %s", path, err, registered.Body)
-		}
-	}
-}
-
-func failure(t *testing.T, err error) (string, map[string]any) {
-	t.Helper()
-	var refused *apierr.Error
-	if !errors.As(err, &refused) {
-		t.Fatalf("answered %v, want a refusal", err)
-	}
-	return string(refused.Code()), refused.Details()
-}
 
 // addBucket adds body, a Bucket, and answers its reader.
 func (record pushRecord) addBucket(t *testing.T, body string) apiv1.BucketReader {
@@ -146,28 +78,53 @@ func TestBucketReaderIsSetAndChanged(t *testing.T) {
 	}
 }
 
-// TestBucketReaderGovernsClientReads checks that drop-offs for a client's
-// listing are refused for a Bucket the server reads and for an S3 directory
-// bucket, and accepted for a Bucket read by the client.
+// TestBucketReaderGovernsClientReads captures a path of a Bucket read by
+// the client and publishes a read of it, as a client that reads it does,
+// and refuses a plan of it, and a drop-off for a client's listing, for a Bucket the
+// server reads and for an S3 directory bucket. A plan made while a Bucket
+// was read by the client does not complete once the server reads it.
 func TestBucketReaderGovernsClientReads(t *testing.T) {
 	record := newPushRecord(t)
 	record.addBucket(t, `{"slug": "near", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "near"}}`)
-	record.addBucket(t, `{"slug": "served", "kind": "bucket", "protocol": "gcs", "reader": "server", "settings": {"bucket": "served"}}`)
+	record.addBucket(t, `{"slug": "served", "kind": "bucket", "protocol": "gcs", "reader": "client", "settings": {"bucket": "served"}}`)
 	record.addBucket(t, `{"slug": "express", "kind": "bucket", "protocol": "s3", "reader": "client", "settings": {"bucket": "logs--use1-az4--x-s3", "region": "us-east-1"}}`)
-
-	response, err := http.Post(record.url+"/storage/near/drop-offs", "application/json", strings.NewReader(`{"kind": "upload", "origin": "client"}`))
-	if err != nil {
-		t.Fatal(err)
+	for _, slug := range []string{"near", "served", "express"} {
+		record.register(t, slug, "logs/")
 	}
-	_ = response.Body.Close()
-	if response.StatusCode != http.StatusCreated {
-		t.Errorf("reserveDropOff of client-reader bucket = %d, want 201", response.StatusCode)
+	served := record.begin(t, "served", "logs/")
+	patched, err := record.client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(t.Context(), "served", nil, apiv1.StoragePatch{Reader: wire.Of(apiv1.BucketReaderServer)})
+	if err != nil || patched.JSON200 == nil {
+		t.Fatalf("updateStorage reader server = %v %s", err, patched.Body)
+	}
+	_, err = record.client.CompletePathRefreshWithResponse(t.Context(), "served", &apiv1.CompletePathRefreshParams{Path: "logs/"}, apiv1.CompletePathRefreshRequest{PlanToken: served.PlanToken, Paths: served.Paths, Results: []apiv1.PathReadResult{}})
+	if code, details := failure(t, err); code != "INVALID_REQUEST" || details["field"] != "storage" {
+		t.Errorf("completePathRefresh of a Bucket the server reads now = %s %v, want INVALID_REQUEST field storage", code, details)
+	}
+
+	plan := record.begin(t, "near", "logs/")
+	size := int64(3)
+	prefix := &apiv1.PathReadObservation{
+		Kind: apiv1.ObservedKindPrefix, Coverage: apiv1.CoverageFull,
+		Subtree: &apiv1.SubtreeFacts{FileCount: 1, SizeBytes: &size}, Exclusions: &apiv1.Exclusions{},
+	}
+	published, err := record.client.CompletePathRefreshWithResponse(t.Context(), "near", &apiv1.CompletePathRefreshParams{Path: "logs/"}, apiv1.CompletePathRefreshRequest{
+		PlanToken: plan.PlanToken, Paths: plan.Paths, Results: []apiv1.PathReadResult{{Path: "logs/", Reached: true, Observation: prefix}},
+	})
+	if err != nil || published.JSON200 == nil || published.JSON200.Source != apiv1.SourceLive {
+		t.Fatalf("completePathRefresh of a Bucket read by the client = %v %s", err, published.Body)
+	}
+	if observed := published.JSON200.Registration.Observation; observed == nil || observed.Subtree == nil || observed.Subtree.FileCount != 1 {
+		t.Errorf("logs/ = %+v, want the read published", observed)
 	}
 
 	for _, test := range []struct{ slug, code, key, value string }{
 		{"served", "INVALID_REQUEST", "field", "storage"},
 		{"express", "STORAGE_NOT_LISTABLE", "protocol", "s3"},
 	} {
+		_, err := record.client.BeginPathRefreshWithResponse(t.Context(), test.slug, &apiv1.BeginPathRefreshParams{Path: "logs/"})
+		if code, details := failure(t, err); code != test.code || details[test.key] != test.value {
+			t.Errorf("beginPathRefresh of %s = %s %v, want %s", test.slug, code, details, test.code)
+		}
 		response, err := http.Post(record.url+"/storage/"+test.slug+"/drop-offs", "application/json", strings.NewReader(`{"kind": "upload", "origin": "client"}`))
 		if err != nil {
 			t.Fatal(err)

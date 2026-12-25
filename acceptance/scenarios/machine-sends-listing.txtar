@@ -1,0 +1,81 @@
+# With VARVE_MACHINE set, a client adds its disk to a server by the path that
+# its own system spells, a drive on Windows. inventory create then lists the
+# disk there and sends the listing, which goes in use at the server.
+#
+# The disk is the whole mount that holds the work directory. The command puts
+# the listing in a temporary folder first, which has to be on another disk.
+
+cp $SCENARIO_HELPERS/mount-size.sh mount-size.sh
+cp $SCENARIO_HELPERS/where.sh where.sh
+
+# A disk already marked for another record, one too large to list, or no other
+# disk for the temporary folder.
+exec sh where.sh marker on-a-marked-disk
+exec sh mount-size.sh on-a-big-mount
+[!windows] exec sh other-disk.sh no-other-disk
+[!windows] cp stdout other-disk
+env HOSTPATH=$PATH
+env PATH=$WORK/bin
+[exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
+[exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+[exec:no-other-disk] skip 'the system has no second disk for temporary files'
+env PATH=$HOSTPATH
+[!windows] capture ELSEWHERE other-disk
+[other-volume] env ELSEWHERE=$OTHER_VOLUME_DIR
+exec sh where.sh native-mount
+capture MOUNT stdout
+
+# A Unix socket's path is short, however long that of the work directory is.
+[!windows] exec mktemp -d /tmp/varve-socket.XXXXXXXX
+[!windows] capture SHORT stdout
+[!windows] env SERVE_SOCKET=$SHORT/s/varve.sock
+freeport PORT
+varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+env VARVE_MACHINE=pc
+env TMPDIR=$ELSEWHERE TMP=$ELSEWHERE
+
+varve storage add $MOUNT --slug scratch -o json
+stdin stdout
+exec jq -e --arg mount $MOUNT '.created and .storage.settings.path == $mount'
+varve storage show scratch
+stdout '^Machine: +pc \(this machine\)$'
+
+varve inventory create scratch -v
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \(.* on disk\), in use\n\z'
+stderr '^verbose: POST /api/v1/storage/fs_[0-9a-v]{20}/drop-offs$'
+stderr '^verbose: POST /api/v1/storage/fs_[0-9a-v]{20}/inventories/commit$'
+! stderr '^verbose: POST /api/v1/storage/fs_[0-9a-v]{20}/inventories$'
+varve inventory list scratch -o json
+stdin stdout
+exec jq -e '[.items[] | [.origin, .files_kept, .in_use]] == [["client", "in_record", true]]'
+
+# The server answers the folder from that listing, which has no later file.
+cp lab/a.txt lab/later.txt
+varve du lab -o json
+stdin stdout
+exec jq -e '.inventory_id != null and .subtree.file_count == 1 and .subtree.size_bytes == 6'
+interrupt
+[!windows] exec rmdir $ELSEWHERE
+[!windows] exec rm -r $SHORT
+
+-- lab/a.txt --
+alpha
+-- other-disk.sh --
+# Makes a temporary folder on another disk than this folder's and prints it.
+# With no such disk, makes the program bin/$1 and prints this folder.
+set -eu
+mount=$(sh where.sh mount)
+for folder in /dev/shm /tmp /var/tmp; do
+	[ -d "$folder" ] && [ -w "$folder" ] || continue
+	if [ "$(cd "$folder" && sh "$OLDPWD/where.sh" mount)" != "$mount" ]; then
+		exec mktemp -d "$folder/varve-other.XXXXXXXX"
+	fi
+done
+mkdir -p bin
+printf '#!/bin/sh\n' >"bin/$1"
+chmod +x "bin/$1"
+pwd

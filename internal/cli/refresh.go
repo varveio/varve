@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // refreshFlags are refresh's flags (cli.yaml, refresh).
@@ -65,40 +67,131 @@ func (a *app) newRefresh() *cobra.Command {
 			if err != nil {
 				return err
 			}
-
-			at = s.writeTarget(ctx, at, flags.exact)
-			params := &apiv1.RefreshPathParams{Path: at.path}
-			response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
-			if !flags.anonymous && sentCredentials(at, body, response, err) {
-				s.noteCredentialedUse(at.storage)
+			if err := storage.CheckEntryLimit(body.MaxEntryCount); err != nil {
+				return err
 			}
+			at = s.writeTarget(ctx, at, flags.exact)
+			reader, err := s.refreshesOnClient(ctx, at, body)
 			if err != nil {
 				return err
 			}
-
-			switch {
-			case response.JSON200 != nil && a.format == formatJSON:
-				return writeJSON(command.OutOrStdout(), response.Body)
-			case response.JSON200 != nil && a.format == formatTSV:
-				if response.JSON200.Registration == nil {
-					return s.writeRefreshedSubtreeTSV(command.OutOrStdout(), at, *response.JSON200)
-				}
-				return s.writePathTSV(ctx, command.OutOrStdout(), response.JSON200.Registration)
-			case response.JSON200 != nil:
-				return s.writeRefreshed(command.OutOrStdout(), at, *response.JSON200)
-			case response.JSON202 != nil && flags.noWait && a.format == formatTSV:
-				return s.writeInventoryListRow(ctx, command.OutOrStdout(), response.JSON202.Inventory)
-			case response.JSON202 != nil && flags.noWait:
-				return s.writeStarted(command.OutOrStdout(), response.Body, *response.JSON202)
-			case response.JSON202 != nil:
-				return s.waitRefreshedRoot(ctx, command.OutOrStdout(), at, response.Body, *response.JSON202)
-			default:
-				return unexpected(response.Status())
+			if reader != nil {
+				return s.refreshReadOnClient(ctx, command, at, reader, body, flags.noWait)
 			}
+			return s.refreshReadOnServer(ctx, command, at, body, flags)
 		})
 	}
 
 	return command
+}
+
+// refreshReadOnClient refreshes at with reader. A root is listed and sent; a
+// path below it is read.
+func (s *session) refreshReadOnClient(ctx context.Context, command *cobra.Command, at resolved, reader clientReader, body apiv1.RefreshRequest, noWait bool) error {
+	if at.path == "" {
+		inventory, body, err := s.listOnClient(ctx, reader, noWait)
+		s.noteClientRead(reader, err)
+		if err != nil {
+			return err
+		}
+		return s.waitListingReceipt(ctx, command.OutOrStdout(), body, inventory, "")
+	}
+	refreshed, answer, err := s.refreshOnClient(ctx, at, reader, clientLimitsOf(body))
+	s.noteClientRead(reader, err)
+	if err != nil {
+		return err
+	}
+	if err := s.writeRefreshAnswer(ctx, at, *refreshed, answer); err != nil {
+		return err
+	}
+	if s.app.format != formatJSON && at.storage.InventoryID != nil && refreshed.InventoryID == nil {
+		s.app.note(command, "the inventory in use was not updated; client path refreshes record observations only",
+			step{"to replace the inventory", s.app.commandLine(programName+" refresh", at.label()+":")})
+	}
+	return nil
+}
+
+// refreshReadOnServer refreshes at with refreshPath. It waits for the listing
+// of a root unless --no-wait was given.
+func (s *session) refreshReadOnServer(ctx context.Context, command *cobra.Command, at resolved, body apiv1.RefreshRequest, flags refreshFlags) error {
+	params := &apiv1.RefreshPathParams{Path: at.path}
+	response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
+	if !flags.anonymous && sentCredentials(at, body, response, err) {
+		s.noteCredentialedUse(at.storage)
+	}
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case response.JSON200 != nil:
+		return s.writeRefreshAnswer(ctx, at, *response.JSON200, response.Body)
+	case response.JSON202 != nil && flags.noWait && s.app.format == formatTSV:
+		return s.writeInventoryListRow(ctx, command.OutOrStdout(), response.JSON202.Inventory)
+	case response.JSON202 != nil && flags.noWait:
+		return s.writeStarted(command.OutOrStdout(), response.Body, *response.JSON202)
+	case response.JSON202 != nil:
+		return s.waitRefreshedRoot(ctx, command.OutOrStdout(), at, response.Body, *response.JSON202)
+	default:
+		return unexpected(response.Status())
+	}
+}
+
+// refreshesOnClient returns the reader when refresh reads at itself, nil when
+// the server does. The server reads a listing named from its own store. A
+// refresh it refuses is left to it, such as one of a root with limits.
+func (s *session) refreshesOnClient(ctx context.Context, at resolved, body apiv1.RefreshRequest) (clientReader, error) {
+	limited := body.RequireFull != nil || body.MaxDurationSeconds != nil || body.MaxEntryCount != nil
+	switch {
+	case at.public != nil || body.InventoryID != nil:
+		return nil, nil
+	case at.path == "" && limited, at.path != "" && !at.storage.LiveListing:
+		return nil, nil
+	}
+	return s.hereReaderFor(ctx, at.storage, body.Anonymous != nil && *body.Anonymous)
+}
+
+// noteClientRead notes the plain HTTP endpoint that a read on the client sent
+// its credentials to. A read that failed after it sent them counts.
+func (s *session) noteClientRead(reader clientReader, err error) {
+	bucket, ok := reader.(*clientBucket)
+	if !ok || bucket.binding.Anonymous {
+		return
+	}
+	if err == nil || liveReadFailed(err) || isCode(err, apierr.CodeIncompleteCoverage) || isCode(err, apierr.CodePathRefreshConflict) {
+		s.noteCredentialedUse(bucket.storage)
+	}
+}
+
+// clientLimitsOf returns the limits in a refresh's body. Its time limit runs
+// from now.
+func clientLimitsOf(body apiv1.RefreshRequest) clientLimits {
+	var limits clientLimits
+	if body.MaxEntryCount != nil {
+		limits.maxEntries = *body.MaxEntryCount
+	}
+	if body.MaxDurationSeconds != nil {
+		limits.deadline = time.Now().Add(time.Duration(*body.MaxDurationSeconds) * time.Second)
+	}
+	limits.requireFull = body.RequireFull != nil && *body.RequireFull
+	return limits
+}
+
+// writeRefreshAnswer prints a refresh answered 200. raw is the answer as it
+// came.
+func (s *session) writeRefreshAnswer(ctx context.Context, at resolved, result apiv1.RefreshResult, raw []byte) error {
+	writer := s.command.OutOrStdout()
+	switch s.app.format {
+	case formatJSON:
+		return writeJSON(writer, raw)
+	case formatTSV:
+		if result.Registration == nil {
+			return s.writeRefreshedSubtreeTSV(writer, at, result)
+		}
+		return s.writePathTSV(ctx, writer, result.Registration)
+	default:
+		return s.writeRefreshed(writer, at, result)
+	}
 }
 
 // sentCredentials reports whether the refresh that got this answer sent,

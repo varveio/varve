@@ -47,6 +47,14 @@ func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swa
 	return capture, nil
 }
 
+func (ranges *filesystemRanges) scopes(ctx context.Context, path string, listed swathsource.Inventory, prepare *rangePrepare) ([]string, bool, error) {
+	held, err := listsFolder(ctx, listed, path)
+	if err != nil {
+		return nil, false, err
+	}
+	return localfs.FolderScopes(path, held, prepare.required), held, nil
+}
+
 func listsFolder(ctx context.Context, listed swathsource.Inventory, path string) (bool, error) {
 	folder, err := listed.Lookup(ctx, []byte(path))
 	if err != nil {
@@ -59,11 +67,11 @@ func listsFolder(ctx context.Context, listed swathsource.Inventory, path string)
 // whose walk prepare writes. held says the listing holds a folder at the path.
 func folderCapture(prepare *rangePrepare, held bool) *localfs.FolderCapture {
 	capture := &localfs.FolderCapture{
-		VolumeID:    prepare.volumeID,
-		FolderOnly:  prepare.required,
-		Strict:      prepare.allowOtherDevice,
-		ListsFolder: held,
-		LeftOut:     prepare.ownOutput,
+		VolumeID:        prepare.volumeID,
+		FolderOnly:      prepare.required,
+		Strict:          prepare.allowOtherDevice,
+		BaseListsFolder: held,
+		LeftOut:         prepare.ownOutput,
 	}
 	// Swath's read leaves the listing's own output folder out, whether or
 	// not it wrote a version of it; a plain walk, after swath declined the
@@ -169,10 +177,13 @@ func sameRootDevice(ctx context.Context, before, after localfs.Inventory) (bool,
 // measured measures paths from the new version's rows in one walk of the
 // highest, by the rules of a refresh from the inventory
 // (localfs.ObserveInventory).
-func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error) {
+func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMeasure, paths []string, read bool) ([]observation.TargetResult, error) {
 	// The walk reads every row under the highest path once, so it bypasses
 	// the byte cache, as a refresh from the inventory does.
 	listed := ranges.listing(measure, measure.rows, measure.metadata, measure.unreadOnly)
+	if read {
+		listed.Gaps, listed.Read = inventoryGaps(measure.rows), true
+	}
 	return localfs.ObserveInventory(objfile.WithCacheMode(ctx, objfile.CacheBypass), listed, observation.Target{Path: paths[0]}, paths, ranges.version)
 }
 
