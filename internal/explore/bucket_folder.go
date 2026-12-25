@@ -21,12 +21,6 @@ type KeyInInventory struct {
 	Object, Absent, Folder bool
 }
 
-// Admit takes a turn of the reads of inventories a server allows at once,
-// and returns the context the read runs under, which may end at the
-// server's limit of a read, and what gives the turn back. A nil Admit
-// takes none.
-type Admit func(context.Context) (context.Context, func(), error)
-
 // PathResolution is the path a read answers for when it is given a path
 // (ResolvePath), with the facts it was decided by.
 type PathResolution struct {
@@ -102,7 +96,7 @@ const resolveAttempts = 3
 // is not conclusive. One the server does not read, a read-only server's inventory
 // kept in an object store, decides nothing: its READ_ONLY refusal is the
 // resolution's error, as it is a read's of the inventory.
-func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool, admit Admit) (_ PathResolution, err error) {
+func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool, admit storage.Admission) (_ PathResolution, err error) {
 	resolution := PathResolution{Path: path, Conclusive: true, includeAutomatic: includeAutomatic}
 	if !bucketObjectPath(id, path) || storage.ValidatePath(id, path) != nil {
 		return resolution, nil
@@ -113,11 +107,16 @@ func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path stri
 		return resolution, err
 	}
 	if admit != nil {
-		admitted, leave, admitErr := admit(ctx)
+		admitted, leave, admitErr := admit.AdmitRead(ctx)
 		if admitErr != nil {
 			return resolution, admitErr
 		}
-		defer leave()
+		if admitted == nil {
+			admitted = ctx
+		}
+		if leave != nil {
+			defer leave()
+		}
 		// A read that ends at the server's limit answers that cause.
 		asked := ctx
 		defer func() {
@@ -183,7 +182,7 @@ func (s *Service) inventoryKey(ctx context.Context, id extid.StorageID, key stri
 // holds where it is the same path, and the read answered from the
 // inventory now in use. That lookup takes its turn with admit, as
 // ResolvePath's does.
-func (s *Service) Holds(ctx context.Context, id extid.StorageID, resolution PathResolution, answered *extid.Payload, admit Admit) (bool, error) {
+func (s *Service) Holds(ctx context.Context, id extid.StorageID, resolution PathResolution, answered *extid.Payload, admit storage.Admission) (bool, error) {
 	if !resolution.Consulted() {
 		return true, nil
 	}

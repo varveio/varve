@@ -776,14 +776,14 @@ func TestAFolderRefreshWhoseCallerLeavesPublishesNothing(t *testing.T) {
 			defer leave(nil)
 			var asked atomic.Int32
 			limits := *record.lister.limits
-			limits.admission = func(ctx context.Context) (func(), error) {
+			limits.admission = storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 				asked.Add(1)
 				if test.admitted {
-					return func() {}, nil
+					return ctx, func() {}, nil
 				}
 				leave(errGone)
-				return nil, context.Cause(ctx)
-			}
+				return nil, nil, context.Cause(ctx)
+			})
 			browser := newInventoryBrowser(record.lister.store)
 			t.Cleanup(func() { _ = browser.Close() })
 			resolved := resolverOptions{limits: &limits, beforeWalk: func() { leave(errGone) }}

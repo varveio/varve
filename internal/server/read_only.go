@@ -177,7 +177,7 @@ func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 				return nil, err
 			}
 			if readsInventories(request) {
-				admitted, leave, err := scans.admit(ctx)
+				admitted, leave, err := scans.AdmitRead(ctx)
 				if err != nil {
 					return nil, err
 				}
@@ -188,11 +188,11 @@ func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 			} else if groupsReadInventories(request) {
 				// A grouped query takes a turn where it reads the
 				// inventory in use of a Filesystem.
-				ctx = context.WithValue(ctx, scanAdmitKey{}, explore.Admit(scans.admit))
+				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admission(scans))
 			} else if _, ok := request.(apiv1.GetPathRequestObject); ok {
 				// getPath reads an inventory only to decide a Bucket key
 				// without its final slash, and takes a turn for that read.
-				ctx = context.WithValue(ctx, scanAdmitKey{}, explore.Admit(scans.admit))
+				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admission(scans))
 			}
 			response, err := next(ctx, w, r, request)
 			if err != nil {
@@ -216,11 +216,13 @@ func limitReached(ctx context.Context, err error) error {
 	return err
 }
 
-// admit takes a turn as enter does and gives the read the server's limit
-// from then on: the context it returns ends at InventoryReadLimit, with
-// errReadLimit as its cause, and so does what it returns to give the turn
-// back. A read admitted so has that one deadline.
-func (gate *scanGate) admit(ctx context.Context) (context.Context, func(), error) {
+var _ storage.Admission = (*scanGate)(nil)
+
+// AdmitRead takes a turn as enter does and gives the read the server's
+// limit from then on: the context it returns ends at InventoryReadLimit,
+// with errReadLimit as its cause, and so does what it returns to give
+// the turn back. A read admitted so has that one deadline.
+func (gate *scanGate) AdmitRead(ctx context.Context) (context.Context, func(), error) {
 	leave, err := gate.enter(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -230,6 +232,11 @@ func (gate *scanGate) admit(ctx context.Context) (context.Context, func(), error
 		cancel()
 		leave()
 	}, nil
+}
+
+// AdmitWrite refuses every write on a read-only server with READ_ONLY.
+func (*scanGate) AdmitWrite(context.Context) error {
+	return errReadOnly
 }
 
 // scanGate admits the requests that read inventories, first come first

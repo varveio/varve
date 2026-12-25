@@ -116,7 +116,7 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 	if runner.home == "" {
 		return nil
 	}
-	release, err := runner.reads.Admit(ctx)
+	ctx, release, err := runner.reads.Admit(ctx)
 	if err != nil {
 		return nil
 	}

@@ -72,7 +72,7 @@ func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle stor
 // pinnedListingMetadata is pinnedListingMetadata of handle, admitted and
 // with the resolver's reads.
 func (resolver *inventoryResolver) pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord) (reader.Metadata, error) {
-	return admitted(ctx, resolver.limits, func() (reader.Metadata, error) {
+	return admitted(ctx, resolver.limits, func(ctx context.Context) (reader.Metadata, error) {
 		return pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
 	})
 }
@@ -118,7 +118,7 @@ func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding stora
 		return resolver.ListingVolumeMatches(ctx, binding, handle.VolumeID)
 	}
 
-	return admitted(ctx, resolver.limits, func() (bool, error) {
+	return admitted(ctx, resolver.limits, func(ctx context.Context) (bool, error) {
 		return resolver.listingOnDevice(ctx, handle, *device)
 	})
 }
@@ -225,7 +225,7 @@ func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id exti
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket && id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid inventory resolver")
 	}
-	return admittedSource(ctx, resolver.limits, func(release func()) (observation.MultiSource, error) {
+	return admittedSource(ctx, resolver.limits, func(ctx context.Context, release func()) (observation.MultiSource, error) {
 		return resolver.resolveInventory(ctx, id, binding, handle, release)
 	})
 }

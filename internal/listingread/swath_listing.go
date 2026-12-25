@@ -228,6 +228,16 @@ type DatasetReads struct {
 	checkRemote func(ctx context.Context, location string) error
 }
 
+// ReadOnlyDatasets bounds the dataset caches kept by a read-only server for
+// each opened inventory. Structural limits keep the reader's defaults; cache
+// bounds never refuse a read and instead reload past the cache cap.
+var ReadOnlyDatasets = DatasetReads{
+	Limits: seekparquet.Limits{
+		OffsetIndexMemory:    32 << 20,
+		PageIndexCacheMemory: 16 << 20,
+	},
+}
+
 func (reads DatasetReads) check(ctx context.Context, location string) error {
 	if reads.checkRemote == nil || !RemoteLocation(location) {
 		return nil

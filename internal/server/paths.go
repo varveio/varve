@@ -10,7 +10,6 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -187,14 +186,14 @@ type scanAdmitKey struct{}
 
 // admitOf is the turn ctx carries (scanAdmitKey), or the turn of an
 // operation that takes its own among the reads of inventories
-// (inventoryReadAdmission), nil for none: deciding a path without its
+// (inventoryReadGate), nil for none: deciding a path without its
 // final slash takes a turn where it reads, under the same rule.
-func admitOf(ctx context.Context) explore.Admit {
-	if admit, ok := ctx.Value(scanAdmitKey{}).(explore.Admit); ok {
+func admitOf(ctx context.Context) storage.Admission {
+	if admit, ok := ctx.Value(scanAdmitKey{}).(storage.Admission); ok {
 		return admit
 	}
 	if gate := inventoryReadGate(ctx); gate != nil {
-		return gate.admit
+		return gate
 	}
 	return nil
 }

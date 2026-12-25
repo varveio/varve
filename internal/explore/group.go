@@ -50,7 +50,7 @@ type groupInventoryReader interface {
 // them (storage.GroupInventory.Own), each read after admit, when not nil,
 // lets it in. A listing it cannot read fails the query (readGroupOwn). A
 // Bucket's are already read from the record.
-func (s *Service) ReadGroupInventories(ctx context.Context, result storage.PathQueryResult, admit Admit) error {
+func (s *Service) ReadGroupInventories(ctx context.Context, result storage.PathQueryResult, admit storage.Admission) error {
 	for id, selection := range result.InventoryInUse {
 		if id.Type != extid.Filesystem {
 			continue
@@ -82,15 +82,19 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result storage.PathQ
 // files with several names are answered as they are; any other failure
 // refuses the inventory as unreadable, or for its index limit
 // (storage.InventoryUnreadable).
-func readGroupOwn(ctx context.Context, reader groupInventoryReader, id extid.StorageID, selection storage.GroupInventory, admit Admit) (map[string]*storage.GroupOwn, error) {
+func readGroupOwn(ctx context.Context, reader groupInventoryReader, id extid.StorageID, selection storage.GroupInventory, admit storage.Admission) (map[string]*storage.GroupOwn, error) {
 	read := ctx
 	if admit != nil {
-		admitted, leave, err := admit(ctx)
+		admitted, leave, err := admit.AdmitRead(ctx)
 		if err != nil {
 			return nil, err
 		}
-		defer leave()
-		read = admitted
+		if leave != nil {
+			defer leave()
+		}
+		if admitted != nil {
+			read = admitted
+		}
 	}
 	own, err := reader.ReadGroupOwn(read, id, selection)
 	if err == nil {

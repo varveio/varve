@@ -44,12 +44,13 @@ func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem sto
 // inventoryUsage is the usage report of inventory, in one read admitted
 // (Options.Admit).
 func (source *listingSource) inventoryUsage(ctx context.Context, inventory inventorySource, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	release, err := source.limits.admit(ctx)
+	readCtx, release, err := source.limits.admit(ctx)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, err
 	}
 	defer release()
-	return source.countInventoryUsage(ctx, inventory, request)
+	result, run, err := source.countInventoryUsage(readCtx, inventory, request)
+	return result, run, admittedCause(ctx, readCtx, err)
 }
 
 // countInventoryUsage is inventoryUsage, admitted.

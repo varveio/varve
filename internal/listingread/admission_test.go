@@ -50,20 +50,22 @@ func (hook *leaving) disarm() bool {
 	return hook.left
 }
 
-func (hook *leaving) admit(ctx context.Context) (func(), error) {
+func (hook *leaving) AdmitRead(ctx context.Context) (context.Context, func(), error) {
 	hook.mu.Lock()
 	defer hook.mu.Unlock()
 	if hook.at == 0 {
-		return func() {}, nil
+		return ctx, func() {}, nil
 	}
 	hook.asked++
 	if hook.asked != hook.at {
-		return func() {}, nil
+		return ctx, func() {}, nil
 	}
 	hook.left = true
 	hook.leave(errGone)
-	return nil, context.Cause(ctx)
+	return nil, nil, context.Cause(ctx)
 }
+
+func (*leaving) AdmitWrite(context.Context) error { return nil }
 
 // TestASettlementWhoseReaderLeavesIsLeftForTheNextReader settles a
 // completed listing whose process died before it settled it, through a
@@ -77,7 +79,7 @@ func TestASettlementWhoseReaderLeavesIsLeftForTheNextReader(t *testing.T) {
 		t.Run("at read "+strconv.Itoa(at), func(t *testing.T) {
 			record := newListerRecord(t)
 			hook := new(leaving)
-			record.limits.admission = hook.admit
+			record.limits.admission = hook
 			id := record.orphanedListing(t)
 
 			ctx, leave := context.WithCancelCause(t.Context())
@@ -165,10 +167,10 @@ func TestAReadThatPanicsGivesItsAdmissionBack(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	var admitted, released atomic.Int32
-	admit := func(context.Context) (func(), error) {
+	admit := storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 		admitted.Add(1)
-		return func() { released.Add(1) }, nil
-	}
+		return ctx, func() { released.Add(1) }, nil
+	})
 	reads := New(store, Options{RecordHome: string(home), Admit: admit})
 	t.Cleanup(func() { _ = reads.Close() })
 	resolver := reads.Resolver("test")
@@ -224,6 +226,34 @@ func TestAReadThatPanicsGivesItsAdmissionBack(t *testing.T) {
 	defer stop()
 	if err := swathlist.RemoveInventoryFiles(removing, files, 1); err != nil {
 		t.Errorf("removing the files of an inventory a capture panicked on = %v, want them removed", err)
+	}
+}
+
+// TestAdmittedContextBoundsTheRead verifies that a derived context
+// returned by Admission.AdmitRead flows into the read and that its cause
+// is returned when it ends while the caller's context stays live.
+func TestAdmittedContextBoundsTheRead(t *testing.T) {
+	errLimit := errors.New("read time limit")
+	var released atomic.Int32
+	limits := &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
+		limited, cancel := context.WithCancelCause(ctx)
+		cancel(errLimit)
+		return limited, func() { released.Add(1) }, nil
+	})}
+
+	var sawErr error
+	_, err := admitted(t.Context(), limits, func(ctx context.Context) (struct{}, error) {
+		sawErr = ctx.Err()
+		return struct{}{}, ctx.Err()
+	})
+	if sawErr == nil {
+		t.Fatal("read saw a live context, want the admitted context")
+	}
+	if !errors.Is(err, errLimit) {
+		t.Errorf("admitted = %v, want the admitted context's cause", err)
+	}
+	if got := released.Load(); got != 1 {
+		t.Errorf("released %d times, want once", got)
 	}
 }
 
