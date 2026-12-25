@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestManagedListingThatMetAnotherMountIsFull verifies the row verdict
@@ -61,9 +62,8 @@ func TestInventoryVersionRecountWithOnlyEmptyDirectories(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
-	listed := record.ListOnce(t)
-	opened, release, err := openFolderImport(t.Context(), listed["location"].(string), seekparquet.Limits{})
+	listed := swathtest.OneFilesystemListing(t, root)
+	opened, release, err := openFolderImport(t.Context(), listed, seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +92,8 @@ func TestInventoryVersionRecountOfADiskElsewhereOpensNoRoot(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
-	listed := record.ListOnce(t)
-	opened, release, err := openFolderImport(t.Context(), listed["location"].(string), seekparquet.Limits{})
+	listed := swathtest.OneFilesystemListing(t, root)
+	opened, release, err := openFolderImport(t.Context(), listed, seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}

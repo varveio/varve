@@ -286,6 +286,19 @@ func TestAzureNotListableByReason(t *testing.T) {
 	}
 }
 
+func refusedFor(reason, err error) error {
+	return testReasonErr{err, reason}
+}
+
+type testReasonErr struct {
+	error
+	reason error
+}
+
+func (err testReasonErr) Unwrap() []error {
+	return []error{err.error, err.reason}
+}
+
 // TestBucketObserverKeepsWhatTheWalkFoundBeforeTheDeadline holds the page
 // asked beside the walk, and the walk after its one batch, until the time
 // limit passes: the batch is observed, as a walk the deadline stopped.

@@ -3,7 +3,7 @@
 
 //go:build linux || darwin
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -24,7 +24,7 @@ import (
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/listingread"
 	reconcile "github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -108,7 +108,7 @@ func (record versionedRecord) files(t *testing.T) map[string]bool {
 // the read as it ended, and the version is prepared. It answers the
 // version, nil when the read was written into none, and the observer,
 // whose declined says why.
-func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path string, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
+func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path string, armed func(*listingread.TestVersionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *listingread.TestVersionObserver) {
 	t.Helper()
 	ctx := t.Context()
 	store := lister.store
@@ -117,22 +117,21 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := newInventoryBrowser(store)
-	t.Cleanup(func() { _ = browser.Close() })
-	resolver := newRefreshObserverResolver("test", browser, resolverOptions{limits: lister.limits})
-	source, err := resolver.Resolve(ctx, id, binding)
+	resolver := listingread.NewTestRefreshResolver(t, store, lister.limits, nil, nil, nil)
+	src, writer, observer, err := listingread.ResolveVersionObserverForTest(ctx, resolver, id, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
-	observer := source.(*versionObserver)
-	t.Cleanup(func() { _ = observer.Close() })
+	if closer, ok := src.(interface{ Close() error }); ok {
+		t.Cleanup(func() { _ = closer.Close() })
+	}
 
 	inUse, ok, err := store.InventoryInUse(ctx, id)
 	if err != nil || !ok {
 		t.Fatalf("inventory in use = %v, %v", ok, err)
 	}
-	if captured, err := observer.CaptureRange(ctx, id, path, inUse, storage.CaptureWhole); err != nil || !captured {
-		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
+	if captured, err := writer.CaptureRange(ctx, id, path, inUse, storage.CaptureWhole); err != nil || !captured {
+		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.Declined())
 	}
 	if armed != nil {
 		armed(observer)
@@ -148,7 +147,7 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 		paths = append(paths, row.Path)
 		read.Captured[row.Path] = true
 	}
-	results, err := observer.ObserveMany(ctx, reconcile.Target{Path: path}, paths, reconcile.Limits{})
+	results, err := src.ObserveMany(ctx, reconcile.Target{Path: path}, paths, reconcile.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +174,7 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 		ancestors = append(ancestors, storage.SavedAncestor{Path: above, Observation: row.Observation})
 	}
 
-	prepared, err := observer.PrepareVersion(ctx, read, ancestors)
+	prepared, err := writer.PrepareVersion(ctx, read, ancestors)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +192,8 @@ func (record versionedRecord) measuredFromInventory(t *testing.T, path string) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := newInventoryBrowser(store)
-	defer func() { _ = browser.Close() }()
-
-	observer, err := newRefreshObserverResolver("test", browser, resolverOptions{}).ResolveInventory(ctx, record.id, binding, record.handle(t))
+	resolver := listingread.NewTestRefreshResolver(t, store, listingread.TestLimits{}, nil, nil, nil).(storage.InventoryRefreshObserverResolver)
+	observer, err := resolver.ResolveInventory(ctx, record.id, binding, record.handle(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,12 +250,12 @@ func TestReplacedInReadsSwathsRanges(t *testing.T) {
 	handle := record.handle(t)
 	version := swathtest.WriteInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/sub/")
 
-	keys, err := replacedIn(version.Replaced, nil)
+	scope, exact, err := listingread.ReplacedInForTest(version.Replaced)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"data", "data/", "data/sub"}; keys.scope != "data/sub/" || !slices.Equal(keys.exact, want) {
-		t.Fatalf("replacedIn = %+v, want data/sub/ and %q alone", keys, want)
+	if want := []string{"data", "data/", "data/sub"}; scope != "data/sub/" || !slices.Equal(exact, want) {
+		t.Fatalf("replacedIn = (%q, %q), want data/sub/ and %q alone", scope, exact, want)
 	}
 }
 
@@ -294,7 +291,7 @@ func (record versionedRecord) unread(t *testing.T, path string) int64 {
 // has more rows than the hard-link limit.
 func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t *testing.T) {
 	record := newVersionedRecord(t)
-	record.lister.limits.linkedFiles = 3
+	record.lister.limits.SetLinkedFiles(3)
 
 	record.lockFolder(t, "data/locked")
 	record.current = record.list(t)
@@ -343,7 +340,7 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 		}
 	}
 
-	record.lister.limits.linkedFiles = 1
+	record.lister.limits.SetLinkedFiles(1)
 
 	record.current = record.list(t)
 	record.register(t, "data/sub", false)
@@ -448,10 +445,10 @@ func TestFolderRefreshDeclinesAnEntryChangedBeforeTheWalk(t *testing.T) {
 			before := record.handle(t)
 
 			changed := false
-			var observer *versionObserver
+			var observer *listingread.TestVersionObserver
 			refreshed := record.refreshInto(t, "data", refreshOptions{
 				beforeWalk: func() { test.change(t, record); changed = true },
-				observed:   func(bound *versionObserver) { observer = bound },
+				observed:   func(bound *listingread.TestVersionObserver) { observer = bound },
 			})
 			if !changed {
 				t.Fatal("the tree was not changed before the walk")
@@ -459,8 +456,8 @@ func TestFolderRefreshDeclinesAnEntryChangedBeforeTheWalk(t *testing.T) {
 			if refreshed.Version != nil {
 				t.Fatalf("the read was written into a version, with %s as %s", test.path, swathtest.FigureOf(new(refreshed.Version.Read.Found[test.path])))
 			}
-			if observer == nil || !errors.Is(observer.declined, errEntryChanged) {
-				t.Fatalf("the version was declined for %v, want %v", declinedBy(observer), errEntryChanged)
+			if observer == nil || !listingread.IsEntryChangedErr(observer.Declined()) {
+				t.Fatalf("the version was declined for %v, want entry changed", declinedBy(observer))
 			}
 			if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 				t.Fatalf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)
@@ -478,9 +475,9 @@ func TestFolderRefreshDeclinesWhatSwathCannotPatch(t *testing.T) {
 	record.lockFolder(t, "data/sub")
 	files := record.files(t)
 
-	var observer *versionObserver
-	refreshed := record.refreshInto(t, "data", refreshOptions{observed: func(bound *versionObserver) { observer = bound }})
-	if refreshed.Version != nil || observer == nil || !errors.Is(observer.declined, refresh.ErrIncompleteWalk) {
+	var observer *listingread.TestVersionObserver
+	refreshed := record.refreshInto(t, "data", refreshOptions{observed: func(bound *listingread.TestVersionObserver) { observer = bound }})
+	if refreshed.Version != nil || observer == nil || !errors.Is(observer.Declined(), refresh.ErrIncompleteWalk) {
 		t.Fatalf("the refresh offered %v, declined for %v; want it declined for %v", refreshed.Version, declinedBy(observer), refresh.ErrIncompleteWalk)
 	}
 	if written, _ := swathtest.Added(files, record.files(t)); len(written) != 0 {
@@ -490,11 +487,11 @@ func TestFolderRefreshDeclinesWhatSwathCannotPatch(t *testing.T) {
 
 // declinedBy is why observer wrote its last read into no version, or nil
 // for no observer.
-func declinedBy(observer *versionObserver) error {
+func declinedBy(observer *listingread.TestVersionObserver) error {
 	if observer == nil {
 		return nil
 	}
-	return observer.declined
+	return observer.Declined()
 }
 
 // TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk: a
@@ -527,13 +524,13 @@ func TestFolderRefreshKeepsABlockedPathWithAnEntryCreatedBeforeTheWalk(t *testin
 	record := newVersionedRecord(t)
 	record.register(t, "data/new", false)
 
-	createBeforeWalk := func(observer *versionObserver) {
-		capture := observer.armed.captured.(*localfs.FolderCapture)
-		walk := capture.Walk
-		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			record.write(t, "data/new", 3)
-			return walk(ctx, live, request, emit)
-		}
+	createBeforeWalk := func(observer *listingread.TestVersionObserver) {
+		observer.WrapFolderWalk(func(walk func(context.Context, *source.Source, listing.WalkRequest, func(listing.WalkBatch) error) (listing.WalkSummary, error)) func(context.Context, *source.Source, listing.WalkRequest, func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			return func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+				record.write(t, "data/new", 3)
+				return walk(ctx, live, request, emit)
+			}
+		})
 	}
 	notReached := func(read *storage.PathRead) {
 		if _, found := read.Found["data/new"]; found {
@@ -543,7 +540,7 @@ func TestFolderRefreshKeepsABlockedPathWithAnEntryCreatedBeforeTheWalk(t *testin
 	}
 	prepared, observer := driveVersion(t, record.lister, record.id, "data", createBeforeWalk, notReached)
 	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
+		t.Fatalf("the read was written into no version: %v", observer.Declined())
 	}
 }
 
@@ -630,9 +627,8 @@ func TestFolderRefreshSetsTheInventoryCoverage(t *testing.T) {
 			t.Fatalf("unread entries alone, after a version that states none = %v, want none", unread)
 		}
 
-		limit := record.lister.limits.linkedFiles
-		record.lister.limits.linkedFiles = 3
-		t.Cleanup(func() { record.lister.limits.linkedFiles = limit })
+		limit := record.lister.limits.SetLinkedFiles(3)
+		t.Cleanup(func() { record.lister.limits.SetLinkedFiles(limit) })
 		record.write(t, "data/more.txt", 3)
 		record.refresh(t, "data", storage.PathRefreshRequest{})
 		if after := record.handle(t); after.ManifestSHA256 == version.ManifestSHA256 || after.UnreadEntriesOnly == nil || *after.UnreadEntriesOnly != 1 {
@@ -669,20 +665,20 @@ func TestFolderRefreshFallsBackWithoutTheVersionsLock(t *testing.T) {
 	owner := record.handle(t).Location + ".owner"
 
 	var free []bool
-	watch := func(observer *versionObserver) {
-		observer.armed.version.base = strings.Repeat("0", 64)
-		capture := observer.armed.captured.(*localfs.FolderCapture)
-		walk := capture.Walk
-		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			return walk(ctx, live, request, func(batch listing.WalkBatch) error {
-				free = append(free, lockable(t, owner))
-				return emit(batch)
-			})
-		}
+	watch := func(observer *listingread.TestVersionObserver) {
+		observer.SpoilBaseManifest(strings.Repeat("0", 64))
+		observer.WrapFolderWalk(func(walk func(context.Context, *source.Source, listing.WalkRequest, func(listing.WalkBatch) error) (listing.WalkSummary, error)) func(context.Context, *source.Source, listing.WalkRequest, func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+			return func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+				return walk(ctx, live, request, func(batch listing.WalkBatch) error {
+					free = append(free, lockable(t, owner))
+					return emit(batch)
+				})
+			}
+		})
 	}
 	prepared, observer := driveVersion(t, record.lister, record.id, "data", watch, nil)
-	if prepared != nil || observer.declined == nil {
-		t.Fatalf("prepared = %v, declined %v, want swath's refusal", prepared, observer.declined)
+	if prepared != nil || observer.Declined() == nil {
+		t.Fatalf("prepared = %v, declined %v, want swath's refusal", prepared, observer.Declined())
 	}
 	if len(free) == 0 || slices.Contains(free, false) {
 		t.Fatalf("the owner lock could be held exclusive at the plain walk's batches: %v, want at every one", free)
@@ -703,7 +699,7 @@ func TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated(t *testing
 			t.Skipf("no hard links here: %v", err)
 		}
 	}
-	record.lister.limits.linkedFiles = 1
+	record.lister.limits.SetLinkedFiles(1)
 
 	record.current = record.list(t)
 	if handle := record.handle(t); handle.UnreadEntriesOnly != nil {
@@ -731,7 +727,7 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 			t.Skipf("no hard links here: %v", err)
 		}
 	}
-	record.lister.limits.linkedFiles = 1
+	record.lister.limits.SetLinkedFiles(1)
 
 	record.current = record.list(t)
 	record.refresh(t, "other", storage.PathRefreshRequest{})
@@ -775,23 +771,16 @@ func TestAFolderRefreshWhoseCallerLeavesPublishesNothing(t *testing.T) {
 			ctx, leave := context.WithCancelCause(t.Context())
 			defer leave(nil)
 			var asked atomic.Int32
-			limits := *record.lister.limits
-			limits.admission = storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
+			limits := record.lister.limits.CloneWithAdmission(storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 				asked.Add(1)
 				if test.admitted {
 					return ctx, func() {}, nil
 				}
 				leave(errGone)
 				return nil, nil, context.Cause(ctx)
-			})
-			browser := newInventoryBrowser(record.lister.store)
-			t.Cleanup(func() { _ = browser.Close() })
-			resolved := resolverOptions{limits: &limits}
+			}))
 			store := &offeringStore{Store: record.lister.store}
-			resolver := observingResolver{
-				refreshObserverResolver: newRefreshObserverResolver("test", browser, resolved),
-				beforeWalk:              func() { leave(errGone) },
-			}
+			resolver, openCount := listingread.NewTestRefreshResolverWithOpenCount(t, record.lister.store, limits, nil, nil, func() { leave(errGone) })
 			refresher := storage.NewRefresher(store, resolver, record.lister.backend.Service, nil)
 
 			_, err := refresher.RefreshPath(ctx, record.id, "data", storage.PathRefreshRequest{})
@@ -801,8 +790,8 @@ func TestAFolderRefreshWhoseCallerLeavesPublishesNothing(t *testing.T) {
 			if asked.Load() != 1 || len(store.offered) != 0 {
 				t.Fatalf("admissions asked %d, versions offered %d; want one asked, none offered", asked.Load(), len(store.offered))
 			}
-			if !test.admitted && browser.openCount() != 0 {
-				t.Fatalf("%d listings opened before the capture was admitted, want none", browser.openCount())
+			if !test.admitted && openCount() != 0 {
+				t.Fatalf("%d listings opened before the capture was admitted, want none", openCount())
 			}
 		})
 	}

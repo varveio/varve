@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -24,7 +25,7 @@ func TestInventoryAdmissionByEntity(t *testing.T) {
 	ctx := context.Background()
 	record := openV1Record(t)
 	attach := func(id extid.StorageID, location string) error {
-		_, err := attachBucketHandle(ctx, record.home.DatabasePath(), id, location)
+		_, err := listingread.AttachBucketHandleForTest(ctx, record.home.DatabasePath(), id, location)
 		return err
 	}
 
@@ -134,10 +135,10 @@ func TestAzureInventoryAdmissionByStorageAccount(t *testing.T) {
 	swathtest.EditManifest(t, trailing, func(manifest map[string]any) {
 		swathtest.Extension(manifest)["source"].(map[string]any)["uri"] = "az://fixtureacct/fixture-container/"
 	})
-	if _, err := attachBucketHandle(ctx, home.DatabasePath(), container, fixture); err != nil {
+	if _, err := listingread.AttachBucketHandleForTest(ctx, home.DatabasePath(), container, fixture); err != nil {
 		t.Fatalf("the container's own listing: %v", err)
 	}
-	if _, err := attachBucketHandle(ctx, home.DatabasePath(), container, trailing); err != nil {
+	if _, err := listingread.AttachBucketHandleForTest(ctx, home.DatabasePath(), container, trailing); err != nil {
 		t.Fatalf("source.uri with a trailing separator: %v", err)
 	}
 
@@ -160,7 +161,7 @@ func TestAzureInventoryAdmissionByStorageAccount(t *testing.T) {
 		{"a versions listing", container, versions, "contains versions or generations"},
 		{"an S3 listing", container, swathtest.Dataset(t, swathtest.S3Objects), "schema swath/s3-objects/v1 is not a Bucket inventory"},
 	} {
-		_, err := attachBucketHandle(ctx, home.DatabasePath(), refused.id, refused.location)
+		_, err := listingread.AttachBucketHandleForTest(ctx, home.DatabasePath(), refused.id, refused.location)
 		var portable *apierr.Error
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidRequest {
 			t.Fatalf("%s: attach = %v, want INVALID_REQUEST", refused.name, err)

@@ -3,7 +3,7 @@
 
 //go:build unix
 
-package listingread
+package listingread_test
 
 import (
 	"net/http"
@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/listingread"
 	reconcile "github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -65,31 +65,32 @@ func TestPlainWalkAroundTheInventorysFolderReadsWhatIsGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reads := New(store, Options{})
+	reads := listingread.New(store, listingread.Options{})
 	t.Cleanup(func() { _ = reads.Close() })
-	resolved, err := reads.Resolver("test").Resolve(ctx, id, binding)
+	multi, writer, observer, err := listingread.ResolveVersionObserverForTest(ctx, reads.Resolver("test"), id, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
-	observer := resolved.(*versionObserver)
-	t.Cleanup(func() { _ = observer.Close() })
+	if closer, ok := multi.(interface{ Close() error }); ok {
+		t.Cleanup(func() { _ = closer.Close() })
+	}
 	inUse, ok, err := store.InventoryInUse(ctx, id)
 	if err != nil || !ok {
 		t.Fatalf("inventory in use = %v, %v", ok, err)
 	}
-	if captured, err := observer.CaptureRange(ctx, id, "top", inUse, storage.CaptureWhole); err != nil || !captured {
-		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
+	if captured, err := writer.CaptureRange(ctx, id, "top", inUse, storage.CaptureWhole); err != nil || !captured {
+		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.Declined())
 	}
-	if !slices.Equal(observer.armed.captured.(*localfs.FolderCapture).LeftOut, []string{folder.ownOutput + "/"}) {
+	if !slices.Equal(observer.ArmedLeftOut(), []string{folder.ownOutput + "/"}) {
 		t.Fatal("the capture does not leave the inventory's folder out")
 	}
-	observer.armed.version.base = strings.Repeat("0", 64)
+	observer.SpoilBaseManifest(strings.Repeat("0", 64))
 
-	results, err := observer.ObserveMany(ctx, reconcile.Target{Path: "top"}, []string{"top", folder.ownOutput, gone}, reconcile.Limits{})
+	results, err := multi.ObserveMany(ctx, reconcile.Target{Path: "top"}, []string{"top", folder.ownOutput, gone}, reconcile.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if observer.armed.version.prepared {
+	if observer.ArmedPrepared() {
 		t.Fatal("swath wrote a version of the read")
 	}
 	for _, result := range results {

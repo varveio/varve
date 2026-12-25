@@ -150,6 +150,7 @@ type fakePatchRepo struct {
 	paths      map[string]PathRecord
 	publishErr error
 	publishVer error
+	settleVer  bool
 	published  int
 	onPublish  func()
 }
@@ -209,7 +210,21 @@ func (r *fakePatchRepo) PublishPathRefresh(_ context.Context, _ extid.StorageID,
 	}
 	return PathRefreshResult{UpdatedCount: 1, Unchanged: []UnchangedPath{}}, err
 }
-func (r *fakePatchRepo) PublishInventoryVersion(_ context.Context, _ extid.StorageID, u InventoryVersionUpdate) (PathRefreshResult, error) {
+func (r *fakePatchRepo) PublishInventoryVersion(ctx context.Context, id extid.StorageID, u InventoryVersionUpdate) (PathRefreshResult, error) {
+	if r.settleVer {
+		rows, err := r.RegisteredPathsUnder(ctx, id, u.Read.Path)
+		if err != nil {
+			return PathRefreshResult{}, err
+		}
+		settled, err := u.Read.Settle(rows)
+		if err != nil {
+			return PathRefreshResult{}, err
+		}
+		r.mu.Lock()
+		r.published++
+		r.mu.Unlock()
+		return settled.Result, nil
+	}
 	r.mu.Lock()
 	err := r.publishVer
 	cb := r.onPublish
@@ -429,6 +444,40 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		}
 		if captureCalled {
 			t.Error("CaptureRange was called despite C13 require_full refusal")
+		}
+	})
+
+	t.Run("newly manual target and child after C13 with require_full and allow_new_registrations returns PATH_REFRESH_CONFLICT", func(t *testing.T) {
+		ref, repo, drop, req := newFixture(false)
+		repo.settleVer = true
+		req.RequireFull = true
+		req.AllowNewRegistrations = true
+		ref.resolver = fakePatchResolver{writer: fakePatchWriter{
+			prepareFn: func(_ context.Context, read PathRead) (*InventoryVersionUpdate, error) {
+				// After C13 passes and before publication commits, both the
+				// unregistered target and a child become manually registered.
+				repo.mu.Lock()
+				repo.paths["logs/"] = PathRecord{Path: "logs/", RegisteredAt: now, RegistrationMethod: RegisteredManually}
+				repo.paths["logs/late/"] = PathRecord{Path: "logs/late/", RegisteredAt: now, RegistrationMethod: RegisteredManually}
+				repo.mu.Unlock()
+				return &InventoryVersionUpdate{
+					Expected:       baseVer,
+					ManifestSHA256: strings.Repeat("b", 64),
+					PublishedAt:    read.EndedAt,
+					Coverage:       InventoryCoverageFull,
+					Read:           read,
+				}, nil
+			},
+		}}
+
+		var state PublicationState
+		_, err := ref.CompletePathRefresh(t.Context(), id, "logs/", req, &state)
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodePathRefreshConflict || failure.Details()["reason"] != ReasonPathRegistered {
+			t.Fatalf("err = %v, want PATH_REFRESH_CONFLICT path_registered", err)
+		}
+		if state != PublicationNotPublished || drop.ended != 0 {
+			t.Errorf("state=%v, drop.ended=%d, want NotPublished and 0", state, drop.ended)
 		}
 	})
 }

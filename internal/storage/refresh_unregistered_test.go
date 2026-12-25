@@ -50,13 +50,14 @@ func (observer *heldFolderRead) ObserveMany(ctx context.Context, target observat
 
 func TestUnregisteredFolderPublication(t *testing.T) {
 	for _, test := range []struct {
-		name        string
-		move        string
-		incomplete  bool
-		recordsGaps bool
-		blocked     bool
-		require     bool
-		want        apierr.Code
+		name           string
+		move           string
+		incomplete     bool
+		recordsGaps    bool
+		declineVersion bool
+		blocked        bool
+		require        bool
+		want           apierr.Code
 	}{
 		{name: "incomplete where the version cannot record it", incomplete: true, want: apierr.CodeIncompleteCoverage},
 		{name: "incomplete where the version records it", incomplete: true, recordsGaps: true},
@@ -65,6 +66,16 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 		{name: "replaced", move: "replace", want: apierr.CodeInventoryConflict},
 		{name: "require full precedes conflict", move: "advance", blocked: true, require: true, want: apierr.CodeIncompleteCoverage},
 		{name: "no require full keeps unreached child", blocked: true},
+		{name: "registered", move: "register", want: apierr.CodeUnavailable},
+		{name: "registered with require full", move: "register", require: true, want: apierr.CodeUnavailable},
+		{name: "registered, incomplete where the version records it", move: "register", incomplete: true, recordsGaps: true, want: apierr.CodeUnavailable},
+		{name: "incomplete where the version cannot record it precedes registered", move: "register", incomplete: true, want: apierr.CodeIncompleteCoverage},
+		{name: "incomplete with require full precedes registered", move: "register", incomplete: true, recordsGaps: true, require: true, want: apierr.CodeIncompleteCoverage},
+		{name: "unreached child with require full precedes registered", move: "register", blocked: true, require: true, want: apierr.CodeIncompleteCoverage},
+		{name: "registered when read enters no version", move: "register", declineVersion: true, want: apierr.CodeUnavailable},
+		{name: "child registered under unregistered folder", move: "register_child", want: apierr.CodeUnavailable},
+		{name: "child registered under unregistered folder with require full", move: "register_child", require: true, want: apierr.CodeUnavailable},
+		{name: "child registered under unregistered folder, incomplete where the version records it", move: "register_child", incomplete: true, recordsGaps: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -80,7 +91,7 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 			}
 
 			observer := &heldFolderRead{
-				liveVersionObserver: liveVersionObserver{at: fixture.now, manifest: strings.Repeat("c", 64), recordsGaps: test.recordsGaps},
+				liveVersionObserver: liveVersionObserver{at: fixture.now, manifest: strings.Repeat("c", 64), recordsGaps: test.recordsGaps, declineVersion: test.declineVersion},
 				ready:               make(chan struct{}), resume: make(chan struct{}),
 				incomplete: test.incomplete, blocked: test.blocked,
 			}
@@ -117,6 +128,14 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 			case "replace":
 				current = extid.Payload{2}
 				putManagedTruncatedInUse(t, fixture, current, listed.Add(time.Minute))
+			case "register":
+				if _, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: "parent/folder"}}, fixture.now); err != nil {
+					t.Fatal(err)
+				}
+			case "register_child":
+				if _, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: "parent/folder/late"}}, fixture.now); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			resume()
@@ -137,6 +156,14 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 				if readErr != nil || result.UpdatedCount != 0 || result.UnchangedCount != 1 ||
 					result.Unchanged[0].Reason != storage.UnchangedNotReached {
 					t.Fatalf("refresh = (%+v, %v), want one child kept and no refusal", result, readErr)
+				}
+				manifest = observer.manifest
+			} else if test.want == "" && test.move == "register_child" {
+				folder := result.FolderRead
+				if readErr != nil || result.UpdatedCount != 1 || result.UnchangedCount != 1 ||
+					result.Unchanged[0] != (storage.UnchangedPath{Path: "parent/folder/late", Reason: storage.UnchangedNotReached}) ||
+					result.Subtree == nil || folder == nil || folder.Coverage != observation.CoverageTruncated {
+					t.Fatalf("refresh = (%+v, %v), want child updated, late child not_reached, and folder truncated", result, readErr)
 				}
 				manifest = observer.manifest
 			} else if test.want == "" {
@@ -187,7 +214,12 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 					t.Fatalf("%s after refresh = (%+v, %v)", path, row.Observation, err)
 				}
 			}
-			if _, err := store.GetRegisteredPath(ctx, id.Owner(), "parent/folder"); !errors.Is(err, storage.ErrPathRecordNotFound) {
+			if test.move == "register" {
+				row, err := store.GetRegisteredPath(ctx, id.Owner(), "parent/folder")
+				if err != nil || row.Observation != nil {
+					t.Fatalf("target registration after refusal = (%+v, %v), want registered and unobserved", row.Observation, err)
+				}
+			} else if _, err := store.GetRegisteredPath(ctx, id.Owner(), "parent/folder"); !errors.Is(err, storage.ErrPathRecordNotFound) {
 				t.Fatalf("target registration lookup = %v, want no row", err)
 			}
 		})

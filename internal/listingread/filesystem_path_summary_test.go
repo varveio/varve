@@ -1,9 +1,10 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -22,12 +23,59 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
+
+type reversedInventory struct {
+	swathsource.Inventory
+	entries []listing.Entry
+}
+
+func (inventory reversedInventory) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	for step := range inventory.entries {
+		index := len(inventory.entries) - 1 - step
+		if request.Workers == 1 {
+			index = step
+		}
+		entry := inventory.entries[index]
+		if !bytes.HasPrefix(entry.Key, request.Prefix) {
+			continue
+		}
+		if err := emit(listing.WalkBatch{Entries: []listing.Entry{entry}}); err != nil {
+			return listing.WalkSummary{}, err
+		}
+	}
+	return listing.WalkSummary{}, nil
+}
+
+func (inventory reversedInventory) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
+	var page listing.Page
+	for _, entry := range inventory.entries {
+		name, under := bytes.CutPrefix(entry.Key, request.Prefix)
+		if under && len(name) > 0 && !bytes.Contains(bytes.TrimSuffix(name, []byte("/")), []byte("/")) && len(page.Entries) < request.Limit {
+			page.Entries = append(page.Entries, entry)
+		}
+	}
+	return page, nil
+}
+
+func (inventory reversedInventory) Lookup(_ context.Context, key []byte) (listing.LookupResult, error) {
+	for _, entry := range inventory.entries {
+		if string(entry.Key) == string(key) || string(entry.Key) == string(key)+"/" {
+			return listing.LookupResult{State: listing.LookupPresent, Entry: &entry}, nil
+		}
+	}
+	return listing.LookupResult{}, nil
+}
+
+func (inventory reversedInventory) Close() error {
+	return nil
+}
 
 func TestFilesystemPathPatterns(t *testing.T) {
 	record := openV1Record(t)
@@ -66,11 +114,11 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	}
 	path := swathtest.OneFilesystemListing(t, swathtest.FilesystemSettings(t, disk).Path)
 	inventoryID := attachSummaryFixture(t, record, disk, path)
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
-	}
+	})
 
 	backend := record.backend
 	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
@@ -168,11 +216,11 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	})
 
 	t.Run("identity cap", func(t *testing.T) {
-		limit := source.settings().linkedFiles
-		t.Cleanup(func() { source.settings().linkedFiles = limit })
-		source.settings().linkedFiles = 3
+		limits := listingread.LimitsForTest(source)
+		limit := limits.SetLinkedFiles(3)
+		t.Cleanup(func() { limits.SetLinkedFiles(limit) })
 		describe(t, "runs/raw")
-		source.settings().linkedFiles = 2
+		limits.SetLinkedFiles(2)
 		response, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable ||
@@ -183,13 +231,13 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	})
 
 	t.Run("row limit", func(t *testing.T) {
-		limit := source.settings().summaryRows
-		t.Cleanup(func() { source.settings().summaryRows = limit })
+		limits := listingread.LimitsForTest(source)
+		limit := limits.SetSummaryRows(10)
+		t.Cleanup(func() { limits.SetSummaryRows(limit) })
 		// runs/raw is ten entries: its own row, eight files and a link,
 		// counted as the time limit counts them.
-		source.settings().summaryRows = 10
 		describe(t, "runs/raw")
-		source.settings().summaryRows = 9
+		limits.SetSummaryRows(9)
 		response, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
@@ -321,11 +369,11 @@ func listingClient(t *testing.T, rows []listing.Entry) (*apiv1.ClientWithRespons
 	record := openV1Record(t)
 	disk := record.AddFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, swathtest.OneFilesystemListing(t, swathtest.FilesystemSettings(t, disk).Path))
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
-	}
+	})
 	backend := record.backend
 	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	return v1Over(t, backend, record.home).Client, disk
@@ -341,7 +389,7 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := checkInventory(ctx, binding, path)
+	handle, err := listingread.CheckInventoryForTest(ctx, binding, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +418,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.AddFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, swathtest.OneFilesystemListing(t, swathtest.FilesystemSettings(t, disk).Path))
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	id := swathtest.StorageIDOf(t, disk)
@@ -386,9 +434,9 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			held := make(chan struct{})
-			source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+			listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 				return heldRootDiscovery{held: held, holdWalk: tc.holdWalk}, nil
-			}
+			})
 
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
@@ -420,13 +468,13 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.AddFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, swathtest.OneFilesystemListing(t, swathtest.FilesystemSettings(t, disk).Path))
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
-	source.settings().summaryRows = 1
+	listingread.LimitsForTest(source).SetSummaryRows(1)
 	held := make(chan struct{})
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		return heldRootDiscovery{held: held}, nil
-	}
+	})
 	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -473,20 +521,20 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	var opened int
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		opened++
 		return nil, errors.New("the listing reader was opened")
-	}
+	})
 	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	for _, recorded := range []struct {
 		path  string
 		files int64
 	}{{"", inventory.Result.FileCount}, {"dir", 2}} {
 		path, files := recorded.path, recorded.files
-		source.settings().summaryRows = files - 1
+		listingread.LimitsForTest(source).SetSummaryRows(files - 1)
 		_, err := service.PathPatterns(ctx, id, path, explore.PatternsRequest{})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["entries_read"] != int64(0) ||

@@ -52,7 +52,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 		return nil, err
 	}
 
-	listing, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
+	listing, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads().forInventory(id, handle.InventoryID))
 	if err != nil {
 		return nil, err
 	}

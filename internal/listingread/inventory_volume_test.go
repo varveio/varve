@@ -1,29 +1,18 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
-	"context"
 	"database/sql"
 	"net/http"
-	"os"
 	"testing"
 
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
-
-// fixedVolumeProbe returns the identity of the test volume currently mounted
-// at a root. The test only swaps the ID, leaving the device number unchanged.
-type fixedVolumeProbe struct {
-	id *storage.VolumeID
-}
-
-func (probe fixedVolumeProbe) ReadVolumeID(context.Context, *os.File) (*storage.VolumeID, error) {
-	return probe.id, nil
-}
 
 func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 	record := newListerRecord(t)
@@ -35,9 +24,10 @@ func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	composed := compose(store, record.home, "test", nil)
+	composed := composeRecord(store, record.home, "test", nil)
+	t.Cleanup(func() { _ = composed.close() })
 	backend := record.backend
-	backend.Refresher = composed.refresher
+	backend.Refresher = composed.Refresher
 	serve := wiredServer(t, backend)
 
 	db, err := sql.Open("sqlite", record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
@@ -80,7 +70,7 @@ func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 			if _, err := db.ExecContext(t.Context(), "UPDATE storage_resources SET volume_id_kind = ?, volume_id_value = ? WHERE resource_kind = 'filesystem'", kind, value); err != nil {
 				t.Fatal(err)
 			}
-			composed.resolver.volumeProbe = fixedVolumeProbe{id: test.current}
+			listingread.SetVolumeProbeForTest(composed.Resolver, test.current)
 
 			status, answer := serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+inventoryID+`"}`)
 			if test.refuse {

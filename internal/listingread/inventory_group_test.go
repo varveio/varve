@@ -1,12 +1,13 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -22,15 +23,17 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := checkInventory(ctx, binding, location)
+	handle, err := listingread.CheckInventoryForTest(ctx, binding, location)
 	if err != nil {
 		t.Fatal(err)
 	}
+	reads := listingread.New(store, listingread.Options{})
+	defer func() { _ = reads.Close() }()
 	var listing storage.ImportedListing
-	if RemoteLocation(location) {
-		listing, err = importListings{}.ReadListing(ctx, location, binding, anyManifest)
+	if listingread.RemoteLocation(location) {
+		listing, err = reads.Importer().ReadListing(ctx, location, binding, anyManifest)
 	} else {
-		listing, err = importListings{}.readReceived(ctx, folderAt(location), binding, anyManifest)
+		listing, err = reads.ReadReceived(ctx, folderAt(location), binding, anyManifest)
 	}
 	if err != nil {
 		t.Fatal(err)

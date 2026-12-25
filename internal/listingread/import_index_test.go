@@ -5,16 +5,12 @@ package listingread
 
 import (
 	"errors"
-	"net/http"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
-
-// fixtureGCSIndexBytes is the smallest measured allowance that admits gcsListing.
-const fixtureGCSIndexBytes = 183
 
 // remoteGCSIndexBytes is that allowance for the listing in an object store,
 // whose parts are read by their pages.
@@ -44,19 +40,6 @@ func TestImportIndexBoundary(t *testing.T) {
 	if _, err := reader.ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("one byte below: error = %v, want ErrIndexLimit", err)
 	}
-}
-
-func TestImportIndexRefusalRecordsNothing(t *testing.T) {
-	record := newWiredRecord(t)
-	id := record.AddGCSBucket(t, "fixture-gcs")
-	location := swathtest.GCSListing(t)
-	record.limits.datasets.IndexMemory = fixtureGCSIndexBytes - 1
-
-	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
-	if page := record.Inventories(t, ""); page["total"] != float64(0) {
-		t.Errorf("listInventories total = %v, want 0", page["total"])
-	}
-	swathtest.WantError(t, "commitInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_too_large", "storage_id": id, "location": nil})
 }
 
 func TestImportIndexAllowanceIsPrivate(t *testing.T) {

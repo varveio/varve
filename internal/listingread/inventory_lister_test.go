@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"net/http"
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathtest"
@@ -21,12 +22,13 @@ type listerRecord struct {
 	swathtest.Lister
 	backend     server.Backend
 	store       *sqlite.Store
+	reads       listingread.Reads
 	closeRecord func() error
 	serve       func(method, target, body string) (int, map[string]any)
 	home        Home
 	work        string
 	// limits are the settings of the record's composition.
-	limits *settings
+	limits listingread.TestLimits
 }
 
 // Serve answers method on target with body through the record's handler
@@ -43,7 +45,7 @@ func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &listerRecord{backend: backend, store: swathtest.RecordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work, limits: composed.reads.settings()}
+	record := &listerRecord{backend: backend, store: swathtest.RecordStore(t, backend), reads: composed.Reads, closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work, limits: listingread.LimitsForTest(composed.Reads)}
 	record.Lister = swathtest.Lister{Served: record}
 	t.Cleanup(func() { _ = closeRecord() })
 

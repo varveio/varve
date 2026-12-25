@@ -445,6 +445,21 @@ func testAutomaticRegistrations(t *testing.T, s *suite) {
 	if above, err := f.store.NearestRegisteredAncestor(f.ctx(), f.lake.Owner(), "q/r/s"); err != nil || above != "" {
 		t.Errorf("NearestRegisteredAncestor(q/r/s) = (%q, %v), want the root, passing over q/r/ and q/", above, err)
 	}
+	// A refresh targeting an automatic registration as a registered path is
+	// refused with ErrPathRecordNotFound and writes nothing.
+	heldAuto := f.everything()
+	autoRead := storage.PathRead{
+		StorageID: f.lake,
+		Path:      "q/",
+		Source:    storage.ObservationSourceLive,
+		BeganAt:   at(6),
+		EndedAt:   at(6),
+		Captured:  map[string]bool{"q/": true, "q/r/": true},
+		Found:     map[string]storage.ObservationRecord{"q/": subtree(observation.KindPrefix, 6, 1, 10, nil, 1)},
+	}
+	_, err = f.store.PublishPathRefresh(f.ctx(), f.lake, autoRead)
+	wantIs(t, "PublishPathRefresh targeting automatic registration q/", err, storage.ErrPathRecordNotFound)
+	wantHeld(t, "after PublishPathRefresh targeting automatic registration q/", f.everything(), heldAuto)
 	source = f.source()
 	wantSame(t, "FiguresSource automatic", source.Automatic, publication.Register)
 	if !source.Complete {
