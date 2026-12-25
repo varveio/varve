@@ -102,7 +102,7 @@ export function serveMachine(story: MachineStory = {}) {
     if (path === "/paths/query") return answer({ items: [], total: 0, next_cursor: null });
     if (init?.method === "POST") {
       posts.push({ path, at: url.searchParams.get("path") });
-      const listing = /^\/storage\/(fs_[^/]+)\/(inventories|path\/refresh)$/.exec(path);
+      const listing = /^\/storage\/(fs_[^/]+)\/inventories$/.exec(path);
       if (listing && story.refused?.[listing[1]]) return answer(story.refused[listing[1]]);
       if (listing) return answer({ inventory: { ...archiveRunning, id: inventoryOf(listing[1]), storage_id: listing[1], status: "pending", progress: null }, created: true });
     }

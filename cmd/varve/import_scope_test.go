@@ -157,7 +157,7 @@ func TestScopedBucketImportCLI(t *testing.T) {
 		code       apierr.Code
 		key, value string
 	}{
-		{"root", "", 400, apierr.CodeInvalidRequest, "field", "source"},
+		{"root", "", 400, apierr.CodeInvalidRequest, "field", "path"},
 		{"ancestor", "lab/", 409, apierr.CodeInventoryNotUsable, "reason", "outside_prefix"},
 		{"outside", "other/", 409, apierr.CodeInventoryNotUsable, "reason", "outside_prefix"},
 	} {

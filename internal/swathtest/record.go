@@ -128,8 +128,7 @@ func (record *Record) InventoryFilesystemID(t *testing.T) (extid.StorageID, stri
 }
 
 // ListInventory starts listing storage as a new inventory and waits until
-// the listing has ended, reading it as refresh_path_test's waitSettled
-// does: the listing is a swath process the test does not hold.
+// the listing has ended: it is a swath process the test does not hold.
 func (record *Record) ListInventory(t *testing.T, storage string) apiv1.Inventory {
 	t.Helper()
 	created, err := record.CreateInventory(t.Context(), storage, apiv1.CreateInventoryRequest{})

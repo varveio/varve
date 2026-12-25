@@ -9,7 +9,7 @@ A root is a whole storage, and its refresh calls [`createInventory`](../../api/c
 It starts a listing of the whole storage or joins the listing already on its way, whatever the storage is.
 
 `--inventory`, `--max-entries`, `--max-duration` and `--require-full` on a root are a mistake, exit 2, with nothing listed.
-The message names the first one given, in that order: `--max-entries is not taken for a whole storage, which refresh lists anew`.
+The message names the first one given, in that order: `--max-entries applies only to paths below the storage root`.
 
 ## Refresh an unregistered path
 
@@ -154,4 +154,4 @@ Print `N registered path(s) under it kept what they had`. Use `unchanged_count` 
 
 Print the same one line as `inventory create`: [the inventory line](inventory-create.md#the-inventory-line) alone.
 This is so when the server lists the storage, and when [the client listed the storage](../one-command-one-operation.md#the-listing-of-a-storage-on-the-client).
-For a Bucket whose inventory was put in use, print the [count note](inventory-create.md#analysis-note) on standard error.
+Print the notes of `inventory create` on standard error: the [count note](inventory-create.md#analysis-note) and the [retention note](inventory-create.md#retention-note).

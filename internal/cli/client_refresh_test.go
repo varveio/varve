@@ -269,7 +269,7 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 	}
 
 	for _, flag := range [][]string{{"--inventory", standInInventoryID}, {"--max-entries", "5"}, {"--max-duration", "1s"}, {"--require-full"}} {
-		runAgainst(t, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " is not taken for a whole storage, which refresh lists anew\n  see: varve refresh --help\n", exit: 2})
+		runAgainst(t, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " applies only to paths below the storage root\n  see: varve refresh --help\n", exit: 2})
 	}
 
 	onDisk := filepath.Join(disks[0], "tmp")

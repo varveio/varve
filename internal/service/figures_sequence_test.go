@@ -166,7 +166,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 				}
 			}
 			label += ": refresh " + folder
-			every(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
+			every(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK)
 			refreshed = folder
 		case "unregister":
 			// An automatic registration goes as a manual one does.

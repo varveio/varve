@@ -10,7 +10,7 @@ with a lower bound. Below the root, use --require-full to prevent
 that.
 
 At the root, Varve starts or joins a whole-storage listing and
-waits unless you pass --no-wait. Putting the new inventory in use
+waits. --no-wait returns at once when a server lists it. Putting the new inventory in use
 can change shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
@@ -90,7 +90,7 @@ Columns of `row`: TSV shows the registered path, the counts for an unregistered 
 
 ## Exit code
 
-It exits 1 when answered 202 and waited for: the inventory did not end `completed`, or was not put in use, as well as for an error ([exit codes](../exit-codes.md)).
+It exits 1 when at the root, waited for: the inventory did not end `completed`, or was not put in use, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 

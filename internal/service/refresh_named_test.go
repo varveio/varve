@@ -269,7 +269,7 @@ func TestRefreshFromAFilteredImportNamed(t *testing.T) {
 
 // TestRefreshNamingAListingRefusesInTheContractsOrder checks the order
 // of the refusals of a request that names its listing: the path before
-// the listing, the four mistakes in their order before any other member,
+// the listing, the three mistakes in their order before any other member,
 // and the listing's own checks; an unreadable listing publishes nothing.
 func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 	record := newNamedRecord(t, false)
@@ -280,8 +280,7 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 		status                int
 		code, field           string
 	}{
-		{"", record.scoped, `, "max_entry_count": 1`, http.StatusBadRequest, "INVALID_REQUEST", "inventory_id"},
-		{"", record.scoped, `, "source": "inventory"`, http.StatusBadRequest, "INVALID_REQUEST", "source"},
+		{"", record.scoped, `, "max_entry_count": 1`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
 		{"nothing", missing, `, "source": "live"`, http.StatusNotFound, "PATH_NOT_REGISTERED", ""},
 		{"data", record.scoped, `, "source": "live"`, http.StatusBadRequest, "INVALID_REQUEST", "inventory_id"},
 		{"data", missing, `, "source": "live", "expected_inventory_id": "` + missing + `"`, http.StatusBadRequest, "INVALID_REQUEST", "inventory_id"},

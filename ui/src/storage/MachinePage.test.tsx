@@ -549,7 +549,7 @@ it("keeps the root's line of the Filesystem at / in the header, ending with the 
   const result = await within(about).findByText(/^Refreshed from a new inventory\./, {}, { timeout: 6000 });
   expect(line.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(about).queryByText(/^Inventory started/)).toBeNull();
-  expect(posts).toContainEqual({ path: `/storage/${ROOT}/path/refresh`, at: "" });
+  expect(posts).toContainEqual({ path: `/storage/${ROOT}/inventories`, at: null });
   // Its title, Details and tags stay on its own page.
   expect(within(about).queryByRole("button", { name: "Details" })).toBeNull();
   expect(within(about).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["devbox"]);

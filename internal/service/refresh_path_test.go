@@ -310,8 +310,8 @@ func TestRefreshPathRefusals(t *testing.T) {
 		{"no storage", "nowhere", "data", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", ""},
 		{"no storage with an ID, a bad path", "fs_d6jc2s8fctc5g3p2m7g0", "/data/", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", ""},
 		{"not registered", fs, "data/a.txt", `{}`, http.StatusNotFound, "PATH_NOT_REGISTERED", ""},
-		{"root from the inventory", fs, "", `{"source": "inventory"}`, http.StatusBadRequest, "INVALID_REQUEST", "source"},
-		{"root with a limit", fs, "", `{"max_entry_count": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "max_entry_count"},
+		{"root from the inventory", fs, "", `{"source": "inventory"}`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
+		{"root with a limit", fs, "", `{"max_entry_count": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
 		{"anonymous Filesystem", fs, "data", `{"anonymous": false}`, http.StatusBadRequest, "INVALID_REQUEST", "anonymous"},
 		{"limit from the inventory", fs, "data", `{"source": "inventory", "max_duration_seconds": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "max_duration_seconds"},
 		{"expected inventory, live", fs, "data", `{"expected_inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`, http.StatusBadRequest, "INVALID_REQUEST", "expected_inventory_id"},
@@ -351,35 +351,6 @@ func TestRefreshPathRefusals(t *testing.T) {
 	status, body = harness.refresh(t, t.Context(), fs, "data", `{}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "no_inventory" {
 		t.Fatalf("chosen with live listing off = %d %v, want the inventory chosen and none in use", status, body)
-	}
-
-	status, body = harness.refresh(t, t.Context(), fs, "", `{"source": "live"}`)
-	if status != http.StatusAccepted || swathtest.At(body, "created") != true || swathtest.At(body, "inventory.storage_id") != fs || swathtest.At(body, "inventory.status") != "pending" {
-		t.Fatalf("root lists anew = %d %v, want a listing started", status, body)
-	}
-	harness.waitSettled(t, swathtest.At(body, "inventory.id").(string))
-}
-
-// waitSettled reads the inventory until its listing has ended.
-func (harness refreshHarness) waitSettled(t *testing.T, id string) {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		response, err := harness.v1.GetInventoryWithResponse(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.JSON200 == nil {
-			t.Fatalf("getInventory %s = %d %s", id, response.StatusCode(), response.Body)
-		}
-		switch response.JSON200.Status {
-		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCanceled, apiv1.InventoryStatusInterrupted:
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("inventory %s is still %s", id, response.JSON200.Status)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

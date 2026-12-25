@@ -374,7 +374,7 @@ func TestRefresh(t *testing.T) {
 			answer:    standInAnswer{201, standInPending},
 			inventory: standInCompleted,
 			sent:      `{}`,
-			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\nRefreshed work:\n",
+			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\n",
 		},
 		{
 			name:      "a root whose listing failed",
@@ -412,7 +412,7 @@ func TestRefresh(t *testing.T) {
 		{
 			name:      "-o json of a root waited for keeps the wire: the answer with only its inventory replaced, as getInventory last gave it",
 			args:      []string{"work:", "-o", "json"},
-			answer:    standInAnswer{201, `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`},
+			answer:    standInAnswer{201, `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "pending", "in_use": false, "progress": null}}`},
 			inventory: `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "started_at": "2026-11-20T10:00:00.123456789Z", "future": [1], "result": {"coverage": "full", "file_count": 1, "size_bytes": 2}}`,
 			sent:      `{}`,
 			json:      `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "started_at": "2026-11-20T10:00:00.123456789Z", "future": [1], "result": {"coverage": "full", "file_count": 1, "size_bytes": 2}}}`,
@@ -495,7 +495,6 @@ func TestRefreshURIMountReceipts(t *testing.T) {
 	locator := disk.Address.String()
 
 	mount := disk.Path
-	shown := "devbox:" + disk.Path
 	child := "devbox:" + filepath.Join(disk.Path, "atlas")
 	receiptPath := "Path:           " + child + "\n" +
 		"Registered:     0001-01-01 00:00 UTC\n" +
@@ -512,7 +511,7 @@ func TestRefreshURIMountReceipts(t *testing.T) {
 	}{
 		{"refreshed", "/atlas", ok(`{"registration": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas","observation":` + standInObserved + `}}`), "Refreshed " + child + " (18 files, 40.0 KiB on disk)\n" + receiptPath},
 		{"kept", "/atlas", kept("superseded", 1), "Kept " + child + " as it was: a later read has refreshed it\n" + receiptPath},
-		{"completed root", "", standInAnswer{201, standInPending}, "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\nRefreshed " + shown + "\n"},
+		{"completed root", "", standInAnswer{201, standInPending}, "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			routes := unnamedRoutes(t, mount)

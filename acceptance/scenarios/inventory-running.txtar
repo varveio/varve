@@ -89,7 +89,7 @@ exec jq -e --arg id $FIRST '.created == false and .inventory.id == $id and .inve
 # A refresh of a root refuses the entry limit of a path read.
 ! varve refresh slow: --max-entries 5
 status 2
-stderr '\Aerror: --max-entries is not taken for a whole storage, which refresh lists anew\n  see: varve refresh --help\n\z'
+stderr '\Aerror: --max-entries applies only to paths below the storage root\n  see: varve refresh --help\n\z'
 
 varve inventory list slow -o json
 stdin stdout

@@ -119,13 +119,13 @@ ErrorInventoryActive:
         storage_id: bk_d6jc2u0fctc5g3p2m7hg
         inventory_id: inv_d6jf8q0fctc5g3p2m7k0
       request_id: null
-ErrorRootFromInventory:
-  summary: A refresh of a Bucket's root that asks for the inventory
-  description: 'What the inventory in use holds is read with `listEntries`, `getUsage` and a refresh of a path under the root; the root itself is only ever listed anew.'
+ErrorRefreshOfRoot:
+  summary: A refresh of a storage's root
+  description: '`createInventory` lists a whole storage.'
   value:
     error:
       code: INVALID_REQUEST
-      message: 'the root of archive is always listed anew: a refresh of it takes no source but live'
+      message: '"path" is the root, which is listed whole (createInventory)'
       details:
-        field: source
+        field: path
       request_id: null

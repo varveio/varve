@@ -38,7 +38,7 @@ var testSleeps = map[string]int{
 	"internal/service/inventory_lister_test.go":       5,
 	"internal/service/inventory_retention_test.go":    1,
 	"internal/service/read_only_server_test.go":       1,
-	"internal/service/refresh_path_test.go":           2,
+	"internal/service/refresh_path_test.go":           1,
 	"internal/service/runtime_unix_test.go":           1,
 	"internal/service/usage_memory_linux_test.go":     1,
 	"internal/swathlist/child_linux_test.go":          1,

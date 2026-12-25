@@ -259,7 +259,7 @@ complete unless this section says otherwise.
 | Operation | Totals of the path | Totals of paths above | Totals of other paths |
 |---|---|---|---|
 | Putting another inventory in use, or none (`StoragePatch.inventory_id`) | Cleared | Cleared | Cleared. An inventory analysis stores them again. |
-| A new listing of the whole storage, from `createInventory` or a refresh of the root, put in use | Cleared | Cleared | Cleared. An inventory analysis stores them again. |
+| A new listing of the whole storage, from `createInventory`, put in use | Cleared | Cleared | Cleared. An inventory analysis stores them again. |
 | Registering a path (`registerPath`, and every operation that registers one) | Stored, as an analysis of the same listing with the same registered paths would store them, with `pattern_counts` `sampled`. At worst none: see below. | The nearest one with own totals gives up the path's objects from its own totals. Nothing else changes. | Unchanged. A registered path under it with no totals keeps none, and its objects become the new path's own. |
 | Registering an automatic registration, or writing metadata on it | Unchanged | Unchanged | Unchanged |
 | Unregistering a path (`unregisterPath`) | Removed, with its known patterns | The nearest one with own totals takes the path's own objects into its own totals. | Unchanged |

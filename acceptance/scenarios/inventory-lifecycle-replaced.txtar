@@ -101,7 +101,7 @@ capture SECOND stdout
 ! varve refresh work: --inventory $SECOND
 status 2
 empty stdout
-stderr '\Aerror: --inventory is not taken for a whole storage, which refresh lists anew\n  see: varve refresh --help\n\z'
+stderr '\Aerror: --inventory applies only to paths below the storage root\n  see: varve refresh --help\n\z'
 varve inventory list work -o json
 cmp stdout list2.json
 

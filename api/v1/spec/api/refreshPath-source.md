@@ -36,5 +36,5 @@ If the request names its listing, use [A listing named](refreshPath-named-listin
 A reading of a whole storage is an inventory, so `refreshPath` refuses the root with `INVALID_REQUEST` and field `path` ([check 3](refreshPath-checks.md#the-order-of-the-checks)).
 [`createInventory`](createInventory.md) starts that listing, or joins one underway.
 
-When the inventory completes, Varve puts it in use.
+When the inventory completes, Varve tries to put it in use.
 Putting it in use applies the [five publication rules](refreshPath-publication.md#what-a-read-publishes) to every registered path of the storage ([`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id)).

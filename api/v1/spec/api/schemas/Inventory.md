@@ -12,7 +12,7 @@ Three members say three separate things.
 
 | `origin` | Where the listing came from | What it covers |
 |---|---|---|
-| `server` | The server listed the storage itself (`createInventory`, a refresh of the root, `refreshMachine`). | The whole storage |
+| `server` | The server listed the storage itself (`createInventory`, `refreshMachine`). | The whole storage |
 | `client` | A client that reads the storage listed it to make this inventory, and committed the listing (`commitInventory`). The storage is a Filesystem of another machine than the server's, or a Bucket whose `reader` is `client`. | The whole storage |
 | `imported` | The listing existed already, whoever made it and whenever. A client committed it (`commitInventory`). | The whole storage, or one folder or key prefix |
 

@@ -533,4 +533,4 @@ components:
     ErrorMemberTwice: {$ref: components/examples/Error.yaml#/ErrorMemberTwice}
     ErrorBodyTooLong: {$ref: components/examples/Error.yaml#/ErrorBodyTooLong}
     ErrorInventoryActive: {$ref: components/examples/Error.yaml#/ErrorInventoryActive}
-    ErrorRootFromInventory: {$ref: components/examples/Error.yaml#/ErrorRootFromInventory}
+    ErrorRefreshOfRoot: {$ref: components/examples/Error.yaml#/ErrorRefreshOfRoot}

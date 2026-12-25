@@ -35,19 +35,10 @@ func (ops *operations) refreshPath(ctx context.Context, request apiv1.RefreshPat
 	if err != nil {
 		return nil, err
 	}
-	id, err := ops.resolveStorage(ctx, request.Storage)
+	path := request.Params.Path
+	id, err := ops.refreshedStorage(ctx, request.Storage, path)
 	if err != nil {
 		return nil, err
-	}
-	if err := ops.storageExists(ctx, request.Storage, id); err != nil {
-		return nil, err
-	}
-	path := request.Params.Path
-	if !storagepath.Valid(id, path) {
-		return nil, invalidPath(path)
-	}
-	if path == "" {
-		return nil, invalidMember("path", "is the root, which is listed whole (createInventory)")
 	}
 
 	result, err := ops.backend.Refresher.RefreshPath(ctx, id, path, refresh)
@@ -56,6 +47,24 @@ func (ops *operations) refreshPath(ctx context.Context, request apiv1.RefreshPat
 		return nil, err
 	}
 	return apiv1.RefreshPath200JSONResponse(answer), nil
+}
+
+// refreshedStorage is the storage named, whose path is one a refresh reads.
+func (ops *operations) refreshedStorage(ctx context.Context, name, path string) (extid.StorageID, error) {
+	id, err := ops.resolveStorage(ctx, name)
+	if err != nil {
+		return extid.StorageID{}, err
+	}
+	if err := ops.storageExists(ctx, name, id); err != nil {
+		return extid.StorageID{}, err
+	}
+	if !storagepath.Valid(id, path) {
+		return extid.StorageID{}, invalidPath(path)
+	}
+	if path == "" {
+		return extid.StorageID{}, invalidMember("path", "is the root, which is listed whole (createInventory)")
+	}
+	return id, nil
 }
 
 // refreshAnswer is the answer to a refresh of path in the storage id, which
@@ -92,17 +101,6 @@ func (ops *operations) storageExists(ctx context.Context, storageParam string, i
 		_, err = ops.backend.Store.GetFilesystemByID(ctx, id.Payload)
 	} else {
 		_, err = ops.backend.Store.GetBucketByID(ctx, id.Payload)
-	}
-	return domainError(err, storageParam)
-}
-
-// pathRegistered is PATH_NOT_REGISTERED for a path that has no row. It
-// reads the row as the record holds it, so an observation the contract's
-// wire cannot carry does not stop the read that replaces it.
-func (ops *operations) pathRegistered(ctx context.Context, storageParam string, id extid.StorageID, path string) error {
-	_, err := ops.backend.Store.GetRegisteredPath(ctx, id.Owner(), path)
-	if errors.Is(err, storage.ErrPathRecordNotFound) {
-		return ops.notRegistered(ctx, storageParam, id, path)
 	}
 	return domainError(err, storageParam)
 }

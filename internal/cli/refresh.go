@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"time"
@@ -65,24 +64,25 @@ func (a *app) newRefresh() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := storage.CheckEntryLimit(body.MaxEntryCount); err != nil {
-				return err
-			}
 			at = s.writeTarget(ctx, at, flags.exact)
 			if at.path == "" {
 				if err := refuseRootFlags(command); err != nil {
 					return err
 				}
 			}
+			if err := storage.CheckEntryLimit(body.MaxEntryCount); err != nil {
+				return err
+			}
 			reader, err := s.refreshesOnClient(ctx, at, body)
 			if err != nil {
 				return err
 			}
-			if reader != nil {
-				return s.refreshReadOnClient(ctx, command, at, reader, body, flags.noWait)
-			}
 			if at.path == "" {
-				return s.listRootOnServer(ctx, command, at, body.Anonymous, flags.noWait)
+				request := apiv1.CreateInventoryRequest{Anonymous: body.Anonymous}
+				return s.listWholeStorage(ctx, command.OutOrStdout(), string(at.storage.ID), reader, request, flags.noWait)
+			}
+			if reader != nil {
+				return s.refreshReadOnClient(ctx, at, reader, body)
 			}
 			return s.refreshReadOnServer(ctx, command, at, body, flags)
 		})
@@ -91,26 +91,14 @@ func (a *app) newRefresh() *cobra.Command {
 	return command
 }
 
-// refreshReadOnClient refreshes at with reader. A root is listed and sent; a
-// path below it is read.
-func (s *session) refreshReadOnClient(ctx context.Context, command *cobra.Command, at resolved, reader clientReader, body apiv1.RefreshRequest, noWait bool) error {
-	if at.path == "" {
-		inventory, body, err := s.listOnClient(ctx, reader, noWait)
-		s.noteClientRead(reader, err)
-		if err != nil {
-			return err
-		}
-		return s.waitListingReceipt(ctx, command.OutOrStdout(), body, inventory, "")
-	}
+// refreshReadOnClient refreshes at, which is not a root, with reader.
+func (s *session) refreshReadOnClient(ctx context.Context, at resolved, reader clientReader, body apiv1.RefreshRequest) error {
 	refreshed, answer, err := s.refreshOnClient(ctx, at, reader, clientLimitsOf(body))
 	s.noteClientRead(reader, err)
 	if err != nil {
 		return err
 	}
-	if err := s.writeRefreshAnswer(ctx, at, *refreshed, answer); err != nil {
-		return err
-	}
-	return nil
+	return s.writeRefreshAnswer(ctx, at, *refreshed, answer)
 }
 
 // refuseRootFlags refuses the flags that a listing of a whole storage does not
@@ -118,30 +106,10 @@ func (s *session) refreshReadOnClient(ctx context.Context, command *cobra.Comman
 func refuseRootFlags(command *cobra.Command) error {
 	for _, name := range []string{"inventory", "max-entries", "max-duration", "require-full"} {
 		if command.Flags().Changed(name) {
-			return mistakef("--%s is not taken for a whole storage, which refresh lists anew", name)
+			return mistakef("--%s applies only to paths below the storage root", name)
 		}
 	}
 	return nil
-}
-
-// listRootOnServer starts or joins a listing of the whole storage at is the
-// root of, and waits for it unless noWait.
-func (s *session) listRootOnServer(ctx context.Context, command *cobra.Command, at resolved, anonymous *bool, noWait bool) error {
-	started, answer, err := s.createInventory(ctx, string(at.storage.ID), apiv1.CreateInventoryRequest{Anonymous: anonymous})
-	if err != nil {
-		return err
-	}
-	if !started.Inventory.Anonymous {
-		s.noteCredentialedUse(at.storage)
-	}
-	switch {
-	case noWait && s.app.format == formatTSV:
-		return s.writeInventoryListRow(ctx, command.OutOrStdout(), started.Inventory)
-	case noWait:
-		return s.writeStarted(command.OutOrStdout(), answer, *started)
-	default:
-		return s.waitRefreshedRoot(ctx, command.OutOrStdout(), at, answer, *started)
-	}
 }
 
 // refreshReadOnServer refreshes at, which is not a root, with refreshPath.
@@ -385,47 +353,4 @@ func (s *session) writeRefreshedSubtreeTSV(writer io.Writer, at resolved, result
 		},
 	}}
 	return writeOneTSV(s.app, writer, columns, result)
-}
-
-// waitRefreshedRoot waits for the listing a refresh of a root started or
-// joined, then writes the inventory's line and, when it was put in use,
-// "Refreshed slug:". With -o json it writes body, the answer as it came, with
-// its inventory replaced by the last getInventory answer.
-func (s *session) waitRefreshedRoot(ctx context.Context, writer io.Writer, at resolved, body []byte, started apiv1.CreateInventoryResult) error {
-	label := at.label()
-	ended, endedBody, err := s.waitListing(ctx, started.Inventory, label)
-	if err != nil {
-		return err
-	}
-
-	if s.app.format == formatJSON {
-		if endedBody != nil {
-			if body, err = withMembers(body, map[string]json.RawMessage{"inventory": endedBody}); err != nil {
-				return err
-			}
-		}
-		if err := writeJSON(writer, body); err != nil {
-			return err
-		}
-		return listingEnd(ended)
-	}
-
-	if s.app.format == formatTSV {
-		if err := s.writeInventoryListRow(ctx, writer, ended); err != nil {
-			return err
-		}
-		return listingEnd(ended)
-	}
-
-	if _, err := fmt.Fprintln(writer, inventoryLine(ended)); err != nil {
-		return err
-	}
-	if putInUse(ended) {
-		root := at.at("")
-		_, err := fmt.Fprintln(writer, "Refreshed "+printable(root))
-		s.noteFiguresToCount(ended, label)
-		return err
-	}
-
-	return s.reportListingEnd(ctx, ended, label)
 }
