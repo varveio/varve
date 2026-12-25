@@ -44,7 +44,7 @@ func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files Inven
 	if pruneFn == nil {
 		pruneFn = refresh.PruneIn
 	}
-	err = clearCurrent(ctx, files.Folder(), run)
+	err = clearCurrent(ctx, run)
 	if err == nil {
 		err = pruneFn(ctx, run, nil)
 	}
@@ -58,14 +58,31 @@ func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files Inven
 	return lock, nil
 }
 
-// clearCurrent reads the expected CURRENT digest by name and clears the
-// pointer through the held run. Swath checks the digest against the held
-// directory before clearing a valid pointer and handles malformed pointers
-// and read errors there.
-func clearCurrent(ctx context.Context, folder string, run *os.Root) error {
-	current, err := refresh.Current(ctx, folder)
-	if err != nil {
-		current = ""
+// clearCurrent reads the expected CURRENT digest through the held run folder
+// without following links or blocking on a named pipe, and clears the pointer
+// through run. Swath checks the digest against the held directory before
+// clearing a valid pointer and handles malformed pointers and read errors
+// there. Note: upstream swath's ClearCurrentIn and PruneIn open subdirectories
+// via dataset.openOwnDir (plain os.Root.OpenRoot) rather than O_DIRECTORY.
+func clearCurrent(ctx context.Context, run *os.Root) error {
+	current := ""
+	if raw, err := readRunFile(run, "CURRENT", 65); err == nil && len(raw) == 65 && raw[64] == '\n' {
+		if digest := string(raw[:64]); isLowerHex64(digest) {
+			current = digest
+		}
 	}
 	return refresh.ClearCurrentIn(ctx, run, current)
+}
+
+func isLowerHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

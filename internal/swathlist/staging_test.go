@@ -4,6 +4,7 @@
 package swathlist
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -160,5 +163,117 @@ func TestStagingLeavesNothing(t *testing.T) {
 	}
 	if err := staged.Discard(); err != nil {
 		t.Errorf("a second Discard = %v", err)
+	}
+}
+
+// TestListingInboxInStaysBoundAfterRename verifies that NewListingInboxIn
+// stages, reads, keeps, and sweeps inside the held home folder even after the
+// home path is renamed and replaced by a symlink on disk.
+func TestListingInboxInStaysBoundAfterRename(t *testing.T) {
+	base := testDir(t)
+	homeDir := filepath.Join(base, "home")
+	movedDir := filepath.Join(base, "home-moved")
+	decoyDir := filepath.Join(base, "decoy")
+	for _, dir := range []string{homeDir, decoyDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	storageID, err := extid.ParseStorageID(receiveStorage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed an abandoned staging folder and an unrecorded inventory in both homeDir and decoyDir.
+	oldTime := time.Now().Add(-2 * time.Hour)
+	unrecordedID := extid.NewInventoryID(extid.Payload{5}).String()
+	for _, dir := range []string{homeDir, decoyDir} {
+		sdir := filepath.Join(dir, "inventories", receiveStorage)
+		writeTestFile(t, filepath.Join(sdir, ".received-10-aa", "part"), "x")
+		writeTestFile(t, filepath.Join(sdir, ".received-10-aa.lock"), "")
+		writeTestFile(t, filepath.Join(sdir, unrecordedID, manifestName), "old")
+		writeTestFile(t, filepath.Join(sdir, unrecordedID+".owner"), "")
+		changedAt(t, sdir, oldTime)
+	}
+
+	held, err := localfs.OpenFolder(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	var readManifest string
+	inbox := NewListingInboxIn(held, "inventories", func(_ context.Context, open func() (*os.Root, error), _ storage.RefreshBinding, _ storage.ManifestCheck) (storage.ImportedListing, error) {
+		root, err := open()
+		if err != nil {
+			return storage.ImportedListing{}, err
+		}
+		defer root.Close()
+		raw, err := root.ReadFile(manifestName)
+		if err != nil {
+			return storage.ImportedListing{}, err
+		}
+		readManifest = string(raw)
+		return storage.ImportedListing{}, nil
+	})
+
+	if err := os.Rename(homeDir, movedDir); err != nil {
+		testtemp.SkipOpenFolderRename(t, err)
+		t.Fatal(err)
+	}
+	testtemp.DirectoryLink(t, decoyDir, homeDir)
+
+	drop, _, parts := newFolderDrop(t, [2]string{"data/part-00000.parquet", "rows"})
+	copied, err := inbox.Copy(t.Context(), storageID, drop)
+	if err != nil {
+		t.Fatalf("inbox.Copy: %v", err)
+	}
+	if err := copied.CopyParts(t.Context(), parts); err != nil {
+		_ = copied.Discard()
+		t.Fatalf("CopyParts: %v", err)
+	}
+	if _, err := copied.Read(t.Context(), storage.RefreshBinding{}, nil); err != nil {
+		_ = copied.Discard()
+		t.Fatalf("Read: %v", err)
+	}
+	if readManifest != copiedManifest {
+		t.Fatalf("Read saw manifest %q, want %q", readManifest, copiedManifest)
+	}
+	keptPayload := extid.Payload{8}
+	keptID := extid.NewInventoryID(keptPayload).String()
+	if err := copied.Keep(t.Context(), keptPayload); err != nil {
+		t.Fatalf("Keep: %v", err)
+	}
+
+	if err := inbox.Sweep(t.Context(), storageID, func(_ context.Context, id extid.Payload) (bool, error) {
+		return id == keptPayload, nil
+	}); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+
+	// Moved real home must hold the kept listing and have swept the stale ones.
+	movedWant := []string{
+		keptID + ".owner",
+		keptID + "/",
+		keptID + "/data/",
+		keptID + "/data/part-00000.parquet",
+		keptID + "/" + manifestName,
+	}
+	if got := testTree(t, filepath.Join(movedDir, "inventories", receiveStorage)); !slices.Equal(got, movedWant) {
+		t.Fatalf("moved home holds %q, want %q", got, movedWant)
+	}
+
+	// Decoy behind the symlink must remain untouched (no new listing, nothing swept).
+	decoyWant := []string{
+		".received-10-aa.lock",
+		".received-10-aa/",
+		".received-10-aa/part",
+		unrecordedID + ".owner",
+		unrecordedID + "/",
+		unrecordedID + "/" + manifestName,
+	}
+	if got := testTree(t, filepath.Join(decoyDir, "inventories", receiveStorage)); !slices.Equal(got, decoyWant) {
+		t.Fatalf("decoy holds %q, want %q", got, decoyWant)
 	}
 }

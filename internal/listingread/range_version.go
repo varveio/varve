@@ -6,6 +6,7 @@ package listingread
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"strings"
 	"time"
@@ -254,7 +255,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 		return nil, err
 	}
 
-	versions, err = swathlist.LockVersions(ctx, handle.Location)
+	versions, err = observer.lockVersions(ctx, handle.Location)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errLockMissing{err: err}
@@ -293,6 +294,17 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 	}
 	armed = true
 	return capture, nil
+}
+
+func (observer *versionObserver) lockVersions(ctx context.Context, location string) (*swathlist.Lock, error) {
+	if observer.limits != nil && observer.limits.listingHomeFolder != nil && observer.limits.listingHome != "" {
+		rel, ok := relativeUnderHome(observer.limits.listingHome, location)
+		if !ok {
+			return nil, fmt.Errorf("%w: inventory location is outside listing home", swathlist.ErrVersionLock)
+		}
+		return swathlist.LockVersionsIn(ctx, observer.limits.listingHomeFolder, rel)
+	}
+	return swathlist.LockVersions(ctx, location)
 }
 
 // open checks the leased version and arms the read's capture, whose walk

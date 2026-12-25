@@ -14,6 +14,9 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 func TestLockVersionsLocksCompletedInventory(t *testing.T) {
@@ -140,5 +143,67 @@ func TestLockVersionsOperationalFailureIsErrVersionLock(t *testing.T) {
 	}
 	if !errors.Is(err, ErrVersionLock) {
 		t.Fatalf("LockVersions on symlink owner = %v, want ErrVersionLock", err)
+	}
+}
+
+func TestLockVersionsInStaysBoundAfterRename(t *testing.T) {
+	base := testDir(t)
+	homeDir := filepath.Join(base, "home")
+	movedDir := filepath.Join(base, "home-moved")
+	decoyDir := filepath.Join(base, "decoy")
+	for _, dir := range []string{homeDir, decoyDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realFiles := NewInventoryFiles(filepath.Join(homeDir, "inventories"), "bk_one", "inv_one")
+	decoyFiles := NewInventoryFiles(filepath.Join(decoyDir, "inventories"), "bk_one", "inv_one")
+	writeTestFile(t, realFiles.OwnerPath(), "")
+	writeTestFile(t, decoyFiles.OwnerPath(), "")
+
+	held, err := localfs.OpenFolder(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	// Hold an exclusive lock on the decoy's owner file so any redirection into
+	// decoyDir would block LockVersionsIn instead of succeeding immediately.
+	decoyLock, err := CreateLock(decoyFiles.OwnerPath())
+	if err != nil {
+		// Owner file already exists; remove and create exclusively.
+		if err := os.Remove(decoyFiles.OwnerPath()); err != nil {
+			t.Fatal(err)
+		}
+		decoyLock, err = CreateLock(decoyFiles.OwnerPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer decoyLock.Close()
+
+	if err := os.Rename(homeDir, movedDir); err != nil {
+		t.Fatalf("rename homeDir: %v", err)
+	}
+	testtemp.DirectoryLink(t, decoyDir, homeDir)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	lock, err := LockVersionsIn(ctx, held, "inventories/bk_one/inv_one")
+	if err != nil {
+		t.Fatalf("LockVersionsIn after home rename = %v", err)
+	}
+	defer lock.Close()
+
+	// Verify the lock is held on movedDir's owner file by checking ProbeLock
+	// reports exclusive contention when we try to acquire an exclusive lock.
+	movedOwner := NewInventoryFiles(filepath.Join(movedDir, "inventories"), "bk_one", "inv_one").OwnerPath()
+	f, err := os.OpenFile(movedOwner, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := lockNonblocking(f, true); !errors.Is(err, ErrLockHeld) {
+		t.Fatalf("exclusive lock on moved owner while LockVersionsIn held = %v, want ErrLockHeld", err)
 	}
 }

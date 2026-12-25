@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/listingrun"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
@@ -81,8 +82,40 @@ type Config struct {
 	NoHome bool
 
 	// ListingHome is the resolved root directory under which managed and
-	// received listings and drop-offs are kept.
+	// received listings and drop-offs are kept. When ListingHomeFolder is set,
+	// ListingHome is still used for metadata, path formatting (such as
+	// server.Backend.ListingHome, inventory location records, and ServerFolder
+	// DropOff.PutAt paths), and mapping recorded inventory locations back to
+	// relative paths below ListingHomeFolder.
 	ListingHome string
+
+	// ListingHomeFolder, when non-nil, is the already-open folder handle for
+	// ListingHome. It must hold a backing root handle (opened via
+	// localfs.OpenFolder, localfs.OpenUnlinkedFolder, or localfs.FolderOf —
+	// for example, localfs.OpenChildRoot followed by localfs.FolderOf for a
+	// child directory); passing a child opened with (*localfs.Folder).Folder
+	// fails Build with localfs.ErrNoRoot.
+	//
+	// When set, Build anchors DropOffs, Inbox, Runner (workspaces and
+	// InventoryStoredBytes), ListingFiles removals, and Reads (recorded
+	// managed/received dataset reads and version locks under ListingHome) to
+	// ListingHomeFolder so they do not reopen ListingHome by string path.
+	// ListingHome must match the resolved string the store records managed and
+	// received inventory locations under; otherwise managed reads fail closed
+	// as missing datasets rather than falling back to string paths.
+	//
+	// Operations that still resolve paths by string when invoked:
+	//   - Swath's range-version writers (refresh.Prepare and refresh.ApplyPatch),
+	//     whose upstream API writes to DatasetDir by string path (so if the
+	//     parent directory is swapped, version locks stay on ListingHomeFolder
+	//     while those writes follow the string path).
+	//   - ServerFolder DropOff.PutAt paths handed to clients.
+	//   - External unmanaged local imported listings outside ListingHome.
+	//
+	// The caller owns ListingHomeFolder, must keep it open until after
+	// Lister.Close (if any) and Composition.Close return, and is responsible
+	// for closing it.
+	ListingHomeFolder *localfs.Folder
 
 	// InventoriesDir is the subdirectory under ListingHome for inventories.
 	// Defaults to DefaultInventoriesDir when empty.
@@ -199,6 +232,12 @@ func Build(cfg Config) (*Composition, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("compose: Store is required")
 	}
+	if cfg.ListingHomeFolder != nil && !cfg.ListingHomeFolder.HasRoot() {
+		return nil, fmt.Errorf("compose: Config.ListingHomeFolder: %w (open with localfs.OpenFolder, localfs.OpenUnlinkedFolder, or localfs.FolderOf)", localfs.ErrNoRoot)
+	}
+	if cfg.ListingReads.ListingHomeFolder != nil && !cfg.ListingReads.ListingHomeFolder.HasRoot() {
+		return nil, fmt.Errorf("compose: Config.ListingReads.ListingHomeFolder: %w (open with localfs.OpenFolder, localfs.OpenUnlinkedFolder, or localfs.FolderOf)", localfs.ErrNoRoot)
+	}
 
 	readOpts := cfg.ListingReads
 	if readOpts.CursorSecret != nil && len(readOpts.CursorSecret) < storage.MinCursorSecret {
@@ -206,6 +245,12 @@ func Build(cfg Config) (*Composition, error) {
 	}
 	if readOpts.RecordHome == "" {
 		readOpts.RecordHome = cfg.RecordHome
+	}
+	if readOpts.ListingHome == "" {
+		readOpts.ListingHome = cfg.ListingHome
+	}
+	if readOpts.ListingHomeFolder == nil {
+		readOpts.ListingHomeFolder = cfg.ListingHomeFolder
 	}
 
 	var svc *storage.Service // Set below, before anything is read.
@@ -228,6 +273,9 @@ func Build(cfg Config) (*Composition, error) {
 		runOpts := *cfg.Runner
 		if runOpts.Home == "" {
 			runOpts.Home = cfg.ListingHome
+		}
+		if runOpts.HomeFolder == nil {
+			runOpts.HomeFolder = cfg.ListingHomeFolder
 		}
 		if runOpts.Bindings == nil {
 			runOpts.Bindings = cfg.Store
@@ -354,7 +402,12 @@ func Build(cfg Config) (*Composition, error) {
 		if invDir == "" {
 			invDir = DefaultInventoriesDir
 		}
-		inbox := reads.Inbox(cfg.ListingHome, invDir)
+		var inbox storage.ListingInbox
+		if cfg.ListingHomeFolder != nil {
+			inbox = reads.InboxIn(cfg.ListingHomeFolder, invDir)
+		} else {
+			inbox = reads.Inbox(cfg.ListingHome, invDir)
+		}
 		receiveStore := cfg.ReceiveStore
 		if receiveStore == nil {
 			receiveStore = cfg.Store
@@ -376,6 +429,7 @@ func Build(cfg Config) (*Composition, error) {
 		}
 		drops := dropoff.New(dropoff.Options{
 			Folder: filepath.Join(cfg.ListingHome, dropoff.FolderName),
+			Home:   cfg.ListingHomeFolder,
 			Offers: slices.Clone(cfg.DropOffOffers),
 			Now:    now,
 			Over:   dropoff.OverByRecord(cfg.Store),
@@ -432,8 +486,8 @@ func (c *Composition) ReadOnlyBackend(build server.BuildStamp, recordVersion fun
 
 // Close ends drop-off cleanup and closes the composition's listing reads.
 // It does not stop running listings (callers stop Lister.Close(ctx) first
-// with their own deadline) and does not close Store, whose lifetime belongs
-// to the host.
+// with their own deadline) and does not close Store or Config.ListingHomeFolder,
+// whose lifetimes belong to the host.
 func (c *Composition) Close() error {
 	if c == nil {
 		return nil

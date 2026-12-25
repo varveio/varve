@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathremote"
 	"github.com/varveio/varve/internal/swathsource"
@@ -226,6 +227,11 @@ type DatasetReads struct {
 
 	// checkRemote is Options.CheckRemote.
 	checkRemote func(ctx context.Context, location string) error
+
+	// listingHome and listingHomeFolder, when set from Options, anchor reads of
+	// managed and received datasets under listingHome to listingHomeFolder.
+	listingHome       string
+	listingHomeFolder *localfs.Folder
 }
 
 // ReadOnlyDatasets bounds the dataset caches kept by a read-only server for
@@ -257,6 +263,7 @@ func (limits *settings) recordedReads() DatasetReads {
 	reads := DatasetReads{Limits: limits.datasetLimits(limits.recordedIndexLimit())}
 	if limits != nil {
 		reads.localOnly, reads.checkRemote = limits.localOnly, limits.checkRemote
+		reads.listingHome, reads.listingHomeFolder = limits.listingHome, limits.listingHomeFolder
 	}
 	return reads
 }

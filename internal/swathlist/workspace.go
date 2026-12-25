@@ -9,10 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"syscall"
+	"strings"
 	"time"
 
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/swathrun"
 )
 
@@ -34,8 +34,9 @@ type workspaceOps struct {
 // the lister writes there, and the listing child it starts, is anchored to
 // the folder as it was opened, never to a path looked up again.
 type Workspace struct {
-	root *os.Root
-	path string
+	root   *os.Root
+	folder *localfs.Folder
+	path   string
 
 	// ownDevice is whether the inventories folder and the storage's folder
 	// are each on the device of the folder that holds them (onOwnDevice).
@@ -50,6 +51,13 @@ func OpenWorkspace(home, inventories, storageID string) (*Workspace, error) {
 	return (workspaceOps{}).openWorkspace(home, inventories, storageID, true)
 }
 
+// OpenWorkspaceIn opens the workspace of storageID in the inventories folder
+// inventories of the already-open folder home without reopening home by path,
+// creating each missing folder owner-only. The caller owns home and closes it.
+func OpenWorkspaceIn(home *localfs.Folder, inventories, storageID string) (*Workspace, error) {
+	return (workspaceOps{}).openWorkspaceIn(home, inventories, storageID, true)
+}
+
 // InspectWorkspace opens the workspace as OpenWorkspace does, and creates
 // nothing: a folder that is missing when looked at is an error matching
 // fs.ErrNotExist, and one that is not a real folder, or is gone between
@@ -58,12 +66,30 @@ func InspectWorkspace(home, inventories, storageID string) (*Workspace, error) {
 	return (workspaceOps{}).openWorkspace(home, inventories, storageID, false)
 }
 
+// InspectWorkspaceIn opens the workspace as InspectWorkspace does, relative to
+// the already-open folder home without reopening home by path. The caller owns
+// home and closes it.
+func InspectWorkspaceIn(home *localfs.Folder, inventories, storageID string) (*Workspace, error) {
+	return (workspaceOps{}).openWorkspaceIn(home, inventories, storageID, false)
+}
+
 func (ops workspaceOps) openWorkspace(home, inventories, storageID string, create bool) (*Workspace, error) {
 	root, err := os.OpenRoot(home)
 	if err != nil {
 		return nil, fmt.Errorf("open the record's home: %w", err)
 	}
+	return ops.openWorkspaceFromRoot(root, inventories, storageID, create)
+}
 
+func (ops workspaceOps) openWorkspaceIn(home *localfs.Folder, inventories, storageID string, create bool) (*Workspace, error) {
+	root, err := home.OpenRoot()
+	if err != nil {
+		return nil, fmt.Errorf("open the record's home: %w", err)
+	}
+	return ops.openWorkspaceFromRoot(root, inventories, storageID, create)
+}
+
+func (ops workspaceOps) openWorkspaceFromRoot(root *os.Root, inventories, storageID string, create bool) (*Workspace, error) {
 	cleanup := cleanupOps{deviceOf: ops.deviceOf}
 	ownDevice := true
 	for _, name := range []string{inventories, storageID} {
@@ -78,16 +104,19 @@ func (ops workspaceOps) openWorkspace(home, inventories, storageID string, creat
 		}
 		root = next
 	}
-	return &Workspace{root: root, path: filepath.Clean(root.Name()), ownDevice: ownDevice}, nil
+	folder, err := localfs.FolderOf(root)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("open inventory directory: %w", err), root.Close())
+	}
+	return &Workspace{root: root, folder: folder, path: filepath.Clean(root.Name()), ownDevice: ownDevice}, nil
 }
 
 // openRealFolder opens the folder name in parent, made when missing and
-// create. The name is looked at without following a link before the open
-// and again after it, and what was opened has to be the folder found there
-// both times: a folder that is a symbolic link, even to the folder that
-// was there, or that another replaced meanwhile, is refused. The open does
-// not wait on a named pipe put in the folder's place. The Name of the root
-// it returns can end in "/.", which filepath.Clean removes.
+// create. The name is opened without following links or blocking on a named
+// pipe, and verified against its pre-open and post-open metadata: a folder
+// that is a symbolic link, even to a folder inside parent, or that another
+// replaced meanwhile, is refused. The Name of the root it returns can end in
+// "/.", which filepath.Clean removes.
 func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error) {
 	return (workspaceOps{}).openRealFolder(parent, name, create)
 }
@@ -109,17 +138,10 @@ func (ops workspaceOps) openRealFolder(parent *os.Root, name string, create bool
 	if ops.beforeOpen != nil {
 		ops.beforeOpen(name)
 	}
-	path := name
-	if runtime.GOOS != "windows" {
-		// On Unix, os.Root opens the last component of a path as any file,
-		// which waits on a named pipe, and those before it as directories
-		// only, which does not. On Windows it opens each as a directory.
-		path += "/."
-	}
-	child, err := parent.OpenRoot(path)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	child, err := localfs.OpenChildRoot(parent, name)
+	if errors.Is(err, localfs.ErrNotFolder) || errors.Is(err, fs.ErrNotExist) {
 		// The folder was there when looked at: another moved it away, or
-		// put a link to nothing or another file in its place, and it may
+		// put a link, named pipe, or another entry in its place, and it may
 		// still be in use.
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRealFolder}
 	}
@@ -131,12 +153,7 @@ func (ops workspaceOps) openRealFolder(parent *os.Root, name string, create bool
 		_ = child.Close()
 		return nil, err
 	}
-	after, err := parent.Lstat(name)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		_ = child.Close()
-		return nil, err
-	}
-	if err != nil || !os.SameFile(named, opened) || !os.SameFile(opened, after) {
+	if !os.SameFile(named, opened) {
 		_ = child.Close()
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRealFolder}
 	}
@@ -166,7 +183,7 @@ func (workspace *Workspace) CreateOwnership(files InventoryFiles) (*Ownership, e
 
 // createLock is CreateLock of the file name in the workspace.
 func (workspace *Workspace) createLock(name string) (*Lock, error) {
-	file, err := workspace.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := workspace.folder.CreateFile(name)
 	if err != nil {
 		return nil, fmt.Errorf("create lock %s: %w", name, err)
 	}
@@ -220,7 +237,7 @@ func (workspace *Workspace) StartInventory(files InventoryFiles, attempt int64, 
 // lock in the workspace is held. A missing lock file is an error matching
 // fs.ErrNotExist.
 func (workspace *Workspace) ProbeOwner(files InventoryFiles) (bool, error) {
-	file, err := workspace.root.Open(files.ownerName())
+	file, err := workspace.folder.OpenFile(files.ownerName())
 	if err != nil {
 		return false, fmt.Errorf("open lock %s: %w", files.ownerName(), err)
 	}
@@ -274,5 +291,34 @@ func (workspace *Workspace) OpenFolder(files InventoryFiles) (*os.Root, error) {
 
 // Close closes the workspace. A child it started keeps its own folder.
 func (workspace *Workspace) Close() error {
-	return workspace.root.Close()
+	return errors.Join(workspace.folder.Close(), workspace.root.Close())
+}
+
+// OpenFolderIn opens the slash-separated relative directory path rel inside
+// the already-open folder home as an os.Root without reopening home by path,
+// following links, or blocking on a named pipe. The caller owns the returned
+// Root and must close it; home is not closed.
+func OpenFolderIn(home *localfs.Folder, rel string) (*os.Root, error) {
+	if !fs.ValidPath(rel) || rel == "." {
+		return nil, &fs.PathError{Op: "open", Path: rel, Err: fs.ErrInvalid}
+	}
+	root, err := home.OpenRoot()
+	if err != nil {
+		return nil, err
+	}
+	for component := range strings.SplitSeq(rel, "/") {
+		next, err := localfs.OpenChildRoot(root, component)
+		_ = root.Close()
+		if err != nil {
+			return nil, err
+		}
+		root = next
+	}
+	return root, nil
+}
+
+// OpenChildFolder opens the single-component child folder name inside parent
+// without following links or blocking on a named pipe.
+func OpenChildFolder(parent *os.Root, name string) (*os.Root, error) {
+	return localfs.OpenChildRoot(parent, name)
 }

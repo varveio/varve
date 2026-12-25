@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -117,6 +118,13 @@ func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts in
 	return (cleanupOps{}).removeInventoryFiles(ctx, files, attempts)
 }
 
+// RemoveInventoryFilesIn is RemoveInventoryFiles relative to the already-open
+// listing home folder home without reopening home by path. The caller owns
+// home and is responsible for closing it.
+func RemoveInventoryFilesIn(ctx context.Context, home *localfs.Folder, inventories, storageID, inventoryID string, attempts int64) error {
+	return (cleanupOps{}).removeInventoryFilesIn(ctx, home, inventories, storageID, inventoryID, attempts)
+}
+
 func (ops cleanupOps) removeInventoryFiles(ctx context.Context, files InventoryFiles, attempts int64) error {
 	folder, err := ops.openPathNoFollow(files.dir, 2)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
@@ -126,7 +134,22 @@ func (ops cleanupOps) removeInventoryFiles(ctx context.Context, files InventoryF
 		return err
 	}
 	defer folder.Close()
+	return ops.removeInventoryInStorage(ctx, folder, files, attempts)
+}
 
+func (ops cleanupOps) removeInventoryFilesIn(ctx context.Context, home *localfs.Folder, inventories, storageID, inventoryID string, attempts int64) error {
+	folder, err := ops.openManagedIn(home, inventories, storageID)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return ops.removeInventoryInStorage(ctx, folder, InventoryFiles{dir: filepath.Clean(folder.Name()), id: inventoryID}, attempts)
+}
+
+func (ops cleanupOps) removeInventoryInStorage(ctx context.Context, folder *os.Root, files InventoryFiles, attempts int64) error {
 	run, err := ops.openOwnFolder(folder, files.id)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotOwnFolder) {
 		return err
@@ -161,6 +184,13 @@ func RemoveCopiedInventory(files InventoryFiles) error {
 	return (cleanupOps{}).removeCopiedInventory(files)
 }
 
+// RemoveCopiedInventoryIn is RemoveCopiedInventory relative to the already-open
+// listing home folder home without reopening home by path. The caller owns
+// home and is responsible for closing it.
+func RemoveCopiedInventoryIn(home *localfs.Folder, inventories, storageID, inventoryID string) error {
+	return (cleanupOps{}).removeCopiedInventoryIn(home, inventories, storageID, inventoryID)
+}
+
 func (ops cleanupOps) removeCopiedInventory(files InventoryFiles) error {
 	folder, err := ops.openPathNoFollow(files.dir, 2)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
@@ -170,7 +200,22 @@ func (ops cleanupOps) removeCopiedInventory(files InventoryFiles) error {
 		return err
 	}
 	defer folder.Close()
+	return ops.removeCopiedInStorage(folder, files)
+}
 
+func (ops cleanupOps) removeCopiedInventoryIn(home *localfs.Folder, inventories, storageID, inventoryID string) error {
+	folder, err := ops.openManagedIn(home, inventories, storageID)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return ops.removeCopiedInStorage(folder, InventoryFiles{dir: filepath.Clean(folder.Name()), id: inventoryID})
+}
+
+func (ops cleanupOps) removeCopiedInStorage(folder *os.Root, files InventoryFiles) error {
 	owner, err := lockOwner(folder, files, ops.onLockWait)
 	if err != nil {
 		return err
@@ -220,6 +265,13 @@ func RemoveStorageFolder(inventoriesDirectory, storageID string) error {
 	return (cleanupOps{}).removeStorageFolder(inventoriesDirectory, storageID)
 }
 
+// RemoveStorageFolderIn is RemoveStorageFolder relative to the already-open
+// listing home folder home without reopening home by path. The caller owns
+// home and is responsible for closing it.
+func RemoveStorageFolderIn(home *localfs.Folder, inventories, storageID string) error {
+	return (cleanupOps{}).removeStorageFolderIn(home, inventories, storageID)
+}
+
 func (ops cleanupOps) removeStorageFolder(inventoriesDirectory, storageID string) error {
 	if !filepath.IsLocal(storageID) || filepath.Base(storageID) != storageID {
 		return fmt.Errorf("storage folder %q is not one name", storageID)
@@ -234,6 +286,22 @@ func (ops cleanupOps) removeStorageFolder(inventoriesDirectory, storageID string
 	}
 
 	return errors.Join(ops.removeIfEmpty(inventories, storageID), inventories.Close())
+}
+
+func (ops cleanupOps) removeStorageFolderIn(home *localfs.Folder, inventories, storageID string) error {
+	if !filepath.IsLocal(storageID) || filepath.Base(storageID) != storageID {
+		return fmt.Errorf("storage folder %q is not one name", storageID)
+	}
+
+	folder, err := ops.openManagedIn(home, inventories)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(ops.removeIfEmpty(folder, storageID), folder.Close())
 }
 
 // besideFiles are the lister's files beside the run folder, relative to
@@ -396,22 +464,36 @@ func (ops cleanupOps) removeIfEmpty(root *os.Root, name string) error {
 }
 
 // openFolder opens the folder name, one component, in parent without
-// following a link: an entry that is not a folder, or that is no longer
-// the folder it was when it was inspected, is errNotOwnFolder.
+// following a link or blocking on a named pipe: an entry that is not a
+// folder, or that is no longer the folder it was when it was inspected, is
+// errNotOwnFolder.
 func openFolder(parent *os.Root, name string) (*os.Root, error) {
-	info, err := parent.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
+	child, err := localfs.OpenChildRoot(parent, name)
+	if errors.Is(err, localfs.ErrNotFolder) {
 		return nil, errNotOwnFolder
 	}
+	return child, err
+}
 
-	folder, err := parent.OpenRoot(name)
+// openManagedIn opens each managed folder component in names below the
+// already-open folder home via openOwnFolder, never reopening home by path.
+func (ops cleanupOps) openManagedIn(home *localfs.Folder, names ...string) (*os.Root, error) {
+	folder, err := home.OpenRoot()
 	if err != nil {
 		return nil, err
 	}
-	return sameFolder(folder, info)
+	for _, name := range names {
+		next, err := ops.openOwnFolder(folder, name)
+		folder.Close() // read only: its close reports nothing to act on
+		if errors.Is(err, errNotOwnFolder) {
+			return nil, fmt.Errorf("inventory folder %q: %w", name, err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		folder = next
+	}
+	return folder, nil
 }
 
 // openOwnFolder opens the folder name in parent as openFolder does, and
@@ -487,24 +569,26 @@ func (ops cleanupOps) openPathNoFollow(path string, managed int) (*os.Root, erro
 	return folder, nil
 }
 
-// sameFolder returns folder when it is the folder inspected as info, and
-// closes it otherwise.
-func sameFolder(folder *os.Root, info fs.FileInfo) (*os.Root, error) {
-	opened, err := folder.Stat(".")
-	if err == nil && !os.SameFile(info, opened) {
-		err = errNotOwnFolder
-	}
-	if err != nil {
-		return nil, errors.Join(err, folder.Close())
-	}
-	return folder, nil
-}
-
 // ListingFiles is the storage.ListingFilesRemover of the listings Varve
 // writes in InventoriesDirectory. It removes one its lister made by the
 // lister's own names, and one it copied whole, following no link.
 type ListingFiles struct {
 	InventoriesDirectory string
+
+	// Home, when non-nil, is the already-open listing home folder whose
+	// subdirectory InventoriesDir holds inventories. When Home is set,
+	// removals and sweeps operate relative to Home without reopening
+	// InventoriesDirectory by path. The caller owns Home and is responsible
+	// for closing it.
+	Home           *localfs.Folder
+	InventoriesDir string
+}
+
+func (files ListingFiles) inventoriesDir() string {
+	if files.InventoriesDir != "" {
+		return files.InventoriesDir
+	}
+	return filepath.Base(files.InventoriesDirectory)
 }
 
 // RemoveListings removes what Varve wrote for each listing, and
@@ -512,7 +596,18 @@ type ListingFiles struct {
 func (files ListingFiles) RemoveListings(ctx context.Context, listings []storage.ListingFiles) error {
 	var errs []error
 	for _, listing := range listings {
-		inventoryFiles := NewInventoryFiles(files.InventoriesDirectory, listing.StorageID.String(), extid.NewInventoryID(listing.InventoryID).String())
+		storageID := listing.StorageID.String()
+		inventoryID := extid.NewInventoryID(listing.InventoryID).String()
+		if files.Home != nil {
+			invDir := files.inventoriesDir()
+			if listing.Copied {
+				errs = append(errs, RemoveCopiedInventoryIn(files.Home, invDir, storageID, inventoryID))
+			} else {
+				errs = append(errs, RemoveInventoryFilesIn(ctx, files.Home, invDir, storageID, inventoryID, listing.Attempts))
+			}
+			continue
+		}
+		inventoryFiles := NewInventoryFiles(files.InventoriesDirectory, storageID, inventoryID)
 		if listing.Copied {
 			errs = append(errs, RemoveCopiedInventory(inventoryFiles))
 		} else {
@@ -528,6 +623,12 @@ func (files ListingFiles) RemoveListings(ctx context.Context, listings []storage
 // way staged or kept stays, and keeps this folder too.
 func (files ListingFiles) RemoveStorageFolder(ctx context.Context, storageID extid.StorageID) error {
 	now := time.Now()
+	if files.Home != nil {
+		invDir := files.inventoriesDir()
+		swept := SweepAbandonedStagingIn(files.Home, invDir, storageID.String(), now)
+		kept := SweepUnrecordedInventoriesIn(ctx, files.Home, invDir, storageID.String(), now, func(string) (bool, error) { return false, nil })
+		return errors.Join(swept, kept, RemoveStorageFolderIn(files.Home, invDir, storageID.String()))
+	}
 	home, inventories := filepath.Dir(files.InventoriesDirectory), filepath.Base(files.InventoriesDirectory)
 	swept := SweepAbandonedStaging(home, inventories, storageID.String(), now)
 	kept := SweepUnrecordedInventories(ctx, home, inventories, storageID.String(), now, func(string) (bool, error) { return false, nil })

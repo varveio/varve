@@ -8,10 +8,17 @@ package swathlist
 import (
 	"context"
 	"os"
+
+	"github.com/varveio/varve/internal/localfs"
 )
 
 // LockVersions refuses here, where swath's refresh writes no version.
 func LockVersions(context.Context, string) (*Lock, error) {
+	return nil, ErrNoVersions
+}
+
+// LockVersionsIn refuses here, where swath's refresh writes no version.
+func LockVersionsIn(context.Context, *localfs.Folder, string) (*Lock, error) {
 	return nil, ErrNoVersions
 }
 

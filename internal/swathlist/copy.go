@@ -37,6 +37,7 @@ type ReadReceivedFunc func(ctx context.Context, open func() (*os.Root, error), b
 
 type listingInbox struct {
 	root              string
+	home              *localfs.Folder
 	inventoriesFolder string
 	readReceived      ReadReceivedFunc
 }
@@ -47,8 +48,24 @@ func NewListingInbox(root, inventoriesFolder string, readReceived ReadReceivedFu
 	return listingInbox{root: root, inventoriesFolder: inventoriesFolder, readReceived: readReceived}
 }
 
+// NewListingInboxIn returns a storage.ListingInbox that stages copied listings
+// under home's subdirectory inventoriesFolder without reopening home by path,
+// and reads them via readReceived. The caller owns home, must keep it open
+// while the inbox is in use, and is responsible for closing it.
+func NewListingInboxIn(home *localfs.Folder, inventoriesFolder string, readReceived ReadReceivedFunc) storage.ListingInbox {
+	return listingInbox{home: home, inventoriesFolder: inventoriesFolder, readReceived: readReceived}
+}
+
 func (inbox listingInbox) Copy(ctx context.Context, id extid.StorageID, drop storage.DropOff) (storage.CopiedListing, error) {
-	copied, err := CopyListing(ctx, inbox.root, inbox.inventoriesFolder, id.String(), drop)
+	var (
+		copied *CopiedListing
+		err    error
+	)
+	if inbox.home != nil {
+		copied, err = CopyListingIn(ctx, inbox.home, inbox.inventoriesFolder, id.String(), drop)
+	} else {
+		copied, err = CopyListing(ctx, inbox.root, inbox.inventoriesFolder, id.String(), drop)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -58,14 +75,19 @@ func (inbox listingInbox) Copy(ctx context.Context, id extid.StorageID, drop sto
 
 func (inbox listingInbox) Sweep(ctx context.Context, id extid.StorageID, recorded func(context.Context, extid.Payload) (bool, error)) error {
 	now := time.Now()
-	staged := SweepAbandonedStaging(inbox.root, inbox.inventoriesFolder, id.String(), now)
-	return errors.Join(staged, SweepUnrecordedInventories(ctx, inbox.root, inbox.inventoriesFolder, id.String(), now, func(name string) (bool, error) {
+	isRecorded := func(name string) (bool, error) {
 		inventory, err := extid.ParseInventoryID(name)
 		if err != nil {
 			return true, nil
 		}
 		return recorded(ctx, inventory.Payload)
-	}))
+	}
+	if inbox.home != nil {
+		staged := SweepAbandonedStagingIn(inbox.home, inbox.inventoriesFolder, id.String(), now)
+		return errors.Join(staged, SweepUnrecordedInventoriesIn(ctx, inbox.home, inbox.inventoriesFolder, id.String(), now, isRecorded))
+	}
+	staged := SweepAbandonedStaging(inbox.root, inbox.inventoriesFolder, id.String(), now)
+	return errors.Join(staged, SweepUnrecordedInventories(ctx, inbox.root, inbox.inventoriesFolder, id.String(), now, isRecorded))
 }
 
 // CopiedListing is the copy of a listing at a drop-off, in a staging folder. It
@@ -91,6 +113,21 @@ func CopyListing(ctx context.Context, home, inventories, storageID string, drop 
 	if err != nil {
 		return nil, notCopied(fmt.Errorf("create the folder of a copy: %w", err))
 	}
+	return copyManifestInto(ctx, staged, drop)
+}
+
+// CopyListingIn is CopyListing relative to the already-open folder home without
+// reopening home by path. The caller owns home and is responsible for closing
+// it.
+func CopyListingIn(ctx context.Context, home *localfs.Folder, inventories, storageID string, drop storage.DropOff) (*CopiedListing, error) {
+	staged, err := newStagingIn(home, inventories, storageID)
+	if err != nil {
+		return nil, notCopied(fmt.Errorf("create the folder of a copy: %w", err))
+	}
+	return copyManifestInto(ctx, staged, drop)
+}
+
+func copyManifestInto(ctx context.Context, staged *staging, drop storage.DropOff) (*CopiedListing, error) {
 	copied := &CopiedListing{staging: staged, drop: drop}
 	if err := copied.copyManifest(ctx); err != nil {
 		return nil, errors.Join(err, staged.Discard())
