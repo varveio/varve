@@ -65,6 +65,7 @@ var automaticElsewhere = map[string]string{
 	"deleteInventory":               "it answers no path",
 	"cancelInventory":               "it answers no path",
 	"resumeInventory":               "it answers no path",
+	"addMachine":                    "it answers no path",
 }
 
 // automaticReads are requests that change nothing, the refusals of a

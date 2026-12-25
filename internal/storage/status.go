@@ -4,9 +4,11 @@
 package storage
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
@@ -72,12 +74,12 @@ type StatusSnapshot struct {
 }
 
 // MachineAddress is the machine address of path in filesystem, the
-// Filesystem machine has at index, or nil when no spelling of it is valid
-// UTF-8 and resolves back to it: an answer in JSON would replace the
-// invalid bytes and name another path.
+// Filesystem machine has at index, as that machine spells it. It is nil when
+// no spelling is valid UTF-8 and resolves back to path: an answer in JSON
+// would replace the invalid bytes and name another path.
 func MachineAddress(machine storagepath.Machine, index int, filesystem *FilesystemRecord, path string) *string {
 	if path == "" {
-		if root, ok := storagepath.LocatorMachinePath(filesystem.CurrentLocator); ok && utf8.ValidString(root) {
+		if root, ok := filesystem.MachinePath(); ok && utf8.ValidString(root) {
 			return new(filesystem.Machine.Name + ":" + root)
 		}
 	}
@@ -86,6 +88,9 @@ func MachineAddress(machine storagepath.Machine, index int, filesystem *Filesyst
 			continue
 		}
 		if placed, relative, ok := machine.Resolve(spelling); ok && placed == index && relative == path {
+			if root, ok := filesystem.MachinePath(); ok && fileuri.HasWindowsVolume(root) {
+				spelling = strings.TrimSuffix(root, `\`) + `\` + fileuri.BackslashPath(path)
+			}
 			return new(filesystem.Machine.Name + ":" + spelling)
 		}
 	}

@@ -58,6 +58,7 @@ var readOnlyAnswers = map[string]bool{
 
 	// They write.
 	"updateRecordMachine": false,
+	"addMachine":          false,
 	"updateMachine":       false,
 	"refreshMachine":      false,
 	"addStorage":          false,

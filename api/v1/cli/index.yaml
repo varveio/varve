@@ -95,6 +95,8 @@ commands:
 
   - {$ref: commands/machine-show.yaml}
 
+  - {$ref: commands/machine-add.yaml}
+
   - {$ref: commands/machine-edit.yaml}
 
   - {$ref: commands/machine-mounts.yaml}
@@ -268,11 +270,13 @@ errors:
   - {$ref: errors/INVENTORY_REQUIRED.yaml}
   - {$ref: errors/SLUG_IN_USE.yaml}
   - {$ref: errors/STORAGE_CONFLICT.yaml}
+  - {$ref: errors/FILESYSTEM_CONFLICT.yaml}
   - {$ref: errors/STORAGE_NOT_EMPTY.yaml}
   - {$ref: errors/NOT_A_MOUNT.yaml}
   - {$ref: errors/MARKER_CONFLICT.yaml}
   - {$ref: errors/STORAGE_UNREACHABLE.yaml}
   - {$ref: errors/ON_OTHER_MACHINE.yaml}
+  - {$ref: errors/MACHINE_CONFLICT.yaml}
   - {$ref: errors/CLOUD_ACCOUNT_CONFLICT.yaml}
   - {$ref: errors/CLOUD_ACCOUNT_IN_USE.yaml}
   - {$ref: errors/INVENTORY_ACTIVE.yaml}

@@ -36,6 +36,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`removeStorage`](removeStorage.md)
 - [`writeStorageMarker`](writeStorageMarker.md)
 - [`getRecord`](getRecord.md)
+- [`addMachine`](addMachine.md)
 - [`updateMachine`](updateMachine.md)
 - [`checkMachineFilesystemMarkers`](checkMachineFilesystemMarkers.md)
 - [`addCloudAccount`](addCloudAccount.md)

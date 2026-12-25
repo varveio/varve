@@ -84,6 +84,20 @@ func bootVolumeGroup(group *storage.BootVolumeGroup) *apiv1.BootVolumeGroup {
 	return &apiv1.BootVolumeGroup{Firmlinks: firmlinks}
 }
 
+// bootVolumeGroupFromWire is the group a client read on its own machine.
+func bootVolumeGroupFromWire(group *apiv1.BootVolumeGroup) *storage.BootVolumeGroup {
+	if group == nil {
+		return nil
+	}
+
+	firmlinks := make([]storagepath.Firmlink, len(group.Firmlinks))
+	for index, firmlink := range group.Firmlinks {
+		firmlinks[index] = storagepath.Firmlink{MachinePath: firmlink.MachinePath, FilesystemPath: firmlink.FilesystemPath}
+	}
+
+	return &storage.BootVolumeGroup{Firmlinks: firmlinks}
+}
+
 // storageRequestSettings projects a create or a patch into its domain request.
 // The selected update carries its asserted storage identity into the domain transaction.
 func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.StoragePatch) (*storage.NewFilesystem, storage.NewBucket, storage.StorageUpdate, error) {
@@ -150,11 +164,21 @@ func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.Stora
 		request := storage.NewFilesystem{
 			Folder:             filesystem.Path,
 			MountOnly:          filesystem.MountOnly != nil && *filesystem.MountOnly,
+			MountOnlyFalse:     filesystem.MountOnly != nil && !*filesystem.MountOnly,
 			WriteMarker:        filesystem.WriteMarker != nil && *filesystem.WriteMarker,
+			RefreshStated:      body.Refresh != nil,
+			BootVolumeGroup:    bootVolumeGroupFromWire(filesystem.BootVolumeGroup),
 			Slug:               body.Slug,
 			Description:        body.Description,
 			LiveListing:        body.LiveListing,
 			InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
+		}
+		if filesystem.MachineID != nil {
+			id, err := extid.ParseMachineID(*filesystem.MachineID)
+			if err != nil {
+				return nil, storage.NewBucket{}, storage.StorageUpdate{}, invalidMember("settings.machine_id", "is not a machine ID")
+			}
+			request.Machine = &id.Payload
 		}
 		if body.Tags != nil {
 			request.Tags = *body.Tags
@@ -182,7 +206,7 @@ func storageRequestSettings(body *apiv1.CreateStorageRequest, patch *apiv1.Stora
 
 func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource) error {
 	if record := resource.Filesystem; record != nil {
-		path, ok := storagepath.LocatorNativePath(record.CurrentLocator)
+		path, ok := record.MachinePath()
 		if !ok {
 			return apierr.New(apierr.CodeInternal, fmt.Sprintf("the record holds %s at a place it cannot show", result.ID), nil)
 		}

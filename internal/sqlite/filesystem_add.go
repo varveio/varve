@@ -16,12 +16,8 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// AddFilesystem finds the Filesystem of the record's own machine at the
-// addition's place, lets the addition judge it and recheck the mount, and
-// then adds a new one there or records on the one found that it requires
-// its marker, and registers the addition's folder, all in one write
-// transaction; a refusal writes nothing. It answers the Filesystem and the
-// folder's state read back in that transaction.
+// AddFilesystem adds or finds a Filesystem as storage.FilesystemRepository
+// says. Its answer is read back in the same transaction.
 func (store *Store) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -30,9 +26,23 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 	defer func() { _ = tx.Rollback() }()
 
 	queries := sqlcgen.New(tx)
-	recorded, found, err := filesystemAtPlace(ctx, queries, addition.Record.CurrentLocator)
-	if err != nil {
-		return storage.FilesystemAdded{}, err
+	var other *int64
+	if addition.Machine != nil {
+		machinePK, err := otherMachineKey(ctx, queries, *addition.Machine)
+		if err != nil {
+			return storage.FilesystemAdded{}, err
+		}
+		other = &machinePK
+	}
+	var recorded storage.Resource
+	found := false
+	for _, place := range addition.Places() {
+		if recorded, found, err = filesystemAtPlace(ctx, queries, other, place); err != nil {
+			return storage.FilesystemAdded{}, err
+		}
+		if found {
+			break
+		}
 	}
 	var at *storage.Resource
 	if found {
@@ -52,9 +62,9 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 	var storagePK int64
 	if found {
 		id = recorded.Filesystem.ID
-		storagePK, err = recordRepeatedFilesystem(ctx, queries, recorded, ownMarker, addition)
+		storagePK, err = recordRepeatedFilesystem(ctx, queries, other, recorded, ownMarker, addition)
 	} else {
-		storagePK, err = insertNewFilesystem(ctx, queries, addition)
+		storagePK, err = insertNewFilesystem(ctx, queries, other, addition)
 	}
 	if err != nil {
 		return storage.FilesystemAdded{}, err
@@ -84,10 +94,23 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 	return storage.FilesystemAdded{Resource: resource, Created: !found, FolderCreated: folderCreated, FolderState: folderState}, nil
 }
 
-// filesystemAtPlace reads the Filesystem of the record's own machine at
-// locator with its root, reporting false when there is none.
-func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, locator string) (storage.Resource, bool, error) {
-	row, err := queries.GetFilesystemByLocator(ctx, locator)
+// filesystemAtPlace reads the machine's Filesystem at locator with its root,
+// and whether there is one. A nil machinePK is the record's own machine.
+func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, machinePK *int64, locator string) (storage.Resource, bool, error) {
+	var row filesystemRow
+	var err error
+	if machinePK == nil {
+		var own sqlcgen.GetFilesystemByLocatorRow
+		own, err = queries.GetFilesystemByLocator(ctx, locator)
+		row = filesystemRow(own)
+	} else {
+		var other sqlcgen.GetFilesystemByMachineLocatorRow
+		other, err = queries.GetFilesystemByMachineLocator(ctx, sqlcgen.GetFilesystemByMachineLocatorParams{
+			MachinePk:      sql.NullInt64{Int64: *machinePK, Valid: true},
+			CurrentLocator: locator,
+		})
+		row = filesystemRow(other)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.Resource{}, false, nil
 	}
@@ -95,7 +118,7 @@ func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, locator st
 		return storage.Resource{}, false, classify(err)
 	}
 
-	record, err := filesystemRecord(filesystemRow(row))
+	record, err := filesystemRecord(row)
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -118,18 +141,24 @@ func filesystemByID(ctx context.Context, queries *sqlcgen.Queries, id extid.Payl
 	return filesystemRecord(filesystemRow(row))
 }
 
-// recordRepeatedFilesystem writes what a repeat verified on the Filesystem
-// it found, after the placement check: the boot volume group the mount
-// table now gives, which replaces or clears the recorded one, and that it
-// requires the marker found in place. An unchanged Filesystem changes
-// nothing, not even its update time. It returns the Filesystem's storage
-// key.
-func recordRepeatedFilesystem(ctx context.Context, queries *sqlcgen.Queries, recorded storage.Resource, ownMarker bool, addition storage.FilesystemAddition) (int64, error) {
+// recordRepeatedFilesystem writes what a repeat verified on the Filesystem it
+// found, its group and its marker, and returns its storage key. An addition
+// with no group clears the recorded one on the record's own machine and keeps
+// it on another (storage.FilesystemAddition). An unchanged Filesystem keeps
+// its update time. A repeat with no group on another machine, the one with the
+// key other, writes no place, so its placement check does not run.
+func recordRepeatedFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *int64, recorded storage.Resource, ownMarker bool, addition storage.FilesystemAddition) (int64, error) {
 	id := recorded.ID()
-	if err := checkPlacement(ctx, queries, id.Payload, addition.Check); err != nil {
-		return 0, err
+	verified := addition.Record.BootVolumeGroup
+	if recorded.Filesystem.OnRecordMachine || verified != nil {
+		if err := checkPlacement(ctx, queries, other, id.Payload, addition.Check); err != nil {
+			return 0, err
+		}
 	}
-	group, err := encodeBootVolumeGroup(addition.Record.BootVolumeGroup)
+	if verified == nil && !recorded.Filesystem.OnRecordMachine {
+		verified = recorded.Filesystem.BootVolumeGroup
+	}
+	group, err := encodeBootVolumeGroup(verified)
 	if err != nil {
 		return 0, err
 	}
@@ -148,17 +177,22 @@ func recordRepeatedFilesystem(ctx context.Context, queries *sqlcgen.Queries, rec
 	return getStoragePK(ctx, queries, id)
 }
 
-// insertNewFilesystem writes a new Filesystem on the record's own machine,
-// creating that machine when the record has none, with its root, its
-// description and its tags. A Filesystem added without a slug has no slug
-// to conflict. It returns the Filesystem's storage key.
-func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, addition storage.FilesystemAddition) (int64, error) {
+// insertNewFilesystem writes a new Filesystem with its root and returns its
+// storage key. A nil other is the record's own machine, created when the
+// record has none.
+func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *int64, addition storage.FilesystemAddition) (int64, error) {
 	record := addition.Record
-	machinePK, err := ensureRecordMachine(ctx, queries, addition.Own, record.Slug, record.CreatedAt)
+	var machinePK int64
+	var err error
+	if other != nil {
+		machinePK = *other
+	} else {
+		machinePK, err = ensureRecordMachine(ctx, queries, addition.Own, record.Slug, record.CreatedAt)
+	}
 	if err != nil {
 		return 0, err
 	}
-	if err := checkPlacement(ctx, queries, record.ID, addition.Check); err != nil {
+	if err := checkPlacement(ctx, queries, other, record.ID, addition.Check); err != nil {
 		return 0, err
 	}
 	if record.Slug != nil {
@@ -234,4 +268,26 @@ func insertFilesystemRoot(ctx context.Context, queries *sqlcgen.Queries, storage
 
 func filesystemID(value extid.Payload) extid.StorageID {
 	return extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: value}}
+}
+
+// otherMachineKey is the key of the machine id, which must not be the
+// record's own: one the record does not hold is storage.ErrMachineNotFound.
+func otherMachineKey(ctx context.Context, queries *sqlcgen.Queries, id extid.Payload) (int64, error) {
+	key, err := queries.GetMachineKey(ctx, id[:])
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, storage.ErrMachineNotFound
+	}
+	if err != nil {
+		return 0, classify(err)
+	}
+
+	own, err := queries.GetRecordMachine(ctx)
+	if err == nil && own.MachinePk == key.MachinePk {
+		return 0, errors.New("add a Filesystem of another machine: the machine is the record's own")
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, classify(err)
+	}
+
+	return key.MachinePk, nil
 }

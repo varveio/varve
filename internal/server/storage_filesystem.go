@@ -19,18 +19,19 @@ import (
 // an add stopped after its commit and before them gets them when it is
 // repeated. It answers 201 when the Filesystem was added and 200 when it
 // was recorded already.
-func (ops *operations) createFilesystem(ctx context.Context, request storage.NewFilesystem, refresh bool) (apiv1.AddStorageResponseObject, error) {
+func (ops *operations) createFilesystem(ctx context.Context, request storage.NewFilesystem, refresh bool, machineParam string) (apiv1.AddStorageResponseObject, error) {
 	added, err := ops.backend.Service.AddFilesystem(ctx, request)
 	if err != nil {
-		return nil, domainError(err, "")
+		return nil, machineError(err, machineParam)
 	}
-	if ops.backend.FilesystemAdded != nil {
+	onRecord := added.Resource.Filesystem != nil && added.Resource.Filesystem.OnRecordMachine
+	if onRecord && ops.backend.FilesystemAdded != nil {
 		ops.backend.FilesystemAdded(ctx, added.Resource.ID())
 		if added.FolderState, err = ops.sameRegistration(ctx, added.Resource.ID(), added.Folder, added.FolderState); err != nil {
 			return nil, err
 		}
 	}
-	result, err := ops.filesystemAddResult(ctx, added, refresh)
+	result, err := ops.filesystemAddResult(ctx, added, onRecord && refresh)
 	if err != nil {
 		return nil, err
 	}

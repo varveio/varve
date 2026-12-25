@@ -10,7 +10,6 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/storagepath"
 )
 
 // markerReason is why what is, or is not, at the top of a mount stops a
@@ -81,15 +80,20 @@ func (judge markerJudge) own() (bool, error) {
 // prints marker_path.
 func markerConflict(reason markerReason, top TopMarker, id *extid.ID, named *FilesystemRecord) *apierr.Error {
 	markerFile := markerPath(top.Directory)
-	details := map[string]any{
-		"reason":      string(reason),
-		"marker_path": markerFile,
-		"marker_id":   nil,
-		"found_path":  top.Directory,
-	}
+	markerID := ""
 	if id != nil {
-		details["marker_id"] = id.String()
+		markerID = id.String()
 	}
+	var conflicting *ConflictFilesystem
+	if named != nil {
+		conflicting = &ConflictFilesystem{
+			StorageID:    filesystemStorageID(named.ID).String(),
+			Slug:         named.Slug,
+			MachineID:    extid.NewMachineID(named.Machine.ID).String(),
+			RecordedPath: recordedPath(*named),
+		}
+	}
+	details := MarkerConflictDetails(string(reason), markerFile, top.Directory, markerID, conflicting)
 
 	var message string
 	switch reason {
@@ -104,14 +108,38 @@ func markerConflict(reason markerReason, top TopMarker, id *extid.ID, named *Fil
 	default:
 		message = fmt.Sprintf("there is no marker %s", markerFile)
 	}
-	if named != nil {
-		details["storage_id"] = filesystemStorageID(named.ID).String()
-		details["slug"] = optionalSlug(named.Slug)
-		details["machine_id"] = extid.NewMachineID(named.Machine.ID).String()
-		details["recorded_path"] = recordedPath(*named)
-	}
 
 	return apierr.New(apierr.CodeMarkerConflict, message, details)
+}
+
+// ConflictFilesystem is the Filesystem a marker in conflict names.
+type ConflictFilesystem struct {
+	StorageID    string
+	Slug         *string
+	MachineID    string
+	RecordedPath string
+}
+
+// MarkerConflictDetails are the details of MARKER_CONFLICT for reason. The top
+// found at foundPath holds markerFile, which names markerID, "" for none. named
+// is the Filesystem of that ID, nil for none.
+func MarkerConflictDetails(reason, markerFile, foundPath, markerID string, named *ConflictFilesystem) map[string]any {
+	details := map[string]any{
+		"reason":      reason,
+		"marker_path": markerFile,
+		"marker_id":   nil,
+		"found_path":  foundPath,
+	}
+	if markerID != "" {
+		details["marker_id"] = markerID
+	}
+	if named != nil {
+		details["storage_id"] = named.StorageID
+		details["slug"] = optionalSlug(named.Slug)
+		details["machine_id"] = named.MachineID
+		details["recorded_path"] = named.RecordedPath
+	}
+	return details
 }
 
 // markerMissingConflict is MARKER_CONFLICT with the reason missing: the
@@ -126,9 +154,9 @@ func markerMissingConflict(top TopMarker, record FilesystemRecord) error {
 	return apierr.New(apierr.CodeMarkerConflict, message, details)
 }
 
-// markerNotWritable is MARKER_CONFLICT with the reason not_writable: the top
-// of the mount holds no marker and the file could not be created there.
-func markerNotWritable(top TopMarker, cause error) *apierr.Error {
+// MarkerNotWritable is MARKER_CONFLICT with the reason not_writable: top holds
+// no marker, and the file could not be created there.
+func MarkerNotWritable(top TopMarker, cause error) *apierr.Error {
 	refusal := markerConflict(reasonNotWritable, top, nil, nil)
 	message := fmt.Sprintf("the marker %s could not be created: %v", markerPath(top.Directory), cause)
 
@@ -149,7 +177,7 @@ func markerMissingUnreachable(top TopMarker, record FilesystemRecord) error {
 
 // notAMount is NOT_A_MOUNT for a folder that is not the top of the mount
 // location names.
-func notAMount(folder string, location mounts.Location) error {
+func NotAMount(folder string, location mounts.Location) error {
 	return apierr.New(apierr.CodeNotAMount, fmt.Sprintf("%s is not the top of a mount: it is %s inside the mount at %s", folder, location.Path, location.Point), map[string]any{
 		"path":          folder,
 		"mount_path":    location.Point,
@@ -170,7 +198,7 @@ func filesystemOnOtherMachine(record FilesystemRecord) error {
 // recordedPath is the absolute path a Filesystem is recorded at on its
 // machine.
 func recordedPath(record FilesystemRecord) string {
-	if machinePath, ok := storagepath.LocatorNativePath(record.CurrentLocator); ok {
+	if machinePath, ok := record.MachinePath(); ok {
 		return machinePath
 	}
 
@@ -185,7 +213,7 @@ func filesystemName(record FilesystemRecord) string {
 	if record.Slug != nil {
 		return *record.Slug
 	}
-	if path, ok := storagepath.LocatorMachinePath(record.CurrentLocator); ok && record.Machine.Name != "" {
+	if path, ok := record.MachinePath(); ok && record.Machine.Name != "" {
 		return record.Machine.Name + ":" + path
 	}
 

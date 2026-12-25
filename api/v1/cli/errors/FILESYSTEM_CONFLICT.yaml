@@ -1,0 +1,2 @@
+  - code: FILESYSTEM_CONFLICT
+    sentence: 'Print the server''s message, which names the other Filesystem.'

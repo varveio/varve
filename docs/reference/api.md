@@ -464,6 +464,18 @@ Body: `MachinePatch`
 | 200 | `MachinePage` |
 | default | `Error` |
 
+### addMachine
+
+[`POST /machines`](../../api/v1/openapi/paths/machines.yaml): Add a machine to the record
+
+Body: `CreateMachineRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `CreateMachineResult` |
+| 201 | `CreateMachineResult` |
+| default | `Error` |
+
 ### getMachine
 
 [`GET /machines/{machine}`](../../api/v1/openapi/paths/machines-by-machine.yaml): Get a recorded machine
@@ -762,11 +774,13 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INVENTORY_REQUIRED` | 409 |
 | `SLUG_IN_USE` | 409 |
 | `STORAGE_CONFLICT` | 409 |
+| `FILESYSTEM_CONFLICT` | 409 |
 | `STORAGE_NOT_EMPTY` | 409 |
 | `NOT_A_MOUNT` | 409 |
 | `MARKER_CONFLICT` | 409 |
 | `STORAGE_UNREACHABLE` | 409 |
 | `ON_OTHER_MACHINE` | 409 |
+| `MACHINE_CONFLICT` | 409 |
 | `CLOUD_ACCOUNT_CONFLICT` | 409 |
 | `CLOUD_ACCOUNT_IN_USE` | 409 |
 | `INVENTORY_ACTIVE` | 409 |

@@ -4,7 +4,6 @@
 package storagepath
 
 import (
-	"net/url"
 	"runtime"
 	"strings"
 	"unicode/utf8"
@@ -29,12 +28,6 @@ func ValidMachinePath(value string) bool {
 	}
 
 	return validMachineBytes(value)
-}
-
-// MachineScopePath validates a machine usage report scope and returns its
-// slash-separated spelling for the inventory tree.
-func MachineScopePath(value string) (string, bool) {
-	return machineScopePath(value, NativeWindows)
 }
 
 // MachinePath writes an absolute native path in the named machine's
@@ -109,57 +102,31 @@ func MachineRelative(base, path string) (string, bool) {
 	return "", false
 }
 
-// LocatorMachinePath returns the absolute path a file: locator names, decoded
-// once, without consulting any disk; its bytes need not be UTF-8. It reports
-// false for any other locator.
-func LocatorMachinePath(locator string) (string, bool) {
-	return locatorMachinePath(locator, false)
-}
-
-func locatorMachinePath(locator string, windows bool) (string, bool) {
-	parsed, err := url.Parse(locator)
-	if err != nil {
-		return "", false
-	}
-	return parsedLocatorMachinePath(parsed, windows)
-}
-
-func parsedLocatorMachinePath(parsed *url.URL, windows bool) (string, bool) {
-	if parsed.Scheme != "file" || parsed.Opaque != "" {
-		return "", false
-	}
-
-	path := parsed.Path
-	if parsed.Host != "" {
-		if !windows {
-			return "", false
-		}
-
-		host, sharePath, ok := fileuri.DecodeUNC(parsed)
-		if !ok {
-			return "", false
-		}
-		return shareMachinePath(host, sharePath)
-	}
-	if path != "/" {
-		path = strings.TrimSuffix(path, "/")
-	}
-	if !validMachineBytes(path) {
-		return "", false
-	}
-
-	return path, true
-}
-
 // shareMachinePath spells a UNC volume as its server and share components
 // followed by the path within the share. Windows folds the volume's case.
 func shareMachinePath(host, rest string) (string, bool) {
 	share, tail, _ := strings.Cut(rest, "/")
-	path := "/" + strings.ToLower(host+"/"+share)
+	path := "/" + fileuri.FoldVolume(host+"/"+share)
 	if tail = strings.TrimRight(tail, "/"); tail != "" {
 		path += "/" + tail
 	}
 	return path, ValidMachinePath(path)
+}
+
+// windowsTree is path, a Windows path as a machine scope spells it, with its
+// drive in upper case, or its server and share as fileuri.FoldVolume has
+// them.
+func windowsTree(path string) string {
+	parts := strings.SplitN(strings.TrimPrefix(path, "/"), "/", 3)
+	if len(parts[0]) == 2 && fileuri.HasWindowsDrive(parts[0]) {
+		parts[0] = strings.ToUpper(parts[0])
+	} else {
+		for index := range min(len(parts), 2) {
+			parts[index] = fileuri.FoldVolume(parts[index])
+		}
+	}
+
+	return "/" + strings.Join(parts, "/")
 }
 
 // joinMachine joins a relative Filesystem path to an absolute machine path.

@@ -50,6 +50,13 @@ it("finds the folder a Filesystem is in, in the deepest Filesystem of its machin
   expect(containingFolder(filesystems, "fs_ops")).toBeUndefined();
 });
 
+it("reads a drive in either case, and a share under its server", () => {
+  const pc = [placed("fs_drive", "file:///C:/x"), placed("fs_inner", "file:///c:/x/y"), placed("fs_share", "file://nas/lab"), placed("fs_deep", "file://nas/lab/runs")];
+  expect(filesystemsBelow(pc, "fs_drive", "")).toMatchObject([{ filesystem: { id: "fs_inner" }, path: "/C:/x/y", relative: "y" }]);
+  expect(filesystemsBelow(pc, "fs_share", "")).toMatchObject([{ filesystem: { id: "fs_deep" }, path: "/nas/lab/runs", relative: "runs" }]);
+  expect(containingFolder(pc, "fs_deep")).toMatchObject({ filesystem: { id: "fs_share" }, relativePath: "runs" });
+});
+
 it("leaves out matching tags, marks differing ones, and adds only writable missing keys", () => {
   const folder = {
     project: { value: "alpha", inherited_from: "" },

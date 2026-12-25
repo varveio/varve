@@ -34,7 +34,7 @@ func (source *listingSource) BucketUsage(ctx context.Context, bucket storage.Buc
 // inventory.
 // A listing of names alone is refused as unsummable, and is not evicted.
 func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
+	inventory, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, apierr.New(apierr.CodeUnavailable, "storage usage report could not read the attached inventory", nil)
 	}

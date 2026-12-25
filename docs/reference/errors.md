@@ -243,6 +243,12 @@ Steps:
 - For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](../../api/v1/spec/cli/errors-storage.md#changing-a-recorded-dual-region).
 - For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](../../api/v1/spec/cli/errors-storage.md#the-fixed-path-style-step).
 
+## [FILESYSTEM_CONFLICT](../../api/v1/cli/errors/FILESYSTEM_CONFLICT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: Print the server's message, which names the other Filesystem.
+
 ## [STORAGE_NOT_EMPTY](../../api/v1/cli/errors/STORAGE_NOT_EMPTY.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
@@ -296,6 +302,12 @@ Sentence: Identify the machine that owns the disk or the machine named by the op
 Steps:
 
 - For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
+
+## [MACHINE_CONFLICT](../../api/v1/cli/errors/MACHINE_CONFLICT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: Identify the machine and the setting that differs. [Rules](../../api/v1/spec/cli/errors-storage.md#the-machine-conflict-sentence).
 
 ## [CLOUD_ACCOUNT_CONFLICT](../../api/v1/cli/errors/CLOUD_ACCOUNT_CONFLICT.yaml)
 

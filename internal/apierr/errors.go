@@ -32,11 +32,13 @@ const (
 	CodeInventoryRequired     Code = "INVENTORY_REQUIRED"
 	CodeSlugInUse             Code = "SLUG_IN_USE"
 	CodeStorageConflict       Code = "STORAGE_CONFLICT"
+	CodeFilesystemConflict    Code = "FILESYSTEM_CONFLICT"
 	CodeStorageNotEmpty       Code = "STORAGE_NOT_EMPTY"
 	CodeNotAMount             Code = "NOT_A_MOUNT"
 	CodeMarkerConflict        Code = "MARKER_CONFLICT"
 	CodeStorageUnreachable    Code = "STORAGE_UNREACHABLE"
 	CodeOnOtherMachine        Code = "ON_OTHER_MACHINE"
+	CodeMachineConflict       Code = "MACHINE_CONFLICT"
 	CodeCloudAccountConflict  Code = "CLOUD_ACCOUNT_CONFLICT"
 	CodeCloudAccountInUse     Code = "CLOUD_ACCOUNT_IN_USE"
 	CodeInventoryActive       Code = "INVENTORY_ACTIVE"
@@ -81,11 +83,13 @@ var statusByCode = map[Code]int{
 	CodeInventoryRequired:     409,
 	CodeSlugInUse:             409,
 	CodeStorageConflict:       409,
+	CodeFilesystemConflict:    409,
 	CodeStorageNotEmpty:       409,
 	CodeNotAMount:             409,
 	CodeMarkerConflict:        409,
 	CodeStorageUnreachable:    409,
 	CodeOnOtherMachine:        409,
+	CodeMachineConflict:       409,
 	CodeCloudAccountConflict:  409,
 	CodeCloudAccountInUse:     409,
 	CodeInventoryActive:       409,

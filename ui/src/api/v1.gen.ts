@@ -483,7 +483,9 @@ export interface paths {
          * @description Choose `settings` for the storage kind and, for a Bucket, its
          *     protocol. For a Filesystem, Varve checks the mount and marker. It can
          *     register a new folder below the mount point and take a first
-         *     observation unless you set `refresh` to false.
+         *     observation unless you set `refresh` to false. For a Filesystem of
+         *     another machine (`settings.machine_id`), Varve reads nothing and
+         *     records the top of its mount.
          *
          *     Varve writes a marker only on request. Adding a Bucket contacts the
          *     provider only for a requested location lookup. A repeat checks the
@@ -638,11 +640,20 @@ export interface paths {
         };
         /**
          * List recorded machines
-         * @description Varve reads machines from the record in slug order. The list can include the server's own machine and machines whose Filesystems were brought into the record. The API has no dedicated operation to add or remove a machine.
+         * @description Varve reads machines from the record in slug order. The list can include the server's own machine, machines added with `addMachine`, and machines whose Filesystems were brought into the record. The API has no operation to remove a machine.
          */
         get: operations["listMachines"];
         put?: never;
-        post?: never;
+        /**
+         * Add a machine to the record
+         * @description Varve records a machine other than the one the server runs on, such as
+         *     a sandbox or a container, so you can add its Filesystems. It reads no
+         *     disk and contacts nothing. The machine is never the record's own. A
+         *     repeat checks the supplied values against the existing machine.
+         *
+         *     The full rules are in spec/api/addMachine.md, beside this file.
+         */
+        post: operations["addMachine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1165,11 +1176,13 @@ export interface components {
          *     | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
          *     | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
          *     | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+         *     | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
          *     | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
          *     | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
          *     | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
          *     | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
          *     | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
+         *     | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
          *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
@@ -1192,7 +1205,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "FILESYSTEM_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "MACHINE_CONFLICT" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
@@ -4568,7 +4581,7 @@ export interface components {
             readonly volume_id?: (components["schemas"]["FilesystemVolumeID"] | components["schemas"]["NullValue"]) | null;
         };
         /**
-         * @description On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. It is written by the server when the Filesystem is added and never by a request.
+         * @description On a Mac the boot disk is two volumes shown as one tree. The Filesystem is the Data volume, recorded at its own mount point, and this says which folders of `/` are really folders of it, so that a path a person types under `/` can be placed in the Filesystem. For a Filesystem of its own machine the server reads it from the disk when the Filesystem is added, when that add is repeated and when the Filesystem is moved. For one of another machine the client on that machine reads it, and sends it with `addStorage`.
          * @example {
          *       "firmlinks": [
          *         {
@@ -4763,24 +4776,28 @@ export interface components {
         };
         NewStorageSettings: components["schemas"]["NewFilesystem"] | components["schemas"]["NewS3Bucket"] | components["schemas"]["NewGCSBucket"] | components["schemas"]["NewAzureBlobContainer"];
         /**
-         * @description A folder on the server's machine whose Filesystem is to be added.
+         * @description A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
          * @example {
          *       "path": "/mnt/work/atlas"
          *     }
          */
         NewFilesystem: {
-            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. */
+            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). */
             path: string;
+            /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
+            machine_id?: components["schemas"]["MachineID"];
             /**
-             * @description Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder.
+             * @description Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
              * @default false
              */
             mount_only?: boolean;
             /**
-             * @description Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why.
+             * @description Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
              * @default false
              */
             write_marker?: boolean;
+            /** @description The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`. */
+            boot_volume_group?: components["schemas"]["BootVolumeGroup"];
         };
         /**
          * @description An S3 bucket to add. The members mean what they mean in `S3Settings`.
@@ -5420,6 +5437,41 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** @description When its slug, description or tags last changed. */
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * @description A machine to add, known by its slug.
+         * @example {
+         *       "slug": "sandbox",
+         *       "description": "The build sandbox"
+         *     }
+         */
+        CreateMachineRequest: {
+            /** @description The machine's slug, which also says which machine the request is about. One that a Filesystem or a Bucket has is `SLUG_IN_USE`. */
+            slug: components["schemas"]["Slug"];
+            /** @description Free text about the machine. */
+            description?: string;
+            /** @description Tags to set on the machine. They apply to the machine alone. */
+            tags?: components["schemas"]["Tags"];
+        };
+        /**
+         * @description What adding a machine did, with the stored state.
+         * @example {
+         *       "machine": {
+         *         "id": "mch_d6jc2v8fctc5g3p2m7j0",
+         *         "slug": "sandbox",
+         *         "description": "The build sandbox",
+         *         "tags": {},
+         *         "filesystem_count": 0,
+         *         "created_at": "2026-11-20T09:12:40.118204553Z",
+         *         "updated_at": "2026-11-20T09:12:40.118204553Z"
+         *       },
+         *       "created": true
+         *     }
+         */
+        CreateMachineResult: {
+            machine: components["schemas"]["Machine"];
+            /** @description True when this call added the machine; false when it was already recorded. */
+            created: boolean;
         };
         /**
          * @description A JSON Merge Patch (RFC 7386) of a machine. An absent member is unchanged, null removes, a value sets; in `tags` the same holds for each key. A machine always has a slug, so null is refused for it. Applied in one transaction or not at all.
@@ -8114,6 +8166,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MachinePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    addMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMachineRequest"];
+            };
+        };
+        responses: {
+            /** @description The machine was already recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateMachineResult"];
+                };
+            };
+            /** @description The machine was added by this call. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateMachineResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -20,8 +20,8 @@ import (
 // native.
 func FixtureMachineScope(t *testing.T, native string) string {
 	t.Helper()
-	scope, ok := storagepath.MachineScopePath(native)
-	if !ok {
+	scope := storagepath.NativeMachinePath(native)
+	if !storagepath.ValidMachinePath(scope) {
 		t.Fatalf("fixture path %q is not an absolute machine path", native)
 	}
 	return scope

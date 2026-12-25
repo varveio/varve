@@ -244,7 +244,7 @@ func (source *liveReads) LivePatterns(ctx context.Context, root *os.File, disk s
 		defer target.Close()
 	}
 
-	binding, err := filesystemInventorySource(disk.CurrentLocator)
+	binding, err := filesystemInventorySource(disk.CurrentLocator, true)
 	if err != nil {
 		return pathshape.Summary{}, facts, liveReadError(ctx, err)
 	}

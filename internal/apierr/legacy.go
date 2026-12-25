@@ -9,7 +9,6 @@ const (
 	CodeInvalidID                Code = "INVALID_ID"
 	CodeFilesystemNotFound       Code = "FILESYSTEM_NOT_FOUND"
 	CodeBucketNotFound           Code = "BUCKET_NOT_FOUND"
-	CodeFilesystemConflict       Code = "FILESYSTEM_CONFLICT"
 	CodeFilesystemNotReachable   Code = "FILESYSTEM_NOT_REACHABLE"
 	CodeFilesystemOnOtherMachine Code = "FILESYSTEM_ON_OTHER_MACHINE"
 	CodeNotAContainer            Code = "NOT_A_CONTAINER"
@@ -25,7 +24,7 @@ func legacyStatus(code Code) int {
 		return 400
 	case CodeFilesystemNotFound, CodeBucketNotFound:
 		return 404
-	case CodeFilesystemConflict, CodeFilesystemNotReachable, CodeFilesystemOnOtherMachine, CodeNotAContainer:
+	case CodeFilesystemNotReachable, CodeFilesystemOnOtherMachine, CodeNotAContainer:
 		return 409
 	case CodeNoMeaningfulResult:
 		return 422

@@ -40,43 +40,35 @@ func TestMachineRelativeComparesWholeComponentsExactly(t *testing.T) {
 	}
 }
 
-func TestLocatorMachinePathDecodesOnce(t *testing.T) {
+func TestLocatorRootDecodesOnce(t *testing.T) {
 	cases := map[string]string{
 		"file:///":            "/",
 		"file:///data/work/":  "/data/work",
 		"file:///Data/50%25":  "/Data/50%",
 		"file:///a%252Fb":     "/a%2Fb",
 		"file:///caf%C3%A9/x": "/café/x",
+		"file:///d:/data/":    "/D:/data",
+		"file:///C%3A/x":      "/C:/x",
+		"file://NAS/Lab/Data": "/nas/lab/Data",
+		"file://my%20nas/lab": "/my nas/lab",
 	}
 	for locator, want := range cases {
-		if got, ok := LocatorMachinePath(locator); !ok || got != want {
-			t.Errorf("LocatorMachinePath(%q) = (%q, %v), want %q", locator, got, ok, want)
+		if got, ok := locatorRoot(locator); !ok || got != want {
+			t.Errorf("locatorRoot(%q) = (%q, %v), want %q", locator, got, ok, want)
 		}
 	}
-	if got, ok := LocatorMachinePath("file:///data/%FF"); !ok || got != "/data/\xff" {
+	if got, ok := locatorRoot("file:///data/%FF"); !ok || got != "/data/\xff" {
 		t.Errorf("a locator whose name is not UTF-8 = (%q, %v), want its bytes", got, ok)
 	}
 	for _, locator := range []string{"s3://bucket", "file://host/", "file://user@host/share", "file:relative", "file:///a/../b"} {
-		if got, ok := LocatorMachinePath(locator); ok {
-			t.Errorf("LocatorMachinePath(%q) = %q, want refused", locator, got)
+		if got, ok := locatorRoot(locator); ok {
+			t.Errorf("locatorRoot(%q) = %q, want refused", locator, got)
 		}
-	}
-}
-
-func TestPOSIXHostedLocatorRefused(t *testing.T) {
-	if path, ok := locatorMachinePath("file://Server/SHARE/", false); path != "" || ok {
-		t.Fatalf("POSIX locator = (%q, %v), want empty refusal", path, ok)
-	}
-}
-
-func TestWindowsHostedLocatorAccepted(t *testing.T) {
-	if path, ok := locatorMachinePath("file://Server/SHARE/", true); path != "/server/share" || !ok {
-		t.Fatalf("Windows locator = (%q, %v), want machine path /server/share", path, ok)
 	}
 }
 
 func TestWindowsShareScopeMatchesLocator(t *testing.T) {
-	filesystem := MachineFilesystemFromLocator("file://Server/SHARE/", true, false, nil)
+	filesystem := MachineFilesystemFromLocator("file://Server/SHARE/", false, false, nil)
 	if filesystem.Root == "" {
 		t.Fatal("UNC locator has no machine path")
 	}
@@ -92,10 +84,10 @@ func TestWindowsShareScopeMatchesLocator(t *testing.T) {
 
 func TestUNCLocatorRejectsEmptyQueryForScopeAndDisplay(t *testing.T) {
 	const locator = "file://server/share?"
-	if path, ok := locatorMachinePath(locator, true); ok {
+	if path, ok := locatorRoot(locator); ok {
 		t.Errorf("scope accepted %q as %q", locator, path)
 	}
-	if path, ok := LocatorNativePath(locator); ok {
+	if path, ok := LocatorNativePath(locator, false); ok {
 		t.Errorf("display accepted %q as %q", locator, path)
 	}
 }

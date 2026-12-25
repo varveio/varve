@@ -136,9 +136,15 @@ For `host_not_found`, substitute `details.host` for HOST. Use `the host HOST was
 For `cloud-account edit`, print `the cloud account SLUG has that account ID`.
 Otherwise print `the cloud account SLUG is recorded already, and its FIELD is not the one given`.
 
+## The machine conflict sentence
+
+Print `the machine SLUG is recorded already, and its FIELD is not the one given`.
+Take SLUG from the request and FIELD from the details' `field`.
+
 ## The disk move step
 
 For `storage add` with reason `recorded_elsewhere`, print the step when the details have a `slug`.
+Print none for the refusal that `storage add --machine` makes for another machine: `storage edit` does not move a Filesystem of another machine.
 Use `if this is that disk, move it: varve storage edit SLUG --path PATH`. Take SLUG from the details’ `slug` and PATH from their `found_path`.
 [Quote the command words](errors.md#format-command-steps-and-command-line-mistakes) for this system.
 For example, print `varve storage edit archive --path '/mnt/my disk'`. On Windows quote that path as `"/mnt/my disk"`.

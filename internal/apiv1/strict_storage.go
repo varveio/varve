@@ -5,6 +5,7 @@ package apiv1
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -31,8 +32,17 @@ type tagsMember struct {
 var (
 	newFilesystemMembers = []objectMember{
 		{name: "path", required: true},
+		{name: "machine_id"},
 		{name: "mount_only"},
 		{name: "write_marker"},
+		{name: "boot_volume_group", members: bootVolumeGroupMembers},
+	}
+	bootVolumeGroupMembers = []objectMember{
+		{name: "firmlinks", required: true},
+	}
+	firmlinkMembers = []objectMember{
+		{name: "machine_path", required: true},
+		{name: "filesystem_path", required: true},
 	}
 	filesystemPatchMembers = []objectMember{
 		{name: "path"},
@@ -161,12 +171,40 @@ func storageSelectors(members map[string]json.RawMessage, hasSettings, create bo
 
 // UnmarshalJSON decodes a Filesystem create settings object.
 func (request *NewFilesystem) UnmarshalJSON(data []byte) error {
-	if _, err := readObject(data, "settings", newFilesystemMembers); err != nil {
+	members, err := readObject(data, "settings", newFilesystemMembers)
+	if err != nil {
 		return err
+	}
+	if group, given := members["boot_volume_group"]; given {
+		if err := checkBootVolumeGroup(group, "settings.boot_volume_group"); err != nil {
+			return err
+		}
 	}
 
 	type closed NewFilesystem
 	return decodeObject(data, (*closed)(request), "settings")
+}
+
+// checkBootVolumeGroup checks the members of a boot volume group a request
+// gives at the member path at. An answer's group is decoded without it.
+func checkBootVolumeGroup(data []byte, at string) error {
+	members, err := readObject(data, at, bootVolumeGroupMembers)
+	if err != nil {
+		return err
+	}
+
+	at = memberPath(at, "firmlinks")
+	var firmlinks []json.RawMessage
+	if err := json.Unmarshal(members["firmlinks"], &firmlinks); err != nil {
+		return memberError(at, "is not an array")
+	}
+	for index, firmlink := range firmlinks {
+		if _, err := readObject(firmlink, fmt.Sprintf("%s[%d]", at, index), firmlinkMembers); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // UnmarshalJSON decodes a writeStorageMarker body.

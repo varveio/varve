@@ -39,6 +39,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve machine`](cli/machine.md) | View and manage machines in the record |
 | [`varve machine list`](cli/machine-list.md) | List machines in the record |
 | [`varve machine show`](cli/machine-show.md) | Show a machine's details |
+| [`varve machine add`](cli/machine-add.md) | Add a machine whose disks the server does not reach |
 | [`varve machine edit`](cli/machine-edit.md) | Update a machine's slug, description and tags |
 | [`varve machine mounts`](cli/machine-mounts.md) | Show mounted disks and which to add |
 | [`varve machine check`](cli/machine-check.md) | Check disk mounts and their markers |

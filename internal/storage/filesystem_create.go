@@ -35,9 +35,9 @@ func (s *Service) locate(ctx context.Context, locator string) (mounts.Location, 
 	return s.locateMount(ctx, directory)
 }
 
-// errMountsChanged refuses an add whose mount changed between its lookup and
+// MountsChanged refuses an add whose mount changed between its lookup and
 // a write.
-func errMountsChanged() error {
+func MountsChanged() error {
 	return apierr.New(apierr.CodeUnavailable, "the mounts changed while the Filesystem was added; try again", nil)
 }
 
@@ -101,7 +101,7 @@ func (s *Service) mountUnchanged(locator string, first mounts.Location) func(con
 			return errMountsUnreadable(err)
 		}
 		if again != first {
-			return errMountsChanged()
+			return MountsChanged()
 		}
 		return nil
 	}
@@ -131,10 +131,12 @@ func locatorDirectory(locator string) (string, error) {
 func fileLocator(directory string) string {
 	if fileuri.IsWindowsDrivePath(strings.ReplaceAll(directory, `\`, "/")) {
 		directory = "/" + strings.ToUpper(directory[:1]) + strings.ReplaceAll(directory[1:], `\`, "/")
-	} else if filepath.IsAbs(directory) {
+		return (&url.URL{Scheme: "file", Path: directory}).String()
+	}
+	if filepath.IsAbs(directory) {
 		return fileuri.FromPath(directory)
 	}
-	return (&url.URL{Scheme: "file", Path: directory}).String()
+	return fileuri.FromPOSIXPath(directory)
 }
 
 // FormatFilesystemLocator encodes an absolute directory as a file URI.

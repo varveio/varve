@@ -78,6 +78,11 @@ Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
 marker.
 
+With --machine, run Varve on that machine against a server
+elsewhere with --endpoint. PATH must be the top of a mount on that
+machine. Varve records it as a disk of that machine without the
+server reading it, and --write-marker writes the marker there.
+
 For an S3-compatible endpoint, use HTTPS with a certificate Varve
 trusts. Anyone on the network path can read or change requests
 over plain HTTP.
@@ -88,6 +93,7 @@ Usage:
 Examples:
   varve storage add /mnt/work/atlas --slug work
   varve storage add D:/Projects/Atlas --slug work
+  varve storage add /workspace --machine sandbox --slug scratch --write-marker
   varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
   varve storage add az://mediastore/images --slug media
   varve storage add gs://example-public --anonymous --slug open-data
@@ -106,6 +112,7 @@ Flags:
       --inventory-retention RETENTION  Set retention for inventories Varve makes (latest, two by default, or all)
       --live-listing                   Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests
       --lookup-location                Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave
+      --machine MACHINE                The machine this command runs on, where PATH is, when it is not the server's
       --mount-only                     Require the folder to be a mount point
       --no-live-listing                Require inventory reads for browsing and non-root refreshes
       --no-refresh                     Register the folder without a first size reading

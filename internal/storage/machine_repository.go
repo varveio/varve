@@ -23,6 +23,12 @@ type MachineRepository interface {
 	// ErrMachineNotFound; a slug in use is *SlugConflictError.
 	UpdateMachine(context.Context, extid.Payload, MachineUpdate, time.Time) (MachineRecord, error)
 
+	// AddMachine adds record, never the record's own machine, or finds the one
+	// with record.Name, in one write transaction. For one found it returns
+	// compare's error, or that machine and false. A name a Filesystem or a Bucket
+	// holds is *SlugConflictError.
+	AddMachine(ctx context.Context, record MachineRecord, compare func(recorded MachineRecord) error) (MachineRecord, bool, error)
+
 	// UpdateRecordMachine is UpdateMachine on the record's own machine,
 	// created first as own when the record has none, in the same
 	// transaction.

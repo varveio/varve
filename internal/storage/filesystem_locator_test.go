@@ -22,7 +22,7 @@ func TestDriveQualifiedFilesystemLocator(t *testing.T) {
 	}
 
 	const unixPath = "/C:/work/a #b%\\name"
-	const unixLocator = "file:///C:/work/a%20%23b%25%5Cname"
+	const unixLocator = "file:///C%3A/work/a%20%23b%25%5Cname"
 	if got := fileLocator(unixPath); got != unixLocator {
 		t.Errorf("fileLocator(%q) = %q, want %q", unixPath, got, unixLocator)
 	}

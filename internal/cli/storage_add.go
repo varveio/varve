@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -33,7 +34,7 @@ const (
 // A flag that only one provider's form takes is in providerAddFlags; any
 // other takes every form.
 var (
-	addPathFlags = []string{"mount-only", "write-marker", "no-refresh"}
+	addPathFlags = []string{"mount-only", "write-marker", "no-refresh", "machine"}
 	addURIFlags  = []string{"anonymous", "lookup-location", "cloud-account"}
 )
 
@@ -59,6 +60,7 @@ var storageAddRules = rules{excludes: [][2]string{
 	{"s3-path-style", "no-s3-path-style"},
 	{"anonymous", "s3-profile"},
 	{"anonymous", "cloud-account"},
+	{"machine", "no-refresh"},
 }}
 
 // storageAddFlags are the values of storage add's flags.
@@ -71,6 +73,7 @@ type storageAddFlags struct {
 	endpointURL   string
 	profile       string
 	cloudAccount  string
+	machine       string
 	location      string
 	locationType  string
 	dataLocations []string
@@ -98,6 +101,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 	flags.Bool("mount-only", false, "Refuse a folder that is not the top of its mount")
 	flags.Bool("write-marker", false, "Also write the file .varveio-fs at the top of the disk")
 	flags.Bool("no-refresh", false, "Do not read the folder's size when registering it")
+	stringFlag(command, &given.machine, "machine", "", "MACHINE", "The machine the disk is on, when it is not the server's")
 	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
 	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "The bucket's region; needed for s3://")
@@ -121,6 +125,12 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		var machine string
+		if command.Flags().Changed("machine") {
+			if machine, err = parseOperand(operandMachine, given.machine); err != nil {
+				return err
+			}
+		}
 		typed := typedToAdd(command, given)
 		lookupLocation := body.LookupLocation != nil
 		if lookupLocation {
@@ -139,6 +149,10 @@ func (a *app) newStorageAdd() *cobra.Command {
 				body.CloudAccountID = &account.ID
 				s.link = accountLink{bucket: s.storageProvider, account: account.Provider}
 			}
+			disk, err := s.diskToAdd(ctx, &body, machine)
+			if err != nil {
+				return err
+			}
 
 			response, err := s.client.AddStorageWithResponse(ctx, body)
 			if isCode(err, apierr.CodeStorageConflict) && a.format != formatJSON {
@@ -154,10 +168,22 @@ func (a *app) newStorageAdd() *cobra.Command {
 			if result, err = answered(result, response.Status()); err != nil {
 				return err
 			}
+			answer := response.Body
+			if disk != nil && disk.write {
+				outcome := disk.writeMarker(ctx, result.Storage.ID)
+				result.Marker = &outcome
+				marker, err := json.Marshal(outcome)
+				if err != nil {
+					return err
+				}
+				if answer, err = withMembers(answer, map[string]json.RawMessage{"marker": marker}); err != nil {
+					return err
+				}
+			}
 
 			switch a.format {
 			case formatJSON:
-				err = writeJSON(command.OutOrStdout(), response.Body)
+				err = writeJSON(command.OutOrStdout(), answer)
 			case formatTSV:
 				err = writeOneTSV(a, command.OutOrStdout(), storageColumns(ctx, s), result.Storage)
 			default:

@@ -35,7 +35,7 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 
 // filesystemPatterns is FilesystemPatterns, admitted.
 func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
-	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
+	inventory, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
 	if err != nil {
 		return pathshape.Summary{}, 0, false, usageCause(err)
 	}

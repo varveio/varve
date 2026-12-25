@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/varveio/varve/internal/extid"
@@ -38,14 +39,19 @@ func decodeBootVolumeGroup(value any) (*storage.BootVolumeGroup, error) {
 	return storage.DecodeBootVolumeGroup([]byte(text))
 }
 
-// checkPlacement runs a write's placement check over the Filesystems of the
-// record's own machine other than written, as the transaction sees them.
-func checkPlacement(ctx context.Context, queries *sqlcgen.Queries, written extid.Payload, check storage.PlacementCheck) error {
+// checkPlacement runs a write's placement check over the machine's
+// Filesystems but written, as the transaction sees them. A nil machinePK is
+// the record's own machine.
+func checkPlacement(ctx context.Context, queries *sqlcgen.Queries, machinePK *int64, written extid.Payload, check storage.PlacementCheck) error {
 	if check == nil {
 		return nil
 	}
 
-	rows, err := queries.ListOwnMachineFilesystemPlaces(ctx)
+	var machine sql.NullInt64
+	if machinePK != nil {
+		machine = sql.NullInt64{Int64: *machinePK, Valid: true}
+	}
+	rows, err := queries.ListFilesystemPlaces(ctx, machine)
 	if err != nil {
 		return classify(err)
 	}

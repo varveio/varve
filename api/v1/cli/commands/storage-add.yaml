@@ -19,6 +19,11 @@
       Filesystem you can still register another folder or request a
       marker.
 
+      With --machine, run Varve on that machine against a server
+      elsewhere with --endpoint. PATH must be the top of a mount on that
+      machine. Varve records it as a disk of that machine without the
+      server reading it, and --write-marker writes the marker there.
+
       For an S3-compatible endpoint, use HTTPS with a certificate Varve
       trusts. Anyone on the network path can read or change requests
       over plain HTTP.
@@ -42,12 +47,17 @@
         help: Set retention for inventories Varve makes (latest, two by default, or all)
       - name: mount-only
         for: PATH
-        sends: 'settings.mount_only: true'
+        sends: 'settings.mount_only: true; nothing with --machine for another machine, where the command checks the mount top itself'
         help: Require the folder to be a mount point
       - name: write-marker
         for: PATH
-        sends: 'settings.write_marker: true'
+        sends: 'settings.write_marker: true; nothing with --machine for another machine, where the command writes the marker itself'
         help: Also write .varveio-fs at the top of the mount
+      - name: machine
+        value: MACHINE
+        for: PATH
+        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`). [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
+        help: "The machine this command runs on, where PATH is, when it is not the server's"
       - use_flag: no_refresh
         for: PATH
         help: Register the folder without a first size reading
@@ -125,16 +135,19 @@
       - [s3-path-style, no-s3-path-style]
       - [anonymous, s3-profile]
       - [anonymous, cloud-account]
+      - [machine, no-refresh]
     prints:
       - 'When `created`, print `Added Filesystem STORAGE` or `Added Bucket STORAGE`. Otherwise report that the storage is already added. [Rules](spec/cli/commands/storage-add.md#the-added-line).'
       - 'The storage details follow the receipt, including the connection settings for a Bucket. [Rules](spec/cli/commands/storage-add.md#the-storage-details).'
       - 'When Varve also registers a path, print its registration receipt after the storage details. [Rules](spec/cli/commands/storage-add.md#the-registration-line).'
       - 'When the answer includes a marker result, report whether Varve wrote a marker, found one there, or could not write it. [Rules](spec/cli/commands/storage-add.md#the-marker-line).'
+      - 'With --machine for another machine, the marker result is the command''s own write. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
       - 'With `location_lookup_skipped: true`, then print `Location lookup skipped`.'
     exit_1_when: '`marker.outcome` is `failed`'
     examples:
       - varve storage add /mnt/work/atlas --slug work
       - varve storage add D:/Projects/Atlas --slug work
+      - varve storage add /workspace --machine sandbox --slug scratch --write-marker
       - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data

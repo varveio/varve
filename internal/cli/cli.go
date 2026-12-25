@@ -20,6 +20,8 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/ui"
 )
 
@@ -50,6 +52,7 @@ type app struct {
 	format      outputFormat
 	screen      screen
 	now         func() time.Time
+	bootDisk    storage.BootDisk
 
 	// notedEndpoints are the http endpoints noteCredentialedUse has
 	// already written its note for in this run of varve.
@@ -65,8 +68,12 @@ type app struct {
 // read, one that writes with write, so a read never creates a record that
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
+	return newRoot(read, write, stdout, stderr, build, runners, mounts.ThisBootDisk{})
+}
+
+func newRoot(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners, bootDisk storage.BootDisk) *cobra.Command {
 	shown := shownVersion(build)
-	a := &app{read: read, write: write, now: time.Now, format: formatTable, screen: readScreen(stdout, stderr), userAgent: userAgent(shown)}
+	a := &app{read: read, write: write, now: time.Now, bootDisk: bootDisk, format: formatTable, screen: readScreen(stdout, stderr), userAgent: userAgent(shown)}
 	version := versionLines(shown)
 
 	root := &cobra.Command{

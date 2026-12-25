@@ -24,6 +24,8 @@ export type Filesystem = {
   id: string;
   slug: string | null;
   locator: string;
+  /** path is where the Filesystem is, as its machine spells it (`settings.path`). */
+  path?: string;
   machine: { id: string; name: string };
   marker_expected: boolean;
   boot_volume_group: { root: "/"; firmlinks: Firmlink[] } | null;
@@ -100,6 +102,7 @@ function legacyFilesystem(storage: Storage, machine: Machine): Filesystem {
     locator: storage.uri,
     machine: { id: machine.id, name: machine.slug },
     marker_expected: settings.marker_required,
+    path: settings.path,
     slug: storage.slug,
     updated_at: storage.updated_at,
   };

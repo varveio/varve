@@ -63,7 +63,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 	if request.Cursor != nil && (cursor.Filesystem != request.ID.String() || !bytes.Equal(cursor.Scope, scope) || cursor.Inventory != identity) {
 		return storage.FilesystemContentsResult{}, invalidBucketChildrenCursor()
 	}
-	filesystemSource, err := filesystemInventorySource(filesystem.CurrentLocator)
+	filesystemSource, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
 	if err != nil {
 		return storage.FilesystemContentsResult{}, unavailableChildren()
 	}
@@ -198,7 +198,7 @@ func restoreFilesystemEntryKeys(entries []storage.FilesystemEntry, manifest, rec
 // TotalFilesystemInventoryDirectories measures the selected directories together,
 // so the hard-link allowance belongs to the returned page.
 func (source *listingSource) TotalFilesystemInventoryDirectories(ctx context.Context, id extid.StorageID, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, path string, directories []storage.FilesystemInventoryDirectory) ([]storage.FilesystemEntry, error) {
-	location, err := filesystemInventorySource(filesystem.CurrentLocator)
+	location, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
 	if err != nil {
 		return nil, unavailableChildren()
 	}

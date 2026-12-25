@@ -68,7 +68,7 @@ func ownFolderPlace(ctx context.Context, queries *sqlcgen.Queries, home string) 
 		if err != nil {
 			return storage.OwnFolderPlace{}, false, err
 		}
-		places[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, storagepath.NativeWindows, group)
+		places[index] = storage.MachineFilesystemFromLocator(row.CurrentLocator, true, group)
 	}
 	index, relative, ok := storagepath.NewMachine(places).Resolve(home)
 	if !ok {
@@ -231,13 +231,8 @@ func writeOwnFolderRow(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 	return true, classify(err)
 }
 
-// windowsMachinePaths identifies the machine whose native path grammar the
-// record knows. The record has no path flavor field for other machines.
-func windowsMachinePaths(ctx context.Context, queries *sqlcgen.Queries, id extid.Payload) (bool, error) {
-	if !storagepath.NativeWindows {
-		return false, nil
-	}
-
+// isRecordMachine reports whether the machine id is the record's own.
+func isRecordMachine(ctx context.Context, queries *sqlcgen.Queries, id extid.Payload) (bool, error) {
 	own, err := queries.GetRecordMachine(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

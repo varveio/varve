@@ -1,0 +1,70 @@
+# machine-windows-path: a disk of a Windows machine is added over HTTP by the
+# path that machine uses, whatever system the server runs on. A path of that
+# machine is placed on the disk, and is printed as that machine spells it. A
+# path of another form is refused for that machine.
+
+cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
+
+[!exec:curl] skip 'curl speaks to the server'
+
+varve machine edit --slug devbox
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+exec sh call.sh POST /machines - pc.json
+stdout '^201$'
+cp body.json machine.json
+exec sh add.sh drive.json
+stdout '^201$'
+exec jq -e '.created and .storage.settings.path == "D:\\data"' body.json
+exec sh add.sh drive-again.json
+stdout '^200$'
+exec jq -e '.created == false and .storage.settings.path == "D:\\data"' body.json
+exec sh add.sh share.json
+stdout '^201$'
+exec jq -e '.storage.settings.path == "\\\\NAS\\Lab"' body.json
+exec sh add.sh relative.json
+stdout '^400$'
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "settings.path"' body.json
+
+varve register 'pc:d:/data/runs/42' --no-refresh -o json
+stdin stdout
+exec jq -e '.registration.path == "runs/42"'
+varve register 'pc:\\nas\lab\Runs' --no-refresh -o json
+stdin stdout
+exec jq -e '.registration.path == "Runs"'
+varve show 'pc:D:\data\runs\42'
+stdout '^Path: +pc:D:\\data\\runs\\42$'
+varve find 'pc:D:\data'
+stdout 'pc:D:\\data\\runs\\42'
+! stdout 'Runs'
+
+# The same letters in a POSIX path name a folder, which this machine cannot
+# have beside its drive.
+exec sh add.sh posix.json
+stdout '^409$'
+exec jq -e '.error.code == "FILESYSTEM_CONFLICT" and .error.details.reason == "other_path_form"' body.json
+
+-- add.sh --
+# add.sh FILE adds the Filesystem of the machine in machine.json at the
+# path FILE gives.
+set -eu
+jq -n --slurpfile path "$1" --slurpfile machine machine.json '{kind: "filesystem", settings: {path: $path[0], machine_id: $machine[0].machine.id}}' >request.json
+exec sh call.sh POST /storage - request.json
+-- pc.json --
+{"slug": "pc"}
+-- drive.json --
+"d:/data/"
+-- drive-again.json --
+"D:\\data"
+-- share.json --
+"//NAS/Lab"
+-- relative.json --
+"D:data"
+-- posix.json --
+"/D:/data"

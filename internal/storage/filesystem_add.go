@@ -16,24 +16,39 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // ErrFolderSymlink means the selected folder itself is a symbolic link.
 var ErrFolderSymlink = errors.New("the selected folder is a symbolic link")
 
-// NewFilesystem is a Filesystem that createStorage adds, as the request
+// NewFilesystem is a Filesystem that addStorage adds, as the request
 // states it: a folder on the server's machine, whose mount is the
-// Filesystem. A nil member was not stated: a new Filesystem takes its
+// Filesystem, or with Machine naming another machine, the top of a mount
+// on that machine. A nil member was not stated: a new Filesystem takes its
 // default for it, and a repeat does not compare it.
 type NewFilesystem struct {
-	// Folder is the absolute path of an existing folder, reached through
-	// no symbolic link.
+	// Folder is the absolute path of an existing folder on the server's
+	// machine, reached through no symbolic link, or the top of a mount on
+	// Machine when Machine names another machine.
 	Folder string
+	// Machine is the machine the Filesystem is on, nil for the record's own.
+	// Passing the ID of the record's own machine behaves identically to nil.
+	Machine *extid.Payload
 	// MountOnly refuses a folder that is not the top of its mount.
 	MountOnly bool
+	// MountOnlyFalse records that mount_only was explicitly set to false,
+	// which a Filesystem of another machine refuses.
+	MountOnlyFalse bool
 	// WriteMarker asks for the marker at the top of the mount when it holds
-	// none.
+	// none; a Filesystem of another machine refuses true.
 	WriteMarker bool
+	// RefreshStated records that refresh was explicitly set in the request,
+	// which a Filesystem of another machine refuses.
+	RefreshStated bool
+	// BootVolumeGroup is the group read on another machine; the server reads
+	// its own machine's disk and refuses a caller-supplied group there.
+	BootVolumeGroup *BootVolumeGroup
 
 	Slug        *string
 	Description *string
@@ -46,10 +61,16 @@ type NewFilesystem struct {
 
 // FilesystemAddition is one Filesystem for the repository to add at the
 // top of a mount, or to find recorded there already, with the folder to
-// register in it, all in one write transaction.
+// register in it, all in one write transaction. On a repeat, a nil
+// BootVolumeGroup in Record clears the recorded group on the record's own
+// machine, whose mount table was read. On another machine nobody looked, and
+// the group is kept.
 type FilesystemAddition struct {
 	// Record is the new Filesystem, its ID, slug, place and times set.
-	Record      FilesystemRecord
+	Record FilesystemRecord
+	// Machine is another machine that the Filesystem is on, never the record's
+	// own. nil is the record's own, created from Own when the record has none.
+	Machine     *extid.Payload
 	Own         OwnMachine
 	Description *string
 	Tags        map[string]string
@@ -57,7 +78,9 @@ type FilesystemAddition struct {
 	// Folder is the folder's path inside the Filesystem, "" for its top;
 	// it is registered, as a new path with no metadata, when it is not yet.
 	Folder string
-	// Check runs before a new Filesystem is inserted.
+	// Check runs over the other Filesystems of the addition's machine before the
+	// first write. It does not run for a repeat on another machine that gives no
+	// boot volume group.
 	Check PlacementCheck
 	// Now is the time of what a repeat writes.
 	Now time.Time
@@ -73,6 +96,17 @@ type FilesystemAddition struct {
 	// first write, inside the transaction, and refuses when it changed
 	// since the disk was read: its refusal writes nothing.
 	Recheck func(context.Context) error
+}
+
+// Places lists the locators the Filesystem at Record's place can be recorded
+// at, in the order the repository looks for it. Those of another machine's
+// drive differ in the letter's case.
+func (addition FilesystemAddition) Places() []string {
+	if addition.Machine == nil {
+		return []string{addition.Record.CurrentLocator}
+	}
+
+	return storagepath.LocatorSpellings(addition.Record.CurrentLocator)
 }
 
 // FilesystemAdded is what adding a Filesystem committed, and what was done
@@ -142,6 +176,23 @@ func (mounted mountedFolder) locator() string {
 // With WriteMarker a mount whose top holds no marker gets one, after that
 // transaction has committed (see writeAddedMarker).
 func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (FilesystemAdded, error) {
+	if request.Machine != nil {
+		machine, err := s.repository.GetMachineByID(ctx, *request.Machine)
+		if err != nil {
+			return FilesystemAdded{}, err
+		}
+		own, err := s.repository.GetRecordMachine(ctx)
+		if err != nil {
+			return FilesystemAdded{}, err
+		}
+		if own == nil || own.ID != machine.ID {
+			return s.addOtherMachineFilesystemRequest(ctx, machine.ID, request)
+		}
+	}
+	if request.BootVolumeGroup != nil {
+		return FilesystemAdded{}, invalidBucketMember("settings.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
+	}
+
 	description, tags, err := storageRoot(request.Description, request.Tags)
 	if err != nil {
 		return FilesystemAdded{}, err
@@ -163,7 +214,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		return FilesystemAdded{}, err
 	}
 	if request.MountOnly && !mounted.location.Top() {
-		return FilesystemAdded{}, notAMount(mounted.folder, mounted.location)
+		return FilesystemAdded{}, NotAMount(mounted.folder, mounted.location)
 	}
 	if err := s.readMountTop(ctx, &mounted); err != nil {
 		return FilesystemAdded{}, filesystemAddMountError(err)
@@ -229,7 +280,7 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 		Description: description,
 		Tags:        tags,
 		Folder:      mounted.location.Path,
-		Check:       placementCheck(locator, mounted.group),
+		Check:       placementCheck(locator, mounted.group, true),
 		Now:         now,
 		Judge: func(recorded *Resource, named FilesystemByID) (bool, error) {
 			own, err := request.judge(record, mounted.top, recorded, named, description, tags)
@@ -251,7 +302,7 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 				return ctx.Err()
 			}
 			if err == nil && again.Top() && DifferentVolumeID(again.VolumeID, mounted.top.VolumeID) {
-				return errMountsChanged()
+				return MountsChanged()
 			}
 			return nil
 		},
@@ -403,7 +454,7 @@ func (s *Service) readMountTop(ctx context.Context, mounted *mountedFolder) erro
 		return errMountsUnreadable(err)
 	}
 	if !top.Top() || top.Location.Mount != mounted.location.Mount {
-		return errMountsChanged()
+		return MountsChanged()
 	}
 	group, err := s.bootVolumeGroup(ctx, mounted.locator())
 	if err != nil {

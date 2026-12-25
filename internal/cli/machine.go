@@ -51,6 +51,7 @@ func (a *app) newMachineGroup() *cobra.Command {
 	return groupCommand("machine COMMAND", "Name this machine and see its disks",
 		a.newMachineList(),
 		a.newMachineShow(),
+		a.newMachineAdd(),
 		a.newMachineEdit(),
 		a.newMachineMounts(),
 		a.newMachineCheck(),

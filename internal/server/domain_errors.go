@@ -119,10 +119,5 @@ func errorBody(err error) apiv1.ErrorBody {
 		failure = apierr.New(apierr.CodeInternal, "internal error", nil)
 	}
 
-	return apiv1.ErrorBody{
-		Code:      apiv1.ErrorCode(failure.Code()),
-		Message:   failure.Message(),
-		Details:   failure.Details(),
-		RequestID: failure.RequestID(),
-	}
+	return apiv1.ErrorBodyOf(failure)
 }

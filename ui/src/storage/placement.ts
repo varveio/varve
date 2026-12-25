@@ -26,17 +26,20 @@ type Firmlink = { machine: string[]; target: string[] };
 export function placementOf(filesystems: Filesystem[], machine: string): Placement {
   // An older server sends a null machine despite the type.
   const own = filesystems.filter((item) => (item.machine as Filesystem["machine"] | null)?.name === machine);
-  // Only a local file locator, with no host, has a place on the machine.
-  const roots = new Map(own.map((filesystem) => [filesystem.id, filesystem.locator.startsWith("file:///") ? locatorComponents(filesystem.locator) : undefined]));
+  const roots = new Map(own.map((filesystem) => [filesystem.id, rootOf(filesystem)]));
 
   // The first Filesystem with a boot volume group and a place gives the machine its group, rooted at `/`.
-  const boot = own.find((filesystem) => filesystem.boot_volume_group && roots.get(filesystem.id));
-  const data = boot ? roots.get(boot.id)! : [];
+  const boot = own.find((filesystem) => filesystem.boot_volume_group && roots.get(filesystem.id)?.windows === false);
+  const data = boot ? roots.get(boot.id)!.components : [];
   const firmlinks: Firmlink[] = (boot?.boot_volume_group?.firmlinks ?? [])
     .filter((firmlink) => firmlink.machine_path.startsWith("/") && canonical(firmlink.machine_path.slice(1)) && canonical(firmlink.filesystem_path))
     .map((firmlink) => ({ machine: pathComponents(firmlink.machine_path), target: pathComponents(firmlink.filesystem_path) }));
 
+  // A machine's paths are all Windows paths or all not (addStorage).
+  const windows = [...roots.values()].every((root) => root?.windows);
   const dataSpelling = (path: string[]) => {
+    if (windows) return windowsSpelling(path);
+
     const through = deepest(firmlinks.filter((firmlink) => startsWith(path, firmlink.machine)), (firmlink) => firmlink.machine.length);
     return through ? [...data, ...through.target, ...path.slice(through.machine.length)] : path;
   };
@@ -49,7 +52,7 @@ export function placementOf(filesystems: Filesystem[], machine: string): Placeme
   };
   const places = new Map(own.flatMap((filesystem) => {
     const root = roots.get(filesystem.id);
-    return root ? [[filesystem.id, dataSpelling(root)] as const] : [];
+    return root ? [[filesystem.id, dataSpelling(root.components)] as const] : [];
   }));
 
   const resolve = (path: string[]) => {
@@ -71,9 +74,9 @@ export function placementOf(filesystems: Filesystem[], machine: string): Placeme
 
   const spellings = (filesystem: Filesystem, relativePath: string) => {
     const root = roots.get(filesystem.id);
-    if (!root || !utf8(root)) return [];
+    if (!root || !utf8(root.components)) return [];
 
-    const dataPath = dataSpelling([...root, ...pathComponents(relativePath)]);
+    const dataPath = dataSpelling([...root.components, ...pathComponents(relativePath)]);
     if (filesystem.id === boot?.id && relativePath === "") return [[], dataPath];
 
     const shown = machineSpelling(dataPath);
@@ -81,6 +84,33 @@ export function placementOf(filesystems: Filesystem[], machine: string): Placeme
   };
 
   return { boot, dataSpelling, machineSpelling, resolve, spellings };
+}
+
+/** Root is a Filesystem's place as a machine address spells it, and whether that is a Windows path. */
+export type Root = { components: string[]; windows: boolean };
+
+/**
+ * rootOf reads a Filesystem's place from its locator: a Windows path begins with a drive, or with a
+ * network share's server and share. `path`, the path as its machine spells it, settles a locator
+ * that could be a drive or a POSIX folder of its name, as one of a server's own machine can.
+ */
+export function rootOf(filesystem: Pick<Filesystem, "locator" | "path">): Root | undefined {
+  const { locator, path } = filesystem;
+  if (locator.startsWith("file:///")) {
+    const components = locatorComponents(locator);
+    const windows = path === undefined ? /^file:\/\/\/[A-Za-z]:(\/|$)/.test(locator) : /^[A-Za-z]:/.test(path);
+    return { components: windows ? windowsSpelling(components) : components, windows };
+  }
+  if (!locator.startsWith("file://")) return undefined;
+
+  const components = windowsSpelling(locatorComponents(`file:///${locator.slice("file://".length)}`));
+  return components.length > 1 ? { components, windows: true } : undefined;
+}
+
+/** windowsSpelling writes a Windows path's drive, or its server and share, in the one case that places are compared in: only for the letters A to Z does case not matter. */
+function windowsSpelling(path: string[]): string[] {
+  if (/^[A-Za-z]:$/.test(path[0] ?? "")) return [path[0].toUpperCase(), ...path.slice(1)];
+  return path.map((component, index) => index < 2 ? component.replace(/[A-Z]/g, (letter) => letter.toLowerCase()) : component);
 }
 
 /**

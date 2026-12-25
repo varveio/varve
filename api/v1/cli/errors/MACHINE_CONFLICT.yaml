@@ -1,0 +1,2 @@
+  - code: MACHINE_CONFLICT
+    sentence: 'Identify the machine and the setting that differs. [Rules](spec/cli/errors-storage.md#the-machine-conflict-sentence).'

@@ -30,7 +30,9 @@ post:
     Choose `settings` for the storage kind and, for a Bucket, its
     protocol. For a Filesystem, Varve checks the mount and marker. It can
     register a new folder below the mount point and take a first
-    observation unless you set `refresh` to false.
+    observation unless you set `refresh` to false. For a Filesystem of
+    another machine (`settings.machine_id`), Varve reads nothing and
+    records the top of its mount.
 
     Varve writes a marker only on request. Adding a Bucket contacts the
     provider only for a requested location lookup. A repeat checks the
@@ -46,6 +48,8 @@ post:
         examples:
           a_folder:
             $ref: '../components/examples/storage.yaml#/CreateStorageRequestFolder'
+          a_disk_of_another_machine:
+            $ref: '../components/examples/storage.yaml#/CreateStorageRequestOtherMachine'
           an_s3_bucket:
             $ref: '../components/examples/storage.yaml#/CreateStorageRequestBucket'
   responses:

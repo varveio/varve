@@ -2,11 +2,11 @@ import type { Filesystem } from "./machines";
 import type { Tags } from "../explorer/legacyRows";
 import { pathComponents } from "../navigation";
 import { comparePaths } from "./addresses";
-import { placementOf, startsWith } from "./placement";
+import { placementOf, rootOf, startsWith } from "./placement";
 
 /**
- * RegisteredPlace is where a Filesystem is registered: its parent machine's ID and the components
- * of its registration path. A component that is not UTF-8 keeps its percent-encoded spelling
+ * RegisteredPlace is where a Filesystem is registered: its parent machine's ID and its place there
+ * (rootOf). A component that is not UTF-8 keeps its percent-encoded spelling
  * behind a NUL, which no decoded name holds, so it equals only itself, and `utf8` is false.
  */
 export type RegisteredPlace = { components: string[]; machineID: string; utf8: boolean };
@@ -15,19 +15,10 @@ export type RegisteredPlace = { components: string[]; machineID: string; utf8: b
 export function registeredPlace(filesystem: Filesystem): RegisteredPlace | undefined {
   // An older server sends a null machine despite the type.
   const machineID = (filesystem.machine as Filesystem["machine"] | null)?.id;
-  if (!machineID || !filesystem.locator.startsWith("file://")) return undefined;
+  const root = machineID ? rootOf(filesystem) : undefined;
+  if (!machineID || !root) return undefined;
 
-  let url: URL;
-  try { url = new URL(filesystem.locator); } catch { return undefined; }
-  let utf8 = true;
-  const components = pathComponents(url.pathname).map((raw) => {
-    try { return decodeURIComponent(raw); } catch {
-      utf8 = false;
-      return `\u0000${raw}`;
-    }
-  });
-
-  return { components, machineID, utf8 };
+  return { components: root.components, machineID, utf8: root.components.every((component) => !component.startsWith("\u0000")) };
 }
 
 /**

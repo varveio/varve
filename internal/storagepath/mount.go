@@ -3,7 +3,11 @@
 
 package storagepath
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/varveio/varve/internal/fileuri"
+)
 
 // MountKey compares mount paths in the selected platform's spelling.
 // Windows accepts either separator and ignores case and a terminal separator.
@@ -12,7 +16,7 @@ func MountKey(path string, windows bool) string {
 		return path
 	}
 
-	path = strings.ToLower(strings.ReplaceAll(path, "\\", "/"))
+	path = fileuri.FoldVolume(strings.ReplaceAll(path, "\\", "/"))
 	if path != "/" {
 		path = strings.TrimRight(path, "/")
 	}

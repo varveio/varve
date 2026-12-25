@@ -29,7 +29,11 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 
 	if filesystem != nil {
 		refresh := request.Body.Refresh
-		return ops.createFilesystem(ctx, *filesystem, refresh == nil || *refresh)
+		machineParam := ""
+		if settings, err := request.Body.Settings.AsNewFilesystem(); err == nil && settings.MachineID != nil {
+			machineParam = *settings.MachineID
+		}
+		return ops.createFilesystem(ctx, *filesystem, refresh == nil || *refresh, machineParam)
 	}
 
 	resource, created, skipped, err := ops.backend.Service.AddBucketWithReceipt(ctx, bucket)

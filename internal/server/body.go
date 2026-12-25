@@ -55,6 +55,7 @@ var errBodyTooLong = apierr.New(
 var requestBodies = map[string]func([]byte) error{
 	"POST /api/v1/cloud-accounts":                       decodesAs[apiv1.AddCloudAccountJSONRequestBody],
 	"PATCH /api/v1/cloud-accounts/{cloud_account}":      decodesAs[apiv1.UpdateCloudAccountApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/machines":                             decodesAs[apiv1.AddMachineJSONRequestBody],
 	"PATCH /api/v1/machines/{machine}":                  decodesAs[apiv1.UpdateMachineApplicationMergePatchPlusJSONRequestBody],
 	"POST /api/v1/paths/query":                          decodesAs[apiv1.QueryPathsJSONRequestBody],
 	"PATCH /api/v1/record/machine":                      decodesAs[apiv1.UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody],

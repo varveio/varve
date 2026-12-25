@@ -89,25 +89,91 @@ func ensureRecordMachine(ctx context.Context, queries *sqlcgen.Queries, own stor
 
 // insertRecordMachine adds the record's own machine.
 func insertRecordMachine(ctx context.Context, queries *sqlcgen.Queries, own storage.OwnMachine, now time.Time) (int64, error) {
-	stamp := formatTime(now)
-	result, err := queries.InsertMachine(ctx, sqlcgen.InsertMachineParams{
-		MachineID: own.ID[:],
-		Name:      own.Name,
-		CreatedAt: stamp,
-		UpdatedAt: stamp,
-	})
+	machinePK, err := insertMachine(ctx, queries, storage.MachineRecord{ID: own.ID, Name: own.Name, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
-		return 0, nameConflict(ctx, queries, own.Name, err)
-	}
-	machinePK, err := result.LastInsertId()
-	if err != nil {
-		return 0, classify(err)
+		return 0, err
 	}
 
 	if err := queries.SetRecordMachine(ctx, machinePK); err != nil {
 		return 0, classify(err)
 	}
 	return machinePK, nil
+}
+
+// insertMachine writes a machine row and returns its key. It does not make the
+// machine the record's own. A name in use is *storage.SlugConflictError.
+func insertMachine(ctx context.Context, queries *sqlcgen.Queries, record storage.MachineRecord) (int64, error) {
+	tags := record.Tags
+	if tags == nil {
+		tags = map[string]string{}
+	}
+	encoded, err := json.Marshal(tags)
+	if err != nil {
+		return 0, err
+	}
+	params := sqlcgen.InsertMachineParams{
+		MachineID: record.ID[:],
+		Name:      record.Name,
+		Tags:      string(encoded),
+		CreatedAt: formatTime(record.CreatedAt),
+		UpdatedAt: formatTime(record.UpdatedAt),
+	}
+	if record.Description != nil {
+		params.Description = sql.NullString{String: *record.Description, Valid: true}
+	}
+
+	result, err := queries.InsertMachine(ctx, params)
+	if err != nil {
+		return 0, nameConflict(ctx, queries, record.Name, err)
+	}
+	machinePK, err := result.LastInsertId()
+	if err != nil {
+		return 0, classify(err)
+	}
+
+	return machinePK, nil
+}
+
+// AddMachine finds the machine named record.Name or adds it, as
+// storage.MachineRepository says.
+func (store *Store) AddMachine(ctx context.Context, record storage.MachineRecord, compare func(storage.MachineRecord) error) (storage.MachineRecord, bool, error) {
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return storage.MachineRecord{}, false, classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	queries := sqlcgen.New(tx)
+	row, err := queries.GetMachineBySlug(ctx, record.Name)
+	if err == nil {
+		recorded, err := machineRecord(sqlcgen.GetMachineByIDRow(row))
+		if err != nil {
+			return storage.MachineRecord{}, false, err
+		}
+		if err := compare(recorded); err != nil {
+			return storage.MachineRecord{}, false, err
+		}
+		return recorded, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return storage.MachineRecord{}, false, classify(err)
+	}
+
+	if conflict, ok := slugConflict(ctx, queries, record.Name); ok {
+		return storage.MachineRecord{}, false, conflict
+	}
+	if _, err := insertMachine(ctx, queries, record); err != nil {
+		return storage.MachineRecord{}, false, err
+	}
+	added, err := machineByID(ctx, queries, record.ID[:])
+	if err != nil {
+		return storage.MachineRecord{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return storage.MachineRecord{}, false, classify(err)
+	}
+
+	return added, true, nil
 }
 
 // renameMachine renames a machine. No Filesystem, row or tag changes.

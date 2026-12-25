@@ -37,8 +37,7 @@ type BootDisk interface {
 	Firmlinks(context.Context, mounts.DataVolume) ([]mounts.Firmlink, error)
 }
 
-// FilesystemPlace is one Filesystem of the record's own machine as a
-// placement check sees it.
+// FilesystemPlace is a Filesystem of a machine as a PlacementCheck sees it.
 type FilesystemPlace struct {
 	ID              extid.Payload
 	Locator         string
@@ -46,9 +45,13 @@ type FilesystemPlace struct {
 }
 
 // PlacementCheck runs inside a write's transaction over the Filesystems of
-// the record's own machine other than the one written, and refuses a
-// placement the record must not hold.
+// one machine, the written one's, other than the one written, and refuses
+// a placement the record must not hold.
 type PlacementCheck func(others []FilesystemPlace) error
+
+// maxFirmlinks is how many firmlinks a boot volume group given in a request
+// holds at most (api/v1/spec/api/addStorage.md). macOS has about 20.
+const maxFirmlinks = 128
 
 // ValidBootVolumeGroup reports whether a stored group has the shape the API
 // promises: UTF-8 machine paths other than "/", unique and in order by
@@ -98,10 +101,17 @@ func compareMachinePaths(left, right string) int {
 // sealed system of a Mac whose boot disk has a Data volume, naming the Data
 // volume to add instead.
 func (s *Service) refuseSealedSystem(ctx context.Context, point string) error {
-	if s.bootDisk == nil || point != "/" {
+	return RefuseSealedSystem(ctx, s.bootDisk, point)
+}
+
+// RefuseSealedSystem refuses adding the volume at point when it is the sealed
+// system of a Mac whose boot disk has a Data volume, naming the Data volume to
+// add instead.
+func RefuseSealedSystem(ctx context.Context, disk BootDisk, point string) error {
+	if disk == nil || point != "/" {
 		return nil
 	}
-	data, err := s.bootDisk.DataVolume(ctx)
+	data, err := disk.DataVolume(ctx)
 	if err != nil {
 		return errMountsUnreadable(err)
 	}
@@ -115,9 +125,7 @@ func (s *Service) refuseSealedSystem(ctx context.Context, point string) error {
 	})
 }
 
-// bootVolumeGroup returns the group of the Filesystem at locator: verified
-// when it is the mount point of the running system's boot Data volume, in
-// the mount table's spelling, and nil otherwise. Nothing is written.
+// bootVolumeGroup is ReadBootVolumeGroup of the Filesystem at locator.
 func (s *Service) bootVolumeGroup(ctx context.Context, locator string) (*BootVolumeGroup, error) {
 	if s.bootDisk == nil {
 		return nil, nil
@@ -126,7 +134,18 @@ func (s *Service) bootVolumeGroup(ctx context.Context, locator string) (*BootVol
 	if err != nil {
 		return nil, err
 	}
-	data, err := s.bootDisk.DataVolume(ctx)
+
+	return ReadBootVolumeGroup(ctx, s.bootDisk, directory)
+}
+
+// ReadBootVolumeGroup reads and verifies, from this machine's boot disk, the
+// group of the Filesystem whose mount's top is directory. It is nil unless that
+// is the mount point of the boot Data volume, in the mount table's spelling.
+func ReadBootVolumeGroup(ctx context.Context, disk BootDisk, directory string) (*BootVolumeGroup, error) {
+	if disk == nil {
+		return nil, nil
+	}
+	data, err := disk.DataVolume(ctx)
 	if err != nil {
 		return nil, errMountsUnreadable(err)
 	}
@@ -134,7 +153,7 @@ func (s *Service) bootVolumeGroup(ctx context.Context, locator string) (*BootVol
 		return nil, nil
 	}
 
-	verified, err := s.bootDisk.Firmlinks(ctx, data)
+	verified, err := disk.Firmlinks(ctx, data)
 	if err != nil {
 		return nil, mapFirmlinkError(err)
 	}
@@ -223,9 +242,8 @@ func errBootDataSpelling(exact string) error {
 	})
 }
 
-// mapFirmlinkError maps a group that cannot be recorded to its portable
-// error: FILESYSTEM_CONFLICT when the group cannot express what was
-// verified, UNAVAILABLE when an inspection failed.
+// mapFirmlinkError maps a group that cannot be recorded to UNAVAILABLE:
+// the group cannot express what was verified, or an inspection failed.
 func mapFirmlinkError(err error) error {
 	var failure *mounts.FirmlinkError
 	if !errors.As(err, &failure) {
@@ -237,30 +255,36 @@ func mapFirmlinkError(err error) error {
 		details["machine_path"] = failure.MachinePath
 	}
 	if failure.Conflict {
-		return apierr.New(apierr.CodeFilesystemConflict, "the boot volume group cannot record "+failure.Error(), details)
+		return apierr.New(apierr.CodeUnavailable, "the boot volume group cannot record "+failure.Error(), details)
 	}
 	return apierr.Wrap(apierr.CodeUnavailable, "the boot volume group could not be verified: "+failure.Error(), details, failure.Err)
 }
 
-// placementCheck refuses a Filesystem written at locator with group when
-// the record must not hold it beside others: a group beside a Filesystem at
-// /, a second group on the machine, or two Filesystems at one place in their
-// Data spelling.
-func placementCheck(locator string, group *BootVolumeGroup) PlacementCheck {
+// placementCheck refuses a Filesystem at locator with group that the record
+// must not hold beside others of its machine, the record's own when own
+// (api/v1/spec/api/addStorage.md, Two Filesystems at one place).
+func placementCheck(locator string, group *BootVolumeGroup, own bool) PlacementCheck {
 	return func(others []FilesystemPlace) error {
 		for _, other := range others {
 			if group != nil && (other.Locator == "file:///" || other.BootVolumeGroup != nil) {
-				return errPlacementConflict("this machine already has a Filesystem at / or with the boot volume group", other)
+				return errPlacementConflict(samePlace, "the machine already has a Filesystem at / or with a boot volume group", other, own)
 			}
 			if locator == "file:///" && other.BootVolumeGroup != nil {
-				return errPlacementConflict("this machine's boot Data volume is shown at /", other)
+				return errPlacementConflict(samePlace, "the machine's boot Data volume is shown at /", other, own)
 			}
 		}
 
 		places := make([]storagepath.MachineFilesystem, 0, len(others)+1)
-		places = append(places, MachineFilesystemFromLocator(locator, storagepath.NativeWindows, group))
+		places = append(places, MachineFilesystemFromLocator(locator, own, group))
 		for _, other := range others {
-			places = append(places, MachineFilesystemFromLocator(other.Locator, storagepath.NativeWindows, other.BootVolumeGroup))
+			places = append(places, MachineFilesystemFromLocator(other.Locator, own, other.BootVolumeGroup))
+		}
+		if !own {
+			for index, place := range places[1:] {
+				if place.Windows != places[0].Windows {
+					return errPlacementConflict(otherPathForm, "the machine has Windows paths or others, not both", others[index], own)
+				}
+			}
 		}
 		machine := storagepath.NewMachine(places)
 
@@ -273,7 +297,7 @@ func placementCheck(locator string, group *BootVolumeGroup) PlacementCheck {
 				continue
 			}
 			if seen[place] {
-				return errPlacementConflict("two Filesystems of this machine would be at one place, "+place, others[index-1])
+				return errPlacementConflict(samePlace, "two Filesystems of the machine would be at one place, "+place, others[index-1], own)
 			}
 			seen[place] = true
 		}
@@ -282,14 +306,15 @@ func placementCheck(locator string, group *BootVolumeGroup) PlacementCheck {
 	}
 }
 
-// MachineFilesystemFromLocator prepares a Filesystem for placement using
-// the original locator to determine whether its boot group can apply.
-func MachineFilesystemFromLocator(locator string, windows bool, group *BootVolumeGroup) storagepath.MachineFilesystem {
+// MachineFilesystemFromLocator prepares a Filesystem for placement, of the
+// record's own machine when own, using the original locator to determine
+// whether its boot group can apply.
+func MachineFilesystemFromLocator(locator string, own bool, group *BootVolumeGroup) storagepath.MachineFilesystem {
 	if group == nil {
-		return storagepath.MachineFilesystemFromLocator(locator, windows, false, nil)
+		return storagepath.MachineFilesystemFromLocator(locator, own, false, nil)
 	}
 
-	return storagepath.MachineFilesystemFromLocator(locator, windows, true, group.Firmlinks)
+	return storagepath.MachineFilesystemFromLocator(locator, own, true, group.Firmlinks)
 }
 
 // MachineFilesystem is a Filesystem at root, with group or none, as address
@@ -302,12 +327,20 @@ func MachineFilesystem(root string, group *BootVolumeGroup) storagepath.MachineF
 	return storagepath.MachineFilesystem{Root: root, Boot: true, Firmlinks: group.Firmlinks}
 }
 
+// The reasons of FILESYSTEM_CONFLICT.
+const (
+	samePlace     = "same_place"
+	otherPathForm = "other_path_form"
+)
+
 // errPlacementConflict names the Filesystem a placement conflicts with.
-func errPlacementConflict(message string, other FilesystemPlace) error {
-	return apierr.New(apierr.CodeFilesystemConflict, message, map[string]any{
-		"existing_id":      filesystemStorageID(other.ID).String(),
-		"existing_locator": other.Locator,
-	})
+func errPlacementConflict(reason, message string, other FilesystemPlace, own bool) error {
+	id := filesystemStorageID(other.ID).String()
+	path, ok := storagepath.LocatorNativePath(other.Locator, own)
+	if !ok {
+		path = other.Locator
+	}
+	return apierr.New(apierr.CodeFilesystemConflict, fmt.Sprintf("%s: the Filesystem %s at %s", message, id, path), map[string]any{"storage_id": id, "reason": reason})
 }
 
 // storedBootVolumeGroup is a boot volume group as a record stores it, the

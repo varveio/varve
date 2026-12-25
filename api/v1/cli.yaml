@@ -1231,6 +1231,11 @@ commands:
       Filesystem you can still register another folder or request a
       marker.
 
+      With --machine, run Varve on that machine against a server
+      elsewhere with --endpoint. PATH must be the top of a mount on that
+      machine. Varve records it as a disk of that machine without the
+      server reading it, and --write-marker writes the marker there.
+
       For an S3-compatible endpoint, use HTTPS with a certificate Varve
       trusts. Anyone on the network path can read or change requests
       over plain HTTP.
@@ -1254,12 +1259,17 @@ commands:
         help: Set retention for inventories Varve makes (latest, two by default, or all)
       - name: mount-only
         for: PATH
-        sends: 'settings.mount_only: true'
+        sends: 'settings.mount_only: true; nothing with --machine for another machine, where the command checks the mount top itself'
         help: Require the folder to be a mount point
       - name: write-marker
         for: PATH
-        sends: 'settings.write_marker: true'
+        sends: 'settings.write_marker: true; nothing with --machine for another machine, where the command writes the marker itself'
         help: Also write .varveio-fs at the top of the mount
+      - name: machine
+        value: MACHINE
+        for: PATH
+        sends: 'settings.machine_id, the ID of the machine named (read with `getMachine`). [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
+        help: "The machine this command runs on, where PATH is, when it is not the server's"
       - <<: *no_refresh
         for: PATH
         help: Register the folder without a first size reading
@@ -1337,16 +1347,19 @@ commands:
       - [s3-path-style, no-s3-path-style]
       - [anonymous, s3-profile]
       - [anonymous, cloud-account]
+      - [machine, no-refresh]
     prints:
       - 'When `created`, print `Added Filesystem STORAGE` or `Added Bucket STORAGE`. Otherwise report that the storage is already added. [Rules](spec/cli/commands/storage-add.md#the-added-line).'
       - 'The storage details follow the receipt, including the connection settings for a Bucket. [Rules](spec/cli/commands/storage-add.md#the-storage-details).'
       - 'When Varve also registers a path, print its registration receipt after the storage details. [Rules](spec/cli/commands/storage-add.md#the-registration-line).'
       - 'When the answer includes a marker result, report whether Varve wrote a marker, found one there, or could not write it. [Rules](spec/cli/commands/storage-add.md#the-marker-line).'
+      - 'With --machine for another machine, the marker result is the command''s own write. [Rules](spec/cli/commands/storage-add.md#a-disk-of-another-machine).'
       - 'With `location_lookup_skipped: true`, then print `Location lookup skipped`.'
     exit_1_when: '`marker.outcome` is `failed`'
     examples:
       - varve storage add /mnt/work/atlas --slug work
       - varve storage add D:/Projects/Atlas --slug work
+      - varve storage add /workspace --machine sandbox --slug scratch --write-marker
       - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data
@@ -1639,7 +1652,7 @@ commands:
     group: things
     summary: View and manage machines in the record
     usage: varve machine COMMAND
-    commands: [list, show, edit, mounts, check, refresh]
+    commands: [list, show, add, edit, mounts, check, refresh]
     description: |
       On a new machine, start with varve machine mounts to see which
       disks Varve recommends adding.
@@ -1695,6 +1708,32 @@ commands:
       - 'Updated: `updated_at`'
     examples:
       - varve machine show
+
+  - name: machine add
+    summary: Add a machine whose disks the server does not reach
+    usage: varve machine add SLUG
+    operation: addMachine
+    formats: [table, tsv, json]
+    columns:
+      row: 'the row of `machine list` for `machine`, the machine as it was added or as it already was'
+    description: |
+      Varve records another machine, such as a sandbox or a container,
+      so you can add its disks with varve storage add --machine. Varve
+      reads no disk and contacts nothing. If the details match an
+      existing machine, Varve returns it unchanged. The machine is never
+      the one the record runs on.
+    arguments:
+      - name: SLUG
+        help: The machine's slug
+        sends: slug
+    flags:
+      - *description
+      - *tag
+    prints:
+      - 'When `created`, print `Added machine SLUG`; otherwise print `Machine SLUG is already added`.'
+      - 'The machine details follow the receipt. [Rules](spec/cli/commands/machine-add.md#receipt-details).'
+    examples:
+      - varve machine add sandbox -d 'The build sandbox'
 
   - name: machine edit
     summary: Update a machine's slug, description and tags
@@ -3257,6 +3296,8 @@ errors:
       - 'For `storage add` with a grouped setting, show the typed group flags in edit order, subject to the lookup and GCS exceptions. [Rules](spec/cli/errors-storage.md#the-grouped-edit-step).'
       - 'For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](spec/cli/errors-storage.md#changing-a-recorded-dual-region).'
       - 'For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](spec/cli/errors-storage.md#the-fixed-path-style-step).'
+  - code: FILESYSTEM_CONFLICT
+    sentence: 'Print the server''s message, which names the other Filesystem.'
   - code: STORAGE_NOT_EMPTY
     sentence: 'Count the registrations and inventories that removing the storage would delete. [Rules](spec/cli/errors-storage.md#the-storage-contents-sentence).'
     steps:
@@ -3280,6 +3321,8 @@ errors:
     sentence: 'Identify the machine that owns the disk or the machine named by the operand. [Rules](spec/cli/errors-paths.md#the-other-machine-sentence).'
     steps:
       - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing or run a live read on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
+  - code: MACHINE_CONFLICT
+    sentence: 'Identify the machine and the setting that differs. [Rules](spec/cli/errors-storage.md#the-machine-conflict-sentence).'
   - code: CLOUD_ACCOUNT_CONFLICT
     sentence: 'Identify the conflicting cloud account setting or the account ID it already has. [Rules](spec/cli/errors-storage.md#the-cloud-account-conflict-sentence).'
   - code: CLOUD_ACCOUNT_IN_USE

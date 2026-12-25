@@ -363,6 +363,8 @@ components:
     Record: {$ref: components/schemas/Record.yaml}
     Server: {$ref: components/schemas/Server.yaml}
     Machine: {$ref: components/schemas/Machine.yaml}
+    CreateMachineRequest: {$ref: components/schemas/CreateMachineRequest.yaml}
+    CreateMachineResult: {$ref: components/schemas/CreateMachineResult.yaml}
     MachinePatch: {$ref: components/schemas/MachinePatch.yaml}
     MachinePage: {$ref: components/schemas/MachinePage.yaml}
     MountReport: {$ref: components/schemas/MountReport.yaml}
@@ -442,6 +444,7 @@ components:
     StorageArchive: {$ref: components/examples/storage.yaml#/StorageArchive}
     StoragePageStory: {$ref: components/examples/storage.yaml#/StoragePageStory}
     CreateStorageRequestFolder: {$ref: components/examples/storage.yaml#/CreateStorageRequestFolder}
+    CreateStorageRequestOtherMachine: {$ref: components/examples/storage.yaml#/CreateStorageRequestOtherMachine}
     CreateStorageRequestBucket: {$ref: components/examples/storage.yaml#/CreateStorageRequestBucket}
     CreateStorageResultFolder: {$ref: components/examples/storage.yaml#/CreateStorageResultFolder}
     CreateStorageResultBucket: {$ref: components/examples/storage.yaml#/CreateStorageResultBucket}
@@ -457,6 +460,9 @@ components:
     MachinePageStory: {$ref: components/examples/machines.yaml#/MachinePageStory}
     MachinePatchSlug: {$ref: components/examples/machines.yaml#/MachinePatchSlug}
     MachinePatchDescribe: {$ref: components/examples/machines.yaml#/MachinePatchDescribe}
+    CreateMachineRequestSandbox: {$ref: components/examples/machines.yaml#/CreateMachineRequestSandbox}
+    CreateMachineResultAdded: {$ref: components/examples/machines.yaml#/CreateMachineResultAdded}
+    CreateMachineResultRepeat: {$ref: components/examples/machines.yaml#/CreateMachineResultRepeat}
     MountReportDevbox: {$ref: components/examples/machines-by-machine-mounts.yaml#/MountReportDevbox}
     FilesystemMarkerCheckUnplugged: {$ref: components/examples/machines-by-machine-filesystem-check.yaml#/FilesystemMarkerCheckUnplugged}
     CloudAccountLabAws: {$ref: components/examples/cloud-accounts.yaml#/CloudAccountLabAws}

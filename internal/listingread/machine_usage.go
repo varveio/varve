@@ -107,7 +107,7 @@ func (source *listingSource) machineUsage(ctx context.Context, mounts []explore.
 }
 
 func (source *listingSource) openMountListing(ctx context.Context, mount explore.UsageMount) (usageListing, error) {
-	inventory, err := filesystemInventorySource(mount.Filesystem.CurrentLocator)
+	inventory, err := filesystemInventorySource(mount.Filesystem.CurrentLocator, mount.Filesystem.OnRecordMachine)
 	if err != nil {
 		return usageListing{}, err
 	}

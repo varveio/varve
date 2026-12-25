@@ -12,11 +12,14 @@ Adding a Filesystem reads the mount table and the marker at the top of the mount
 Varve inspects the folder and takes its first observation as [`registerPath`](registerPath.md) describes.
 It lists nothing else, and it writes to the disk only when `write_marker` asks for the marker.
 
+Adding a Filesystem of another machine writes the record and nothing else ([A Filesystem of another machine](#a-filesystem-of-another-machine)).
+
 ## Which storage it is
 
 Varve settles which storage it is before choosing a slug or applying a default.
 For a Filesystem, find the mount of the server's machine that holds `settings.path`. See [*Placing a machine's path* in `FilesystemSettings`](schemas/FilesystemSettings.md).
 The Filesystem is already recorded when one on that machine has the mount's top as its `path`.
+For a Filesystem of another machine, `settings.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
 
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
@@ -53,7 +56,7 @@ Varve writes `description` and `tags` on the new storage. A member left out take
 ## A repeat is safe
 
 A successful request for an already recorded storage adds none. It answers 200 with `created: false`.
-The storage keeps its slug, settings, description and tags, except for `marker_required` when its marker is found in place (see [The marker](#the-marker)).
+The storage keeps its slug, settings, description and tags, except for `marker_required` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
 
 Varve validates the request before comparing it. On a repeat as on a new storage, it checks `cloud_account_id` first as [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) says.
 Under that rule, one that names no cloud account is `CLOUD_ACCOUNT_NOT_FOUND` and one that breaks the rule is `INVALID_REQUEST`.
@@ -80,13 +83,14 @@ A request refused with `STORAGE_CONFLICT` has registered nothing and written not
 
 ## A Filesystem
 
-A Filesystem is one mounted filesystem of the machine running the server, recorded at the top of its mount.
+Without `settings.machine_id`, or with the ID of the machine running the server, a Filesystem is one mounted filesystem of that machine, recorded at the top of its mount.
 `settings.path` may name any folder on it. The Filesystem is the mount that holds that folder, whether added by this call or recorded before.
 Varve then registers the folder as [`registerPath`](registerPath.md) registers a path, with the first observation `refresh` allows.
 The answer's `registration_result` shows where the folder is inside the Filesystem and what Varve did.
 
 The top of the mount is the Filesystem's root, which needs no registration and is never read by this call.
 With `mount_only`, Varve refuses a folder that is not the top of its mount with `NOT_A_MOUNT` instead.
+The server reads the boot volume group of a Mac's boot disk itself, so `settings.boot_volume_group` is refused with `INVALID_REQUEST`.
 
 The first Filesystem added also creates the record's own machine, under the default slug [`Record`](../../openapi/components/schemas/Record.yaml) shows.
 When the host's name gives none, Varve refuses the request with `SLUG_REQUIRED` and names the machine.
@@ -97,6 +101,84 @@ know that a folder is the top of one, and adds no Filesystem
 unchecked: the request is refused with `NOT_IMPLEMENTED`, whose
 details have `mount_check_skipped: true`, and
 nothing is added, registered or written.
+
+## A Filesystem of another machine
+
+With `settings.machine_id` naming another machine of the record ([`addMachine`](addMachine.md)), the request is about a Filesystem of that machine.
+The server reads nothing of that machine: no folder, mount table or marker. It writes the record and nothing else.
+The client on that machine checks the mount, reads the boot volume group of a Mac's boot disk and writes the marker, as [`storage add`](../cli/commands/storage-add.md#a-disk-of-another-machine) says.
+
+Varve checks the request in this order:
+
+1. A `settings.machine_id` that is not a machine ID is `INVALID_REQUEST`. One that no machine has is `MACHINE_NOT_FOUND`.
+2. These members are refused with `INVALID_REQUEST`, which names the first of them given: `refresh`, whichever value it has; `settings.mount_only: false`; and `settings.write_marker: true`.
+3. `settings.path` must be an absolute path as that machine spells it, in one of [the accepted forms](#the-path-on-another-machine). Any other is `INVALID_REQUEST`.
+4. `settings.boot_volume_group`, when given, must be a group a Mac's boot disk can have, or it is `INVALID_REQUEST`.
+   `settings.path` is then not a Windows path. Each `machine_path` is an absolute path in the form of a machine that is not Windows, and not `/`. Each `filesystem_path` is a path inside the Filesystem, and not its root.
+   The firmlinks are in ascending order of `machine_path`, compared by components, with none twice, and there are at most 128. Where one firmlink's path lies inside another's, on the machine or in the Filesystem, both of its paths do, at the same place.
+5. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
+
+`settings.path` is the top of a mount on that machine.
+The Filesystem is the one of that machine recorded with that `path`, two spellings of one path being the same; a request about it is a repeat, compared as [A repeat is safe](#a-repeat-is-safe) says.
+Otherwise it is a new Filesystem of that machine. A new one has `marker_required: false`, a null `volume_id` and the `boot_volume_group` the client read, null when the request gives none.
+`live_listing` takes its default, as on the server's machine. A live read of the Filesystem is refused with `ON_OTHER_MACHINE`, and it is read from an inventory alone ([`FilesystemSettings.machine_id`](../../openapi/components/schemas/FilesystemSettings.yaml)).
+
+The root needs no registration, and nothing else is registered or observed. `registration_result` and `marker` are null.
+Varve's own paths are never registered in such a Filesystem.
+
+`settings.mount_only: true` states what holds and is taken. The ID of the server's own machine is the same as no `settings.machine_id`.
+
+### The path on another machine
+
+The record does not say what system a machine runs. How the path begins says how that machine spells paths, whatever machine the server runs on.
+
+| The path begins with | The machine | Accepted form |
+|---|---|---|
+| One `/`, with no second `/` after it | Not Windows | `/`, or `/` and components joined by single `/`, as in `/mnt/work`. No `/` ends it. |
+| A letter `A` to `Z` in either case, `:` and a separator | Windows, a drive | `X:\` alone, or `X:\` and components, as in `D:\data`. |
+| `\\` or `//` | Windows, a network share | `\\SERVER\SHARE` alone, or followed by a separator and components, as in `\\nas\lab\data`. |
+
+Any other beginning is refused, `D:` and `D:data` included.
+The path is valid UTF-8 and holds no NUL. No component is empty, `.` or `..`.
+
+On Windows these hold too:
+
+- `\` and `/` are both separators, and single between components. One separator at the end is dropped.
+- A component holds none of `:`, `*`, `?`, `"`, `<`, `>` and `|`, and no character below U+0020. It ends in no dot and no space.
+- A component is no reserved device name. Those are `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, and `COM` or `LPT` followed by one of `1` to `9`, `¹`, `²` or `³`. Case does not matter, and neither do spaces before the first dot or what follows it: `nul.txt` is refused.
+- SERVER and SHARE are components, and hold no `#` and no `@` either. So the namespace forms `\\?\` and `\\.\` are refused.
+
+Two Windows paths are one path when the drive letters, or the servers and the shares, are equal without regard to case, and every other component is equal as written.
+Only the letters `A` to `Z` are compared without regard to case there. Every other character is compared as written.
+So `d:/data` and `D:\data\` are one path, and `D:\Data` is another.
+
+A path that begins with one `/` is never a Windows path. `/C:/x` is a folder named `C:` and what is in it, and it is not `C:\x`.
+The record keeps the two apart, and a repeat with one never finds the other. The same holds for `/nas/lab` and `\\nas\lab`.
+
+The paths of one machine's Filesystems are all Windows paths or all not.
+The first Filesystem added says which. A new one whose path is of the other form is refused with `FILESYSTEM_CONFLICT` and the reason `other_path_form`.
+A machine with no Filesystem takes either form. This rule is for another machine than the server's, whose system the server knows.
+
+`settings.path` answers the spelling that machine uses, whatever system the server runs on:
+
+| Path given | Answered |
+|---|---|
+| `/mnt/work` | `/mnt/work` |
+| `c:/data/` | `C:\data` |
+| `C:/` | `C:\` |
+| `//NAS/Lab/data` | `\\NAS\Lab\data`, SERVER and SHARE in the case of the request that recorded it |
+
+## Two Filesystems at one place
+
+The firmlinks of a Mac's boot disk show its folders at paths outside its own, so two Filesystems recorded at different paths of a machine can be at one place.
+Varve refuses a request that would record that with `FILESYSTEM_CONFLICT`. Its details have the reason `same_place` and name the other Filesystem in `storage_id`, and nothing is written, to the record or to the disk. It refuses:
+
+- a boot volume group on a machine that has another Filesystem with one, or a Filesystem at `/`;
+- a Filesystem at `/` of a machine that has a Filesystem with a boot volume group;
+- a Filesystem, or a group, with which two Filesystems of the machine have one path once each `path` is written through the firmlinks.
+
+This holds for the server's machine and for any other. A repeat for another machine that gives no group records no place, and is not checked.
+A disk mounted at a folder of another Filesystem is at a place of its own, and is no conflict.
 
 <a id="the-marker"></a>
 
@@ -145,7 +227,10 @@ On add, check the marker in this order:
 Finding the recorded Filesystem's own marker in place makes that Filesystem require it from then on.
 An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
-That is the one thing a repeat changes in a storage, moving its `updated_at`.
+A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add. `updated_at` moves when either changes.
+A marker that a repeat writes counts as one found.
+For a Filesystem of another machine the server observes neither. A repeat records the `settings.boot_volume_group` it gives, which the client read, and changes nothing of either when it gives none.
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 
 Varve never replaces and never removes a marker. It creates one only when asked, here with `write_marker` or later with `writeStorageMarker`, and only where there is none.
+For a Filesystem of another machine, the server writes none. The command line on that machine writes it, with `varve storage add --machine --write-marker`, on the same terms ([`storage add`](../cli/commands/storage-add.md#a-disk-of-another-machine)).

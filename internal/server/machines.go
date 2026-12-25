@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mountreport"
@@ -53,6 +54,33 @@ func (ops *operations) GetMachine(ctx context.Context, request apiv1.GetMachineR
 	}
 
 	return apiv1.GetMachine200JSONResponse(machineFromRecord(machine)), nil
+}
+
+// AddMachine adds a machine the server does not run on, or answers the
+// one recorded with the request's slug. It reads no disk, and never makes
+// the machine the record's own.
+func (ops *operations) AddMachine(ctx context.Context, request apiv1.AddMachineRequestObject) (apiv1.AddMachineResponseObject, error) {
+	if !ops.servesStorage() {
+		return nil, errNotImplemented
+	}
+	if request.Body == nil {
+		return nil, apierr.New(apierr.CodeInvalidRequest, "a machine to add is required", nil)
+	}
+	machine := storage.NewMachine{Slug: request.Body.Slug, Description: request.Body.Description}
+	if request.Body.Tags != nil {
+		machine.Tags = *request.Body.Tags
+	}
+
+	record, created, err := ops.backend.Service.AddMachine(ctx, machine)
+	if err != nil {
+		return nil, machineError(err, "")
+	}
+
+	result := apiv1.CreateMachineResult{Machine: machineFromRecord(record), Created: created}
+	if created {
+		return apiv1.AddMachine201JSONResponse(result), nil
+	}
+	return apiv1.AddMachine200JSONResponse(result), nil
 }
 
 // UpdateMachine applies a machine's patch whole in one transaction.

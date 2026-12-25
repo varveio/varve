@@ -216,6 +216,16 @@ func runAgainstInput(t *testing.T, server *httptest.Server, stdin string, args .
 	return runConnected(t, stdin, nil, nil, args...)
 }
 
+// decoded unmarshals stdout of a successful JSON command run.
+func decoded[T any](t *testing.T, run commandRun) T {
+	t.Helper()
+	var answer T
+	if err := json.Unmarshal([]byte(run.stdout), &answer); err != nil || run.exit != 0 {
+		t.Fatalf("run = %+v: %v", run, err)
+	}
+	return answer
+}
+
 // check reports each stream and the exit that differ from want.
 func (got commandRun) check(t *testing.T, want commandRun) {
 	t.Helper()
