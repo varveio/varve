@@ -6,7 +6,11 @@ package apiv1
 // UnmarshalJSON rejects unknown request members.
 func (request *MachinePatch) UnmarshalJSON(data []byte) error {
 	type closed MachinePatch
-	return decodeObjectRoot(data, (*closed)(request))
+	return decodeClosed(data, (*closed)(request), "", []objectMember{
+		{name: "slug", nullable: true},
+		{name: "description", nullable: true},
+		{name: "tags", nullable: true},
+	})
 }
 
 // UnmarshalJSON decodes an addMachine body. It requires a slug and refuses
@@ -14,12 +18,11 @@ func (request *MachinePatch) UnmarshalJSON(data []byte) error {
 // twice. It names the tag whose value is not a string. Tag keys are left to
 // tag validation.
 func (request *CreateMachineRequest) UnmarshalJSON(data []byte) error {
-	declared := []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "slug", required: true},
 		{name: "description"},
 		{name: "tags"},
-	}
-	members, err := readObject(data, "", declared)
+	})
 	if err != nil {
 		return err
 	}

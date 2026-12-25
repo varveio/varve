@@ -201,7 +201,7 @@ func TestRequestBodyMemberRefusals(t *testing.T) {
 		{"/api/v1/storage/work/paths", `{"path":"atlas","tags":5}`, "tags", ""},
 
 		// The body before the query.
-		{"/api/v1/storage/work/path/refresh", `{"source":null}`, "source", `can't decode JSON body: member "source" is null`},
+		{"/api/v1/storage/work/path/refresh", `{"source":null}`, "source", "source cannot be null"},
 		{"/api/v1/storage/work/path/refresh", `{"max_duration_seconds":0}`, "max_duration_seconds", ""},
 		{"/api/v1/storage/work/path/refresh", `{"source":"bogus"}`, "source", ""},
 		{"/api/v1/storage/work/path/refresh", `{"expected_inventory_id":"broken"}`, "expected_inventory_id", ""},

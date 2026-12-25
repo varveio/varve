@@ -604,7 +604,8 @@ type OwnFolderRepository interface {
 	// handle when resource is set; and registers the rows plan returns, with
 	// their direct tags and attributes, and a row's description only when
 	// that transaction registered it. With no such Filesystem it writes
-	// nothing and reports false.
+	// nothing and reports false. plan may run more than once on transaction
+	// retry and must be safe to rerun.
 	WriteResourceOwnFolders(ctx context.Context, home string, resource *extid.StorageID, plan OwnFolderPlan, now time.Time) (OwnFolderPlace, bool, error)
 }
 

@@ -169,12 +169,8 @@ func pricingMembers(nullable bool) []objectMember {
 
 // UnmarshalJSON decodes the pricing settings of an updateStorage patch.
 func (patch *PricingSettingsPatch) UnmarshalJSON(data []byte) error {
-	if _, err := readObject(data, "pricing_settings", pricingMembers(true)); err != nil {
-		return err
-	}
-
 	type closed PricingSettingsPatch
-	return decodeObject(data, (*closed)(patch), "pricing_settings")
+	return decodeClosed(data, (*closed)(patch), "pricing_settings", pricingMembers(true))
 }
 
 // UnmarshalJSON decodes the filesystem of an addStorage body.
@@ -217,12 +213,8 @@ func checkBootVolumeGroup(data []byte, at string) error {
 
 // UnmarshalJSON decodes a writeStorageMarker body.
 func (request *WriteMarkerRequest) UnmarshalJSON(data []byte) error {
-	if _, err := readObject(data, "", []objectMember{{name: "force"}}); err != nil {
-		return err
-	}
-
 	type closed WriteMarkerRequest
-	return decodeObject(data, (*closed)(request), "")
+	return decodeClosed(data, (*closed)(request), "", []objectMember{{name: "force"}})
 }
 
 // UnmarshalJSON decodes an updateStorage patch. The body is an object, {}
