@@ -153,7 +153,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 
 	record.ID, record.Slug, record.CreatedAt, record.UpdatedAt = id, slug, now, now
 	record.LiveListing = bucket.LiveListing == nil || *bucket.LiveListing
-	record.InventoryRetention = retentionOrDefault(bucket.InventoryRetention)
+	record.InventoryRetention = RetentionOrDefault(bucket.InventoryRetention)
 	record.Reader = reader
 
 	resource, created, err := s.repository.AddBucket(ctx, BucketAddition{

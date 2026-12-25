@@ -368,7 +368,15 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 // use, which no listing of one prefix replaces.
 func (importer *InventoryImporter) keepsWhole(ctx context.Context, id extid.StorageID) (bool, error) {
 	selected, found, err := importer.refresher.repository.InventoryInUse(ctx, id)
-	return err == nil && found && (selected.Handle == nil || selected.Handle.ScopePrefix == ""), err
+	if err != nil {
+		return false, err
+	}
+	return KeepWholeInUse(InventoryUseScope{
+		Automatic:       true,
+		CandidateScoped: true,
+		HasInUse:        found,
+		InUseScoped:     selected.Handle != nil && selected.Handle.ScopePrefix != "",
+	}), nil
 }
 
 // use puts usable, whose files are at location, in use for the storage id by

@@ -330,7 +330,7 @@ func applyCloudAccountEdit(current CloudAccountRecord, accounts []CloudAccountRe
 	if edit.AWSProfile.Set {
 		changed.AWSProfile = edit.AWSProfile.Value
 	}
-	changed.Tags = editedTags(current.Tags, edit)
+	changed.Tags = EditedTags(current.Tags, edit.ClearTags, edit.Tags)
 
 	others := slices.DeleteFunc(slices.Clone(accounts), func(other CloudAccountRecord) bool {
 		return other.ID == current.ID
@@ -350,13 +350,15 @@ func applyCloudAccountEdit(current CloudAccountRecord, accounts []CloudAccountRe
 	return changed, nil
 }
 
-// editedTags is tags after a patch's tags member, as a new map.
-func editedTags(tags map[string]string, edit CloudAccountEdit) map[string]string {
+// EditedTags is tags after a tag patch, as a new map: clearAll removes every
+// existing tag before patch applies, and each entry of patch sets its key
+// to its value or removes it when nil.
+func EditedTags(tags map[string]string, clearAll bool, patch map[string]*string) map[string]string {
 	result := map[string]string{}
-	if !edit.ClearTags {
+	if !clearAll {
 		maps.Copy(result, tags)
 	}
-	for key, value := range edit.Tags {
+	for key, value := range patch {
 		if value == nil {
 			delete(result, key)
 		} else {

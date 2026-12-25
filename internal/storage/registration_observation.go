@@ -39,6 +39,19 @@ type FirstObservationClaim struct {
 	Attached        bool
 }
 
+// MatchesHandle reports whether current, the inventory handle now attached to
+// the storage (nil for none), is still the one claim was taken against, or
+// still none. Two attached handles match when they name one listing of one
+// inventory: the same inventory ID, location and manifest digest.
+func (claim FirstObservationClaim) MatchesHandle(current *InventoryHandleRecord) bool {
+	if current == nil || !claim.Attached {
+		return current == nil && !claim.Attached
+	}
+	return sameValue(current.InventoryID, claim.Handle.InventoryID) &&
+		current.Location == claim.Handle.Location &&
+		current.ManifestSHA256 == claim.Handle.ManifestSHA256
+}
+
 // closeObserver closes an observer that holds resources.
 func closeObserver(observer observation.MultiSource) {
 	if closer, ok := observer.(interface{ Close() error }); ok {

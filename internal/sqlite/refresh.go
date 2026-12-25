@@ -4,7 +4,6 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -67,28 +66,6 @@ func parseStoredTime(value any) (*time.Time, error) {
 		return nil, err
 	}
 	return &parsed, nil
-}
-
-// attachedDataset returns the attached handle of resource id, as read in
-// listingHome, while it names selected's dataset, and
-// storage.ErrInventoryHandleChanged otherwise.
-func attachedDataset(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, selected storage.InventoryHandleRecord, listingHome string) (storage.InventoryHandleRecord, error) {
-	row, err := queries.GetInventoryHandle(ctx, storagePK)
-	if errors.Is(err, sql.ErrNoRows) {
-		return storage.InventoryHandleRecord{}, storage.ErrInventoryHandleChanged
-	}
-	if err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	current, err := inventoryHandleRecord(ctx, queries, row, id, listingHome)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-
-	if current.Location != selected.Location || current.ManifestSHA256 != selected.ManifestSHA256 || !bytes.Equal(inventoryIDBytes(current.InventoryID), inventoryIDBytes(selected.InventoryID)) {
-		return storage.InventoryHandleRecord{}, storage.ErrInventoryHandleChanged
-	}
-	return current, nil
 }
 
 // inventoryRefreshTarget is the resource a refresh from its inventory is

@@ -29,6 +29,11 @@ func TestCheckStorageIdentity(t *testing.T) {
 		{"a filesystem moved", folder, filesystem(func(r *FilesystemRecord) { r.CurrentLocator = "/b" }), true},
 		{"another ID", folder, filesystem(func(r *FilesystemRecord) { r.ID = extid.Payload{2} }), false},
 		{"another kind", folder, objects, false},
+		{"a bucket as a filesystem", objects, folder, false},
+		{"a filesystem with neither kind", folder, Resource{}, false},
+		{"a bucket with neither kind", objects, Resource{}, false},
+		{"a filesystem with both kinds", folder, Resource{Filesystem: folder.Filesystem, Bucket: objects.Bucket}, false},
+		{"a bucket with both kinds", objects, Resource{Filesystem: folder.Filesystem, Bucket: objects.Bucket}, false},
 		{"another machine", folder, filesystem(func(r *FilesystemRecord) { r.Machine.ID = extid.Payload{3} }), false},
 		{"the marker no longer required", folder, filesystem(func(r *FilesystemRecord) { r.MarkerExpected = false }), false},
 		{"a first slug", folder, filesystem(func(r *FilesystemRecord) { r.Slug = new("a") }), true},
@@ -44,5 +49,22 @@ func TestCheckStorageIdentity(t *testing.T) {
 	}
 	if SameFilesystemPlace(*folder.Filesystem, *filesystem(func(r *FilesystemRecord) { r.CurrentLocator = "/b" }).Filesystem) {
 		t.Error("two places are the same")
+	}
+}
+
+func TestRetentionOrDefault(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		retention *InventoryRetention
+		want      InventoryRetention
+	}{
+		{"default", nil, RetentionTwo},
+		{"latest", new(RetentionLatest), RetentionLatest},
+		{"two", new(RetentionTwo), RetentionTwo},
+		{"all", new(RetentionAll), RetentionAll},
+	} {
+		if got := RetentionOrDefault(test.retention); got != test.want {
+			t.Errorf("%s: RetentionOrDefault = %q, want %q", test.name, got, test.want)
+		}
 	}
 }
