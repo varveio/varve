@@ -197,7 +197,9 @@ SELECT
   observed_at,
   coverage,
   registered_at,
-  registration_method
+  registration_method,
+  observation_inventory_id,
+  version_inventory_id
 FROM paths
 WHERE storage_pk = ?1
   AND (
@@ -225,11 +227,13 @@ type ListRefreshTargetPathsParams struct {
 }
 
 type ListRefreshTargetPathsRow struct {
-	Path               string      `db:"path"`
-	ObservedAt         interface{} `db:"observed_at"`
-	Coverage           interface{} `db:"coverage"`
-	RegisteredAt       string      `db:"registered_at"`
-	RegistrationMethod string      `db:"registration_method"`
+	Path                   string      `db:"path"`
+	ObservedAt             interface{} `db:"observed_at"`
+	Coverage               interface{} `db:"coverage"`
+	RegisteredAt           string      `db:"registered_at"`
+	RegistrationMethod     string      `db:"registration_method"`
+	ObservationInventoryID []byte      `db:"observation_inventory_id"`
+	VersionInventoryID     interface{} `db:"version_inventory_id"`
 }
 
 func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTargetPathsParams) ([]ListRefreshTargetPathsRow, error) {
@@ -247,6 +251,8 @@ func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTar
 			&i.Coverage,
 			&i.RegisteredAt,
 			&i.RegistrationMethod,
+			&i.ObservationInventoryID,
+			&i.VersionInventoryID,
 		); err != nil {
 			return nil, err
 		}

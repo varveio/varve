@@ -17,14 +17,19 @@ var _ storage.DropOffs = (*DropOffs)(nil)
 
 var errCommitting = unavailable("the server is committing other listings; send the commit again later")
 
-// commit holds a drop-off exclusively for one inventory commit.
+// commit holds a drop-off exclusively for one inventory commit or patch
+// completion. files holds the verified files directory from begin through
+// release so OpenFile reads through the held descriptor even if files is
+// renamed concurrently.
 type commit struct {
-	drops *DropOffs
-	top   *localfs.Folder
-	place *localfs.Folder
-	state state
-	turn  turn
-	held  *os.File
+	drops    *DropOffs
+	top      *localfs.Folder
+	place    *localfs.Folder
+	files    *localfs.Folder
+	filesErr error
+	state    state
+	turn     turn
+	held     *os.File
 }
 
 // Open holds a drop-off for its commit, implementing storage.DropOffs.
@@ -56,6 +61,9 @@ func (opened *commit) begin(ctx context.Context, opening storage.DropOffOpening)
 	if err != nil {
 		return err
 	}
+	if opened.state.PlanTokenDigest != opening.PlanTokenDigest {
+		return errHandle
+	}
 	if err := opening.Check(ctx, opened.Origin()); err != nil {
 		return err
 	}
@@ -69,7 +77,20 @@ func (opened *commit) begin(ctx context.Context, opening storage.DropOffOpening)
 	if err == nil && !free {
 		err = unavailable("the drop-off is being committed, or a file is being sent to it; send the commit again later")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	opened.files, opened.filesErr = opened.place.Folder(filesName)
+	if opened.filesErr != nil && errors.Is(opened.filesErr, localfs.ErrNotFolder) {
+		if is, lookErr := opened.place.Look(filesName); lookErr == nil {
+			if is.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+				opened.filesErr = &fs.PathError{Op: "open", Path: filesName, Err: localfs.ErrNotRegularFile}
+			} else {
+				opened.filesErr = &fs.PathError{Op: "open", Path: filesName, Err: fs.ErrNotExist}
+			}
+		}
+	}
+	return nil
 }
 
 func (opened *commit) Origin() storage.InventoryOrigin {
@@ -79,7 +100,10 @@ func (opened *commit) Origin() storage.InventoryOrigin {
 func (opened *commit) MaxBytes() int64 { return opened.state.MaxBytes }
 
 func (opened *commit) OpenFile(name string) (*os.File, error) {
-	return opened.place.OpenPath(filesName + "/" + name)
+	if opened.files == nil {
+		return nil, opened.filesErr
+	}
+	return opened.files.OpenPath(name)
 }
 
 func (opened *commit) Reserve(ctx context.Context, size int64) error {
@@ -143,7 +167,7 @@ func (opened *commit) release() {
 		// Anything that cannot be removed now is cleared by the next turn holder.
 		_ = opened.turn.release()
 	}
-	for _, folder := range []*localfs.Folder{opened.place, opened.top} {
+	for _, folder := range []*localfs.Folder{opened.files, opened.place, opened.top} {
 		if folder != nil {
 			_ = folder.Close()
 		}

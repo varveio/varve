@@ -5,18 +5,19 @@ package localfs
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/varveio/varve/internal/storage"
 )
 
 // ErrNotRegularFile reports that what an open reached is not a regular
 // file. A stat before the open cannot prove the type of what the open
 // reaches, so the opened descriptor decides.
-var ErrNotRegularFile = errors.New("not a regular file")
+var ErrNotRegularFile = storage.ErrNotRegularFile
 
 // OpenMember opens the regular file name in dir, a directory OpenDirectory
 // or OpenMemberDirectory opened, without following a symbolic link or

@@ -1,0 +1,57 @@
+# Through varve serve, refreshing a registered or unregistered prefix of a
+# Bucket whose reader is client reads the prefix on the client, uploads a
+# refresh patch through a drop-off, and updates the inventory in use in the
+# same transaction without the server reading the Bucket.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+env AWS_EC2_METADATA_DISABLED=true
+freeport PORT
+[!windows] varve serve --listen 127.0.0.1:$PORT &
+[windows] varve serve --socket $SERVE_SOCKET --listen 127.0.0.1:$PORT &
+waitfor tcp 127.0.0.1:$PORT
+waitfor file $VARVE_HOME/serve-token
+env AWS_ACCESS_KEY_ID=AKIASCENARIOEXAMPLE AWS_SECRET_ACCESS_KEY=scenario-secret-key-not-a-real-one
+env VARVE_ENDPOINT=http://127.0.0.1:$PORT
+env VARVE_TOKEN_FILE=$VARVE_HOME/serve-token
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --reader client
+varve register lake:reg/ --no-refresh
+varve register lake:reg/mid/f/ --no-refresh
+varve inventory create lake -o json
+capture INV stdout '"id": *"(inv_[0-9a-v]{19}[0g])"'
+stdin stdout
+exec jq -e '.inventory | .origin == "client" and .in_use and .result.file_count == 1058 and .result.size_bytes == 45'
+
+# Add an object under registered prefix reg/mid/f/ and refresh it on the client.
+exec python3 lake.py put reg/mid/f/zz-new.txt 32 STANDARD
+varve refresh lake:reg/mid/f/ -o json
+stdin stdout
+exec jq -e --arg inv $INV '.inventory_id == $inv and .source == "live" and .updated_count == 1 and .registration.observation.subtree.file_count == 1054 and .registration.observation.subtree.size_bytes == 60'
+
+# The server answers ls and du from the updated inventory in use.
+varve ls lake:reg/mid/f/ --all -o json
+stdin stdout
+exec jq -e --arg inv $INV '.listing.source == "inventory" and .listing.inventory_id == $inv and .total == 1054 and (.items | map(select(.display_name == "zz-new.txt")) | .[0].entry.size_bytes) == 32'
+varve du lake:reg/ -o json
+stdin stdout
+exec jq -e '.subtree | .file_count == 1058 and .size_bytes == 76'
+varve du lake: -o json
+stdin stdout
+exec jq -e '.subtree | .file_count == 1059 and .size_bytes == 77'
+
+# Add an object under unregistered prefix reg/mid/ and refresh it on the client.
+exec python3 lake.py put reg/mid/added-unreg.txt 100 STANDARD
+varve refresh lake:reg/mid/ -o json
+stdin stdout
+exec jq -e --arg inv $INV '.inventory_id == $inv and .source == "live" and .subtree.file_count == 1058 and .subtree.size_bytes == 174'
+varve ls lake:reg/mid/ --all -o json
+stdin stdout
+exec jq -e --arg inv $INV '.listing.source == "inventory" and .listing.inventory_id == $inv and (.items | map(select(.display_name == "added-unreg.txt")) | .[0].entry.size_bytes) == 100'
+interrupt

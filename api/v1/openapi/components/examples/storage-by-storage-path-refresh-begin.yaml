@@ -8,6 +8,7 @@ PathRefreshPlanRun42:
     expires_at: '2026-11-27T09:02:30.120044710Z'
     paths: [atlas/runs/42, atlas/runs/42/checkpoints]
     registered: true
+    inventory_base: null
     plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl
 CompletePathRefreshRun42:
   summary: The folder was read whole, and nothing is at the path under it

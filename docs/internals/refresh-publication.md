@@ -122,15 +122,18 @@ therefore see another writer's observation.
 A disk of another machine is read by the client there, never by the
 server, and so is a Bucket read by the client when the command reaches a
 server at an endpoint. `beginPathRefresh` answers a refresh plan: the
-read's start by the server's clock and the planned paths, signed with an
-in-memory key of the server process, derived for each record a handler
-serves from the record's cursor secret. `completePathRefresh` checks the
-plan token, each result against the record's observation checks (so a
-bad result is 400, never a failed write), and builds the `PathRead` the
-server's own live read would: began when the plan was made, ended when
-the completion arrived. It then publishes observations through `Refresher.publish`,
-the same settlement and writer. Client path refreshes publish observations
-only and do not update the inventory in use.
+read's start by the server's clock, the planned paths, and an optional
+`inventory_base` when the inventory in use can take a version, signed with
+an in-memory key of the server handler, derived for each record a handler
+serves from the record's cursor secret. When the client walks against an
+`inventory_base`, it stages `patch.json` and its parts at an `upload`
+drop-off reserved with `plan_token` (`reserveDropOff`, `uploadDropOffFile`).
+`completePathRefresh` checks the plan token, results, and optional drop-off
+`handle` and `patch_manifest_digest`, applies the patch through Swath's
+`PatchFiles` source over the drop-off's held `files` folder, and publishes
+the observations and new inventory version in one transaction. Client
+completions keep observations dated strictly after `began_at`, except that a
+new version replaces observations naming that same inventory.
 
 A path registered since the plan is `PATH_REFRESH_CONFLICT`, and the
 client reads again, keeping it on its third read. A plan publishes once.

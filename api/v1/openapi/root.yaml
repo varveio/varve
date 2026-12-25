@@ -147,6 +147,7 @@ components:
     UnderPathParam: {$ref: components/parameters.yaml#/UnderPathParam}
     NearestDescendantsParam: {$ref: components/parameters.yaml#/NearestDescendantsParam}
     ForceParam: {$ref: components/parameters.yaml#/ForceParam}
+    IncludeInventoryBaseParam: {$ref: components/parameters.yaml#/IncludeInventoryBaseParam}
     RefreshParam: {$ref: components/parameters.yaml#/RefreshParam}
     SourceParam: {$ref: components/parameters.yaml#/SourceParam}
     EntrySortParam: {$ref: components/parameters.yaml#/EntrySortParam}
@@ -427,6 +428,7 @@ components:
     InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     PathRefreshPlan: {$ref: components/schemas/PathRefreshPlan.yaml}
+    PathRefreshInventoryBase: {$ref: components/schemas/PathRefreshInventoryBase.yaml}
     CompletePathRefreshRequest: {$ref: components/schemas/CompletePathRefreshRequest.yaml}
     PathReadResult: {$ref: components/schemas/PathReadResult.yaml}
     PathReadObservation: {$ref: components/schemas/PathReadObservation.yaml}

@@ -4,15 +4,17 @@ parameters:
 post:
   operationId: completePathRefresh
   tags: [refresh]
-  summary: Complete a client's refresh of a path with its observations
+  summary: Complete a client's refresh of a path with its observations and optional patch
   description: |
     Complete a refresh of a path that the client reads with what it
     found at each path of the refresh plan (`beginPathRefresh`), as
-    JSON. Varve publishes the observations by the rules of a live
-    `refreshPath`. The read ended when Varve receives it. A path
-    registered under the path named while the client read refuses the
-    completion with `PATH_REFRESH_CONFLICT`, so that the client
-    refreshes again. The full rules are in
+    JSON. When the client also uploaded a refresh patch to a drop-off
+    reserved with `plan_token`, `handle` and `patch_manifest_digest`
+    name that drop-off and Varve writes the patch as a new version of
+    the inventory in use in the same transaction. The read ended when
+    Varve receives it. A path registered under the path named while the
+    client read refuses the completion with `PATH_REFRESH_CONFLICT`, so
+    that the client refreshes again. The full rules are in
     spec/api/completePathRefresh.md, beside this file.
   requestBody:
     required: true

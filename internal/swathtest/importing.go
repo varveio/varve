@@ -37,7 +37,8 @@ func (record *Record) ImportListing(ctx context.Context, storage string, wanted 
 	if inObjectStore(wanted.Location) {
 		commit.Location = &wanted.Location
 	} else {
-		reserved, err := record.Client.ReserveDropOffWithResponse(ctx, storage, apiv1.ReserveDropOffRequest{Kind: apiv1.DropOffKindServerFolder, Origin: apiv1.DropOffOriginImported})
+		origin := apiv1.DropOffOriginImported
+		reserved, err := record.Client.ReserveDropOffWithResponse(ctx, storage, apiv1.ReserveDropOffRequest{Kind: apiv1.DropOffKindServerFolder, Origin: &origin})
 		if err != nil {
 			return apiv1.CreateInventoryResult{}, err
 		}

@@ -4,7 +4,7 @@
     usage: varve refresh TARGET
     operation: refreshPath
     operation_when:
-      - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, then `completePathRefresh` with the observations; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
+      - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, optionally `reserveDropOff` and `uploadDropOffFile` for a refresh patch, then `completePathRefresh`; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
       - 'otherwise: `refreshPath`'
     formats: [table, tsv, json]
     columns:
@@ -33,9 +33,9 @@
 
       A Bucket read by the client is read on the client, with your
       credentials, and sent to the server, which refuses to read it.
-      Client path refreshes record observations without updating the
-      inventory in use; run a root refresh or `inventory create` to
-      replace the inventory.
+      When the inventory in use is refreshable and the read is
+      unlimited, Varve uploads an inventory patch and updates the
+      inventory in use in the same transaction.
     arguments:
       - name: TARGET
         help: 'A registered path, a folder or key prefix to read into the inventory, or a root such as work:'

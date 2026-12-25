@@ -16,8 +16,8 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// refreshTargetTimes is a registered path's row with the clocks and the
-// observation's coverage it holds.
+// refreshTargetTimes is a registered path's row with the clocks, the
+// observation's coverage, and the inventory its observation names.
 func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.RegisteredPathState, error) {
 	state := storage.RegisteredPathState{Path: row.Path, Automatic: storage.RegistrationMethod(row.RegistrationMethod).Automatic()}
 	var err error
@@ -29,6 +29,20 @@ func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.Register
 	}
 	if coverage, ok := row.Coverage.(string); ok {
 		state.Coverage = observation.Coverage(coverage)
+	}
+	if row.VersionInventoryID != nil {
+		raw, ok := row.VersionInventoryID.([]byte)
+		if !ok || len(raw) != len(extid.Payload{}) {
+			return storage.RegisteredPathState{}, errors.New("database contains an invalid version inventory id")
+		}
+		payload := extid.Payload(raw)
+		state.InventoryID = &payload
+	} else if len(row.ObservationInventoryID) > 0 {
+		inventoryID, err := optionalInventoryID(row.ObservationInventoryID)
+		if err != nil {
+			return storage.RegisteredPathState{}, err
+		}
+		state.InventoryID = inventoryID
 	}
 	return state, nil
 }

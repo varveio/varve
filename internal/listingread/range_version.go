@@ -6,6 +6,7 @@ package listingread
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -105,6 +106,11 @@ type versionObserver struct {
 	beforeWalk func()
 	binding    storage.RefreshBinding
 
+	// client is true for a client's refresh patch (OfferInventoryBase or
+	// PatchWriter), where group-2 I/O failures return an error instead of
+	// silently declining the patch.
+	client bool
+
 	// armed is the capture of the read in flight; nil between reads.
 	armed *versionCapture
 
@@ -180,19 +186,33 @@ func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.Stor
 
 	capture, err := observer.openCapture(ctx, id, path, inventory, mode)
 	var unadmitted admissionFailure
+	var patchRefusal *storage.PatchRefusal
+	var apiFailure *apierr.Error
 	switch {
 	case ctx.Err() != nil:
 		if capture != nil {
 			defer observer.versionRanges.disarm()
 			capture.release()
 		}
-		return false, ctx.Err()
+		return false, context.Cause(ctx)
 	case errors.As(err, &unadmitted):
 		return false, unadmitted.err
+	case errors.As(err, &patchRefusal):
+		return false, patchRefusal.APIError()
 	case errors.Is(err, storage.ErrInventoryVersionChanged):
 		return false, err
 	case errors.Is(err, swathlist.ErrVersionLock):
 		return false, apierr.Wrap(apierr.CodeUnavailable, "could not lock the inventory for refresh", nil, err)
+	case err != nil && observer.client:
+		if reason, declines := declinesPatch(err); declines {
+			observer.declined = err
+			observer.inventories.logPatchDeclined(ctx, reason)
+			return false, nil
+		}
+		if errors.As(err, &apiFailure) {
+			return false, apiFailure
+		}
+		return false, clientPatchError(err)
 	case err != nil:
 		observer.declined = err
 		return false, nil
@@ -238,9 +258,17 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 		return nil, err
 	}
 
-	versions, err = swathlist.LockVersions(handle.Location)
+	versions, err = swathlist.LockVersions(ctx, handle.Location)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errLockMissing{err: err}
+		}
 		return nil, err
+	}
+	if ranges, ok := observer.versionRanges.(*clientRanges); ok && ranges.patch != nil {
+		if err := ranges.readPatch(); err != nil {
+			return nil, err
+		}
 	}
 	if release, err = observer.limits.admit(ctx); err != nil {
 		return nil, admissionFailure{err: err}
@@ -344,9 +372,16 @@ func (observer *versionObserver) PrepareVersion(ctx context.Context, read storag
 	observer.inventories.logVersion(ctx, prepared, capture.totalsSummed, time.Since(start))
 	switch {
 	case ctx.Err() != nil:
-		return nil, ctx.Err()
+		return nil, context.Cause(ctx)
 	case errors.Is(err, storage.ErrInventoryVersionChanged):
 		return nil, err
+	case err != nil && observer.client:
+		if reason, declines := declinesPatch(err); declines {
+			observer.declined = err
+			observer.inventories.logPatchDeclined(ctx, reason)
+			return nil, nil
+		}
+		return nil, clientPatchError(err)
 	case err != nil:
 		observer.declined = err
 		return nil, nil

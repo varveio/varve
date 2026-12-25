@@ -426,6 +426,33 @@ func testRegisteredPathsUnder(t *testing.T, s *suite) {
 		}
 		wantSame(t, fmt.Sprintf("RegisteredPathsUnder(%s, %q)", test.id.Type, test.path), got, test.want)
 	}
+
+	// RegisteredPathsUnder also carries the inventory ID of observations read
+	// from an inventory or written into a version of one, and nil for plain live
+	// observations.
+	inv, _ := r.external(lake, "gs://inventories/lake", 1, 2)
+	r.register(lake, "inv/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "inv/from/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "inv/written/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "inv/live/", storage.RegisterPathInput{}, at(1))
+	fromInv := subtree(observation.KindPrefix, 5, 1, 10, nil, 1)
+	fromInv.Source, fromInv.InventoryID, fromInv.Run = storage.ObservationSourceInventory, &inv.ID, manifest(1)
+	writtenInv := subtree(observation.KindPrefix, 6, 2, 20, nil, 1)
+	writtenInv.WrittenInto = &storage.InventoryVersion{InventoryID: inv.ID, ManifestSHA256: manifest(1)}
+	r.observe(lake, "inv/from/", fromInv)
+	r.observe(lake, "inv/written/", writtenInv)
+	r.observe(lake, "inv/live/", subtree(observation.KindPrefix, 7, 3, 30, nil, 1))
+	gotInv, err := r.store.RegisteredPathsUnder(r.ctx(), lake, "inv/")
+	if err != nil {
+		t.Fatalf("RegisteredPathsUnder(inv/) = %v", err)
+	}
+	wantFrom := row("inv/from/", 1)
+	wantFrom.ObservedAt, wantFrom.Coverage, wantFrom.InventoryID = new(at(5)), observation.CoverageFull, &inv.ID
+	wantLive := row("inv/live/", 1)
+	wantLive.ObservedAt, wantLive.Coverage = new(at(7)), observation.CoverageFull
+	wantWritten := row("inv/written/", 1)
+	wantWritten.ObservedAt, wantWritten.Coverage, wantWritten.InventoryID = new(at(6)), observation.CoverageFull, &inv.ID
+	wantSame(t, "RegisteredPathsUnder(inv/)", gotInv, []storage.RegisteredPathState{row("inv/", 1), wantFrom, wantLive, wantWritten})
 }
 
 // testPathRefresh publishes live reads of a Filesystem's folder

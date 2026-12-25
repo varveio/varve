@@ -31,7 +31,9 @@ SELECT
   observed_at,
   coverage,
   registered_at,
-  registration_method
+  registration_method,
+  observation_inventory_id,
+  version_inventory_id
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND (

@@ -180,7 +180,7 @@ func committedInventory(response *apiv1.CommitInventoryResponse) (*apiv1.CreateI
 // server's folder, it reserves another drop-off once.
 func (s *session) dropListing(ctx context.Context, id string, kind apiv1.DropOffKind, origin apiv1.DropOffOrigin, listing *swathlist.HeldListing) (string, error) {
 	for attempt := 1; ; attempt++ {
-		response, err := s.client.ReserveDropOffWithResponse(ctx, id, apiv1.ReserveDropOffRequest{Kind: kind, Origin: origin})
+		response, err := s.client.ReserveDropOffWithResponse(ctx, id, apiv1.ReserveDropOffRequest{Kind: kind, Origin: &origin})
 		if err != nil {
 			return "", err
 		}

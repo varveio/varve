@@ -3,14 +3,17 @@ parameters:
 post:
   operationId: reserveDropOff
   tags: [inventories]
-  summary: Reserve a place to put a listing's files
+  summary: Reserve a place to put a listing's or refresh patch's files
   description: |
-    A drop-off is a temporary place for the files of one listing. Varve
-    answers its handle, and says where and how to put the files. The
-    client puts them there, then calls `commitInventory` with the handle.
+    A drop-off is a temporary place for the files of one listing (with
+    `origin`) or one refresh patch (with `plan_token`). Varve answers
+    its handle, and says where and how to put the files. The client puts
+    them there, then calls `commitInventory` (for a listing) or
+    `completePathRefresh` (for a patch) with the handle.
 
     Reserving writes nothing in the record. A drop-off that is never
-    committed expires after 24 hours.
+    used expires after 24 hours, or at the refresh plan's `expires_at`
+    for a patch.
 
     The full rules are in spec/api/reserveDropOff.md, beside this file.
   requestBody:

@@ -205,7 +205,7 @@ func TestRemoveInventoryFilesKeepsEverythingWhenVersionsStay(t *testing.T) {
 func TestRemoveInventoryFilesWaitsForAVersionBeingWritten(t *testing.T) {
 	inventory := newListedInventory(t)
 	waits := onLockWait(t)
-	held, err := LockVersions(inventory.files.Folder())
+	held, err := LockVersions(t.Context(), inventory.files.Folder())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestRemoveInventoryFilesRefusesAReplacedRun(t *testing.T) {
 	before := testTree(t, other.files.Folder())
 
 	waits := onLockWait(t)
-	held, err := LockVersions(inventory.files.Folder())
+	held, err := LockVersions(t.Context(), inventory.files.Folder())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestLockVersionsAfterARemovalIsRefused(t *testing.T) {
 	await(t, pruning, "the removal's prune")
 	locked := make(chan error, 1)
 	go func() {
-		lock, err := LockVersions(inventory.files.Folder())
+		lock, err := LockVersions(t.Context(), inventory.files.Folder())
 		if err == nil {
 			err = errors.Join(errors.New("locked"), lock.Close())
 		}

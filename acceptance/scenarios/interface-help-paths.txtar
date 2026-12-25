@@ -617,9 +617,9 @@ the server has stored of it.
 
 A Bucket read by the client is read on the client, with your
 credentials, and sent to the server, which refuses to read it.
-Client path refreshes record observations without updating the
-inventory in use; run a root refresh or `inventory create` to
-replace the inventory.
+When the inventory in use is refreshable and the read is
+unlimited, Varve uploads an inventory patch and updates the
+inventory in use in the same transaction.
 
 Usage:
   varve refresh TARGET

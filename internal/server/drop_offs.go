@@ -40,20 +40,31 @@ func (ops *operations) dropOffOffers() []apiv1.DropOffOffer {
 	return offers
 }
 
-// ReserveDropOff makes a drop-off for a listing of the storage. The
-// handle is not logged.
+// ReserveDropOff makes a drop-off for a listing (with origin) or a refresh
+// patch (with plan_token) of the storage. The handle is not logged.
 func (ops *operations) ReserveDropOff(ctx context.Context, request apiv1.ReserveDropOffRequestObject) (apiv1.ReserveDropOffResponseObject, error) {
 	if !ops.servesStorage() || ops.backend.DropOffs == nil {
 		return nil, errNotImplemented
 	}
-	kind, origin := request.Body.Kind, request.Body.Origin
+	body := request.Body
+	kind := body.Kind
 	if !kind.Valid() {
 		return nil, invalidMember("kind", "is not a kind of drop-off")
 	}
+	if (body.Origin == nil) == (body.PlanToken == nil) {
+		return nil, invalidMember("plan_token", `and "origin" are both given, or neither is`)
+	}
+	if body.Origin != nil {
+		return ops.reserveListingDropOff(ctx, request.Storage, kind, *body.Origin)
+	}
+	return ops.reservePatchDropOff(ctx, request.Storage, kind, *body.PlanToken)
+}
+
+func (ops *operations) reserveListingDropOff(ctx context.Context, storageParam string, kind apiv1.DropOffKind, origin apiv1.DropOffOrigin) (apiv1.ReserveDropOffResponseObject, error) {
 	if !origin.Valid() {
 		return nil, invalidMember("origin", "is not client or imported")
 	}
-	id, err := ops.resolveStorage(ctx, request.Storage)
+	id, err := ops.resolveStorage(ctx, storageParam)
 	if err != nil {
 		return nil, err
 	}
@@ -63,18 +74,18 @@ func (ops *operations) ReserveDropOff(ctx context.Context, request apiv1.Reserve
 		Kind:    dropoff.Kind(kind),
 		Origin:  string(origin),
 		Check: func(ctx context.Context) error {
-			return ops.takesListing(ctx, request.Storage, id, storage.InventoryOrigin(origin))
+			return ops.takesListing(ctx, storageParam, id, storage.InventoryOrigin(origin))
 		},
 	})
 	if err != nil {
-		return nil, domainError(err, request.Storage)
+		return nil, domainError(err, storageParam)
 	}
 	requestLogger(ctx).InfoContext(ctx, "drop-off reserved", "storage_id", id.String(), "kind", string(kind), "origin", string(origin), "expires_at", reserved.ExpiresAt)
 
 	answer := apiv1.ReserveDropOff201JSONResponse{
 		Handle:    reserved.Handle,
 		StorageID: id.String(),
-		Origin:    origin,
+		Origin:    &origin,
 		Kind:      kind,
 		MaxBytes:  reserved.MaxBytes,
 		ExpiresAt: apiv1.Timestamp{Time: reserved.ExpiresAt},
@@ -83,6 +94,84 @@ func (ops *operations) ReserveDropOff(ctx context.Context, request apiv1.Reserve
 		answer.PutAt = &reserved.PutAt
 	}
 	return answer, nil
+}
+
+// reservePatchDropOff checks R2 to R5 in contract order and reserves an upload
+// drop-off bound to planToken and its expiry.
+func (ops *operations) reservePatchDropOff(ctx context.Context, storageParam string, kind apiv1.DropOffKind, planToken string) (apiv1.ReserveDropOffResponseObject, error) {
+	if !ops.servesPaths() || ops.backend.Refresher == nil {
+		return nil, errNotImplemented
+	}
+	// R2: storage lookup, then plan_token form, signature, and storage match.
+	id, err := ops.resolveStorage(ctx, storageParam)
+	if err != nil {
+		return nil, err
+	}
+	if err := ops.storageExists(ctx, storageParam, id); err != nil {
+		return nil, err
+	}
+	claim, mac, err := ops.plans.open(planToken)
+	if errors.Is(err, errPlanUnknown) {
+		return nil, storage.PathRefreshConflictAtStorage(id, nil, storage.ReasonPlanUnknown,
+			"this server does not know that refresh plan; refresh the path again")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if claim.StorageID != id.String() {
+		return nil, invalidMember("plan_token", "was made for another storage")
+	}
+
+	checkPlanAndStorage := func(checkCtx context.Context) error {
+		// R3: plan expiry, early retirement, or held/used state.
+		if !ops.backend.Refresher.Now().Before(claim.ExpiresAt) {
+			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanExpired,
+				"the refresh plan expired; refresh the path again")
+		}
+		err := ops.planUses.Check(checkCtx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
+		switch {
+		case errors.Is(err, ErrPlanUsed):
+			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanUsed,
+				"a completion used the refresh plan already; refresh the path again")
+		case errors.Is(err, ErrPlanEnded):
+			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanExpired,
+				"the server ended the refresh plan before its expires_at, as it holds as many used plans as it keeps; refresh the path again")
+		case err != nil && checkCtx.Err() == nil:
+			return detachedError(err, storageParam)
+		case err != nil:
+			return canceled(checkCtx.Err())
+		}
+		// R4: plan offered an inventory base, and storage is client-read & live.
+		if claim.InventoryBase == nil {
+			return apierr.New(apierr.CodeInvalidRequest, "the refresh plan gave no inventory base", map[string]any{
+				"field":  "plan_token",
+				"reason": storage.PatchReasonNoInventoryBase,
+			})
+		}
+		return domainErrorWithContext(checkCtx, ops.backend.Refresher.CheckClientRefresh(checkCtx, id, claim.Path), storageParam)
+	}
+
+	// R5: kind (upload only) and open drop-offs limit.
+	reserved, err := ops.backend.DropOffs.Reserve(ctx, dropoff.Reservation{
+		Storage:         id,
+		Kind:            dropoff.Kind(kind),
+		PlanTokenDigest: planTokenDigest(mac),
+		ExpiresAt:       claim.ExpiresAt,
+		Check:           checkPlanAndStorage,
+	})
+	if err != nil {
+		return nil, domainError(err, storageParam)
+	}
+	requestLogger(ctx).InfoContext(ctx, "drop-off reserved", "storage_id", id.String(), "kind", string(kind), "for", "refresh_patch", "expires_at", reserved.ExpiresAt)
+
+	return apiv1.ReserveDropOff201JSONResponse{
+		Handle:    reserved.Handle,
+		StorageID: id.String(),
+		Origin:    nil,
+		Kind:      kind,
+		MaxBytes:  reserved.MaxBytes,
+		ExpiresAt: apiv1.Timestamp{Time: reserved.ExpiresAt},
+	}, nil
 }
 
 // takesListing refuses the storage id when it is not there, or takes no

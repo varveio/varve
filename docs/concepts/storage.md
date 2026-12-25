@@ -56,7 +56,7 @@ credentials.
 Bucket takes the server's default, `server` unless the server was
 started with `--default-bucket-reader client`. Without a server, the
 command reads every Bucket itself. A disk has no reader: its machine
-reads it. Through a server, `ls`, `du` and `summary` read a Bucket read by the client from its listing in use, and `--live`, which asks the server to read, is refused. A `refresh` of a registered prefix records observations only and does not update the inventory in use.
+reads it. Through a server, `ls`, `du` and `summary` read a Bucket read by the client from its listing in use, `--live` is refused, and `--refresh` or `refresh` of a prefix uploads a refresh patch and updates the inventory in use when it is refreshable.
 
 Varve never falls back from one reader to another: a read that cannot
 be made by its reader fails, and says so.

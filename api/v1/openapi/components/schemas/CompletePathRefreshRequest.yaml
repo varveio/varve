@@ -39,6 +39,20 @@ properties:
       `not_reached`, and the rest is published. Without it, such a path
       refuses the completion with `PATH_REFRESH_CONFLICT`. A client
       sends it on the last read it makes.
+  handle:
+    allOf:
+      - $ref: 'DropOffHandle.yaml'
+    description: >-
+      The handle of the drop-off reserved with `plan_token` where the
+      client uploaded the refresh patch (`patch.json` and its parts).
+      Given together with `patch_manifest_digest`, or both omitted.
+  patch_manifest_digest:
+    allOf:
+      - $ref: 'ManifestDigest.yaml'
+    description: >-
+      The SHA-256 of the bytes of `patch.json` at the drop-off:
+      `sha256:` and 64 lowercase hexadecimal digits. Given together with
+      `handle`, or both omitted.
 example:
   plan_token: eyJ2IjoxfQ.c2lnbmF0dXJl
   paths: [atlas/runs/42]

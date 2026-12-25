@@ -17,6 +17,18 @@ type Refresher struct {
 	resolver   RefreshResolver
 	paths      RefreshSupport
 	now        func() time.Time
+
+	// patchTurn serializes client refresh patch applications so one patch is
+	// applied at a time while others wait within their 30-minute deadline.
+	patchTurn chan struct{}
+
+	// patchAllowance bounds a client refresh patch completion from DropOff.Open
+	// until publication begins; defaults to defaultPatchAllowance (30 minutes).
+	patchAllowance time.Duration
+
+	// onPatchTurnWait is an optional test hook called before blocking on
+	// patchTurn.
+	onPatchTurnWait func()
 }
 
 // RefreshSupport is what a Refresher asks of the service whose registered
@@ -40,7 +52,26 @@ func NewRefresher(repository RefreshRepository, resolver RefreshResolver, paths 
 	if now == nil {
 		now = time.Now
 	}
-	return &Refresher{repository: repository, resolver: resolver, paths: paths, now: now}
+	return &Refresher{
+		repository:     repository,
+		resolver:       resolver,
+		paths:          paths,
+		now:            now,
+		patchTurn:      make(chan struct{}, 1),
+		patchAllowance: defaultPatchAllowance,
+	}
+}
+
+// SetPatchAllowance sets the time limit for a client patch completion from
+// opening the drop-off until publication begins. For tests.
+func (service *Refresher) SetPatchAllowance(allowance time.Duration) {
+	service.patchAllowance = allowance
+}
+
+// SetOnPatchTurnWait sets a hook invoked just before blocking on the patch
+// application turn. For tests.
+func (service *Refresher) SetOnPatchTurnWait(hook func()) {
+	service.onPatchTurnWait = hook
 }
 
 // Now is the time by the clock that stamps when a read began and ended.

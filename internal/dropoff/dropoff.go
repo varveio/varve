@@ -203,15 +203,20 @@ func (drops *DropOffs) Close() {
 	drops.cleanups.Wait()
 }
 
-// Reservation requests a new drop-off.
+// Reservation requests a new drop-off. For a listing, Origin is set and
+// PlanTokenDigest is empty. For a refresh patch, PlanTokenDigest is the
+// SHA-256 hex digest of the plan token, Origin is empty, Kind must be Upload,
+// and ExpiresAt is the plan's expiry.
 type Reservation struct {
-	Storage extid.StorageID
-	Kind    Kind
-	Origin  string
+	Storage         extid.StorageID
+	Kind            Kind
+	Origin          string
+	PlanTokenDigest string
+	ExpiresAt       time.Time
 
-	// Check refuses a missing storage or unsupported origin. It runs again
-	// under the folder lock so a concurrently removed storage keeps no
-	// drop-off.
+	// Check refuses a missing storage, unsupported origin, or invalid plan.
+	// It runs again under the folder lock so a concurrently removed storage
+	// keeps no drop-off.
 	Check func(context.Context) error
 }
 
@@ -230,6 +235,9 @@ type DropOff struct {
 func (drops *DropOffs) Reserve(ctx context.Context, wanted Reservation) (DropOff, error) {
 	if err := wanted.Check(ctx); err != nil {
 		return DropOff{}, err
+	}
+	if wanted.PlanTokenDigest != "" && wanted.Kind != Upload {
+		return DropOff{}, refused("kind", "kind_not_offered", "this server offers upload drop-offs alone for refresh patches")
 	}
 	offered := slices.IndexFunc(drops.options.Offers, func(offer Offer) bool { return offer.Kind == wanted.Kind })
 	if offered < 0 {
@@ -255,13 +263,18 @@ func (drops *DropOffs) Reserve(ctx context.Context, wanted Reservation) (DropOff
 	if err := drops.checkOpen(top, wanted.Storage, now); err != nil {
 		return DropOff{}, err
 	}
+	expiresAt := now.UTC().Truncate(time.Microsecond).Add(drops.limits.Life)
+	if !wanted.ExpiresAt.IsZero() {
+		expiresAt = wanted.ExpiresAt.UTC().Truncate(time.Microsecond)
+	}
 	handle := newHandle()
 	made := state{
-		Kind:      wanted.Kind,
-		Origin:    wanted.Origin,
-		MaxBytes:  drops.options.Offers[offered].MaxBytes,
-		ExpiresAt: now.UTC().Truncate(time.Microsecond).Add(drops.limits.Life),
-		CommitKey: storage.CommitKey(handle),
+		Kind:            wanted.Kind,
+		Origin:          wanted.Origin,
+		PlanTokenDigest: wanted.PlanTokenDigest,
+		MaxBytes:        drops.options.Offers[offered].MaxBytes,
+		ExpiresAt:       expiresAt,
+		CommitKey:       storage.CommitKey(handle),
 	}
 	name := nameOf(handle)
 	if err := makePlace(top, wanted.Storage.String(), name, made); err != nil {

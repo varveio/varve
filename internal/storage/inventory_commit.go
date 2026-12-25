@@ -32,11 +32,15 @@ type DropOffs interface {
 }
 
 // DropOffOpening names the drop-off to open. Check, given the origin it was
-// reserved with, refuses a commit of that origin.
+// reserved with (empty for a refresh-patch drop-off), refuses an invalid
+// commit or completion. PlanTokenDigest is the SHA-256 hex digest of the
+// refresh plan's token for a refresh-patch completion, and empty for a listing
+// commit; Open refuses a drop-off whose bound plan digest differs.
 type DropOffOpening struct {
-	Storage extid.StorageID
-	Handle  string
-	Check   func(ctx context.Context, origin InventoryOrigin) error
+	Storage         extid.StorageID
+	Handle          string
+	PlanTokenDigest string
+	Check           func(ctx context.Context, origin InventoryOrigin) error
 }
 
 // DropOff is a drop-off held for its commit. Until Close no upload, cleanup or

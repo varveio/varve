@@ -98,8 +98,9 @@ func TestPublishInventoryVersionCarriesUnaffectedFiguresForward(t *testing.T) {
 	seedFigure(t, store, id, "old", reconcile.KindDirectory, 7, inventory, olderManifest, false, seen)
 	seedFigure(t, store, id, "live", reconcile.KindDirectory, 8, inventory, "", false, seen)
 	seedFigure(t, store, id, "other", reconcile.KindDirectory, 9, extid.Payload{0xee}, firstManifest, false, seen)
-	// Under and above the replaced path, each observed after the read
-	// ended, so the publication leaves it as it is.
+	// Under the replaced path, registered at the read's beginning so it is
+	// kept (registered_later), and above it, prepared as unchanged so the
+	// publication leaves it as it is even under rule 2.
 	seedFigure(t, store, id, "a/b/kept", reconcile.KindDirectory, 1, inventory, firstManifest, true, later)
 	seedFigure(t, store, id, "a", reconcile.KindDirectory, 4, inventory, firstManifest, false, later)
 
@@ -107,6 +108,7 @@ func TestPublishInventoryVersionCarriesUnaffectedFiguresForward(t *testing.T) {
 	before := figureVersions(t, store, id, paths[:9]...)
 	update := record.update(firstManifest, secondManifest, 3)
 	update.Read.Captured["a/b/kept"] = true
+	update.Ancestors[0].Unchanged = true
 	if _, err := store.PublishInventoryVersion(t.Context(), id, update); err != nil {
 		t.Fatal(err)
 	}

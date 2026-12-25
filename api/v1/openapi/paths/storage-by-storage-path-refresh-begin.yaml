@@ -4,6 +4,8 @@ parameters:
 post:
   operationId: beginPathRefresh
   tags: [refresh]
+  parameters:
+    - $ref: '../components/parameters.yaml#/IncludeInventoryBaseParam'
   summary: Begin a refresh of a path that the client reads
   description: |
     The first half of a refresh of a path that the client reads: a path
@@ -11,9 +13,12 @@ post:
     machine, or of a Bucket whose `reader` is `client`. Varve notes when
     the refresh began and the registered paths it serves: the path named
     and every registered path under it, and answers them in a refresh
-    plan. The client reads them and completes the refresh with its
-    observations (`completePathRefresh`). The full rules are in
-    spec/api/beginPathRefresh.md, beside this file.
+    plan. When the inventory in use can take the read as a new version,
+    the plan gives the inventory base for a patch, and an unregistered
+    folder or prefix may be refreshed too. The client reads them and
+    completes the refresh (`completePathRefresh`), optionally after
+    uploading a patch to a drop-off reserved with `plan_token`. The full
+    rules are in spec/api/beginPathRefresh.md, beside this file.
   responses:
     '200':
       description: The refresh plan.

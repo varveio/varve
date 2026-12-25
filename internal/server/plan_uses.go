@@ -24,8 +24,11 @@ import (
 // calls it at most once, when the completion certainly published nothing.
 //
 // The handler refuses a plan past its ExpiresAt without calling Use.
+// Check reports whether plan is already held, used (ErrPlanUsed), or ended
+// early (ErrPlanEnded) without taking or modifying it.
 type PlanUses interface {
 	Use(ctx context.Context, plan PlanUse) (undo func(), err error)
+	Check(ctx context.Context, plan PlanUse) error
 }
 
 // PlanUse is a refresh plan that a completion uses. ID names the plan, and
@@ -66,6 +69,18 @@ func newPlanTable(max int) *planTable {
 		max = 1
 	}
 	return &planTable{max: max, used: map[[sha256.Size]byte]struct{}{}}
+}
+
+func (table *planTable) Check(_ context.Context, plan PlanUse) error {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if !plan.ExpiresAt.After(table.ended) {
+		return ErrPlanEnded
+	}
+	if _, used := table.used[plan.ID]; used {
+		return ErrPlanUsed
+	}
+	return nil
 }
 
 func (table *planTable) Use(_ context.Context, plan PlanUse) (func(), error) {

@@ -86,7 +86,7 @@ func TestACaptureLetsGoOfItsVersionsWhenItsAdmissionPanics(t *testing.T) {
 // first.
 func TestACaptureReleasedAfterAPanicLetsGoOfItsVersions(t *testing.T) {
 	folder, owner := lockedInventory(t)
-	versions, err := swathlist.LockVersions(folder)
+	versions, err := swathlist.LockVersions(t.Context(), folder)
 	if err != nil {
 		t.Fatal(err)
 	}
