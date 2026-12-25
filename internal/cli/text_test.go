@@ -286,7 +286,7 @@ func TestOutputsEscapeAnEndSpace(t *testing.T) {
 			if c.local {
 				got = runLocal(t, posixHost(), server, c.args...)
 			} else {
-				got = runAgainst(t, server, c.args...)
+				got = runAgainstOn(t, posixHost(), server, c.args...)
 			}
 			want := c.want
 			want.stdout = withInventoryAge(want.stdout, got.stdout)

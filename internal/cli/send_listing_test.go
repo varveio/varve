@@ -755,8 +755,12 @@ func TestImportOfAFolderIsRefused(t *testing.T) {
 				args = append(args, "--expected-digest", test.digest)
 			}
 			log.take()
-			run := runAgainst(t, front, args...)
-			asJSON := runAgainst(t, front, append(args, "-o", "json")...)
+			runHost := thisHost()
+			if strings.HasPrefix(test.typed, "//") {
+				runHost = posixHost()
+			}
+			run := runAgainstOn(t, runHost, front, args...)
+			asJSON := runAgainstOn(t, runHost, front, append(args, "-o", "json")...)
 			if test.reason != "" {
 				// The system's own words end the sentence of a folder that cannot be
 				// read.
