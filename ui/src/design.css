@@ -1217,6 +1217,7 @@ a.overview-path:hover, .overview-link:hover { color: var(--link); text-decoratio
 .add-storage-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .add-storage-section > legend { margin-bottom: 8px; padding: 0; }
 .add-storage-check { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 14px; line-height: 20px; cursor: pointer; }
+.add-storage-options { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
 .add-storage-choices { display: flex; flex-direction: column; gap: 4px; }
 .add-storage-choice { display: flex; align-items: baseline; gap: 8px; min-height: 32px; font-size: 14px; line-height: 20px; cursor: pointer; }
 .add-storage-choice-label { display: block; font-weight: 500; }

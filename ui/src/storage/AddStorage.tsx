@@ -6,66 +6,46 @@ import { clientsRead } from "../api/clientsRead";
 import { createInventory, importListing } from "../api/v1/inventories";
 import { listMachineMounts, machineKeys, machineListQuery, type Mount, recordQuery } from "../api/v1/machines";
 import { APIFailure } from "../api/v1/request";
-import { addStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
+import { protocolsQuery, type Protocol } from "../api/v1/protocols";
+import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
-import { Notice } from "../components/ui/region";
+import { LoadingRegion, Notice } from "../components/ui/region";
 import { inventoriesHref, resourceHref, SETTINGS_HREF, SETUP_HREF, type StorageAddress } from "../navigation";
 import { invalidatePathReads } from "../paths/pathMetadataCache";
 import { filesystemPageAddress, rowAddress } from "./addresses";
+import { type BucketDraft, bucketErrors, type BucketErrors, bucketRequest, bucketWords, commandWord, needsCommandLine } from "./bucketDraft";
+import { BucketCheck, BucketFields, leftToClients } from "./BucketFields";
+import { Choice } from "./Choice";
 import { recordFilesystems } from "./machines";
-import { clientSystem, type MarkerChoice, markerChoice, markerLabel, markerMove, rememberMarker, shellWord, type ShellSystem } from "./marker";
-import { suggestedSlug } from "./slug";
+import { type MarkerChoice, markerChoice, markerLabel, markerMove, rememberMarker, type ShellSystem } from "./marker";
+import { isSlug, suggestedSlug } from "./slug";
 import { namedStorage, storageName, storageRef } from "./storageLabels";
 
 type Kind = "filesystem" | "bucket";
-type Provider = "s3" | "gcs";
 
 /** Contents says what the new storage starts with: a listing, an existing inventory, or nothing. */
 type Contents = "list" | "existing" | "none";
 
-/** StorageDraft is the form's text as typed; names, regions and paths are sent exactly, never trimmed. */
+/** StorageDraft is the form's text as typed; names, options and paths are sent exactly, never trimmed. */
 export type StorageDraft = {
   kind: Kind;
   /** A Filesystem's folder on the machine running varve. */
   path: string;
-  provider: Provider;
-  name: string;
-  region: string;
-  pathStyle: boolean;
+  bucket: BucketDraft;
   slug: string;
   contents: Contents;
   /** The existing inventory's location, when `contents` is `existing`. */
   inventoryLocation: string;
-  /** List a public bucket without credentials, when `contents` is `list`; a Filesystem has no credentials to leave out. */
-  anonymous: boolean;
 };
 
-type FieldErrors = Partial<Record<"name" | "region" | "path" | "inventoryLocation", string>>;
+type FieldErrors = { bucket?: BucketErrors; path?: string; inventoryLocation?: string };
 
-const emptyDraft: StorageDraft = { kind: "bucket", path: "", provider: "s3", name: "", region: "", pathStyle: false, slug: "", contents: "none", inventoryLocation: "", anonymous: false };
-
-/**
- * bucketRequest builds a request from the fields offered by the form. S3 requires
- * a region and supports path-style addressing. Both providers take an optional
- * slug. An incomplete draft returns field errors.
- */
-export function bucketRequest(draft: StorageDraft): { request: NewStorage } | { errors: FieldErrors } {
-  const errors: FieldErrors = {};
-  if (!draft.name) errors.name = "Enter the bucket's name.";
-  if (draft.provider === "s3" && !draft.region) errors.region = "S3 needs the bucket's region.";
-  if (Object.keys(errors).length) return { errors };
-
-  const { name: bucket, provider, region, pathStyle, slug } = draft;
-  const named = slug ? { slug } : {};
-  if (provider === "gcs") return { request: { uri: `gs://${bucket}`, ...named } };
-
-  return { request: { uri: `s3://${bucket}`, options: { region, ...(pathStyle ? { path_style: true } : {}) }, ...named } };
-}
+const emptyDraft: StorageDraft = { kind: "bucket", path: "", bucket: { protocol: "", address: {}, options: {}, cloudAccount: "", anonymous: false }, slug: "", contents: "none", inventoryLocation: "" };
 
 /**
  * filesystemRequest sends an absolute folder path as typed, with the optional slug and the
@@ -117,54 +97,28 @@ export function typedPathMarker(path: string, proposal: Mount[] | undefined): Ma
   return entry ? markerChoice(entry) : { offered: true, ticked: false, share: false };
 }
 
-type FormDraft = Omit<StorageDraft, "provider"> & { provider: Provider | "s3-compatible" };
-
 /**
- * compatibleCommands is the command line that adds the S3-compatible Bucket the form describes,
- * with each value typed so far as one quoted word and a word in capitals for each one missing,
- * then, only if the add succeeds, lists it or imports its inventory as the contents choice says.
- * A second command names the Bucket by the slug the add gives explicitly, the typed one or else
- * the bucket name, since a repeat add compares only a slug it is given.
+ * addCommands is the command line that adds the Bucket the form describes, with each value typed
+ * so far as one quoted word and a word in capitals for each one missing, then, only if the add
+ * succeeds, lists it or imports its inventory as the contents choice says. The second command
+ * names the Bucket by the slug the add gives explicitly, the typed one or else the last part of
+ * the address when that can be a slug, since a repeat add compares only a slug it is given.
  */
-export function compatibleCommands(draft: Omit<StorageDraft, "kind" | "path" | "provider">, contents: Contents, system: ShellSystem = clientSystem() ?? "posix") {
-  const word = (value: string, missing: string) => (value ? shellWord(value, system) : undefined) ?? missing;
-  const storage = word(draft.slug || draft.name, "BUCKET");
-  const add = [
-    `varve storage add ${word(draft.name && `s3://${draft.name}`, "s3://BUCKET")}`,
-    `--s3-region ${word(draft.region, "REGION")}`,
-    "--endpoint-url URL",
-    ...(draft.pathStyle ? ["--s3-path-style"] : []),
-    ...(draft.slug || contents !== "none" ? [`--slug ${storage}`] : []),
-  ].join(" ");
+export function addCommands(protocol: Protocol, { bucket, slug, inventoryLocation }: Pick<StorageDraft, "bucket" | "slug" | "inventoryLocation">, contents: Contents, system?: ShellSystem) {
+  const last = bucket.address[protocol.address.at(-1)?.name ?? ""] ?? "";
+  const storage = commandWord(slug || (isSlug(last) ? last : ""), "SLUG", system);
+  const named = slug || contents !== "none" ? [`--slug ${storage}`] : [];
+  const add = ["varve storage add", ...bucketWords(protocol, bucket, true, system), ...named].join(" ");
   // The second command runs only when the add succeeded; a Bucket recorded under another slug
   // fails the add with STORAGE_CONFLICT, so the second never runs against a Bucket of that name.
-  if (contents === "list") return `${add} && varve inventory create ${storage}${draft.anonymous ? " --anonymous" : ""}`;
-  if (contents === "existing") return `${add} && varve inventory import ${storage} ${word(draft.inventoryLocation, vocabulary["location"].term)}`;
+  if (contents === "list") return `${add} && varve inventory create ${storage}`;
+  if (contents === "existing") return `${add} && varve inventory import ${storage} ${commandWord(inventoryLocation, vocabulary["location"].term, system)}`;
 
   return add;
 }
 
-/**
- * credentialsCommand is the command line that adds the Bucket the form describes, with its
- * path style and slug as chosen, read with an AWS profile or a cloud account, which the browser
- * does not choose.
- */
-function credentialsCommand(draft: FormDraft, system: ShellSystem = clientSystem() ?? "posix") {
-  const word = (value: string, missing: string) => (value ? shellWord(value, system) : undefined) ?? missing;
-  const slug = draft.slug ? [`--slug ${word(draft.slug, "SLUG")}`] : [];
-  if (draft.provider === "gcs") return [`varve storage add ${word(draft.name && `gs://${draft.name}`, "gs://BUCKET")}`, "--cloud-account CLOUD_ACCOUNT", ...slug].join(" ");
-
-  return [
-    `varve storage add ${word(draft.name && `s3://${draft.name}`, "s3://BUCKET")}`,
-    `--s3-region ${word(draft.region, "REGION")}`,
-    ...(draft.pathStyle ? ["--s3-path-style"] : []),
-    "--s3-profile NAME",
-    ...slug,
-  ].join(" ");
-}
-
 function AddStorageForm() {
-  const [draft, setDraft] = useState<FormDraft>(emptyDraft);
+  const [draft, setDraft] = useState(emptyDraft);
   // The person's marker choice for the typed path; every change of the path starts it again.
   const [markerTick, setMarkerTick] = useState<boolean>();
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -173,12 +127,16 @@ function AddStorageForm() {
   const router = useRouter();
   const offline = useOffline();
   const bucket = draft.kind === "bucket";
-  const s3 = draft.provider === "s3";
-  const cliSetup = bucket && draft.provider === "s3-compatible";
+  const protocols = useQuery({ ...protocolsQuery, enabled: bucket });
+  const protocol = protocols.data?.find(({ name }) => name === draft.bucket.protocol) ?? protocols.data?.[0];
+  const cliSetup = bucket && protocol !== undefined && needsCommandLine(protocol, draft.bucket);
   const noun = bucket ? "bucket" : "folder";
   // A Bucket added here takes the server's default reader.
   const defaults = useQuery({ ...recordQuery, enabled: clientsRead() });
-  const lists = !bucket || cliSetup || !clientsRead() || (defaults.isSuccess && defaults.data.server?.default_bucket_reader !== "client");
+  const check = useMutation({ mutationFn: checkNewStorage });
+  const clientsBucket = protocol !== undefined && leftToClients(check, bucketRequest(protocol, draft.bucket).uri);
+  const serverReads = !clientsBucket && (!clientsRead() || (defaults.isSuccess && defaults.data.server?.default_bucket_reader !== "client"));
+  const lists = !bucket || cliSetup || serverReads;
   const contents = draft.contents === "list" && !lists ? "none" : draft.contents;
   const canMark = !bucket;
   // Generation 0 is this page's own read of the proposal, which no setup list shares.
@@ -225,7 +183,7 @@ function AddStorageForm() {
       // The storage exists from here on; a failure below leaves it added.
       setAdded(storage);
 
-      if (contents === "list") await createInventory(storage.id, storage.kind === "bucket" && draft.anonymous);
+      if (contents === "list") await createInventory(storage.id, false);
       if (contents === "existing") {
         await importListing(storage.id, draft.inventoryLocation);
         // The storage may have existed, with reads of another inventory still cached.
@@ -243,7 +201,7 @@ function AddStorageForm() {
     if (!offline && !added && isUnreachable(add.error)) add.reset();
   }, [offline]);
 
-  function update(change: Partial<FormDraft>) {
+  function update(change: Partial<StorageDraft>) {
     setDraft((current) => ({ ...current, ...change }));
     // Feedback about the last attempt does not describe an edited draft. The form cannot be
     // edited while an attempt runs, so no running attempt is ever detached from it.
@@ -251,30 +209,38 @@ function AddStorageForm() {
     add.reset();
   }
 
+  function updateBucket(change: Partial<BucketDraft>) {
+    const bucket = { ...draft.bucket, ...change };
+    update({ bucket });
+    // A shown error follows the field it is about; those of another store no longer apply.
+    if (errors.bucket) setErrors({ ...errors, bucket: protocol && (!change.protocol || change.protocol === protocol.name) ? bucketErrors(protocol, bucket) : undefined });
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    let result;
+    const found: FieldErrors = {};
+    let request: NewStorage | undefined;
     if (bucket) {
-      const { provider } = draft;
-      if (provider === "s3-compatible") return;
-      result = bucketRequest({ ...draft, provider });
+      if (!protocol || cliSetup) return;
+      found.bucket = bucketErrors(protocol, draft.bucket);
+      request = { ...bucketRequest(protocol, draft.bucket), ...(draft.slug ? { slug: draft.slug } : {}) };
     } else {
-      result = filesystemRequest(draft, writesMarker);
+      const result = filesystemRequest(draft, writesMarker);
+      if ("errors" in result) found.path = result.errors.path;
+      else request = result.request;
     }
-
-    const found: FieldErrors = "errors" in result ? result.errors : {};
     if (contents === "existing" && !draft.inventoryLocation) found.inventoryLocation = "Enter where the inventory is.";
     setErrors(found);
-    if ("errors" in result || Object.keys(found).length) return;
+    if (!request || found.bucket || found.inventoryLocation) return;
 
     setAdded(undefined);
-    add.mutate(result.request);
+    add.mutate(request);
   }
 
   return <form aria-labelledby="add-storage-title" className="add-storage-form" noValidate onSubmit={submit}>
     <div className="flex flex-col gap-1">
       <h1 className="page-title" id="add-storage-title">Add storage</h1>
-      <p className="secondary text-sm">Adding a Bucket writes the record. An optional GCS location lookup also reads Bucket metadata. Adding a Filesystem reads the mount table and the marker at the mount top, and takes a first observation of the folder.</p>
+      <p className="secondary text-sm">Adding a Bucket only writes the record. Adding a Filesystem reads the mount table and the marker at the mount top, and takes a first observation of the folder.</p>
       <p className="text-sm"><LocationLink href={SETUP_HREF}>Find this machine's filesystems</LocationLink></p>
     </div>
     {unreachable && <Unreachable />}
@@ -286,25 +252,12 @@ function AddStorageForm() {
         <Choice checked={!bucket} label="Filesystem" name="kind" onChoose={() => update({ kind: "filesystem" })} />
       </div>
       {bucket ? <>
-        <div className="segmented">
-          <Choice checked={s3} label="Amazon S3" name="provider" onChoose={() => update({ provider: "s3" })} />
-          <Choice checked={cliSetup} label="S3-compatible" name="provider" onChoose={() => update({ provider: "s3-compatible" })} />
-          <Choice checked={draft.provider === "gcs"} label="Google Cloud Storage" name="provider" onChoose={() => update({ provider: "gcs" })} />
-        </div>
-        <LabeledInput autoComplete="off" className="font-mono" error={errors.name} label="Bucket name" onChange={(event) => update({ name: event.target.value })} spellCheck={false} value={draft.name} />
-        {(s3 || cliSetup) && <>
-          <LabeledInput autoComplete="off" error={errors.region} label="Region" onChange={(event) => update({ region: event.target.value })} placeholder="us-east-1" spellCheck={false} value={draft.region} />
-          <label className="add-storage-check window-choice">
-            <input checked={draft.pathStyle} onChange={(event) => update({ pathStyle: event.target.checked })} type="checkbox" />
-            <span>Use path-style addressing</span>
-          </label>
+        {protocols.isPending && <LoadingRegion label="Loading storage services" />}
+        {protocols.error && !unreachable && <AppError error={protocols.error} />}
+        {protocol && protocols.data && <>
+          <BucketFields draft={draft.bucket} errors={errors.bucket} onChange={updateBucket} protocol={protocol} protocols={protocols.data} />
+          <BucketCheck check={check} draft={draft.bucket} onOptions={(options) => updateBucket({ options })} protocol={protocol} serverReads={serverReads} />
         </>}
-        {!cliSetup && <details className="text-sm">
-          <summary>{s3 ? "Read it with an AWS profile or a cloud account" : "Link it to a cloud account"}</summary>
-          <CommandLineOnly command={credentialsCommand(draft)}>
-            {s3 ? "An AWS profile or a cloud account" : "A cloud account"} is chosen from the command line, not from the browser, so that a browser session cannot choose which credentials Varve uses. Run this in a terminal that uses the same Varve record{s3 ? <>, or add the Bucket with <code>--cloud-account CLOUD_ACCOUNT</code> in place of <code>--s3-profile NAME</code></> : ""}.
-          </CommandLineOnly>
-        </details>}
       </> : <div className="flex flex-col gap-1">
         <LabeledInput aria-describedby="add-storage-path-hint" autoComplete="off" className="font-mono" error={errors.path} label="Folder path" onChange={(event) => {
           setMarkerTick(undefined);
@@ -318,7 +271,7 @@ function AddStorageForm() {
       </div>}
       <div className="flex flex-col gap-1">
         <LabeledInput aria-describedby="add-storage-slug-hint" autoComplete="off" label="Slug (optional)" onChange={(event) => update({ slug: event.target.value })} spellCheck={false} value={draft.slug} />
-        <p className="meta" id="add-storage-slug-hint">The short name Varve shows for this storage. {bucket ? "Leave empty to use the bucket or container name if it is a valid slug and no resource uses it. Otherwise, enter a slug." : "Left empty, the filesystem has none and is named by its machine and path."}</p>
+        <p className="meta" id="add-storage-slug-hint">The short name Varve shows for this storage. {bucket ? "Left empty, it is the name of the bucket, container or store, if that is a valid slug and free." : "Left empty, the filesystem has none and is named by its machine and path."}</p>
       </div>
     </fieldset>
 
@@ -329,10 +282,6 @@ function AddStorageForm() {
         <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />
         <ContentsChoice checked={contents === "none"} label="Nothing yet" note={lists ? `Add the ${noun} now and list it later.` : `Add the ${noun} now. The client that runs a command reads it: run varve inventory create to list it.`} onChoose={() => update({ contents: "none" })} />
       </div>
-      {bucket && contents === "list" && <label className="add-storage-check window-choice">
-        <input checked={draft.anonymous} onChange={(event) => update({ anonymous: event.target.checked })} type="checkbox" />
-        <span>List without credentials (public bucket)</span>
-      </label>}
       {contents === "existing" && <div className="flex flex-col gap-1">
         <LabeledInput aria-describedby="add-storage-inventory-hint" autoComplete="off" className="font-mono" error={errors.inventoryLocation} label="Inventory location" onChange={(event) => update({ inventoryLocation: event.target.value })} placeholder="s3://example-inventories/archive/2026-11-20/" spellCheck={false} value={draft.inventoryLocation} />
         <p className="meta" id="add-storage-inventory-hint">A Swath listing at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} Import one in a folder with <code>varve inventory import</code>.</p>
@@ -340,21 +289,16 @@ function AddStorageForm() {
     </fieldset>
 
     {cliSetup
-      ? <CommandLineOnly command={compatibleCommands(draft, contents)}>
-        A custom endpoint is set from the command line, not from the browser, so that a browser session cannot point Varve at another host with your credentials. Run this in a terminal that uses the same Varve record, with the service's endpoint in place of <code>URL</code>.
+      ? <CommandLineOnly command={addCommands(protocol, draft, contents)}>
+        A browser session cannot set an endpoint, named credentials or a cloud account. Run this in a terminal that uses the same Varve record, with a value for each word in capitals.
       </CommandLineOnly>
       : <>
         {add.error && (added || !isUnreachable(add.error)) && <AddError added={added} error={add.error} onSlug={(slug) => update({ slug })} />}
         <div className="add-storage-actions">
-          <Button disabled={add.isPending} type="submit">{add.isPending ? "Adding…" : added ? "Try again" : "Add"}</Button>
+          <Button disabled={add.isPending || (bucket && !protocol)} type="submit">{add.isPending ? "Adding…" : added ? "Try again" : "Add"}</Button>
         </div>
       </>}
   </form>;
-}
-
-/** Choice is a native radio drawn as a segment, so arrow keys move between the options. */
-function Choice({ checked, label, name, onChoose }: { checked: boolean; label: string; name: string; onChoose(): void }) {
-  return <label className="segment segment-choice"><input checked={checked} className="sr-only" name={name} onChange={onChoose} type="radio" />{label}</label>;
 }
 
 function ContentsChoice({ checked, label, note, onChoose }: { checked: boolean; label: string; note: string; onChoose(): void }) {

@@ -124,8 +124,8 @@ that is not loopback.
 A read-only server keeps nothing a visitor types, not even for the
 visit. The site file takes no markup, images or styles.
 
-A browser session leaves a Bucket's S3-compatible endpoint, AWS profile
-and cloud account to the CLI: Add storage gives you the command.
+A browser session leaves a Bucket's endpoint, named credentials and
+cloud account to the CLI: Add storage gives you the command.
 
 ## Related
 

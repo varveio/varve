@@ -4,6 +4,9 @@ import { APIFailure } from "../api/v1/request";
 const slugShape = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
 const idShape = /^(fs|bk|mch)_[0-9a-v]{19}[0g]$/;
 
+/** isSlug says that text can be a slug: it has the form of one and is not an ID. */
+export const isSlug = (text: string) => slugShape.test(text) && !idShape.test(text);
+
 /**
  * suggestedSlug is the slug to offer after adding a Bucket was refused with `SLUG_REQUIRED`: the
  * name tried in lowercase with each run of other characters made one `-`, when that is a valid
@@ -17,7 +20,7 @@ export function suggestedSlug(error: unknown): string | null {
   if (typeof candidate !== "string") return null;
 
   const suggestion = candidate.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-  if (suggestion === candidate || !slugShape.test(suggestion) || idShape.test(suggestion)) return null;
+  if (suggestion === candidate || !isSlug(suggestion)) return null;
 
   return suggestion;
 }

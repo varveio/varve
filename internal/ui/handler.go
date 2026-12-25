@@ -350,6 +350,9 @@ const (
 	// that adds one Filesystem, or one Bucket by its URI, with what the
 	// browser's form sends, as storageCreateAdmitted says.
 	v1StorageCreateBody
+	// v1StorageCheckBody admits the media type of v1Body and a JSON object
+	// that describes one Bucket, as bucketAdmitted says.
+	v1StorageCheckBody
 	// v1StoragePatchBody admits the media type of v1PathPatchBody and exactly
 	// the JSON body {"inventory_id": string}: the browser puts an inventory in
 	// use, and every other edit of a storage stays with the CLI.
@@ -445,6 +448,7 @@ var v1Routes = []v1Route{
 	{method: http.MethodPatch, pattern: "/storage/{storage}/path", required: []string{"path"}, body: v1PathPatchBody},
 	{method: http.MethodPost, pattern: "/storage/{storage}/path/refresh", required: []string{"path"}, body: v1RefreshBody},
 	{method: http.MethodPost, pattern: "/storage", body: v1StorageCreateBody},
+	{method: http.MethodPost, pattern: "/storage-check", body: v1StorageCheckBody},
 	{method: http.MethodPatch, pattern: "/storage/{storage}", body: v1StoragePatchBody},
 	{method: http.MethodPatch, pattern: "/record/machine", body: v1MachinePatchBody},
 	{method: http.MethodPatch, pattern: "/machines/{machine}", body: v1NamedMachinePatchBody},
@@ -686,7 +690,7 @@ func admitRequestShape(response http.ResponseWriter, request *http.Request, rout
 			return false
 		}
 		return route.v1.queryAdmitted(request.URL.RawQuery)
-	case v1Body, v1InventoryCreateBody, v1InventoryCommitBody, v1PathCreateBody, v1RefreshBody, v1StorageCreateBody:
+	case v1Body, v1InventoryCreateBody, v1InventoryCommitBody, v1PathCreateBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody:
 		return route.v1.bodyQueryAdmitted(request.URL) && v1MediaTypeAdmitted(request.Header, v1JSONMediaType) && shapedBodyAdmitted(response, request, shape)
 	case v1PathPatchBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return route.v1.bodyQueryAdmitted(request.URL) && v1MediaTypeAdmitted(request.Header, v1MergePatchMediaType) && shapedBodyAdmitted(response, request, shape)
@@ -742,6 +746,8 @@ func bodyAdmitted(body []byte, shape requestShape) bool {
 		return len(object) == 0 || len(object) == 1 && isJSONStringOf(object["source"], "live", "inventory")
 	case v1StorageCreateBody:
 		return storageCreateAdmitted(object)
+	case v1StorageCheckBody:
+		return bucketAdmitted(object, "uri", "options", "anonymous")
 	case v1MachinePatchBody:
 		return membersAmong(object, "slug", "description", "tags")
 	case v1NamedMachinePatchBody:
@@ -791,7 +797,7 @@ func isNullableNonemptyString(raw json.RawMessage) bool {
 // member: each body the browser writes since the path writes.
 func checksRepeats(shape requestShape) bool {
 	switch shape {
-	case v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
+	case v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return true
 	default:
 		return false
@@ -807,9 +813,7 @@ var filesystemMembers = map[string]func(json.RawMessage) bool{
 }
 
 // storageCreateAdmitted reports whether object adds one Filesystem, or one
-// Bucket by its URI, with only what the browser's form sends: what names a
-// credential, an endpoint, a cloud account, a reader or a pricing setting
-// stays with the CLI.
+// Bucket by its URI, with only what the browser's form sends.
 func storageCreateAdmitted(object map[string]json.RawMessage) bool {
 	if slug, present := object["slug"]; present && !isJSONString(slug) {
 		return false
@@ -827,8 +831,15 @@ func storageCreateAdmitted(object map[string]json.RawMessage) bool {
 		return true
 	}
 
+	return bucketAdmitted(object, "slug", "uri", "options", "anonymous")
+}
+
+// bucketAdmitted reports whether object describes one Bucket by its URI with
+// members alone. What names a credential, an endpoint, a cloud account, a
+// reader or a pricing setting stays with the CLI.
+func bucketAdmitted(object map[string]json.RawMessage, members ...string) bool {
 	var uri string
-	if !isJSONString(object["uri"]) || json.Unmarshal(object["uri"], &uri) != nil || !membersAmong(object, "slug", "uri", "options", "anonymous") {
+	if !isJSONString(object["uri"]) || json.Unmarshal(object["uri"], &uri) != nil || !membersAmong(object, members...) {
 		return false
 	}
 	if anonymous, present := object["anonymous"]; present && !isJSONBoolean(anonymous) {
