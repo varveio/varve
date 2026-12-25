@@ -61,6 +61,21 @@ type BucketRefreshBinding struct {
 	Anonymous bool
 }
 
+// Record is the Bucket the binding reads, as swathsource takes it, with the
+// profile that reads it as its own. It leaves Anonymous out: the read or
+// listing states its own access mode, which can differ from the Bucket's.
+func (binding BucketRefreshBinding) Record() BucketRecord {
+	return BucketRecord{
+		Provider:     binding.Provider,
+		Namespace:    binding.StorageAccount,
+		Name:         binding.Name,
+		Region:       binding.Region,
+		EndpointURL:  binding.EndpointURL,
+		UsePathStyle: binding.UsePathStyle,
+		AWSProfile:   binding.AWSProfile,
+	}
+}
+
 // RefreshBinding is one finite, validated observer binding. Its fields are
 // private so repository adapters cannot accidentally construct mixed variants.
 type RefreshBinding struct {

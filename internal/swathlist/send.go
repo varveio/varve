@@ -54,7 +54,7 @@ func ListDisk(ctx context.Context, root string, top storage.TopMarker, parent st
 	return output, nil
 }
 
-// ListBucket lists the whole Bucket listing names (BucketListing, AzureListing)
+// ListBucket lists the whole Bucket listing names (BucketListing)
 // in this process, as ListDisk does a disk. A failure is a *ListError. The
 // caller first calls IgnoreEndpointEnvironment, so that an S3 endpoint is only
 // the Bucket's own.

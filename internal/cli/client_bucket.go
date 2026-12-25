@@ -136,19 +136,9 @@ func (bucket *clientBucket) recheck(context.Context, string) error {
 
 // list uses the settings and credentials of a read.
 func (bucket *clientBucket) list(ctx context.Context, s *session, temporary string) (string, error) {
-	var listing swathlist.Listing
-	if bucket.binding.Provider == storage.BucketProviderAzure {
-		listing = swathlist.AzureListing(bucket.binding.StorageAccount, bucket.binding.Name, bucket.binding.Anonymous)
-	} else {
-		profile := ""
-		if bucket.binding.AWSProfile != nil {
-			profile = *bucket.binding.AWSProfile
-		}
-		var err error
-		listing, err = swathlist.BucketListing(bucket.binding, s.app.host.env("STORAGE_EMULATOR_HOST"), bucket.binding.Anonymous, profile)
-		if err != nil {
-			return "", err
-		}
+	listing, err := swathlist.BucketListing(bucket.binding, s.app.host.env("STORAGE_EMULATOR_HOST"), bucket.binding.Anonymous)
+	if err != nil {
+		return "", err
 	}
 	listed, err := swathlist.ListBucket(ctx, listing, temporary, io.Discard)
 	switch reason := swathlist.ListFailureReason(err); {

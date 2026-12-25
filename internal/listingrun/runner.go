@@ -560,14 +560,11 @@ func unresolvedHost(ctx context.Context, bucket *storage.BucketRefreshBinding, e
 	}
 
 	getenv := func(name string) string { return lookupVariable(environment, name) }
-	err := swathsource.CheckListingHost(ctx, storage.BucketRecord{
-		Provider:     bucket.Provider,
-		Namespace:    bucket.StorageAccount,
-		Name:         bucket.Name,
-		Region:       bucket.Region,
-		EndpointURL:  bucket.EndpointURL,
-		UsePathStyle: bucket.UsePathStyle,
-	}, getenv)
+	// The child finds the profile in its own environment's AWS configuration,
+	// which can be another than this process's, so the check reads none.
+	record := bucket.Record()
+	record.AWSProfile = nil
+	err := swathsource.CheckListingHost(ctx, record, getenv)
 	var unreachable *storage.BucketUnreachableError
 	if errors.As(err, &unreachable) {
 		return unreachable.Host

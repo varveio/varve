@@ -111,7 +111,7 @@ func checkHostAt(ctx context.Context, bucket storage.BucketRecord, emulator stri
 // request, a GCS Bucket's at emulator. A source with invalid settings has
 // no destination to check.
 func requestURL(ctx context.Context, bucket storage.BucketRecord, emulator string) *url.URL {
-	address, options, err := bucketSource(bucket, false, emulator)
+	address, options, err := BucketSource(bucket, false, emulator)
 	if err != nil {
 		return nil
 	}

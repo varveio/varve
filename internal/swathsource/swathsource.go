@@ -10,6 +10,7 @@ package swathsource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -164,7 +165,7 @@ func lister(opened *source.Source, err error) (Lister, error) {
 // through its address, without credentials when anonymous. A host that
 // does not resolve fails it before swath is asked (CheckHost).
 func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (*source.Source, error) {
-	location, options, err := bucketSource(bucket, anonymous, os.Getenv(emulatorVariable))
+	location, options, err := BucketSource(bucket, anonymous, os.Getenv(emulatorVariable))
 	if err != nil {
 		return nil, err
 	}
@@ -175,12 +176,12 @@ func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool
 	return source.Open(ctx, location, options)
 }
 
-// bucketSource is the address and options swath opens bucket by, a GCS
-// Bucket at the emulator that emulator, a STORAGE_EMULATOR_HOST value,
-// names (gcsOptions). Varve refuses a provider it does not accept before
-// swath sees the Bucket. An anonymous source, asked for one read or
-// recorded on the Bucket, reads through no profile.
-func bucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) (string, source.Options, error) {
+// BucketSource is the address and options swath opens bucket by, for a live
+// read and a listing alike, with a GCS Bucket at the emulator that emulator,
+// a STORAGE_EMULATOR_HOST value, names (gcsOptions). Varve refuses a provider
+// it does not accept before swath sees the Bucket. An anonymous source, asked
+// for one read or recorded on the Bucket, reads through no profile.
+func BucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) (string, source.Options, error) {
 	var location string
 	var options source.Options
 	switch bucket.Provider {
@@ -198,7 +199,7 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) 
 	case storage.BucketProviderAzure:
 		location, options = AzureSource(bucket.Namespace, bucket.Name)
 	default:
-		return "", source.Options{}, errors.New("swathsource: unsupported Bucket provider")
+		return "", source.Options{}, fmt.Errorf("swathsource: unsupported Bucket provider %q", bucket.Provider)
 	}
 
 	if anonymous || bucket.Anonymous {

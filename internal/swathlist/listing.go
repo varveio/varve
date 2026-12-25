@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/swath/source"
@@ -27,16 +26,15 @@ type Listing struct {
 	Output         string `json:"output"`
 	Report         string `json:"report"`
 	Resume         bool   `json:"resume,omitempty"`
-	Anonymous      bool   `json:"anonymous,omitempty"`
 	FilesystemRoot bool   `json:"filesystem_root,omitempty"`
 	OneFileSystem  bool   `json:"one_file_system,omitempty"`
-	EndpointURL    string `json:"endpoint_url,omitempty"`
-	S3Region       string `json:"s3_region,omitempty"`
-	S3Profile      string `json:"s3_profile,omitempty"`
-	S3PathStyle    *bool  `json:"s3_path_style,omitempty"`
-	S3FIPS         *bool  `json:"s3_fips,omitempty"`
-	S3DualStack    *bool  `json:"s3_dualstack,omitempty"`
-	AzureRefuseHNS bool   `json:"azure_refuse_hns,omitempty"`
+
+	// Connection is how a Bucket's listing reaches its store, as
+	// source.Open takes it. It is nil for a Filesystem and a resume.
+	Connection *source.Options `json:"connection,omitempty"`
+
+	// ResumeAnonymous resumes the run without credentials.
+	ResumeAnonymous bool `json:"resume_anonymous,omitempty"`
 }
 
 // FilesystemListing lists the whole local tree at root. The listing stays
@@ -46,59 +44,25 @@ func FilesystemListing(root string) Listing {
 	return Listing{Source: root, FilesystemRoot: true, OneFileSystem: true}
 }
 
-// BucketListing lists the whole bucket as swathsource opens it live: an S3
-// Bucket's stored region, endpoint and addressing, with FIPS and dual-stack
-// routing off whatever the environment says, and for GCS the emulator
-// gcsEmulatorHost (STORAGE_EMULATOR_HOST's value) names, reached without
-// credentials. anonymous lists without credentials. profile, the S3
-// Bucket's AWS profile ("" for none), is read unless the listing is
-// anonymous.
-func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, anonymous bool, profile string) (Listing, error) {
-	var listing Listing
-	switch bucket.Provider {
-	case storage.BucketProviderS3:
-		if bucket.Region == nil || bucket.UsePathStyle == nil {
-			return Listing{}, errors.New("S3 Bucket without region or path style")
-		}
-
-		off := false
-		pathStyle := *bucket.UsePathStyle
-		listing = Listing{Source: "s3://" + bucket.Name, S3Region: *bucket.Region, S3PathStyle: &pathStyle, S3FIPS: &off, S3DualStack: &off}
-		if bucket.EndpointURL != nil {
-			listing.EndpointURL = *bucket.EndpointURL
-		}
-		if !anonymous {
-			listing.S3Profile = profile
-		}
-	case storage.BucketProviderGCS:
-		listing = Listing{Source: "gs://" + bucket.Name}
-		if endpoint := swathsource.GCSEmulatorEndpoint(gcsEmulatorHost); endpoint != "" {
-			listing.EndpointURL = endpoint
-			anonymous = true
-		}
-	default:
-		return Listing{}, fmt.Errorf("unsupported Bucket provider %q", bucket.Provider)
+// BucketListing lists the whole bucket through the address and options
+// swathsource opens it live by (swathsource.BucketSource), a GCS Bucket at the
+// emulator gcsEmulatorHost (STORAGE_EMULATOR_HOST's value) names, which
+// takes no credentials. anonymous lists without credentials. The binding's own
+// Anonymous is not read: an inventory is listed in the mode it records, and the
+// Bucket's can have changed since.
+func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, anonymous bool) (Listing, error) {
+	address, options, err := swathsource.BucketSource(bucket.Record(), anonymous, gcsEmulatorHost)
+	if err != nil {
+		return Listing{}, err
 	}
-
-	listing.Anonymous = anonymous
-	return listing, nil
-}
-
-// AzureListing lists the whole Azure container name of storageAccount.
-// swath reads it with the credentials of the server's environment
-// (AZURE_STORAGE_SAS_TOKEN, else AZURE_STORAGE_KEY, else Entra ID), or with
-// none when anonymous; varve passes none of its own. swath refuses the
-// container when its storage account has a hierarchical namespace, or
-// one it cannot tell, before it lists anything.
-func AzureListing(storageAccount, name string, anonymous bool) Listing {
-	return Listing{Source: "az://" + storageAccount + "/" + name, Anonymous: anonymous, AzureRefuseHNS: true}
+	return Listing{Source: address, Connection: &options}, nil
 }
 
 // ResumeListing carries on the run in the inventory's folder. anonymous is
 // given again, as the run's journal also records it, so that the resume
 // lists in the inventory's recorded mode.
 func ResumeListing(anonymous bool) Listing {
-	return Listing{Resume: true, Anonymous: anonymous}
+	return Listing{Resume: true, ResumeAnonymous: anonymous}
 }
 
 // ReadListing reads the one Listing document of input, refusing a member
@@ -134,7 +98,7 @@ func ReadListing(input io.Reader) (Listing, error) {
 func (listing Listing) options(log io.Writer, progress func(swath.ListProgress)) swath.ListOptions {
 	return swath.ListOptions{
 		Source:        listing.Source,
-		Connection:    listing.connection(),
+		Connection:    listing.Connection,
 		Stdout:        log,
 		Stderr:        log,
 		Progress:      progress,
@@ -142,31 +106,4 @@ func (listing Listing) options(log io.Writer, progress func(swath.ListProgress))
 		Report:        listing.Report,
 		OneFileSystem: listing.OneFileSystem,
 	}
-}
-
-// connection is how the listing reaches the object store its Source names, or
-// nil for a source that is not an s3://, gs:// or az:// address. An unset
-// S3PathStyle, S3FIPS or S3DualStack is off.
-func (listing Listing) connection() *source.Options {
-	options := source.Options{Endpoint: listing.EndpointURL, Anonymous: listing.Anonymous}
-	switch scheme, _, _ := strings.Cut(listing.Source, "://"); scheme {
-	case "s3":
-		options.S3 = source.S3Options{
-			Region:    listing.S3Region,
-			Profile:   listing.S3Profile,
-			PathStyle: isSet(listing.S3PathStyle),
-			FIPS:      isSet(listing.S3FIPS),
-			DualStack: isSet(listing.S3DualStack),
-		}
-	case "gs":
-	case "az":
-		options.Azure.RefuseHNS = listing.AzureRefuseHNS
-	default:
-		return nil
-	}
-	return &options
-}
-
-func isSet(flag *bool) bool {
-	return flag != nil && *flag
 }

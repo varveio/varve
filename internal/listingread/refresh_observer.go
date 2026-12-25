@@ -160,7 +160,7 @@ func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID
 		return nil, directoryBucketRefusal(id, configuration.Provider, configuration.Name)
 	}
 
-	bucket := bindingBucket(configuration)
+	bucket := configuration.Record()
 	lister, err := resolver.openLive(ctx, bucket, configuration.Anonymous)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -170,20 +170,6 @@ func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID
 	}
 
 	return &bucketObserver{lister: lister, version: resolver.version, provider: configuration.Provider, walkRefused: swathsource.WalkRefused(bucket)}, nil
-}
-
-// bindingBucket is the Bucket a refresh binding reads, as
-// swathsource.WalkRefused takes it.
-func bindingBucket(configuration storage.BucketRefreshBinding) storage.BucketRecord {
-	return storage.BucketRecord{
-		Provider:     configuration.Provider,
-		Namespace:    configuration.StorageAccount,
-		Name:         configuration.Name,
-		Region:       configuration.Region,
-		EndpointURL:  configuration.EndpointURL,
-		UsePathStyle: configuration.UsePathStyle,
-		AWSProfile:   configuration.AWSProfile,
-	}
 }
 
 var _ storage.RefreshObserverResolver = (*liveResolver)(nil)

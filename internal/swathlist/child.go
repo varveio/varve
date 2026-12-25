@@ -337,7 +337,7 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 	if listing.Resume {
 		result, err := swath.Resume(ctx, swath.ResumeOptions{
 			Dir:       listing.Output,
-			Anonymous: listing.Anonymous,
+			Anonymous: listing.ResumeAnonymous,
 			Report:    listing.Report,
 			Stdout:    log,
 			Stderr:    log,
