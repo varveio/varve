@@ -100,7 +100,7 @@ func (resource Resource) InventoryRetention() InventoryRetention {
 // Filesystem's machine. A Filesystem that requires its marker keeps
 // requiring it, and a storage that has a slug is never left without one.
 func CheckStorageIdentity(current, changed Resource) error {
-	if (changed.Filesystem == nil) != (current.Filesystem == nil) || changed.ID() != current.ID() {
+	if (changed.Filesystem == nil) != (current.Filesystem == nil) || (changed.Bucket == nil) != (current.Bucket == nil) || changed.ID() != current.ID() {
 		return errors.New("update storage: a storage's ID and kind do not change")
 	}
 	if _, had := current.Slug(); had {
@@ -165,9 +165,9 @@ func checkRetention(retention *InventoryRetention) error {
 	return invalidBucketFlag("inventory_retention", "--inventory-retention", "is not latest, two or all")
 }
 
-// retentionOrDefault is a new storage's retention: the one stated, else
-// RetentionTwo.
-func retentionOrDefault(retention *InventoryRetention) InventoryRetention {
+// RetentionOrDefault is a new storage's inventory retention: the one stated,
+// or RetentionTwo when nil.
+func RetentionOrDefault(retention *InventoryRetention) InventoryRetention {
 	if retention == nil {
 		return RetentionTwo
 	}

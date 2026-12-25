@@ -103,10 +103,7 @@ func nullableInt64Value(value *int64) any {
 // value is nil or outside the years 1 to 9999, which RFC 3339 cannot carry:
 // the record keeps such a time as unknown.
 func nullableFormattedTime(value *time.Time) any {
-	if value == nil {
-		return nil
-	}
-	if year := value.UTC().Year(); year < 1 || year > 9999 {
+	if value == nil || !storage.WritableYear(value) {
 		return nil
 	}
 

@@ -96,7 +96,7 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 		if err != nil {
 			return err
 		}
-		kept, err := keepWholeInventory(ctx, queries, previous)
+		kept, err := keepWholeInventory(ctx, queries, true, item.Record, previous)
 		if err != nil {
 			return err
 		}
@@ -169,8 +169,8 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 	}
 	// A version published while the inventory was in use, after the read
 	// was prepared, makes the read one of an older version.
-	if inventory.Record.Result.ManifestSHA256 != use.Handle.ManifestSHA256 {
-		return storage.InventoryUseResult{}, storage.ErrSelectionChanged
+	if err := use.CheckPreparedManifest(inventory.Record); err != nil {
+		return storage.InventoryUseResult{}, err
 	}
 	previous, err := storageSelection(ctx, queries, storagePK)
 	if err != nil {
@@ -179,14 +179,12 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 
 	// Automatic use of an imported prefix keeps the whole listing selected
 	// at publication, including one selected after the read was prepared.
-	if automatic && inventory.Record.ScopePrefix != nil {
-		kept, err := keepWholeInventory(ctx, queries, previous)
-		if err != nil {
-			return storage.InventoryUseResult{}, err
-		}
-		if kept {
-			return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
-		}
+	kept, err := keepWholeInventory(ctx, queries, automatic, inventory.Record, previous)
+	if err != nil {
+		return storage.InventoryUseResult{}, err
+	}
+	if kept {
+		return storage.InventoryUseResult{}, clearUseNotFinished(ctx, queries, inventory.Record)
 	}
 
 	read, err := readRegisteredSince(ctx, queries, use)
@@ -227,12 +225,21 @@ func clearUseNotFinished(ctx context.Context, queries *sqlcgen.Queries, inventor
 	return classify(queries.ClearInventoryUseRefusal(ctx, inventory.ID[:]))
 }
 
-func keepWholeInventory(ctx context.Context, queries *sqlcgen.Queries, selected *extid.Payload) (bool, error) {
-	if selected == nil {
+func keepWholeInventory(ctx context.Context, queries *sqlcgen.Queries, automatic bool, candidate storage.InventoryRecord, selected *extid.Payload) (bool, error) {
+	scope := storage.InventoryUseScope{
+		Automatic:       automatic,
+		CandidateScoped: candidate.ScopePrefix != nil,
+		HasInUse:        selected != nil,
+	}
+	if !storage.KeepWholeInUse(scope) {
 		return false, nil
 	}
 	inventory, err := usableInventory(ctx, queries, *selected)
-	return err == nil && inventory.Record.ScopePrefix == nil, err
+	if err != nil {
+		return false, err
+	}
+	scope.InUseScoped = inventory.Record.ScopePrefix != nil
+	return storage.KeepWholeInUse(scope), nil
 }
 
 // ClearInventory takes the storage's inventory in use out of use inside

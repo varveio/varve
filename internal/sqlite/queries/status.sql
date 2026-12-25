@@ -3,10 +3,7 @@
 WITH counted_paths AS (
   SELECT
     p.storage_pk,
-    p.observed_at,
-    p.observation_source,
-    p.observation_inventory_id,
-    p.version_inventory_id
+    p.observed_at
   FROM paths AS p
   WHERE p.registration_method = 'manual'
     AND NOT EXISTS (
@@ -16,32 +13,60 @@ WITH counted_paths AS (
         OR p.path = own.value
         OR (p.path >= own.value || '/' AND p.path < own.value || '0')
     )
-), newer_storages AS (
-  SELECT
-    s.storage_id,
-    s.resource_kind
-  FROM storage_resources AS s
-  JOIN inventories AS i ON i.storage_pk = s.storage_pk AND i.id = s.inventory_id
-  WHERE EXISTS (
-    SELECT 1
-    FROM counted_paths AS p
-    WHERE p.storage_pk = s.storage_pk
-      AND p.observed_at > i.observed_through
-      AND NOT (
-        p.observation_source = 'inventory'
-        AND p.observation_inventory_id IS s.inventory_id
-      )
-      AND p.version_inventory_id IS NOT s.inventory_id
-  )
 )
 SELECT
   (SELECT count(*) FROM storage_resources WHERE resource_kind = 'filesystem') AS filesystem_count,
   (SELECT count(*) FROM storage_resources WHERE resource_kind = 'bucket') AS bucket_count,
   (SELECT count(*) FROM counted_paths) AS registered_path_count,
-  (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count,
-  (SELECT count(*) FROM newer_storages) AS newer_observation_storage_count,
-  CAST(coalesce((SELECT resource_kind FROM newer_storages ORDER BY resource_kind, storage_id LIMIT 1), '') AS TEXT) AS example_storage_kind,
-  CAST(coalesce((SELECT storage_id FROM newer_storages ORDER BY resource_kind, storage_id LIMIT 1), X'') AS BLOB) AS example_storage_id;
+  (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count;
+
+-- name: ListStatusLatestOtherObservations :many
+-- Returns, for each storage with an inventory in use, the latest observation
+-- time of a counted path that does not name that inventory beside the
+-- inventory's listing end time, so Go compares the two times with
+-- storage.CompareTimes.
+WITH counted_paths AS (
+  SELECT
+    p.storage_pk,
+    p.observed_at,
+    p.observation_source,
+    p.observation_inventory_id,
+    p.version_inventory_id
+  FROM paths AS p
+  WHERE p.registration_method = 'manual'
+    AND p.observed_at IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM json_each(sqlc.arg(own_folders), '$."' || p.storage_pk || '"') AS own
+      WHERE own.value = ''
+        OR p.path = own.value
+        OR (p.path >= own.value || '/' AND p.path < own.value || '0')
+    )
+)
+SELECT
+  s.resource_kind,
+  s.storage_id,
+  max(p.observed_at) AS latest_observed_at,
+  i.observed_through
+FROM storage_resources AS s
+JOIN inventories AS i
+  ON i.storage_pk = s.storage_pk
+  AND i.id = s.inventory_id
+JOIN counted_paths AS p
+  ON p.storage_pk = s.storage_pk
+  AND NOT (
+    p.observation_source = 'inventory'
+    AND p.observation_inventory_id IS s.inventory_id
+  )
+  AND p.version_inventory_id IS NOT s.inventory_id
+GROUP BY
+  s.storage_pk,
+  s.resource_kind,
+  s.storage_id,
+  i.observed_through
+ORDER BY
+  s.resource_kind,
+  s.storage_id;
 
 -- name: ReadStatusActivity :one
 SELECT

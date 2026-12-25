@@ -727,11 +727,11 @@ func (total *PathGroupValue) addUnknown() {
 // missing.
 func measuredAfterInventory(member storage.GroupMember) bool {
 	observation, own := member.Observation, member.Own
-	if observation == nil || own == nil || own.Observed == nil || observation.OfInventory(member.InventoryID) {
+	if observation == nil || own == nil || observation.OfInventory(member.InventoryID) {
 		return false
 	}
 
-	return observation.ObservedAt.After(*own.Observed)
+	return storage.CompareTimes(&observation.ObservedAt, own.Observed) == storage.TimeLater
 }
 
 // unlistedSinceInventory reports whether a path on the partition rule was
@@ -746,11 +746,11 @@ func measuredAfterInventory(member storage.GroupMember) bool {
 // that made it read the inventory there.
 func unlistedSinceInventory(member storage.GroupMember) bool {
 	own := member.Own
-	if own == nil || own.Observed == nil || member.Observation != nil || member.Automatic {
+	if own == nil || member.Observation != nil || member.Automatic || own.Listed {
 		return false
 	}
 
-	return !own.Listed && member.RegisteredAt.After(*own.Observed)
+	return storage.CompareTimes(&member.RegisteredAt, own.Observed) == storage.TimeLater
 }
 
 func (total *PathGroupValue) addFigure(member storage.GroupMember, figure subtreeFigure, observed *time.Time, cost *objprice.Estimate) error {

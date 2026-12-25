@@ -183,7 +183,11 @@ func (reader *firstReader) recheck(ctx context.Context, claim FirstObservationCl
 	if err != nil {
 		return err
 	}
-	if current.Attached != claim.Attached || claim.Attached && !sameHandle(current.Handle, claim.Handle) {
+	var handle *InventoryHandleRecord
+	if current.Attached {
+		handle = &current.Handle
+	}
+	if !claim.MatchesHandle(handle) {
 		return ErrInventoryHandleChanged
 	}
 	return nil
@@ -205,7 +209,7 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if reader.anonymous {
 		ctx = context.WithValue(ctx, unsignedInventoryKey{}, true)
 	}
-	if !sameHandle(*inUse.Handle, claim.Handle) {
+	if !claim.MatchesHandle(inUse.Handle) {
 		return ObservationRecord{}, false, ErrInventoryHandleChanged
 	}
 
@@ -225,14 +229,6 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 		return ObservationRecord{}, false, nil
 	}
 	return read.stamped(record), true, nil
-}
-
-// sameHandle reports whether two handles name one listing of one
-// inventory.
-func sameHandle(a, b InventoryHandleRecord) bool {
-	sameID := a.InventoryID == nil && b.InventoryID == nil ||
-		a.InventoryID != nil && b.InventoryID != nil && *a.InventoryID == *b.InventoryID
-	return sameID && a.Location == b.Location && a.ManifestSHA256 == b.ManifestSHA256
 }
 
 // fromLive is refreshPath's live read of the path alone, within the

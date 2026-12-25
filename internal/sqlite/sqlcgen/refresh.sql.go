@@ -301,13 +301,6 @@ SET
 WHERE storage_pk = ?25
   AND path = ?26
   AND refresh_generation = ?27
-  AND (
-    observed_at IS NULL
-    OR (
-      CAST(?24 AS BOOLEAN)
-      AND observed_at <= ?12
-    )
-  )
 `
 
 type PublishFirstObservationParams struct {

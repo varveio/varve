@@ -85,3 +85,46 @@ func TestRegistrationKeepsOneLiveDeadline(t *testing.T) {
 		t.Fatalf("live read limits = %+v, want %+v", source.limits, want)
 	}
 }
+
+func TestFirstObservationClaimMatchesHandle(t *testing.T) {
+	idA := extid.Payload{1}
+	idB := extid.Payload{2}
+	manifestA := strings.Repeat("a", 64)
+	manifestB := strings.Repeat("b", 64)
+	handle := storage.InventoryHandleRecord{
+		InventoryID:    &idA,
+		Location:       "/listings/a",
+		ManifestSHA256: manifestA,
+		AttachedAt:     time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+	}
+	sameListing := storage.InventoryHandleRecord{
+		InventoryID:    &idA,
+		Location:       "/listings/a",
+		ManifestSHA256: manifestA,
+		ScopePrefix:    "runs/",
+		AttachedAt:     time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+	}
+	nilID := storage.InventoryHandleRecord{Location: "/listings/a", ManifestSHA256: manifestA}
+
+	for _, test := range []struct {
+		name    string
+		claim   storage.FirstObservationClaim
+		current *storage.InventoryHandleRecord
+		want    bool
+	}{
+		{"neither attached", storage.FirstObservationClaim{}, nil, true},
+		{"unattached claim with attached handle", storage.FirstObservationClaim{}, &handle, false},
+		{"attached claim with no handle", storage.FirstObservationClaim{Attached: true, Handle: handle}, nil, false},
+		{"same listing", storage.FirstObservationClaim{Attached: true, Handle: handle}, &sameListing, true},
+		{"both nil inventory ID", storage.FirstObservationClaim{Attached: true, Handle: nilID}, &storage.InventoryHandleRecord{Location: "/listings/a", ManifestSHA256: manifestA}, true},
+		{"claimed nil inventory ID vs non-nil", storage.FirstObservationClaim{Attached: true, Handle: nilID}, &handle, false},
+		{"claimed non-nil inventory ID vs nil", storage.FirstObservationClaim{Attached: true, Handle: handle}, &nilID, false},
+		{"different inventory ID", storage.FirstObservationClaim{Attached: true, Handle: handle}, &storage.InventoryHandleRecord{InventoryID: &idB, Location: "/listings/a", ManifestSHA256: manifestA}, false},
+		{"different location", storage.FirstObservationClaim{Attached: true, Handle: handle}, &storage.InventoryHandleRecord{InventoryID: &idA, Location: "/listings/b", ManifestSHA256: manifestA}, false},
+		{"different manifest", storage.FirstObservationClaim{Attached: true, Handle: handle}, &storage.InventoryHandleRecord{InventoryID: &idA, Location: "/listings/a", ManifestSHA256: manifestB}, false},
+	} {
+		if got := test.claim.MatchesHandle(test.current); got != test.want {
+			t.Errorf("%s: MatchesHandle = %t, want %t", test.name, got, test.want)
+		}
+	}
+}

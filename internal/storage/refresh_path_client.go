@@ -796,7 +796,7 @@ func checkClientEntry(field string, kind observation.Kind, entry ExactRecord) er
 		return refusedMember(field+".size_bytes", "a live read gives the length of a file or an object")
 	case kind != observation.KindFile && entry.AllocatedBytes != nil:
 		return refusedMember(field+".allocated_bytes", "only a file has space on disk of its own")
-	case !writableYear(entry.ModifiedAt):
+	case !WritableYear(entry.ModifiedAt):
 		return refusedMember(field+".last_modified_at", "its year is outside 1 to 9999")
 	}
 	return nil
@@ -820,7 +820,7 @@ func checkClientSubtree(field string, kind observation.Kind, subtree StatsRecord
 		return refusedMember(field+".allocated_bytes", "only a directory has space on disk")
 	case kind != observation.KindDirectory && subtree.SizeBytes == nil && subtree.UnsizedFiles == 0:
 		return refusedMember(field+".size_bytes", "is known when no file is unsized")
-	case !writableYear(subtree.ModifiedAt):
+	case !WritableYear(subtree.ModifiedAt):
 		return refusedMember(field+".last_modified_at", "its year is outside 1 to 9999")
 	}
 	return nil
@@ -830,9 +830,9 @@ func negative(value *int64) bool {
 	return value != nil && *value < 0
 }
 
-// writableYear reports whether at is nil, or in a year that RFC 3339 writes and
-// the record reads back.
-func writableYear(at *time.Time) bool {
+// WritableYear reports whether at is nil, or in a year that RFC 3339 writes and
+// the record reads back (years 1 to 9999 in UTC).
+func WritableYear(at *time.Time) bool {
 	if at == nil {
 		return true
 	}

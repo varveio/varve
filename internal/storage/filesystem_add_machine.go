@@ -99,7 +99,7 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 		DeclaredLocator:    declared,
 		CurrentLocator:     current,
 		LiveListing:        request.LiveListing == nil || *request.LiveListing,
-		InventoryRetention: retentionOrDefault(request.InventoryRetention),
+		InventoryRetention: RetentionOrDefault(request.InventoryRetention),
 		BootVolumeGroup:    request.BootVolumeGroup,
 		CreatedAt:          now,
 		UpdatedAt:          now,

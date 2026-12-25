@@ -356,7 +356,7 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if uncaptured {
 		return ObservationRecord{}, unchangedUncaptured
 	}
-	if !row.RegisteredAt.Before(read.BeganAt) {
+	if cmp := CompareTimes(&row.RegisteredAt, &read.BeganAt); cmp == TimeEqual || cmp == TimeLater {
 		return ObservationRecord{}, UnchangedRegisteredLater
 	}
 	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), ""
@@ -368,17 +368,14 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 // that same inventory. Rule 1: a client's read compares against BeganAt, and
 // any other read against EndedAt, both truncated to microseconds.
 func (read PathRead) superseded(observedAt *time.Time, inventoryID *extid.Payload) bool {
-	if observedAt == nil {
-		return false
-	}
 	if read.WrittenInto != nil && inventoryID != nil && *inventoryID == read.WrittenInto.InventoryID {
 		return false
 	}
-	cutoff := read.EndedAt
+	cutoff := Instant(read.EndedAt)
 	if read.ClientRead {
-		cutoff = read.BeganAt
+		cutoff = Instant(read.BeganAt)
 	}
-	return Instant(*observedAt).After(Instant(cutoff))
+	return CompareTimes(InstantPtr(observedAt), &cutoff) == TimeLater
 }
 
 // stamped is record as this read publishes it: observed at the read's end,
