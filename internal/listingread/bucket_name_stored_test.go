@@ -9,6 +9,7 @@ import (
 
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -22,10 +23,10 @@ import (
 // the same page, member for member, costs included, sized by sums.
 func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
-	source := listingread.New(record.store, listingread.Options{})
+	source := listingread.New(record.Store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
-	service := teststorage.NewExplore(record.store, explore.Readers{Buckets: source, Usages: source}, nil)
-	_, summed, reset := countReads(browseHarness{source: source}, nil)
+	service := teststorage.NewExplore(record.Store, explore.Readers{Buckets: source, Usages: source}, nil)
+	_, summed, reset := countReads(browseHarness{Source: source}, nil)
 
 	levels := []string{"", "a/", "a/b/", "n/", "q/"}
 	list := func(t *testing.T, path string) []explore.Entry {
@@ -71,7 +72,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 		}
 	}
 
-	leaveFiguresIncomplete(t, record)
+	swathtest.LeaveFiguresIncomplete(t, record.ListerRecord)
 	for _, path := range levels {
 		reset()
 		summedPage := list(t, path)

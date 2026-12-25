@@ -19,118 +19,38 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
-	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
-	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
-	"github.com/varveio/varve/internal/wire"
 )
 
-// browseHarness holds one database and its contents producer, which serves
-// a Bucket from its attached inventory and otherwise lists it live.
-type browseHarness struct {
-	database    string
-	record      *v1Record
-	inventories *explore.Service
-	source      listingread.Reads
-	// live is how the source opens a Bucket live (setOpenLive); nil opens
-	// it through swathsource.
-	live *swathtest.OpenLive
-}
-
-// setOpenLive makes the harness's source open a Bucket live with open.
-func (harness browseHarness) setOpenLive(open swathtest.OpenLive) {
-	*harness.live = open
-}
+type browseHarness = swathtest.BrowseHarness[listingread.Reads]
 
 func newBrowseHarness(t *testing.T) browseHarness {
 	t.Helper()
-	ctx := context.Background()
-	home := Home(t.TempDir())
-	database := home.DatabasePath()
-	record := openV1RecordAt(t, home)
-
-	store, found, err := storesqlite.OpenRead(ctx, database)
-	if err != nil || !found {
-		t.Fatalf("open store = (%t, %v)", found, err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	live := new(swathtest.OpenLive)
-	source := listingread.New(store, listingread.Options{OpenLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
-		if open := *live; open != nil {
-			return open(ctx, bucket, anonymous)
-		}
-		return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
-	}})
-	t.Cleanup(func() { _ = source.Close() })
-	readers := explore.Readers{
-		Children: localfs.NewSource("1"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		Buckets:  source,
-		Usages:   source,
-	}
-	return browseHarness{
-		database:    database,
-		record:      record,
-		inventories: teststorage.NewExplore(store, readers, nil),
-		source:      source,
-		live:        live,
-	}
-}
-
-// bucket adds the S3 Bucket name with live listing on (swathTestBucket).
-func (harness browseHarness) bucket(t *testing.T, name string) extid.StorageID {
-	t.Helper()
-	return swathtest.StorageIDOf(t, harness.record.SwathTestBucket(t, name))
-}
-
-// setLiveListing turns a storage's live listing on or off.
-func (harness browseHarness) setLiveListing(t *testing.T, id extid.StorageID, on bool) {
-	t.Helper()
-	if _, err := harness.record.UpdateStorage(context.Background(), id.String(), apiv1.StoragePatch{LiveListing: wire.Of(on)}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// importSwath attaches directory, a swath listing of the whole Bucket, as
-// the Bucket's inventory in use.
-func (harness browseHarness) importSwath(t *testing.T, id extid.StorageID, directory string) {
-	t.Helper()
-	if _, err := attachBucketHandle(context.Background(), harness.database, id, directory); err != nil {
-		t.Fatal(err)
-	}
+	return swathtest.NewBrowseHarness(t, openV1Backend, func(store *storesqlite.Store, openLive swathtest.OpenLive) listingread.Reads {
+		return listingread.New(store, listingread.Options{OpenLive: openLive})
+	}, attachBucketHandle)
 }
 
 // contentsPage is one page of the rows directly beneath scope, as the
 // Bucket reader under listEntries serves it.
 func contentsPage(harness browseHarness, id extid.StorageID, scope string, limit int, cursor *string) (explore.BucketChildrenResult, error) {
-	return harness.listChildren(id, explore.BucketChildrenRequest{Scope: scope, Limit: limit, Cursor: cursor})
-}
-
-// listChildren asks the Bucket reader under listEntries for one page.
-func (harness browseHarness) listChildren(id extid.StorageID, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
-	ctx := context.Background()
-	bucket, err := harness.record.backend.Store.GetBucketByID(ctx, id.Payload)
-	if err != nil {
-		return explore.BucketChildrenResult{}, err
-	}
-	request.ID = id
-	return harness.source.ListBucketChildren(ctx, bucket, request)
+	return harness.ContentsPage(id, scope, limit, cursor)
 }
 
 func TestInventoryChildrenRefuseAChangedInventoryWithoutFallback(t *testing.T) {
 	harness := newBrowseHarness(t)
 	providerCalls := 0
-	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return liveObjectLister(), nil
 	})
 	copied := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, copied)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, copied)
 
 	swathtest.ReencodeManifest(t, copied)
 	_, err := contentsPage(harness, id, "", 10, nil)
@@ -149,17 +69,17 @@ func TestInventoryChildrenRefuseAChangedInventoryWithoutFallback(t *testing.T) {
 func TestInventoryChildrenCursorStaysWithItsProducer(t *testing.T) {
 	harness := newBrowseHarness(t)
 	var cursors []*string
-	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return swathtest.RecordingLister(&cursors), nil
 	})
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
-	id := harness.bucket(t, "fixture-bucket")
+	id := harness.Bucket(t, "fixture-bucket")
 	live, err := contentsPage(harness, id, "", 1, nil)
 	if err != nil || live.NextCursor == nil {
 		t.Fatalf("live page = (%+v, %v)", live, err)
 	}
 
-	harness.importSwath(t, id, directory)
+	harness.ImportSwath(t, id, directory)
 	first, err := contentsPage(harness, id, "", 1, nil)
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("inventory page = (%+v, %v)", first, err)
@@ -174,15 +94,15 @@ func TestInventoryChildrenCursorStaysWithItsProducer(t *testing.T) {
 	// Re-encoding the manifest keeps its content but changes its hash.
 	reencoded := swathtest.Copy(t, directory)
 	swathtest.ReencodeManifest(t, reencoded)
-	harness.importSwath(t, id, reencoded)
+	harness.ImportSwath(t, id, reencoded)
 	_, err = contentsPage(harness, id, "", 1, first.NextCursor)
 	swathtest.AssertBucketChildrenCode(t, err, apierr.CodeInvalidCursor)
 }
 
 func TestInventoryChildrenCarryPrefixTotalsOnlyFromTheInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 
 	fromInventory, err := contentsPage(harness, id, "", 200, nil)
 	if err != nil {
@@ -200,12 +120,12 @@ func TestInventoryChildrenCarryPrefixTotalsOnlyFromTheInventory(t *testing.T) {
 func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 	harness := newBrowseHarness(t)
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, directory)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, directory)
 
 	for _, scope := range []string{"", "a/"} {
 		source := storage.EntrySourceInventory
-		sorted, err := harness.inventories.ListEntries(context.Background(), id, scope, explore.EntriesRequest{Source: &source, Sort: explore.EntrySortModified, Descending: true, Limit: 200})
+		sorted, err := harness.Inventories.ListEntries(context.Background(), id, scope, explore.EntriesRequest{Source: &source, Sort: explore.EntrySortModified, Descending: true, Limit: 200})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +143,7 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 	// The grouped prefix bulk/ sorts by its listed total, first, instead of
 	// last as a row without a size.
-	sized, err := harness.inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Sort: explore.EntrySortFileSize, Descending: true, Limit: 200})
+	sized, err := harness.Inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Sort: explore.EntrySortFileSize, Descending: true, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,25 +173,25 @@ func entryRow(entry explore.Entry) string {
 func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	var cursors []*string
-	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return swathtest.RecordingLister(&cursors), nil
 	})
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 
-	attached, err := harness.listChildren(id, explore.BucketChildrenRequest{Limit: 1})
+	attached, err := harness.ListChildren(id, explore.BucketChildrenRequest{Limit: 1})
 	if err != nil || attached.Source != storage.EntrySourceInventory || attached.NextCursor == nil {
 		t.Fatalf("contents beside an inventory = (%+v, %v)", attached, err)
 	}
 
 	// The listing is asked for explicitly, so the setting does not stop it,
 	// on the first page or on the next.
-	harness.setLiveListing(t, id, false)
-	live, err := harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1})
+	harness.SetLiveListing(t, id, false)
+	live, err := harness.ListChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1})
 	if err != nil || live.Source != storage.EntrySourceLive || live.NextCursor == nil || len(cursors) != 1 {
 		t.Fatalf("explicit live contents = (%+v, %v), provider reads %d", live, err, len(cursors))
 	}
-	if _, err := harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: live.NextCursor}); err != nil || len(cursors) != 2 {
+	if _, err := harness.ListChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: live.NextCursor}); err != nil || len(cursors) != 2 {
 		t.Fatalf("second live page = (%v), provider reads %d", err, len(cursors))
 	}
 	if cursors[1] == nil {
@@ -279,16 +199,16 @@ func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	}
 
 	// An inventory's cursor is not continued live.
-	_, err = harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: attached.NextCursor})
+	_, err = harness.ListChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: attached.NextCursor})
 	swathtest.AssertBucketChildrenCode(t, err, apierr.CodeInvalidCursor)
 
 	// Without the explicit request, a Bucket whose live listing is off and
 	// which has no inventory is still refused.
-	bare := harness.bucket(t, "other-bucket")
-	harness.setLiveListing(t, bare, false)
-	_, err = harness.listChildren(bare, explore.BucketChildrenRequest{Limit: 10})
+	bare := harness.Bucket(t, "other-bucket")
+	harness.SetLiveListing(t, bare, false)
+	_, err = harness.ListChildren(bare, explore.BucketChildrenRequest{Limit: 10})
 	swathtest.AssertBucketChildrenCode(t, err, apierr.CodeInventoryRequired)
-	if listed, err := harness.listChildren(bare, explore.BucketChildrenRequest{Live: true, Limit: 10}); err != nil || listed.Source != storage.EntrySourceLive {
+	if listed, err := harness.ListChildren(bare, explore.BucketChildrenRequest{Live: true, Limit: 10}); err != nil || listed.Source != storage.EntrySourceLive {
 		t.Fatalf("explicit live contents with live listing off = (%+v, %v)", listed, err)
 	}
 }

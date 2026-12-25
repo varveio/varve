@@ -17,18 +17,18 @@ import (
 
 // ownFolder is a partialFolder whose Varve home is top/home, inside the
 // listed tree, so that its listing leaves out its own output folder,
-// whose path, which Varve registers, is ownOutput.
+// whose path, which Varve registers, is OwnOutput.
 type ownFolder struct {
 	partialFolder
 	ownOutput string
 }
 
 // newOwnFolder lists the inventory with Varve's home at top/home and a
-// file in top, with top/locked unreadable before the listing when locked.
+// file in top.
 func newOwnFolder(t *testing.T) ownFolder {
 	t.Helper()
-	folder := newPartialFolderHome(t, false, "top/home")
-	return ownFolder{partialFolder: folder, ownOutput: folder.OwnOutput(t, folder.inventory)}
+	owned := swathtest.NewOwnFolder(t, openListerBackend)
+	return ownFolder{partialFolder: partialFolder{PartialFolderRecord: owned.PartialFolderRecord}, ownOutput: owned.OwnOutput}
 }
 
 // TestUnregisteredFolderHoldingVarvesHome refreshes top, which is not
@@ -52,11 +52,11 @@ func TestUnregisteredFolderHoldingVarvesHome(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			folder := newOwnFolder(t)
-			if err := os.WriteFile(filepath.Join(folder.work, "top", "new.txt"), []byte("new"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(folder.Work, "top", "new.txt"), []byte("new"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			if test.locked {
-				locked := filepath.Join(folder.work, "top", "locked")
+				locked := filepath.Join(folder.Work, "top", "locked")
 				if err := os.MkdirAll(filepath.Join(locked, "inside"), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -94,7 +94,7 @@ func TestUnregisteredFolderHoldingVarvesHome(t *testing.T) {
 			if got := folder.Observation(t, folder.ownOutput); got["observed_at"] != kept["observed_at"] || got["subtree"].(map[string]any)["file_count"] != kept["subtree"].(map[string]any)["file_count"] {
 				t.Fatalf("the inventory's folder = %v, want the figure it had, %v", got, kept)
 			}
-			swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=top/home"), "full", 0)
+			swathtest.AssertUnreadCoverage(t, folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=top/home"), "full", 0)
 		})
 	}
 }
@@ -126,10 +126,10 @@ func TestRegisteredFolderHoldingVarvesHomeKeepsTheInventorysFolder(t *testing.T)
 func TestInventoryReadInTheInventorysFolderKeepsWhatItHad(t *testing.T) {
 	folder := newOwnFolder(t)
 	inside := folder.ownOutput + "/inside"
-	if err := os.Mkdir(filepath.Join(folder.work, filepath.FromSlash(inside)), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(folder.Work, filepath.FromSlash(inside)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+inside+`","refresh":false}`); status != http.StatusCreated {
+	if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+inside+`","refresh":false}`); status != http.StatusCreated {
 		t.Fatalf("register %s: %d %v", inside, status, body)
 	}
 
@@ -155,7 +155,7 @@ func TestUnregisteredFolderHoldingVarvesHomeWithManyUnreadFolders(t *testing.T) 
 	folder := newOwnFolder(t)
 	const many = 1001
 	for index := range many {
-		locked := filepath.Join(folder.work, "top", "many", fmt.Sprintf("d%04d", index))
+		locked := filepath.Join(folder.Work, "top", "many", fmt.Sprintf("d%04d", index))
 		if err := os.MkdirAll(filepath.Join(locked, "inside"), 0o755); err != nil {
 			t.Fatal(err)
 		}

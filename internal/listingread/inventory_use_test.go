@@ -4,8 +4,6 @@
 package listingread_test
 
 import (
-	"fmt"
-	"net/http"
 	"testing"
 
 	"github.com/varveio/varve/internal/swathtest"
@@ -16,17 +14,6 @@ import (
 func inventoryInUseRecord(t *testing.T, paths ...string) (wiredRecord, string, string) {
 	t.Helper()
 	record := newWiredRecord(t)
-	root := t.TempDir()
-	if status, body := record.Call(t, "POST", "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "filesystem": {"path": %q}}`, root)); status != 201 {
-		t.Fatalf("addStorage = %d %v", status, body)
-	}
-	for _, path := range paths {
-		record.Register(t, path)
-	}
-
-	status, imported := record.Importing(t, "work", map[string]any{"location": swathtest.OneFilesystemListing(t, root), "use": false})
-	if status != http.StatusCreated {
-		t.Fatalf("commitInventory = %d %v", status, imported)
-	}
-	return record, imported["inventory"].(map[string]any)["id"].(string), root
+	id, root := swathtest.SeedInventoryInUse(t, record.Wired, paths...)
+	return record, id, root
 }

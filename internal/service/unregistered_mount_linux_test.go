@@ -34,7 +34,7 @@ func TestRequireFullPublishesAFolderWhoseOnlyExtraIsANestedMount(t *testing.T) {
 		t.Fatalf("register data: %d %v", status, body)
 	}
 	listed := record.ListOnce(t)
-	folder := partialFolder{listerRecord: record, inventory: listed["id"].(string)}
+	folder := partialFolder{PartialFolderRecord: swathtest.PartialFolderRecord{ListerRecord: record.ListerRecord, Inventory: listed["id"].(string)}}
 	digest := folder.result(t)["manifest_digest"]
 
 	if err := unix.Mount("tmpfs", mountPoint, "tmpfs", 0, "size=1m"); err != nil {

@@ -7,169 +7,33 @@ package listingread_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// namedRecord is a record whose Filesystem work holds data/a.txt (6
-// bytes) and data/sub/b.bin (5000 bytes), with data, data/sub and
-// data/old registered before its listings began, and other and data2
-// beside data. scoped is a completed listing of the one prefix data,
-// seeded as the lister leaves one: its files in the record's home, a
-// manifest whose scope is the prefix, and a row with that scope_prefix,
-// that manifest's digest and figures of its own. It is not in use; with
-// whole, a listing of the whole storage made before it is.
 type namedRecord struct {
-	lister   *listerRecord
-	id       extid.StorageID
-	listed   map[string]any
-	scoped   string
-	whole    string
-	location string
+	swathtest.NamedRecord
+	limits listingread.TestLimits
 }
 
 func newNamedRecord(t *testing.T, whole bool) namedRecord {
 	t.Helper()
-	work := t.TempDir()
-	record := namedRecord{lister: openListerRecord(t, Home(t.TempDir()), work)}
-	_, described := record.serve(http.MethodGet, "/api/v1/storage/work", "")
-	id, err := extid.ParseStorageID(described["id"].(string))
-	if err != nil {
-		t.Fatal(err)
+	var limits listingread.TestLimits
+	return namedRecord{
+		NamedRecord: swathtest.NewNamedRecord(t, whole, openBackendWithLimits(&limits)),
+		limits:      limits,
 	}
-	record.id = id
-	for name, size := range map[string]int{"data/a.txt": 6, "data/sub/b.bin": 5000} {
-		path := filepath.Join(work, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, make([]byte, size), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, path := range []string{"data", "data/sub", "data/old", "other", "data2"} {
-		if status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path": "`+path+`", "refresh": false}`); status != http.StatusCreated {
-			t.Fatalf("register %s = %d %v", path, status, answer)
-		}
-	}
-
-	if whole {
-		record.whole = record.list(t)
-	}
-	record.scoped = record.list(t)
-	selection := `{"inventory_id": null}`
-	if whole {
-		selection = `{"inventory_id": "` + record.whole + `"}`
-	}
-	if status, body := record.serve(http.MethodPatch, "/api/v1/storage/work", selection); status != http.StatusOK {
-		t.Fatalf("selection = %d %v", status, body)
-	}
-	record.listed = record.lister.Inventory(t, record.scoped)
-	record.location = record.scope(t, "data")
-	return record
-}
-
-func (record namedRecord) serve(method, target, body string) (int, map[string]any) {
-	return record.lister.serve(method, target, body)
-}
-
-// list makes a listing of the whole storage with the built-in swath and
-// answers its ID; it completes in use.
-func (record namedRecord) list(t *testing.T) string {
-	t.Helper()
-	status, answer := record.lister.Create(t, "")
-	if status != http.StatusCreated {
-		t.Fatalf("createInventory = %d %v", status, answer)
-	}
-	id := swathtest.At(answer, "inventory.id").(string)
-	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
-		t.Fatalf("listing = %v", ended)
-	}
-	return id
-}
-
-// scope makes the newest listing one of the prefix: its manifest names
-// the prefix, and its row the prefix, the digest of that manifest, a
-// space on disk of namedAllocated, and a listing that left nothing out,
-// which the manifest says. It answers the listing's folder.
-func (record namedRecord) scope(t *testing.T, prefix string) string {
-	t.Helper()
-	location := swathtest.At(record.listed, "location").(string)
-	swathtest.EditManifest(t, location, func(manifest map[string]any) {
-		swathtest.Extension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": prefix + "/"}
-	})
-	content, err := os.ReadFile(filepath.Join(location, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(content)
-	record.exec(t, `UPDATE inventories SET scope_prefix = ?, manifest_sha256 = ?, allocated_bytes = ?, coverage = 'full' WHERE id = ?`, prefix, hex.EncodeToString(sum[:]), swathtest.NamedAllocated, record.scoped)
-	return location
-}
-
-// exec runs one statement on the record, the last argument being an
-// inventory's ID.
-func (record namedRecord) exec(t *testing.T, statement string, arguments ...any) {
-	t.Helper()
-	inventory, err := extid.ParseInventoryID(arguments[len(arguments)-1].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	arguments[len(arguments)-1] = inventory.Payload[:]
-	db, err := sql.Open("sqlite", record.lister.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.Exec(statement, arguments...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (record namedRecord) path(t *testing.T, path string) map[string]any {
-	t.Helper()
-	status, answer := record.serve(http.MethodGet, "/api/v1/storage/work/path?path="+url.QueryEscape(path), "")
-	if status != http.StatusOK {
-		t.Fatalf("getPath %s = %d %v", path, status, answer)
-	}
-	return answer
-}
-
-// selection is the inventory work has in use, nil for none.
-func (record namedRecord) selection(t *testing.T) any {
-	t.Helper()
-	status, work := record.serve(http.MethodGet, "/api/v1/storage/work", "")
-	if status != http.StatusOK {
-		t.Fatalf("getStorage = %d %v", status, work)
-	}
-	return work["inventory_id"]
-}
-
-// snapshot is the path as the record holds it, for a comparison.
-func (record namedRecord) snapshot(t *testing.T, path string) string {
-	t.Helper()
-	encoded, err := json.Marshal(record.path(t, path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(encoded)
 }
 
 // heldResolver is the production resolver, whose observer of a listing
@@ -203,7 +67,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 		{
 			name: "deleted",
 			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.exec(t, `DELETE FROM inventories WHERE id = ?`, record.scoped)
+				record.Exec(t, `DELETE FROM inventories WHERE id = ?`, record.Scoped)
 			},
 			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
 				if !errors.Is(err, storage.ErrInventoryNotFound) {
@@ -217,7 +81,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 		{
 			name: "replaced",
 			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE id = ?`, strings.Repeat("b", 64), record.scoped)
+				record.Exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE id = ?`, strings.Repeat("b", 64), record.Scoped)
 			},
 			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
 				var refusal *apierr.Error
@@ -231,8 +95,8 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			name: "newer observation",
 			apply: func(t *testing.T, ctx context.Context, record namedRecord, store *sqlite.Store) {
 				later := time.Now().UTC().Add(time.Hour)
-				read := storage.PathRead{StorageID: record.id, Path: "data/sub", Source: storage.ObservationSourceLive, BeganAt: later, EndedAt: later, Captured: map[string]bool{"data/sub": true}, Found: map[string]storage.ObservationRecord{"data/sub": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{SizeBytes: new(int64), AllocatedBytes: new(int64)}}}}
-				if _, err := store.PublishPathRefresh(ctx, record.id, read); err != nil {
+				read := storage.PathRead{StorageID: record.ID, Path: "data/sub", Source: storage.ObservationSourceLive, BeganAt: later, EndedAt: later, Captured: map[string]bool{"data/sub": true}, Found: map[string]storage.ObservationRecord{"data/sub": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{SizeBytes: new(int64), AllocatedBytes: new(int64)}}}}
+				if _, err := store.PublishPathRefresh(ctx, record.ID, read); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -240,7 +104,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 				if err != nil || result.UpdatedCount != 2 || len(result.Unchanged) != 1 || result.Unchanged[0] != (storage.UnchangedPath{Path: "data/sub", Reason: storage.UnchangedSuperseded}) {
 					t.Fatalf("refresh = %+v, %v; want data/sub superseded", result, err)
 				}
-				if source := swathtest.At(record.path(t, "data/sub"), "observation.source"); source != "live" {
+				if source := swathtest.At(record.Path(t, "data/sub"), "observation.source"); source != "live" {
 					t.Fatalf("data/sub observed from %v, want the newer live read kept", source)
 				}
 			},
@@ -249,7 +113,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			name:  "selection",
 			whole: true,
 			apply: func(t *testing.T, ctx context.Context, record namedRecord, _ *sqlite.Store) {
-				if status, body := record.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": null}`); status != http.StatusOK {
+				if status, body := record.Serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": null}`); status != http.StatusOK {
 					t.Fatalf("clear = %d %v", status, body)
 				}
 			},
@@ -257,10 +121,10 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 				if err != nil || result.UpdatedCount != 3 {
 					t.Fatalf("refresh = %+v, %v", result, err)
 				}
-				if observed := swathtest.At(record.path(t, "data"), "observation.inventory_id"); observed != record.scoped {
-					t.Fatalf("data observed from %v, want %s", observed, record.scoped)
+				if observed := swathtest.At(record.Path(t, "data"), "observation.inventory_id"); observed != record.Scoped {
+					t.Fatalf("data observed from %v, want %s", observed, record.Scoped)
 				}
-				if selection := record.selection(t); selection != nil {
+				if selection := record.Selection(t); selection != nil {
 					t.Fatalf("inventory in use = %v, want none, as the selection was cleared during the read", selection)
 				}
 			},
@@ -270,7 +134,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
 			record := newNamedRecord(t, change.whole)
-			store, err := sqlite.Open(ctx, record.lister.home.DatabasePath())
+			store, err := sqlite.Open(ctx, record.Lister.DatabasePath())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -280,7 +144,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			resolver := heldResolver{RefreshResolver: composed.Resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
 			refresher := storage.NewRefresher(store, resolver, composed.Service, nil)
 
-			id, err := extid.ParseInventoryID(record.scoped)
+			id, err := extid.ParseInventoryID(record.Scoped)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -290,7 +154,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			}
 			before := map[string]string{}
 			for _, path := range []string{"data", "data/sub", "data/old"} {
-				before[path] = record.snapshot(t, path)
+				before[path] = record.Snapshot(t, path)
 			}
 
 			type outcome struct {
@@ -299,7 +163,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			}
 			done := make(chan outcome, 1)
 			go func() {
-				result, err := refresher.RefreshNamed(ctx, record.id, "data", storage.NamedListing{Inventory: usable, Location: record.location}, false)
+				result, err := refresher.RefreshNamed(ctx, record.ID, "data", storage.NamedListing{Inventory: usable, Location: record.Location}, false)
 				done <- outcome{result, err}
 			}()
 			select {
@@ -319,7 +183,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 func (record namedRecord) unchanged(t *testing.T, before map[string]string) {
 	t.Helper()
 	for path, was := range before {
-		if now := record.snapshot(t, path); now != was {
+		if now := record.Snapshot(t, path); now != was {
 			t.Errorf("%s = %s, was %s", path, now, was)
 		}
 	}

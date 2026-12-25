@@ -10,11 +10,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
-	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -60,21 +58,25 @@ func readListing(ctx context.Context, reads listingread.Reads, binding storage.R
 // attachBucketHandle records the dataset at location as an external
 // inventory and puts it in use on id, returning the stored handle.
 func attachBucketHandle(ctx context.Context, databasePath string, id extid.StorageID, location string) (storage.InventoryHandleRecord, error) {
-	store, err := sqlite.Open(ctx, databasePath)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	defer func() { _ = store.Close() }()
+	return swathtest.AttachBucketHandle(ctx, databasePath, id, location, checkInventory)
+}
 
-	binding, err := store.InventoryAttachmentBinding(ctx, id)
+// openV1Backend opens a record at home with teststorage's cursor secret and
+// ownClient placement for swathtest harnesses.
+func openV1Backend(ctx context.Context, home string) (server.Backend, func() error, error) {
+	_, backend, closeRecord, err := openComposition(ctx, Home(home), "test", teststorage.CursorSecret())
 	if err != nil {
-		return storage.InventoryHandleRecord{}, err
+		return server.Backend{}, nil, err
 	}
-	handle, err := checkInventory(ctx, binding, location)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	return swathtest.RecordInUse(ctx, store, id, handle)
+	backend.Service.SetPlacement(ownClient)
+	return backend, closeRecord, nil
+}
+
+// openListerBackend opens a record at home with a fresh cursor secret for
+// swathtest lister harnesses.
+func openListerBackend(ctx context.Context, home string) (server.Backend, func() error, error) {
+	_, backend, closeRecord, err := openComposition(ctx, Home(home), "test", newCursorSecret())
+	return backend, closeRecord, err
 }
 
 // v1Record is a record served through the handler the command line
@@ -115,11 +117,7 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 // v1Over is the v1 record over a backend the caller opened and closes.
 func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
 	t.Helper()
-	client, err := apiclient.Local(responsecheck.Handler(t, NewAPIHandler(backend)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &v1Record{Record: &swathtest.Record{Client: client}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
+	return &v1Record{Record: &swathtest.Record{Client: swathtest.V1Client(t, backend)}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
 }
 
 // decodeError is the failure that data, the body of an answer with status,

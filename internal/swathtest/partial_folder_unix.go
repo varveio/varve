@@ -94,3 +94,40 @@ func (record Lister) OwnOutput(t *testing.T, inventory string) string {
 	}
 	return ownOutput
 }
+
+// PartialFolderRecord is a ListerRecord whose Filesystem work holds data/sub,
+// a folder that is not registered, with data/sub/locked kept unreadable after
+// listing (or before when lockedFirst is set). data, data/sub/open and
+// data/sub/locked/inner are registered.
+type PartialFolderRecord struct {
+	*ListerRecord
+	Inventory string
+	Locked    string
+}
+
+// NewPartialFolderHome builds a PartialFolderRecord with Varve's home at home
+// inside the listed tree, or outside it when home is "".
+func NewPartialFolderHome(t *testing.T, lockedFirst bool, home string, open OpenBackend) PartialFolderRecord {
+	t.Helper()
+	var record *ListerRecord
+	_, listed := ListPartialFolder(t, lockedFirst, home, func(homeAt, work string) Lister {
+		record = OpenListerRecord(t, homeAt, work, open)
+		return record.Lister
+	})
+	return PartialFolderRecord{ListerRecord: record, Inventory: listed.Inventory, Locked: listed.Locked}
+}
+
+// OwnFolder is a PartialFolderRecord whose Varve home is top/home, inside the
+// listed tree, so that its listing leaves out its own output folder, whose
+// path is OwnOutput.
+type OwnFolder struct {
+	PartialFolderRecord
+	OwnOutput string
+}
+
+// NewOwnFolder builds an OwnFolder listed with Varve's home at top/home.
+func NewOwnFolder(t *testing.T, open OpenBackend) OwnFolder {
+	t.Helper()
+	folder := NewPartialFolderHome(t, false, "top/home", open)
+	return OwnFolder{PartialFolderRecord: folder, OwnOutput: folder.ListerRecord.OwnOutput(t, folder.Inventory)}
+}

@@ -25,19 +25,19 @@ import (
 func TestAListingPastAReaderLimitIsRefused(t *testing.T) {
 	ctx := t.Context()
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
-	bucket, err := harness.record.store.GetBucketByID(ctx, id.Payload)
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	bucket, err := harness.Store.GetBucketByID(ctx, id.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	attached, found, err := harness.record.store.GetInventoryHandle(ctx, id)
+	attached, found, err := harness.Store.GetInventoryHandle(ctx, id)
 	if err != nil || !found {
 		t.Fatalf("inventory handle: found %t, error %v", found, err)
 	}
 	recorded := attached
 	attached.InventoryID = nil
-	reads := listingread.New(harness.record.store, listingread.Options{Datasets: listingread.DatasetReads{Limits: seekparquet.Limits{PageBytes: 1}}})
+	reads := listingread.New(harness.Store, listingread.Options{Datasets: listingread.DatasetReads{Limits: seekparquet.Limits{PageBytes: 1}}})
 	t.Cleanup(func() { _ = reads.Close() })
 
 	for _, read := range []struct {

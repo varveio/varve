@@ -37,7 +37,7 @@ func (store listingVolumeStore) SettleListing(ctx context.Context, settlement st
 
 func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T) {
 	record := newListerRecord(t)
-	locked := filepath.Join(record.work, "locked")
+	locked := filepath.Join(record.Work, "locked")
 	if err := os.Mkdir(locked, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +47,10 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 	}
 
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
-	backend := record.backend
-	backend.Lister = newLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, listingread.Reads{})
+	backend := record.Backend
+	backend.Lister = newLister(listingVolumeStore{InventoryListStore: record.Store, id: listed}, backend.Service, backend.Refresher, Home(record.Home), listingread.Reads{})
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
-	record.serve = wiredServer(t, backend)
+	record.ServeFunc = wiredServer(t, backend)
 
 	inventory := record.CompletedInventory(t)
 	result, _ := inventory["result"].(map[string]any)
@@ -58,15 +58,15 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 		t.Fatalf("partial inventory coverage = %v, want truncated", result["coverage"])
 	}
 	inventoryID := inventory["id"].(string)
-	if status, answer := record.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": null}`); status != http.StatusOK {
+	if status, answer := record.Serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": null}`); status != http.StatusOK {
 		t.Fatalf("clear inventory = %d %v", status, answer)
 	}
 
-	store, err := sqlite.Open(t.Context(), record.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), record.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	composed := composeRecord(store, record.home, "test", nil)
+	composed := composeRecord(store, Home(record.Home), "test", nil)
 	t.Cleanup(func() { _ = composed.close() })
 	live := &storage.VolumeID{Kind: listed.Kind, Value: "22222222-2222-4222-8222-222222222222"}
 	listingread.SetVolumeProbeForTest(composed.Resolver, live)
@@ -82,24 +82,24 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 func TestSavedInventoryReadsAfterVolumeSwap(t *testing.T) {
 	record := newListerRecord(t)
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
-	backend := record.backend
-	backend.Lister = newLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, listingread.Reads{})
+	backend := record.Backend
+	backend.Lister = newLister(listingVolumeStore{InventoryListStore: record.Store, id: listed}, backend.Service, backend.Refresher, Home(record.Home), listingread.Reads{})
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
-	record.serve = wiredServer(t, backend)
+	record.ServeFunc = wiredServer(t, backend)
 	inventory := record.CompletedInventory(t)
 	if inventory["in_use"] != true {
 		t.Fatalf("completed inventory = %v, want in use", inventory)
 	}
 	inventoryID := inventory["id"].(string)
-	if status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path": "data", "refresh": false}`); status != http.StatusCreated {
+	if status, answer := record.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path": "data", "refresh": false}`); status != http.StatusCreated {
 		t.Fatalf("register data = %d %v", status, answer)
 	}
 
-	store, err := sqlite.Open(t.Context(), record.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), record.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	composed := composeRecord(store, record.home, "test", nil)
+	composed := composeRecord(store, Home(record.Home), "test", nil)
 	t.Cleanup(func() { _ = composed.close() })
 	listingread.SetVolumeProbeForTest(composed.Resolver, &storage.VolumeID{Kind: listed.Kind, Value: "22222222-2222-4222-8222-222222222222"})
 	backend.Refresher = composed.Refresher

@@ -107,7 +107,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	every := func(step, method, target, body string, statuses ...int) {
 		t.Helper()
 		for _, record := range []bucketRecord{kept, fresh, single} {
-			if status, answer := record.lister.serve(method, target, body); !slices.Contains(statuses, status) {
+			if status, answer := record.Lister.Serve(method, target, body); !slices.Contains(statuses, status) {
 				t.Fatalf("%s: %s %s = %d %v", step, method, target, status, answer)
 			}
 		}
@@ -236,7 +236,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			atomic := !refused && random.IntN(2) == 0
 			label += fmt.Sprintf(": batch %s (registered %q, atomic %t, refused item %t)", strings.Join(touched, " "), existing, atomic, refused)
 			for _, record := range []bucketRecord{kept, fresh} {
-				if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [%s], "atomic": %t}`, strings.Join(items, ", "), atomic)); status != http.StatusOK {
+				if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [%s], "atomic": %t}`, strings.Join(items, ", "), atomic)); status != http.StatusOK {
 					t.Fatalf("%s: batch = %d %v", label, status, answer)
 				}
 			}
@@ -248,7 +248,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 				case existing != "" && item == fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, existing):
 					want = []int{http.StatusOK, http.StatusCreated}
 				}
-				if status, answer := single.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(item, "}")+`, "refresh": false}`); !slices.Contains(want, status) {
+				if status, answer := single.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(item, "}")+`, "refresh": false}`); !slices.Contains(want, status) {
 					t.Fatalf("%s: register %s alone = %d %v", label, item, status, answer)
 				}
 			}
@@ -515,7 +515,7 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 		t.Errorf("%s: the figures are complete; the model clears them", step)
 		return
 	}
-	answer := kept.queryAnswer(t, `{"include": ["summary"], "filter": {"storage_ids": ["`+kept.id.String()+`"]}}`)
+	answer := kept.queryAnswer(t, `{"include": ["summary"], "filter": {"storage_ids": ["`+kept.ID.String()+`"]}}`)
 	summary := swathtest.At(answer, "summary").(map[string]any)
 	if uncounted, _ := summary["without_stored_totals_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["totals_in_ancestor_count"] != float64(0) {
 		t.Errorf("%s: a query of the cleared figures = %v, want the paths uncounted and no figure", step, summary)
@@ -540,14 +540,14 @@ func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally 
 	for _, filter := range []string{"", `, "query": "team:keep"`} {
 		answers := [2]map[string]any{}
 		for at, record := range []bucketRecord{kept, fresh} {
-			answer := record.queryAnswer(t, `{"include": ["groups", "summary"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]`+filter+`}}`)
+			answer := record.queryAnswer(t, `{"include": ["groups", "summary"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.ID.String()+`"]`+filter+`}}`)
 			delete(answer, "items")
 			encoded, err := json.Marshal(normalized(answer))
 			if err != nil {
 				t.Fatal(err)
 			}
 			answers[at] = map[string]any{}
-			if err := json.Unmarshal([]byte(strings.ReplaceAll(string(encoded), record.id.String(), "lake")), &answers[at]); err != nil {
+			if err := json.Unmarshal([]byte(strings.ReplaceAll(string(encoded), record.ID.String(), "lake")), &answers[at]); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -658,7 +658,7 @@ func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
 	for _, atomic := range []bool{false, true} {
 		record := newBucketRecordOn(t, store)
 		record.count(t)
-		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [{"path": "c.dat"}, {"path": "b.dat"}], "atomic": %t}`, atomic)); status != http.StatusOK {
+		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [{"path": "c.dat"}, {"path": "b.dat"}], "atomic": %t}`, atomic)); status != http.StatusOK {
 			t.Fatalf("batch, atomic %t = %d %v", atomic, status, answer)
 		}
 		if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {

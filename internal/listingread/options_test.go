@@ -234,15 +234,15 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 	record := newListerRecord(t)
 	record.CompletedListing(t)
 	workID := record.WorkID(t)
-	work, err := record.store.GetFilesystemByID(ctx, workID.Payload)
+	work, err := record.Store.GetFilesystemByID(ctx, workID.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, attached, err := record.store.GetInventoryHandle(ctx, workID)
+	listed, attached, err := record.Store.GetInventoryHandle(ctx, workID)
 	if err != nil || !attached {
 		t.Fatalf("the listing of work in use = %t, %v", attached, err)
 	}
-	filesystem, err := record.store.InventoryAttachmentBinding(ctx, workID)
+	filesystem, err := record.Store.InventoryAttachmentBinding(ctx, workID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			}
 			return ctx, func() { released.Add(1) }, nil
 		})
-		reads := listingread.New(record.store, listingread.Options{RecordHome: string(record.home), Admit: hook})
+		reads := listingread.New(record.Store, listingread.Options{RecordHome: record.Home, Admit: hook})
 		t.Cleanup(func() { _ = reads.Close() })
 		resolver := reads.Resolver("test")
 		publication := resolver.(storage.ListingPublication)

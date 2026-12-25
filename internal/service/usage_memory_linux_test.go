@@ -84,18 +84,18 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	record := bucketRecord{lister: openListerRecord(t, Home(filepath.Join(home, "home")), home), store: store}
+	record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: swathtest.OpenListerRecord(t, filepath.Join(home, "home"), home, openListerBackend), Store: store}}
 	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	if status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
+	if status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
-	record.register(t, "counted/")
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/inventories", "{}")
+	record.Register(t, "counted/")
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/inventories", "{}")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	for id := swathtest.At(answer, "inventory.id").(string); ; time.Sleep(time.Second) {
-		switch status := record.lister.Inventory(t, id)["status"]; status {
+		switch status := record.Lister.Inventory(t, id)["status"]; status {
 		case "completed":
 			record.count(t)
 			return
