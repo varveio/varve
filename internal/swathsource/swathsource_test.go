@@ -76,6 +76,7 @@ func TestWalkRefused(t *testing.T) {
 		{"a bare host", s3("account.r2.cloudflarestorage.com"), true},
 		{"an alias of an R2 bucket", s3("https://r2-alias.example"), false},
 		{"a host that only ends alike", s3("https://notr2.cloudflarestorage.com.example"), false},
+		{"another host said to be R2", s3("https://objects.example").WithOption("compat", "r2"), true},
 		{"Backblaze B2", s3("https://s3.us-west-004.backblazeb2.com"), false},
 		{"Amazon S3", storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "example"}, false},
 		{"another provider", storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "example"}, false},

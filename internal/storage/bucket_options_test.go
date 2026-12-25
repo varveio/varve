@@ -147,3 +147,37 @@ func TestUpdateStorageChangesABucketsOptions(t *testing.T) {
 		})
 	}
 }
+
+// TestABucketAddressHoldsNoUser refuses an address with a user and a password
+// before the Bucket's name, without repeating either.
+func TestABucketAddressHoldsNoUser(t *testing.T) {
+	service := testService(t)
+	for uri, form := range map[string]string{
+		"gs://dana:hunter2@archive":              "gs://BUCKET",
+		"s3://dana:hunter2@archive":              "s3://BUCKET",
+		"az://dana:hunter2@mediastore/images":    "az://ACCOUNT/CONTAINER",
+		"vercel://dana:hunter2@store_a1B2c3D4e5": "vercel://STORE",
+	} {
+		bucket, err := storage.ParseBucketURI(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bucket.Options, bucket.Slug = map[string]string{}, stringPointer("archive")
+		_, _, err = service.AddBucket(t.Context(), bucket)
+		wantOptionRefusal(t, err, "uri", `"uri" must be `+form)
+	}
+	assertNothingCreated(t, service)
+}
+
+// TestABucketKeepsAnEndpointItCannotRead reads a stored endpoint this version
+// refuses: the Bucket is marked, and still is not one of AWS itself.
+func TestABucketKeepsAnEndpointItCannotRead(t *testing.T) {
+	const endpoint = "https://store.example/a%25b"
+	record := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: endpoint, Name: "archive"}
+	if err := storage.DecodeBucketSettings(&record, []byte(`{"options":{"region":"us-east-1","endpoint_url":"`+endpoint+`","path_style":"true"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !record.UnreadSettings || record.Endpoint() != endpoint {
+		t.Errorf("record = unread %t, endpoint %q; want unread, %q", record.UnreadSettings, record.Endpoint(), endpoint)
+	}
+}

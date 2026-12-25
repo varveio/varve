@@ -4729,7 +4729,7 @@ export interface components {
             readonly inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
             /** @description When the storage was added. */
             created_at: components["schemas"]["Timestamp"];
-            /** @description When its slug, settings, description or tags last changed. A refresh does not move it. */
+            /** @description When its slug, description, tags or any setting last changed. A refresh does not move it. */
             updated_at: components["schemas"]["Timestamp"];
             /** @description The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored. */
             readonly protocol: string | null;
@@ -4812,14 +4812,14 @@ export interface components {
             scheme: string;
             /** @description The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
             address: components["schemas"]["ProtocolAddressPart"][];
-            /** @description The options its Buckets take, by name. */
+            /** @description The options its Buckets take, in name order. */
             options: components["schemas"]["ProtocolOption"][];
             /** @description Whether a public Bucket can be read without credentials (`Storage.anonymous`). */
             anonymous: boolean;
             /** @description Where the machine that reads looks for credentials, in words for people. */
             credentials: string;
-            /** @description The provider whose cloud accounts its Buckets can belong to; null for none. */
-            cloud_account_provider: components["schemas"]["CloudProvider"] | null;
+            /** @description The provider whose cloud accounts its Buckets can belong to, a `CloudAccount.provider`; null for none. */
+            cloud_account_provider: string | null;
             /** @description The members of `PricingSettings` its Buckets take. */
             pricing_settings: string[];
         };
@@ -4903,7 +4903,7 @@ export interface components {
          *     }
          */
         BucketOptionsPatch: {
-            [key: string]: (string | boolean) | null;
+            [key: string]: (string | boolean | components["schemas"]["NullValue"]) | null;
         };
         /**
          * @description What only the price of a Bucket's objects depends on, as the person who added it stated it, or for a GCS location as Google Cloud answered `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings` names the members a protocol's Buckets take; any other is refused with `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type` together, and `data_locations` only for a `dual-region`. An Azure container has `region`, `account_kind` and `redundancy` together. An S3 Bucket is priced by its `region` option and has none.
@@ -5205,7 +5205,7 @@ export interface components {
             live_listing?: boolean;
             /** @description Sets `Storage.inventory_retention`, and deletes nothing when it is set. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
-            /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with `options.profile: null`, is taken for a Bucket that has them. */
+            /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them. */
             anonymous?: boolean;
             /** @description Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`. */
             reader?: components["schemas"]["BucketReader"];

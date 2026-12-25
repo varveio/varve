@@ -65,8 +65,9 @@ properties:
     description: >-
       Sets `Storage.anonymous`, whose rule is applied to the Bucket
       as the whole patch leaves it: `true` together with
-      `cloud_account_id: null`, or with `options.profile: null`,
-      is taken for a Bucket that has them.
+      `cloud_account_id: null`, or with null for each option
+      that names a credential, such as `options.profile`, is taken
+      for a Bucket that has them.
     x-go-type: wire.Field[bool]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire

@@ -29,7 +29,7 @@ func TestMigrationEightSeparatesOptionsFromPricing(t *testing.T) {
 		{
 			"s3", "aws", "open-data",
 			`{"region":"eu-west-1","use_path_style":false,"anonymous":true}`,
-			`{"options":{"region":"eu-west-1","path_style":"false"},"anonymous":true}`,
+			`{"anonymous":true,"options":{"region":"eu-west-1","path_style":"false"}}`,
 		},
 		{
 			"gcs", "gcs", "media",
@@ -44,6 +44,11 @@ func TestMigrationEightSeparatesOptionsFromPricing(t *testing.T) {
 			`{"pricing":{"region":"eastus","account_kind":"StorageV2","redundancy":"RA-GRS"}}`,
 		},
 		{"azblob", "mediastore", "videos", `{}`, `{}`},
+		{
+			"s3", "aws", "later",
+			`{"region":"us-east-1","use_path_style":false,"future_setting":"keep"}`,
+			`{"future_setting":"keep","options":{"region":"us-east-1","path_style":"false"}}`,
+		},
 		{"r2", "r2", "newer", `{"region":"auto"}`, `{"region":"auto"}`},
 	}
 
@@ -80,8 +85,8 @@ func TestMigrationEightSeparatesOptionsFromPricing(t *testing.T) {
 		t.Fatalf("ListBuckets() = %+v, %v; want %d Buckets", buckets, err, len(rows))
 	}
 	for _, bucket := range buckets {
-		if bucket.UnreadSettings {
-			t.Errorf("%s is read with settings this binary does not know: %+v", bucket.Name, bucket)
+		if want := bucket.Name == "later"; bucket.UnreadSettings != want {
+			t.Errorf("%s: UnreadSettings = %t, want %t", bucket.Name, bucket.UnreadSettings, want)
 		}
 	}
 }

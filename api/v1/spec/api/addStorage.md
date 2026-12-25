@@ -30,8 +30,8 @@ A Bucket is one identity of three parts: its protocol, the scope in which that p
 |---|---|---|
 | `s3` without `endpoint_url` | the AWS partition of `region`: `aws-cn` for a region that begins `cn-`, `aws-us-gov` for one that begins `us-gov-`, `aws` for any other | the bucket |
 | `s3` with `endpoint_url` | the endpoint | the bucket |
-| `azure_blob` | the storage account | the container |
-| any other, such as `gcs` or `vercel_blob` | the whole protocol | the last part of the address |
+| any other whose address has several parts, such as `azure_blob` | every part but the last, such as the storage account | the last part, such as the container |
+| any other, such as `gcs` or `vercel_blob` | the whole protocol | the one part of the address |
 
 Two endpoints are the same when they agree after normalization.
 Lowercase the scheme and host. Drop the scheme's own port (443 for `https`, 80 for `http`).

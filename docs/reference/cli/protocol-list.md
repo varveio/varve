@@ -41,9 +41,9 @@ Columns of `items`:
 | Column | `tsv` header | What it holds |
 |---|---|---|
 | NAME | `name` |  |
-| ADDRESS | `address` | `scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER` |
+| ADDRESS | `address` | `scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too |
 | LABEL | `label` |  |
-| OPTIONS | `options` | the `flag` of each option, with its dashes, separated by a space |
+| OPTIONS | `options` | the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none |
 
 ## Examples
 

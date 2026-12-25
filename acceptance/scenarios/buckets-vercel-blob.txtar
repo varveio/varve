@@ -23,6 +23,14 @@ varve storage list -o json
 stdin stdout
 exec jq -e '.items[0] | .protocol == "vercel_blob" and .options == {"token_env": "MEDIA_READ_WRITE_TOKEN"} and .pricing_settings == null and .pricing == null'
 
+# A listing without the token is refused before it starts.
+! varve inventory create uploads --anonymous
+status 1
+cmp stderr want/anonymous-listing.txt
+varve inventory list uploads -o json
+stdin stdout
+exec jq -e '.items == []'
+
 # Without the name, the token is looked up where Vercel puts it.
 varve storage edit uploads --remove-vercel-token-env
 varve storage show uploads -o json
@@ -30,6 +38,8 @@ stdin stdout
 exec jq -e '.options == {}'
 
 -- want/anonymous.txt --
+error: --anonymous is not taken by a Vercel Blob store: Vercel Blob has no reads without credentials
+-- want/anonymous-listing.txt --
 error: --anonymous is not taken by a Vercel Blob store: Vercel Blob has no reads without credentials
 -- want/other-protocol.txt --
 error: --s3-region cannot be used with vercel://

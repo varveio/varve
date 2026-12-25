@@ -10,6 +10,7 @@ additionalProperties:
   anyOf:
     - type: string
     - type: boolean
+    - $ref: 'NullValue.yaml'
 x-go-type: OptionValues
 example:
   profile: lab-readonly

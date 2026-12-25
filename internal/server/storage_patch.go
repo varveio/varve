@@ -36,9 +36,11 @@ func (ops *operations) UpdateStorage(ctx context.Context, request apiv1.UpdateSt
 		return nil, err
 	}
 	if request.Body.Options != nil {
-		if err := ops.checkOptionChange(ctx, request.Storage, *request.Body.Options); err != nil {
+		target, err := ops.checkOptionChange(ctx, request.Storage, *request.Body.Options)
+		if err != nil {
 			return nil, err
 		}
+		request.Storage = target
 	}
 	update.AllContainers = request.Params.AllContainers != nil && *request.Params.AllContainers
 	resource, err := ops.updateStorage(ctx, request.Storage, update, request.Body.InventoryID, false)
@@ -89,22 +91,23 @@ func (ops *operations) checkReaderChange(ctx context.Context, param string, read
 }
 
 // checkOptionChange refuses an option of the Bucket param names given as
-// another type than its protocol declares. A Bucket's protocol never
-// changes, so this needs no transaction. A param that names no Bucket is
-// left for the update to answer.
-func (ops *operations) checkOptionChange(ctx context.Context, param string, options apiv1.OptionValues) error {
+// another type than its protocol declares, and returns the Bucket's ID for
+// the update to name it by: its slug can pass to a Bucket of another protocol
+// before the update, and its protocol never changes. A param that names no
+// Bucket is returned as it is, for the update to answer.
+func (ops *operations) checkOptionChange(ctx context.Context, param string, options apiv1.OptionValues) (string, error) {
 	id, err := ops.resolveStorage(ctx, param)
 	if err != nil || id.Type != extid.Bucket {
-		return nil
+		return param, nil
 	}
 	bucket, err := ops.backend.Store.GetBucketByID(ctx, id.Payload)
 	if errors.Is(err, storage.ErrBucketNotFound) {
-		return nil
+		return param, nil
 	}
 	if err != nil {
-		return domainError(err, param)
+		return "", domainError(err, param)
 	}
-	return checkOptionTypes(bucket.Provider, options)
+	return id.String(), checkOptionTypes(bucket.Provider, options)
 }
 
 // updateStorage prepares the patch's inventory_id, member, and applies

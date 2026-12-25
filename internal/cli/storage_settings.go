@@ -314,7 +314,7 @@ func writeStorageEdit(h host, patch *apiv1.StoragePatch, given storageEditFlags,
 	}
 	flags.Visit(func(flag *pflag.Flag) {
 		provider := flagProvider(flag.Name, true)
-		if provider == "" || flag.Name == "all-containers" || !changed(flag.Name) {
+		if provider == "" || !changed(flag.Name) {
 			return
 		}
 		if name := storage.ProviderName(provider); !slices.Contains(kinds, name) {

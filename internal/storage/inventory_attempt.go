@@ -281,6 +281,9 @@ func (lister *InventoryLister) readPlace(ctx context.Context, id extid.StorageID
 		return listingPlace{}, err
 	}
 	listed, _ := binding.Bucket()
+	if protocol, _ := ProtocolOf(listed.Provider); anonymous && !protocol.Anonymous {
+		return listingPlace{}, errNoAnonymousReads(protocol)
+	}
 	return listingPlace{target: ListingTarget{Bucket: &listed, Anonymous: anonymous || listed.Anonymous}}, nil
 }
 

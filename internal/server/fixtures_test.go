@@ -547,7 +547,7 @@ func (record *machineRecord) client(t *testing.T) *apiv1.ClientWithResponses {
 
 func wantRecordFeatures(t *testing.T) string {
 	t.Helper()
-	features := []string{"live.s3", "live.gcs", "live.azure_blob", "inventory.create", "query.groups"}
+	features := []string{"live.s3", "live.gcs", "live.azure_blob", "live.vercel_blob", "inventory.create", "query.groups"}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || storagepath.NativeWindows {
 		features = append(features, "live.filesystem")
 	}

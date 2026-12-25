@@ -85,7 +85,7 @@
       - name: s3-profile
         value: PROFILE
         sends: 'options.profile'
-        help: 'A profile in the AWS shared configuration, for its credentials and region'
+        help: 'A profile in the AWS shared configuration, for its credentials'
       - name: remove-s3-profile
         sends: 'options.profile: null'
         help: 'Undo --s3-profile'
@@ -108,7 +108,7 @@
         help: 'Undo --gcs-billing-project'
       - name: azure-assume-flat
         sends: 'options.assume_flat: true'
-        help: 'Take the namespace for flat when the account does not say, also with refuse_hns'
+        help: 'Take the namespace for flat when the storage account does not say'
       - name: no-azure-assume-flat
         sends: 'options.assume_flat: false'
         help: 'Turn off --azure-assume-flat'

@@ -29,7 +29,7 @@ func ProtocolList() apiv1.ProtocolList {
 			PricingSettings: append([]string{}, protocol.Pricing...),
 		}
 		if protocol.Account != "" {
-			item.CloudAccountProvider = new(apiv1.CloudProvider(protocol.Account))
+			item.CloudAccountProvider = new(string(protocol.Account))
 		}
 		for _, part := range protocol.Address {
 			item.Address = append(item.Address, apiv1.ProtocolAddressPart{Name: part.Name, Label: part.Label, Pattern: stated(part.Pattern)})

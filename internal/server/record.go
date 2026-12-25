@@ -98,13 +98,14 @@ func serverBuild(build BuildStamp) apiv1.Server {
 }
 
 func recordFeatures() []string {
-	features := []string{
-		"live.s3",          // The S3 adapter supports live contents and observations.
-		"live.gcs",         // The GCS adapter supports live contents and observations.
-		"live.azure_blob",  // The Azure adapter supports live contents and observations.
+	var features []string
+	for _, protocol := range storage.Protocols() {
+		features = append(features, "live."+protocol.Name)
+	}
+	features = append(features,
 		"inventory.create", // The inventory lister runs whole-storage listings for create, resume, and root refresh.
 		"query.groups",     // queryPaths supports grouped totals.
-	}
+	)
 	if storagepath.SupportsLiveFilesystem() {
 		features = append(features, "live.filesystem")
 	}

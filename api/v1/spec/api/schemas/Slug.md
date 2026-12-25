@@ -18,8 +18,8 @@ code, an underscore and twenty characters
 later release adds is no slug today; and a reserved one. The
 reserved slugs are the words that in front of `://` are a scheme,
 and a single letter, which in front of a colon is a Windows
-drive. The schemes are those Varve reads, `file`, `s3`, `gs` and
-`az`, and those it must never read as a slug with a key after it:
+drive. The schemes are `file`, the `Protocol.scheme` of every
+protocol the server has, such as `s3` and `vercel`, and those it must never read as a slug with a key after it:
 `varve`, `http`, `https`, `ftp`, `sftp`, `ssh`, `nfs`, `smb`,
 `hdfs`, `abfs` and `abfss`. No other word is reserved: `data`,
 `local` and `remote` are slugs like any other. A new minor

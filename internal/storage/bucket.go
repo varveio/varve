@@ -134,7 +134,7 @@ func validateBucketName(value string) error {
 		return apierr.New(apierr.CodeInvalidRequest, "invalid bucket name", nil)
 	}
 	for _, character := range value {
-		if character <= 0x1f || character == 0x7f || strings.ContainsRune(`/\?#`, character) {
+		if character <= 0x1f || character == 0x7f || strings.ContainsRune(`/\?#@`, character) {
 			return apierr.New(apierr.CodeInvalidRequest, "invalid bucket name", nil)
 		}
 	}

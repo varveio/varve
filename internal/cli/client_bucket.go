@@ -56,7 +56,7 @@ func (s *session) clientBucketFor(ctx context.Context, named apiv1.Storage, anon
 		return nil, newFailure(apierr.CodeStorageNotListable, map[string]any{"storage_id": string(named.ID), "protocol": protocol},
 			programName+" does not read "+s.storageLabel(ctx, string(named.ID))+": it does not know every setting of its protocol")
 	}
-	if named.CloudAccountID != nil && record.Options[storage.OptionProfile] == "" {
+	if record.Provider == storage.BucketProviderS3 && named.CloudAccountID != nil && record.Options[storage.OptionProfile] == "" {
 		account, err := getCloudAccount(ctx, s, *named.CloudAccountID)
 		if err != nil {
 			return nil, err

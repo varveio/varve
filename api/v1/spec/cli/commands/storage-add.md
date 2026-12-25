@@ -75,7 +75,7 @@ With `-o json` the command omits the note.
 ## The storage operand
 
 Apply the [address checks](../targets-uris.md#recognize-a-scheme) before mapping the operand.
-A word that begins with the scheme of a [protocol](../../../openapi/components/schemas/Protocol.yaml), in any letter case, is a Bucket URI: `s3://BUCKET`, `gs://BUCKET`, `az://ACCOUNT/CONTAINER` or `vercel://STORE`.
+A word that begins with the scheme of a [protocol](../../../openapi/components/schemas/Protocol.yaml) in lowercase is a Bucket URI: `s3://BUCKET`, `gs://BUCKET`, `az://ACCOUNT/CONTAINER` or `vercel://STORE`.
 Send it as `uri`, without a `/` at its end.
 The option flags typed give `options`, and the pricing flags `pricing_settings`. With none of either, send no such member.
 A key after the bucket, container or store is [a command-line mistake](#check-flags-against-the-operand).

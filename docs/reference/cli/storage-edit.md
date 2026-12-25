@@ -30,7 +30,7 @@ varve storage edit STORAGE
 | `--all-containers` | Apply this container's region, account kind and redundancy to every recorded container in its storage account. |
 | `--anonymous` | Read a public Bucket without credentials. |
 | `--azure-account-kind KIND` | Set the Azure account kind (StorageV2 or BlobStorage). |
-| `--azure-assume-flat` | Take the namespace for flat when the account does not say, also with refuse_hns. |
+| `--azure-assume-flat` | Take the namespace for flat when the storage account does not say. |
 | `--azure-redundancy REDUNDANCY` | Set the Azure account redundancy (for example, LRS). |
 | `--azure-region REGION` | Set the Azure container's region (for example, eastus). |
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket at a custom S3 endpoint cannot use this flag. |
@@ -64,7 +64,7 @@ varve storage edit STORAGE
 | `--s3-dualstack` | Use AWS's dual-stack (IPv6) endpoint. |
 | `--s3-fips` | Use AWS's FIPS endpoint. |
 | `--s3-path-style` | Address the bucket in the URL's path, not its host name; the default with an endpoint URL. |
-| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials and region. |
+| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials. |
 | `--s3-region REGION` | The bucket's region. |
 | `--s3-requester-pays` | Accept the request charges of a requester-pays bucket. |
 | `--slug SLUG` | Set a new slug. |

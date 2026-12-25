@@ -5424,8 +5424,8 @@ type Protocol struct {
 	// Anonymous Whether a public Bucket can be read without credentials (`Storage.anonymous`).
 	Anonymous bool `json:"anonymous"`
 
-	// CloudAccountProvider The provider whose cloud accounts its Buckets can belong to; null for none.
-	CloudAccountProvider *CloudProvider `json:"cloud_account_provider"`
+	// CloudAccountProvider The provider whose cloud accounts its Buckets can belong to, a `CloudAccount.provider`; null for none.
+	CloudAccountProvider *string `json:"cloud_account_provider"`
 
 	// Credentials Where the machine that reads looks for credentials, in words for people.
 	Credentials string `json:"credentials"`
@@ -5436,7 +5436,7 @@ type Protocol struct {
 	// Name What `Storage.protocol` says for a Bucket read by it.
 	Name string `json:"name"`
 
-	// Options The options its Buckets take, by name.
+	// Options The options its Buckets take, in name order.
 	Options []ProtocolOption `json:"options"`
 
 	// PricingSettings The members of `PricingSettings` its Buckets take.
@@ -6023,7 +6023,7 @@ type Storage struct {
 	// Tags The tags set on the storage, which are the tags of its root path.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt When its slug, settings, description or tags last changed. A refresh does not move it.
+	// UpdatedAt When its slug, description, tags or any setting last changed. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 
 	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
@@ -6066,7 +6066,7 @@ type StoragePage struct {
 //
 // Example: {"slug":"scratch","tags":{"owner":null,"site":"lab-3"}}
 type StoragePatch struct {
-	// Anonymous Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with `options.profile: null`, is taken for a Bucket that has them.
+	// Anonymous Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them.
 	Anonymous wire.Field[bool] `json:"anonymous,omitempty,omitzero"`
 
 	// CloudAccountID A Bucket's cloud account, by its ID, checked as `Storage.cloud_account_id` says. Null unlinks it, and changes nothing on a Bucket that has none. The member is refused for a Filesystem, null included.

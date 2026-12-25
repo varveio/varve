@@ -91,6 +91,8 @@ type protocolRules struct {
 	// that has none.
 	flags string
 	flag  map[string]string
+	// help replaces what Swath says of an option where Varve differs.
+	help map[string]string
 	// required are options a Bucket needs, and set those Varve gives Swath
 	// itself, which no request can.
 	required []string
@@ -109,6 +111,7 @@ var knownRules = []protocolRules{
 		name:   "s3",
 		stored: BucketProviderS3, account: CloudProviderAWS, noun: "an S3 Bucket", flags: "s3",
 		flag:     map[string]string{OptionEndpointURL: "endpoint-url"},
+		help:     map[string]string{OptionProfile: "A profile in the AWS shared configuration, for its credentials"},
 		required: []string{OptionRegion},
 		check:    checkS3,
 	},
@@ -123,6 +126,7 @@ var knownRules = []protocolRules{
 		stored: BucketProviderAzure, account: CloudProviderAzure, noun: "an Azure container", flags: "azure",
 		// Varve lists no storage account whose namespace is hierarchical.
 		set:     map[string]string{"refuse_hns": "true"},
+		help:    map[string]string{"assume_flat": "Take the namespace for flat when the storage account does not say"},
 		pricing: []string{"region", "account_kind", "redundancy"},
 		check:   checkAzure,
 	},
@@ -161,6 +165,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 			if _, set := rules.set[option.Name]; set || !requestClass(option.Class) {
 				continue
 			}
+			option.Help = cmp.Or(rules.help[option.Name], option.Help)
 			flag := cmp.Or(rules.flag[option.Name], rules.flags+"-"+strings.ReplaceAll(option.Name, "_", "-"))
 			protocol.Options = append(protocol.Options, BucketOption{option, flag, slices.Contains(rules.required, option.Name)})
 		}

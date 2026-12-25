@@ -16,7 +16,7 @@ at an endpoint is the exception ([below](#path_style)).
 
 `updateStorage` changes any option but these:
 
-- One with `ProtocolOption.identity`, which says which Bucket this is. That is `endpoint_url`.
+- One with `ProtocolOption.identity`, which says which Bucket this is. Of the options so far that is `endpoint_url`.
 - `region`, to one in another AWS partition, for a Bucket with no `endpoint_url`.
   The same name there is another bucket
   ([`addStorage`](../addStorage.md#which-storage-it-is)).
@@ -67,7 +67,8 @@ A new Bucket with an `endpoint_url` and no `path_style` is stored with
 no endpoint and no `path_style` is read with false, and nothing is stored.
 A `path_style` that is given is stored as it is given.
 
-`updateStorage` can change it. Null gives the Bucket its default again.
+`updateStorage` can change it. Null gives the Bucket its default again:
+at an endpoint `path_style: true` is stored, and without one the option is removed.
 
 ## Options that name a credential
 

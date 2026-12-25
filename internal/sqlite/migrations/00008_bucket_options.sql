@@ -5,12 +5,25 @@
 -- Before, they were one flat object whose region was an S3 Bucket's option
 -- and any other Bucket's place for pricing.
 --
+-- A member another version wrote is kept, so that the Bucket is still known
+-- to have one this version does not read.
+--
 -- Goose applies this migration in one transaction with its version row. It
 -- leaves a row already in the new form as it is.
 UPDATE bucket_bindings
 SET
   settings = json_patch(
-    '{}',
+    json_remove(
+      settings,
+      '$.region',
+      '$.endpoint_url',
+      '$.use_path_style',
+      '$.aws_profile',
+      '$.location_type',
+      '$.dual_regions',
+      '$.account_kind',
+      '$.redundancy'
+    ),
     json_object(
       'options', json(
         CASE
@@ -38,8 +51,7 @@ SET
             'redundancy', settings ->> '$.redundancy'
           )
         END
-      ),
-      'anonymous', settings -> '$.anonymous'
+      )
     )
   )
 WHERE provider IN ('s3', 'gcs', 'azblob')

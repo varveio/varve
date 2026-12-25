@@ -59,7 +59,7 @@ Print the slug of `cloud_account_id`. For a Bucket without one, print `none`.
 Print one line for each member of `options`, in name order.
 Label it with the option's `label` in [`ProtocolOption`](../../../openapi/components/schemas/ProtocolOption.yaml), such as `Region`, `Endpoint URL` or `Path-style addressing`. Label an option this Varve does not know with its name.
 Print `yes` or `no` for an option of type `bool`, and the value as it is for any other.
-Redact credentials, a query and a fragment in `endpoint_url`.
+Redact credentials, a query and a fragment in an option of class `endpoint`, such as `endpoint_url`.
 
 ## The Location line
 

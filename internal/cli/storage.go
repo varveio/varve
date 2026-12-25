@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -134,24 +135,31 @@ func shownOptions(shown apiv1.Storage) []setting {
 	var options []setting
 	for _, name := range slices.Sorted(maps.Keys(shown.Options)) {
 		value := optionOf(shown, name)
-		if name == storage.OptionEndpointURL {
-			value = redactedEndpoint(value)
-		}
-		options = append(options, setting{name, value})
+		options = append(options, setting{name, shownOption(value)})
 	}
 	return options
 }
 
-// tsvOptions are a Bucket's options with the endpoint redacted as
-// shownOptions shows it, nil for a Filesystem.
+// tsvOptions are a Bucket's options with what shownOptions leaves out left
+// out, nil for a Filesystem.
 func tsvOptions(shown apiv1.Storage) apiv1.OptionValues {
-	endpoint, stated := shown.Options[storage.OptionEndpointURL].(string)
-	if !stated {
-		return shown.Options
-	}
 	options := maps.Clone(shown.Options)
-	options[storage.OptionEndpointURL] = redactedEndpoint(endpoint)
+	for name, value := range options {
+		if text, isText := value.(string); isText {
+			options[name] = shownOption(text)
+		}
+	}
 	return options
+}
+
+// shownOption is an option's value, that of a URL with the credentials,
+// query and fragment another version may have stored in it redacted.
+func shownOption(value string) string {
+	parsed, err := url.Parse(value)
+	if err == nil && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" || !strings.Contains(value, "://") {
+		return value
+	}
+	return redactedEndpoint(value)
 }
 
 // pricingMembers are the pricing settings a Bucket has, in the contract's
@@ -186,7 +194,7 @@ func settingsCell(settings []setting) string {
 	for i, each := range settings {
 		pairs[i] = each.name + "=" + each.value
 	}
-	return strings.Join(pairs, ",")
+	return strings.Join(pairs, " ")
 }
 
 func storageMachine(ctx context.Context, s *session, storage apiv1.Storage) string {

@@ -113,7 +113,7 @@ properties:
   updated_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When its slug, settings, description or tags last changed. A refresh does not move it.
+    description: When its slug, description, tags or any setting last changed. A refresh does not move it.
   protocol:
     type: string
     nullable: true

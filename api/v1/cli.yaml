@@ -1239,8 +1239,10 @@ commands:
       registers the folder and normally takes a first measurement.
 
       Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
-      vercel://STORE for a Bucket. With --anonymous, omit --s3-profile
-      and --cloud-account.
+      vercel://STORE for a Bucket. `varve protocol list` lists
+      the forms this version takes, with the options of each.
+      With --anonymous, omit --cloud-account and any option that names a
+      credential, such as --s3-profile.
       Only --lookup-location contacts the provider. With --anonymous the
       lookup sends no credentials.
 
@@ -1361,7 +1363,7 @@ commands:
         value: PROFILE
         for: 's3://'
         sends: 'options.profile'
-        help: 'A profile in the AWS shared configuration, for its credentials and region'
+        help: 'A profile in the AWS shared configuration, for its credentials'
       - name: s3-region
         value: REGION
         for: 's3://'
@@ -1383,7 +1385,7 @@ commands:
       - name: azure-assume-flat
         for: 'az://'
         sends: 'options.assume_flat: true'
-        help: 'Take the namespace for flat when the account does not say, also with refuse_hns'
+        help: 'Take the namespace for flat when the storage account does not say'
       - name: no-azure-assume-flat
         for: 'az://'
         sends: 'options.assume_flat: false'
@@ -1641,7 +1643,7 @@ commands:
       - name: s3-profile
         value: PROFILE
         sends: 'options.profile'
-        help: 'A profile in the AWS shared configuration, for its credentials and region'
+        help: 'A profile in the AWS shared configuration, for its credentials'
       - name: remove-s3-profile
         sends: 'options.profile: null'
         help: 'Undo --s3-profile'
@@ -1664,7 +1666,7 @@ commands:
         help: 'Undo --gcs-billing-project'
       - name: azure-assume-flat
         sends: 'options.assume_flat: true'
-        help: 'Take the namespace for flat when the account does not say, also with refuse_hns'
+        help: 'Take the namespace for flat when the storage account does not say'
       - name: no-azure-assume-flat
         sends: 'options.assume_flat: false'
         help: 'Turn off --azure-assume-flat'
@@ -1818,9 +1820,9 @@ commands:
     columns:
       items:
         - [NAME, name, '']
-        - [ADDRESS, address, '`scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`']
+        - [ADDRESS, address, '`scheme`, then the name of each part of `address` in capitals: `az://ACCOUNT/CONTAINER`, in TSV too']
         - [LABEL, label, '']
-        - [OPTIONS, options, 'the `flag` of each option, with its dashes, separated by a space']
+        - [OPTIONS, options, 'the `flag` of each option, with its dashes, separated by a space, in TSV too; empty for none']
     examples:
       - varve protocol list
       - varve protocol list -o json

@@ -8205,7 +8205,7 @@ components:
         updated_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: When its slug, settings, description or tags last changed. A refresh does not move it.
+          description: When its slug, description, tags or any setting last changed. A refresh does not move it.
         protocol:
           type: string
           nullable: true
@@ -8352,7 +8352,7 @@ components:
             $ref: '#/components/schemas/ProtocolAddressPart'
         options:
           type: array
-          description: The options its Buckets take, by name.
+          description: The options its Buckets take, in name order.
           items:
             $ref: '#/components/schemas/ProtocolOption'
         anonymous:
@@ -8362,10 +8362,11 @@ components:
           type: string
           description: Where the machine that reads looks for credentials, in words for people.
         cloud_account_provider:
-          allOf:
-            - $ref: '#/components/schemas/CloudProvider'
+          type: string
           nullable: true
-          description: The provider whose cloud accounts its Buckets can belong to; null for none.
+          description: >-
+            The provider whose cloud accounts its Buckets can belong to, a
+            `CloudAccount.provider`; null for none.
         pricing_settings:
           type: array
           description: The members of `PricingSettings` its Buckets take.
@@ -8501,6 +8502,7 @@ components:
         anyOf:
           - type: string
           - type: boolean
+          - $ref: '#/components/schemas/NullValue'
       x-go-type: OptionValues
       example:
         profile: lab-readonly
@@ -9127,8 +9129,9 @@ components:
           description: >-
             Sets `Storage.anonymous`, whose rule is applied to the Bucket
             as the whole patch leaves it: `true` together with
-            `cloud_account_id: null`, or with `options.profile: null`,
-            is taken for a Bucket that has them.
+            `cloud_account_id: null`, or with null for each option
+            that names a credential, such as `options.profile`, is taken
+            for a Bucket that has them.
           x-go-type: wire.Field[bool]
           x-go-type-import:
             path: github.com/varveio/varve/internal/wire

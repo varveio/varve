@@ -52,9 +52,9 @@ func TestStorageListWide(t *testing.T) {
 
 	for row, values := range [][]string{
 		{"work", locator, "expected", "2026-08-18 10:00 UTC", "2026-08-19 10:00 UTC"},
-		{"archive", `endpoint_url=https://[redacted]@example.invalid/bucket[redacted],profile=archive\u{202E}read,region=us-east-1`},
+		{"archive", `endpoint_url=https://[redacted]@example.invalid/bucket[redacted] profile=archive\u{202E}read region=us-east-1`},
 		{"backup-images", "az://backupstore/images", "assume_flat=true"},
-		{"images", "az://mediastore/images", "region=eastus,account_kind=StorageV2,redundancy=LRS"},
+		{"images", "az://mediastore/images", "region=eastus account_kind=StorageV2 redundancy=LRS"},
 	} {
 		for _, value := range values {
 			if !strings.Contains(lines[row+1], value) {
@@ -177,7 +177,7 @@ func TestStorageListFields(t *testing.T) {
 	})
 	args := []string{"storage", "list", "--fields", "pricing_settings,slug", "--add-field", "kind,pricing_settings", "--add-field", "slug"}
 	runAgainst(t, server, append(slices.Clone(args), "-o", "wide")...).check(t, commandRun{
-		stdout: "PRICING SETTINGS                                     ADDRESS  KIND\nregion=eastus,account_kind=StorageV2,redundancy=LRS  images:  bucket\n",
+		stdout: "PRICING SETTINGS                                     ADDRESS  KIND\nregion=eastus account_kind=StorageV2 redundancy=LRS  images:  bucket\n",
 	})
 	runAgainst(t, server, append(slices.Clone(args), "-o", "tsv")...).check(t, commandRun{
 		stdout: "pricing_settings\tslug\tkind\n{\"account_kind\":\"StorageV2\",\"redundancy\":\"LRS\",\"region\":\"eastus\"}\timages\tbucket\n",
@@ -216,7 +216,7 @@ func TestStorageListWideBucket(t *testing.T) {
 	if !strings.HasSuffix(strings.TrimRight(row, " \n"), wantSuffix) {
 		t.Errorf("priced row = %q, want suffix %q", row, wantSuffix)
 	}
-	const wantPricing = "region=eastus,account_kind=StorageV2,redundancy=LRS"
+	const wantPricing = "region=eastus account_kind=StorageV2 redundancy=LRS"
 	if !strings.Contains(row, wantPricing) {
 		t.Errorf("priced row = %q, want %q", row, wantPricing)
 	}
@@ -224,7 +224,7 @@ func TestStorageListWideBucket(t *testing.T) {
 	got = runAgainst(t, server, "storage", "list", "-o", "wide", "--kind", "bucket", "--fields", "pricing_settings,uri,options")
 	header, row, _ = strings.Cut(got.stdout, "\n")
 	if got.exit != 0 || got.stderr != "" || strings.Join(cells.Split(header, -1), "|") != "PRICING SETTINGS|URI|OPTIONS" ||
-		strings.Join(cells.Split(strings.TrimSpace(row), -1), "|") != "region=eastus,account_kind=StorageV2,redundancy=LRS|az://mediastore/images|—" {
+		strings.Join(cells.Split(strings.TrimSpace(row), -1), "|") != "region=eastus account_kind=StorageV2 redundancy=LRS|az://mediastore/images|—" {
 		t.Errorf("custom priced columns = %+v", got)
 	}
 }
@@ -545,6 +545,11 @@ func TestRefusedBeforeAnyRequest(t *testing.T) {
 			sent:   []string{"GET /api/v1/storage/archive"},
 		},
 		{
+			args:   []string{"storage", "edit", "archive", "--s3-region", "us-east-1", "--all-containers"},
+			stderr: "error: settings flags for different storage kinds or protocols cannot be combined\n",
+			exit:   1,
+		},
+		{
 			args:   []string{"storage", "edit", "archive", "--s3-region", "us-east-1", "--azure-region", "eastus", "-o", "json"},
 			stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_REQUEST\",\n    \"details\": {},\n    \"message\": \"settings flags for different storage kinds or protocols cannot be combined\",\n    \"request_id\": null\n  }\n}\n",
 			exit:   1,
@@ -577,5 +582,20 @@ func TestRefusedBeforeAnyRequest(t *testing.T) {
 				t.Errorf("sent %q, want %q", sent, c.sent)
 			}
 		})
+	}
+}
+
+// TestShownOptionRedactsWhatAURLHolds keeps a path with an @ in it, and
+// redacts a user, a query and a fragment.
+func TestShownOptionRedactsWhatAURLHolds(t *testing.T) {
+	for value, want := range map[string]string{
+		"https://store.example/tenant@west":    "https://store.example/tenant@west",
+		"https://dana:hunter2@store.example/a": "https://[redacted]@store.example/a",
+		"https://store.example/a?sig=hunter2":  "https://store.example/a[redacted]",
+		"us-east-1":                            "us-east-1",
+	} {
+		if got := shownOption(value); got != want {
+			t.Errorf("shownOption(%q) = %q, want %q", value, got, want)
+		}
 	}
 }

@@ -23,7 +23,7 @@ properties:
       $ref: 'ProtocolAddressPart.yaml'
   options:
     type: array
-    description: The options its Buckets take, by name.
+    description: The options its Buckets take, in name order.
     items:
       $ref: 'ProtocolOption.yaml'
   anonymous:
@@ -33,10 +33,11 @@ properties:
     type: string
     description: Where the machine that reads looks for credentials, in words for people.
   cloud_account_provider:
-    allOf:
-      - $ref: 'CloudProvider.yaml'
+    type: string
     nullable: true
-    description: The provider whose cloud accounts its Buckets can belong to; null for none.
+    description: >-
+      The provider whose cloud accounts its Buckets can belong to, a
+      `CloudAccount.provider`; null for none.
   pricing_settings:
     type: array
     description: The members of `PricingSettings` its Buckets take.

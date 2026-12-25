@@ -9,8 +9,8 @@ In TSV, print `slug` using [the null encoding `\N`](../output-columns.md#encode-
 
 ## The OPTIONS column
 
-In a table, print the members of `options` in name order as `name=value`, separated by a comma: `endpoint_url=https://minio.lab.example:9000,path_style=true,region=us-east-1`.
-Redact credentials, a query and a fragment in `endpoint_url`. Print `—` for storage with no option.
+In a table, print the members of `options` in name order as `name=value`, separated by a space, as TAGS are: `endpoint_url=https://minio.lab.example:9000 path_style=true region=us-east-1`.
+Redact credentials, a query and a fragment in an option of class `endpoint`, such as `endpoint_url`. Print `—` for storage with no option.
 In TSV, print the object as [compact JSON](../output-columns.md#encode-a-tsv-value): `{}` for a Bucket with no option and `\N` for a Filesystem.
 
 ## The PRICING SETTINGS column

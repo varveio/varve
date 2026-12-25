@@ -132,7 +132,7 @@ func TestAProtocolWithoutRulesIsAddressedByItsParts(t *testing.T) {
 		message string
 	}{
 		{uri: "pp://north/t7", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER`},
-		{uri: "pp://north/t7/", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER, and "" is not a valid drawer`},
+		{uri: "pp://north/t7/", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER`},
 		{uri: "pp://north/x/proofs", field: "uri", message: `"uri" must be pp://REGION/TENANCY/DRAWER, and "x" is not a valid tenancy`},
 		{uri: "pp://north/t7/proofs/2026", field: "uri", message: `"uri" names a path inside a Bucket; give the Bucket's own address`},
 		{uri: "pp://north/t7/proofs", options: map[string]string{"region": "north"}, field: "options.region", message: `"options.region" is not an option of a Paper Bucket`},

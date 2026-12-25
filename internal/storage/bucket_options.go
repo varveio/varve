@@ -166,7 +166,12 @@ func (protocol BucketProtocol) checkAddress(record BucketRecord) error {
 		return invalidBucketMember("uri", "must be "+protocol.addressForm())
 	}
 	for i, part := range protocol.Address {
-		if validateBucketName(parts[i]) != nil || part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
+		// A name with a character no name has can hold a credential, as
+		// user:password@bucket does, so the refusal does not repeat it.
+		if validateBucketName(parts[i]) != nil {
+			return invalidBucketMember("uri", "must be "+protocol.addressForm())
+		}
+		if part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
 			return invalidBucketMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(), parts[i], strings.ToLower(part.Label)))
 		}
 	}
@@ -183,8 +188,7 @@ func (protocol BucketProtocol) addressForm() string {
 }
 
 // checkOptions checks given and returns the options to store. An endpoint is
-// stored in its normalized form, and the path style a Bucket at an endpoint
-// is read with is written out, so that a later default moves no Bucket.
+// stored in its normalized form.
 func (protocol BucketProtocol) checkOptions(given map[string]string) (map[string]string, error) {
 	options := maps.Clone(given)
 	for _, name := range slices.Sorted(maps.Keys(options)) {
@@ -198,12 +202,8 @@ func (protocol BucketProtocol) checkOptions(given map[string]string) (map[string
 		return nil, err
 	}
 
-	decoded, err := protocol.decode(options)
-	if err != nil {
+	if _, err := protocol.decode(options); err != nil {
 		return nil, err
-	}
-	if _, stated := options[OptionPathStyle]; !stated && options[OptionEndpointURL] != "" {
-		options[OptionPathStyle] = fmt.Sprint(decoded.S3.PathStyle)
 	}
 	if len(options) == 0 {
 		return nil, nil
@@ -281,7 +281,12 @@ func (protocol BucketProtocol) PublicOptions(options map[string]string) map[stri
 	return shown
 }
 
+// checkS3 writes out the path style of a Bucket at an endpoint, so that a
+// later default moves no Bucket.
 func checkS3(record *BucketRecord) error {
+	if record.Endpoint() != "" && record.Options[OptionPathStyle] == "" {
+		*record = record.WithOption(OptionPathStyle, "true")
+	}
 	record.Namespace = s3Namespace(record.Endpoint(), record.Region())
 	return nil
 }

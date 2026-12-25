@@ -9,8 +9,10 @@ Varve records its whole Filesystem. Below the mount point, it also
 registers the folder and normally takes a first measurement.
 
 Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
-vercel://STORE for a Bucket. With --anonymous, omit --s3-profile
-and --cloud-account.
+vercel://STORE for a Bucket. `varve protocol list` lists
+the forms this version takes, with the options of each.
+With --anonymous, omit --cloud-account and any option that names a
+credential, such as --s3-profile.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
@@ -58,7 +60,7 @@ varve storage add PATH|URI
 |---|---|
 | `--anonymous` | Read a public Bucket without credentials. For a `a URI` operand. |
 | `--azure-account-kind KIND` | StorageV2 or BlobStorage. For a `az://` operand. |
-| `--azure-assume-flat` | Take the namespace for flat when the account does not say, also with refuse_hns. For a `az://` operand. |
+| `--azure-assume-flat` | Take the namespace for flat when the storage account does not say. For a `az://` operand. |
 | `--azure-redundancy REDUNDANCY` | LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS. For a `az://` operand. |
 | `--azure-region REGION` | Set the storage account's region (for example, eastus). For a `az://` operand. |
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag. For a `a URI` operand. |
@@ -85,7 +87,7 @@ varve storage add PATH|URI
 | `--s3-dualstack` | Use AWS's dual-stack (IPv6) endpoint. For a `s3://` operand. |
 | `--s3-fips` | Use AWS's FIPS endpoint. For a `s3://` operand. |
 | `--s3-path-style` | Address the bucket in the URL's path, not its host name; the default with an endpoint URL. For a `s3://` operand. |
-| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials and region. For a `s3://` operand. |
+| `--s3-profile PROFILE` | A profile in the AWS shared configuration, for its credentials. For a `s3://` operand. |
 | `--s3-region REGION` | The bucket's region (required for s3://). For a `s3://` operand. |
 | `--s3-requester-pays` | Accept the request charges of a requester-pays bucket. For a `s3://` operand. |
 | `--slug SLUG` | The handle to give it. |
