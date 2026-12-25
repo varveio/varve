@@ -438,6 +438,30 @@ Body: `StoragePatch`
 | 200 | `StorageRemoval` |
 | default | `Error` |
 
+### checkStorage
+
+[`POST /storage/{storage}/check`](../../api/v1/openapi/paths/storage-by-storage-check.yaml): Check that a recorded Bucket can be read
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+
+| Status | Answer |
+|---|---|
+| 200 | `StorageCheck` |
+| default | `Error` |
+
+### checkNewStorage
+
+[`POST /storage-check`](../../api/v1/openapi/paths/storage-check.yaml): Check that a Bucket can be read before adding it
+
+Body: `CheckStorageRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `StorageCheck` |
+| default | `Error` |
+
 ### listProtocols
 
 [`GET /protocols`](../../api/v1/openapi/paths/protocols.yaml): List the protocols Buckets can be read by

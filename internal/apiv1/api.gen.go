@@ -2092,6 +2092,25 @@ type BucketOptionsPatch = OptionValues
 // Example: client
 type BucketReader string
 
+// CheckStorageRequest A Bucket to check, by the members `addStorage` takes that decide how it is read. Any other member is refused with `INVALID_REQUEST`.
+//
+// Example: {"options":{"region":"us-east-1"},"uri":"s3://example-archive"}
+type CheckStorageRequest struct {
+	// Anonymous Whether to read it without credentials. Absent, it is false.
+	Anonymous *bool `json:"anonymous,omitempty"`
+
+	// CloudAccountID The cloud account whose AWS profile an S3 Bucket is read with.
+	CloudAccountID *CloudAccountID `json:"cloud_account_id,omitempty"`
+
+	// Options A Bucket's options by name, as its protocol declares them (`Protocol.options`): a boolean for an option of type `bool`, a string for any other. An option left out has its protocol's default. An option the protocol does not have is refused with `INVALID_REQUEST`, its `details.field` naming it, as `options.region`.
+	//
+	// Example: {"region":"eu-west-1"}
+	Options *BucketOptions `json:"options,omitempty"`
+
+	// URI The Bucket's address, as `addStorage` takes it.
+	URI string `json:"uri"`
+}
+
 // CloudAccount The level a provider bills and grants access by, recorded so that
 // Buckets can say which they belong to.
 //
@@ -2778,7 +2797,7 @@ type ErrorBody struct {
 	// - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
 	// - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
 	// - `reason` (only in these cases):
-	//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+	//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), `checkNewStorage` of one (`field: uri`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
 	//   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`), `no_inventory_base` (`field: plan_token`), and for a patch at `handle` (`field: handle`): `not_a_patch`, `digest_mismatch`, `other_read`, `part_missing` (with `part`), `part_mismatch` (with `part`).
 	// - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
 	//
@@ -2871,7 +2890,7 @@ type ErrorBody struct {
 // - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
 // - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
 // - `reason` (only in these cases):
-//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), `checkNewStorage` of one (`field: uri`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
 //   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`), `no_inventory_base` (`field: plan_token`), and for a patch at `handle` (`field: handle`): `not_a_patch`, `digest_mismatch`, `other_read`, `part_missing` (with `part`), `part_mismatch` (with `part`).
 //
 // - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
@@ -6030,6 +6049,20 @@ type Storage struct {
 	URI string `json:"uri"`
 }
 
+// StorageCheck Whether a Bucket could be read, and what would make it readable.
+//
+// Example: {"reachable":false,"reason":"region_redirect","suggested_options":{"region":"eu-west-1"}}
+type StorageCheck struct {
+	// Reachable Whether the provider answered the read.
+	Reachable bool `json:"reachable"`
+
+	// Reason Why the read failed, null when `reachable`. `access_denied`: the provider refused, or no credentials were found. `not_found`: the provider has no such Bucket. `host_not_found`: the host its settings name does not exist. `network`: the provider could not be reached or did not answer in time. `region_redirect`: the Bucket is in another region. `not_listable`: Varve does not list a Bucket of this kind. A later version can add a reason.
+	Reason *string `json:"reason"`
+
+	// SuggestedOptions Options to set, on the request or the recorded Bucket, to read it: the `region` of an S3 Bucket when it is another, or when the request gave none. Empty when there is nothing to suggest.
+	SuggestedOptions OptionValues `json:"suggested_options"`
+}
+
 // StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 //
 // Example: fs_d6jc2s8fctc5g3p2m7g0
@@ -7615,6 +7648,9 @@ type UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody = MachinePatch
 // AddStorageJSONRequestBody defines body for AddStorage for application/json ContentType.
 type AddStorageJSONRequestBody = CreateStorageRequest
 
+// CheckNewStorageJSONRequestBody defines body for CheckNewStorage for application/json ContentType.
+type CheckNewStorageJSONRequestBody = CheckStorageRequest
+
 // UpdateStorageApplicationMergePatchPlusJSONRequestBody defines body for UpdateStorage for application/merge-patch+json ContentType.
 type UpdateStorageApplicationMergePatchPlusJSONRequestBody = StoragePatch
 
@@ -8260,6 +8296,32 @@ type ClientInterface interface {
 	// Corresponds with POST /storage (the `AddStorage` operationId).
 	AddStorage(ctx context.Context, body AddStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CheckNewStorageWithBody Check that a Bucket can be read before adding it
+	//
+	// Varve lists one short page of the Bucket, for at most five seconds,
+	// and saves nothing. A Bucket that cannot be read is an answer
+	// with `reachable` false and the `reason`, not an error.
+	//
+	// The full rules are in spec/api/checkNewStorage.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	CheckNewStorageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckNewStorage Check that a Bucket can be read before adding it
+	//
+	// Varve lists one short page of the Bucket, for at most five seconds,
+	// and saves nothing. A Bucket that cannot be read is an answer
+	// with `reachable` false and the `reason`, not an error.
+	//
+	// The full rules are in spec/api/checkNewStorage.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	CheckNewStorage(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RemoveStorage Remove a storage and its registrations from the record
 	//
 	// Varve removes the storage, its path registrations and its inventories
@@ -8376,6 +8438,17 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
 	AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckStorage Check that a recorded Bucket can be read
+	//
+	// Varve lists one short page of the Bucket with its recorded settings,
+	// as `checkNewStorage` does, and changes nothing in the record. For a
+	// Filesystem, use `checkMachineFilesystemMarkers`.
+	//
+	// The full rules are in spec/api/checkStorage.md, beside this file.
+	//
+	// Corresponds with POST /storage/{storage}/check (the `CheckStorage` operationId).
+	CheckStorage(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReserveDropOffWithBody Reserve a place to put a listing's or refresh patch's files
 	//
@@ -9567,6 +9640,52 @@ func (c *Client) AddStorage(ctx context.Context, body AddStorageJSONRequestBody,
 	return c.Client.Do(req)
 }
 
+// CheckNewStorageWithBody Check that a Bucket can be read before adding it
+//
+// Varve lists one short page of the Bucket, for at most five seconds,
+// and saves nothing. A Bucket that cannot be read is an answer
+// with `reachable` false and the `reason`, not an error.
+//
+// The full rules are in spec/api/checkNewStorage.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+func (c *Client) CheckNewStorageWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckNewStorageRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckNewStorage Check that a Bucket can be read before adding it
+//
+// Varve lists one short page of the Bucket, for at most five seconds,
+// and saves nothing. A Bucket that cannot be read is an answer
+// with `reachable` false and the `reason`, not an error.
+//
+// The full rules are in spec/api/checkNewStorage.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+func (c *Client) CheckNewStorage(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckNewStorageRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // RemoveStorage Remove a storage and its registrations from the record
 //
 // Varve removes the storage, its path registrations and its inventories
@@ -9734,6 +9853,27 @@ func (c *Client) AnalyzeInventoryWithBody(ctx context.Context, storage StoragePa
 // Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
 func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAnalyzeInventoryRequest(c.Server, storage, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckStorage Check that a recorded Bucket can be read
+//
+// Varve lists one short page of the Bucket with its recorded settings,
+// as `checkNewStorage` does, and changes nothing in the record. For a
+// Filesystem, use `checkMachineFilesystemMarkers`.
+//
+// The full rules are in spec/api/checkStorage.md, beside this file.
+//
+// Corresponds with POST /storage/{storage}/check (the `CheckStorage` operationId).
+func (c *Client) CheckStorage(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckStorageRequest(c.Server, storage)
 	if err != nil {
 		return nil, err
 	}
@@ -12343,6 +12483,46 @@ func NewAddStorageRequestWithBody(server string, contentType string, body io.Rea
 	return req, nil
 }
 
+// NewCheckNewStorageRequest calls the generic CheckNewStorage builder with application/json body
+func NewCheckNewStorageRequest(server string, body CheckNewStorageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCheckNewStorageRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCheckNewStorageRequestWithBody constructs an http.Request for the CheckNewStorage method, with any body, and a specified content type
+func NewCheckNewStorageRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage-check"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewRemoveStorageRequest constructs an http.Request for the RemoveStorage method
 func NewRemoveStorageRequest(server string, storage StorageParam, params *RemoveStorageParams) (*http.Request, error) {
 	var err error
@@ -12555,6 +12735,40 @@ func NewAnalyzeInventoryRequestWithBody(server string, storage StorageParam, con
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCheckStorageRequest constructs an http.Request for the CheckStorage method
+func NewCheckStorageRequest(server string, storage StorageParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/check"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -14667,6 +14881,32 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /storage (the `AddStorage` operationId).
 	AddStorageWithResponse(ctx context.Context, body AddStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*AddStorageResponse, error)
 
+	// CheckNewStorageWithBodyWithResponse Check that a Bucket can be read before adding it
+	//
+	// Varve lists one short page of the Bucket, for at most five seconds,
+	// and saves nothing. A Bucket that cannot be read is an answer
+	// with `reachable` false and the `reason`, not an error.
+	//
+	// The full rules are in spec/api/checkNewStorage.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	CheckNewStorageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error)
+
+	// CheckNewStorageWithResponse Check that a Bucket can be read before adding it
+	//
+	// Varve lists one short page of the Bucket, for at most five seconds,
+	// and saves nothing. A Bucket that cannot be read is an answer
+	// with `reachable` false and the `reason`, not an error.
+	//
+	// The full rules are in spec/api/checkNewStorage.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+	CheckNewStorageWithResponse(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error)
+
 	// RemoveStorageWithResponse Remove a storage and its registrations from the record
 	//
 	// Varve removes the storage, its path registrations and its inventories
@@ -14787,6 +15027,19 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
 	AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
+
+	// CheckStorageWithResponse Check that a recorded Bucket can be read
+	//
+	// Varve lists one short page of the Bucket with its recorded settings,
+	// as `checkNewStorage` does, and changes nothing in the record. For a
+	// Filesystem, use `checkMachineFilesystemMarkers`.
+	//
+	// The full rules are in spec/api/checkStorage.md, beside this file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/check (the `CheckStorage` operationId).
+	CheckStorageWithResponse(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*CheckStorageResponse, error)
 
 	// ReserveDropOffWithBodyWithResponse Reserve a place to put a listing's or refresh patch's files
 	//
@@ -16652,6 +16905,54 @@ func (r AddStorageResponse) ContentType() string {
 	return ""
 }
 
+type CheckNewStorageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *StorageCheck
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CheckNewStorageResponse) GetJSON200() *StorageCheck {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CheckNewStorageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CheckNewStorageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckNewStorageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckNewStorageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CheckNewStorageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RemoveStorageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16838,6 +17139,54 @@ func (r AnalyzeInventoryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AnalyzeInventoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CheckStorageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *StorageCheck
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CheckStorageResponse) GetJSON200() *StorageCheck {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CheckStorageResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CheckStorageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckStorageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckStorageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CheckStorageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -18443,6 +18792,44 @@ func (c *ClientWithResponses) AddStorageWithResponse(ctx context.Context, body A
 	return ParseAddStorageResponse(rsp)
 }
 
+// CheckNewStorageWithBodyWithResponse Check that a Bucket can be read before adding it
+//
+// Varve lists one short page of the Bucket, for at most five seconds,
+// and saves nothing. A Bucket that cannot be read is an answer
+// with `reachable` false and the `reason`, not an error.
+//
+// The full rules are in spec/api/checkNewStorage.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+func (c *ClientWithResponses) CheckNewStorageWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error) {
+	rsp, err := c.CheckNewStorageWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckNewStorageResponse(rsp)
+}
+
+// CheckNewStorageWithResponse Check that a Bucket can be read before adding it
+//
+// Varve lists one short page of the Bucket, for at most five seconds,
+// and saves nothing. A Bucket that cannot be read is an answer
+// with `reachable` false and the `reason`, not an error.
+//
+// The full rules are in spec/api/checkNewStorage.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage-check (the `CheckNewStorage` operationId).
+func (c *ClientWithResponses) CheckNewStorageWithResponse(ctx context.Context, body CheckNewStorageJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckNewStorageResponse, error) {
+	rsp, err := c.CheckNewStorage(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckNewStorageResponse(rsp)
+}
+
 // RemoveStorageWithResponse Remove a storage and its registrations from the record
 //
 // Varve removes the storage, its path registrations and its inventories
@@ -18598,6 +18985,25 @@ func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseAnalyzeInventoryResponse(rsp)
+}
+
+// CheckStorageWithResponse Check that a recorded Bucket can be read
+//
+// Varve lists one short page of the Bucket with its recorded settings,
+// as `checkNewStorage` does, and changes nothing in the record. For a
+// Filesystem, use `checkMachineFilesystemMarkers`.
+//
+// The full rules are in spec/api/checkStorage.md, beside this file.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/check (the `CheckStorage` operationId).
+func (c *ClientWithResponses) CheckStorageWithResponse(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*CheckStorageResponse, error) {
+	rsp, err := c.CheckStorage(ctx, storage, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckStorageResponse(rsp)
 }
 
 // ReserveDropOffWithBodyWithResponse Reserve a place to put a listing's or refresh patch's files
@@ -20223,6 +20629,39 @@ func ParseAddStorageResponse(rsp *http.Response) (*AddStorageResponse, error) {
 	return response, nil
 }
 
+// ParseCheckNewStorageResponse parses an HTTP response from a CheckNewStorageWithResponse call
+func ParseCheckNewStorageResponse(rsp *http.Response) (*CheckNewStorageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckNewStorageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest StorageCheck
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseRemoveStorageResponse parses an HTTP response from a RemoveStorageWithResponse call
 func ParseRemoveStorageResponse(rsp *http.Response) (*RemoveStorageResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -20338,6 +20777,39 @@ func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryRespons
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest InventoryAnalysis
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCheckStorageResponse parses an HTTP response from a CheckStorageWithResponse call
+func ParseCheckStorageResponse(rsp *http.Response) (*CheckStorageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckStorageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest StorageCheck
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -21129,6 +21601,9 @@ type ServerInterface interface {
 	// AddStorage Add a Filesystem or Bucket to the record
 	// (POST /storage)
 	AddStorage(w http.ResponseWriter, r *http.Request)
+	// CheckNewStorage Check that a Bucket can be read before adding it
+	// (POST /storage-check)
+	CheckNewStorage(w http.ResponseWriter, r *http.Request)
 	// RemoveStorage Remove a storage and its registrations from the record
 	// (DELETE /storage/{storage})
 	RemoveStorage(w http.ResponseWriter, r *http.Request, storage StorageParam, params RemoveStorageParams)
@@ -21141,6 +21616,9 @@ type ServerInterface interface {
 	// AnalyzeInventory Analyze the inventory in use and store its totals
 	// (POST /storage/{storage}/analysis)
 	AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// CheckStorage Check that a recorded Bucket can be read
+	// (POST /storage/{storage}/check)
+	CheckStorage(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// ReserveDropOff Reserve a place to put a listing's or refresh patch's files
 	// (POST /storage/{storage}/drop-offs)
 	ReserveDropOff(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -22617,6 +23095,20 @@ func (siw *ServerInterfaceWrapper) AddStorage(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// CheckNewStorage operation middleware
+func (siw *ServerInterfaceWrapper) CheckNewStorage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckNewStorage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RemoveStorage operation middleware
 func (siw *ServerInterfaceWrapper) RemoveStorage(w http.ResponseWriter, r *http.Request) {
 
@@ -22744,6 +23236,32 @@ func (siw *ServerInterfaceWrapper) AnalyzeInventory(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AnalyzeInventory(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckStorage operation middleware
+func (siw *ServerInterfaceWrapper) CheckStorage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckStorage(w, r, storage)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24195,10 +24713,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/record/machine", wrapper.UpdateRecordMachine)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage", wrapper.ListStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage", wrapper.AddStorage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage-check", wrapper.CheckNewStorage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}", wrapper.RemoveStorage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}", wrapper.GetStorage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}", wrapper.UpdateStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/analysis", wrapper.AnalyzeInventory)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/check", wrapper.CheckStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/drop-offs", wrapper.ReserveDropOff)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/storage/{storage}/drop-offs/files", wrapper.UploadDropOffFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/entries", wrapper.ListEntries)
@@ -25362,6 +25882,45 @@ func (response AddStoragedefaultJSONResponse) VisitAddStorageResponse(w http.Res
 	return err
 }
 
+type CheckNewStorageRequestObject struct {
+	Body *CheckNewStorageJSONRequestBody
+}
+
+type CheckNewStorageResponseObject interface {
+	VisitCheckNewStorageResponse(w http.ResponseWriter) error
+}
+
+type CheckNewStorage200JSONResponse StorageCheck
+
+func (response CheckNewStorage200JSONResponse) VisitCheckNewStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckNewStoragedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CheckNewStoragedefaultJSONResponse) VisitCheckNewStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveStorageRequestObject struct {
 	Storage StorageParam `json:"storage"`
 	Params  RemoveStorageParams
@@ -25511,6 +26070,45 @@ type AnalyzeInventorydefaultJSONResponse struct {
 }
 
 func (response AnalyzeInventorydefaultJSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckStorageRequestObject struct {
+	Storage StorageParam `json:"storage"`
+}
+
+type CheckStorageResponseObject interface {
+	VisitCheckStorageResponse(w http.ResponseWriter) error
+}
+
+type CheckStorage200JSONResponse StorageCheck
+
+func (response CheckStorage200JSONResponse) VisitCheckStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckStoragedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CheckStoragedefaultJSONResponse) VisitCheckStorageResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -26468,6 +27066,9 @@ type StrictServerInterface interface {
 	// AddStorage Add a Filesystem or Bucket to the record
 	// (POST /storage)
 	AddStorage(ctx context.Context, request AddStorageRequestObject) (AddStorageResponseObject, error)
+	// CheckNewStorage Check that a Bucket can be read before adding it
+	// (POST /storage-check)
+	CheckNewStorage(ctx context.Context, request CheckNewStorageRequestObject) (CheckNewStorageResponseObject, error)
 	// RemoveStorage Remove a storage and its registrations from the record
 	// (DELETE /storage/{storage})
 	RemoveStorage(ctx context.Context, request RemoveStorageRequestObject) (RemoveStorageResponseObject, error)
@@ -26480,6 +27081,9 @@ type StrictServerInterface interface {
 	// AnalyzeInventory Analyze the inventory in use and store its totals
 	// (POST /storage/{storage}/analysis)
 	AnalyzeInventory(ctx context.Context, request AnalyzeInventoryRequestObject) (AnalyzeInventoryResponseObject, error)
+	// CheckStorage Check that a recorded Bucket can be read
+	// (POST /storage/{storage}/check)
+	CheckStorage(ctx context.Context, request CheckStorageRequestObject) (CheckStorageResponseObject, error)
 	// ReserveDropOff Reserve a place to put a listing's or refresh patch's files
 	// (POST /storage/{storage}/drop-offs)
 	ReserveDropOff(ctx context.Context, request ReserveDropOffRequestObject) (ReserveDropOffResponseObject, error)
@@ -27351,6 +27955,37 @@ func (sh *strictHandler) AddStorage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CheckNewStorage operation middleware
+func (sh *strictHandler) CheckNewStorage(w http.ResponseWriter, r *http.Request) {
+	var request CheckNewStorageRequestObject
+
+	var body CheckNewStorageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckNewStorage(ctx, request.(CheckNewStorageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckNewStorage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckNewStorageResponseObject); ok {
+		if err := validResponse.VisitCheckNewStorageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RemoveStorage operation middleware
 func (sh *strictHandler) RemoveStorage(w http.ResponseWriter, r *http.Request, storage StorageParam, params RemoveStorageParams) {
 	var request RemoveStorageRequestObject
@@ -27467,6 +28102,32 @@ func (sh *strictHandler) AnalyzeInventory(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AnalyzeInventoryResponseObject); ok {
 		if err := validResponse.VisitAnalyzeInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckStorage operation middleware
+func (sh *strictHandler) CheckStorage(w http.ResponseWriter, r *http.Request, storage StorageParam) {
+	var request CheckStorageRequestObject
+
+	request.Storage = storage
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckStorage(ctx, request.(CheckStorageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckStorage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckStorageResponseObject); ok {
+		if err := validResponse.VisitCheckStorageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

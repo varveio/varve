@@ -326,7 +326,7 @@ func uriBucket(word, scheme string, parts int) (string, error) {
 		if len(without) > kept {
 			return "", mistakef("%s names a key", displayWord(word))
 		}
-		return "", mistakef("%s names a key; a Bucket is added by %s", word, without)
+		return "", mistakef("%s names a key; the Bucket's URI is %s", word, without)
 	}
 
 	return bucket, nil

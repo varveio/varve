@@ -16,6 +16,7 @@ var fuzzBodies = []func() json.Unmarshaler{
 	func() json.Unmarshaler { return new(PathQuery) },
 	func() json.Unmarshaler { return new(PathBatchRequest) },
 	func() json.Unmarshaler { return new(CreateStorageRequest) },
+	func() json.Unmarshaler { return new(CheckStorageRequest) },
 	func() json.Unmarshaler { return new(StoragePatch) },
 	func() json.Unmarshaler { return new(WriteMarkerRequest) },
 	func() json.Unmarshaler { return new(MachinePatch) },

@@ -325,7 +325,7 @@ func liveBucketChildren(entries []listing.Entry, split *explore.ClassSplit) []ex
 // liveChildrenError maps a failed live page: the caller's cancellation, a
 // page token issued for another level, a provider that refused or could
 // not be reached (STORAGE_UNREACHABLE with its reason), a level of an
-// Azure container that swath's lister does not answer (azureNotListable:
+// Azure container that swath's lister does not answer (notListable:
 // a level longer than one answer of Azure and out of byte order, or one
 // with a blob marked as a directory in an account whose namespace cannot
 // be told), else unavailable, which carries no provider detail.
@@ -343,7 +343,7 @@ func liveChildrenError(ctx context.Context, id extid.StorageID, bucket storage.B
 	if failure := bucketUnreachable(bucket.Provider, bucket.PublicEndpoint(), err); failure != nil {
 		return storage.BucketUnreachable(id, failure)
 	}
-	if bucket.Provider == storage.BucketProviderAzure && azureNotListable(err) {
+	if bucket.Provider == storage.BucketProviderAzure && notListable(err) {
 		return storage.LevelNotListable(id, bucket)
 	}
 	return unavailableChildren()

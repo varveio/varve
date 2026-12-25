@@ -1,0 +1,24 @@
+type: object
+description: >-
+  A Bucket to check, by the members `addStorage` takes that decide how it is
+  read. Any other member is refused with `INVALID_REQUEST`.
+additionalProperties: false
+required: [uri]
+properties:
+  uri:
+    type: string
+    minLength: 1
+    description: The Bucket's address, as `addStorage` takes it.
+  options:
+    $ref: 'BucketOptions.yaml'
+  cloud_account_id:
+    allOf:
+      - $ref: 'CloudAccountID.yaml'
+    description: The cloud account whose AWS profile an S3 Bucket is read with.
+  anonymous:
+    type: boolean
+    description: Whether to read it without credentials. Absent, it is false.
+example:
+  uri: s3://example-archive
+  options:
+    region: us-east-1

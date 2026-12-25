@@ -637,6 +637,60 @@ export interface paths {
         patch: operations["updateStorage"];
         trace?: never;
     };
+    "/storage/{storage}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that a recorded Bucket can be read
+         * @description Varve lists one short page of the Bucket with its recorded settings,
+         *     as `checkNewStorage` does, and changes nothing in the record. For a
+         *     Filesystem, use `checkMachineFilesystemMarkers`.
+         *
+         *     The full rules are in spec/api/checkStorage.md, beside this file.
+         */
+        post: operations["checkStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that a Bucket can be read before adding it
+         * @description Varve lists one short page of the Bucket, for at most five seconds,
+         *     and saves nothing. A Bucket that cannot be read is an answer
+         *     with `reachable` false and the `reason`, not an error.
+         *
+         *     The full rules are in spec/api/checkNewStorage.md, beside this file.
+         */
+        post: operations["checkNewStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/protocols": {
         parameters: {
             query?: never;
@@ -1398,7 +1452,7 @@ export interface components {
          *     - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
          *     - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
          *     - `reason` (only in these cases):
-         *       - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+         *       - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), `checkNewStorage` of one (`field: uri`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
          *       - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`), `no_inventory_base` (`field: plan_token`), and for a patch at `handle` (`field: handle`): `not_a_patch`, `digest_mismatch`, `other_read`, `part_missing` (with `part`), `part_mismatch` (with `part`).
          *     - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
          * @example PATH_NOT_REGISTERED
@@ -5178,6 +5232,42 @@ export interface components {
             location_lookup_skipped?: boolean;
         };
         /**
+         * @description A Bucket to check, by the members `addStorage` takes that decide how it is read. Any other member is refused with `INVALID_REQUEST`.
+         * @example {
+         *       "uri": "s3://example-archive",
+         *       "options": {
+         *         "region": "us-east-1"
+         *       }
+         *     }
+         */
+        CheckStorageRequest: {
+            /** @description The Bucket's address, as `addStorage` takes it. */
+            uri: string;
+            options?: components["schemas"]["BucketOptions"];
+            /** @description The cloud account whose AWS profile an S3 Bucket is read with. */
+            cloud_account_id?: components["schemas"]["CloudAccountID"];
+            /** @description Whether to read it without credentials. Absent, it is false. */
+            anonymous?: boolean;
+        };
+        /**
+         * @description Whether a Bucket could be read, and what would make it readable.
+         * @example {
+         *       "reachable": false,
+         *       "reason": "region_redirect",
+         *       "suggested_options": {
+         *         "region": "eu-west-1"
+         *       }
+         *     }
+         */
+        StorageCheck: {
+            /** @description Whether the provider answered the read. */
+            reachable: boolean;
+            /** @description Why the read failed, null when `reachable`. `access_denied`: the provider refused, or no credentials were found. `not_found`: the provider has no such Bucket. `host_not_found`: the host its settings name does not exist. `network`: the provider could not be reached or did not answer in time. `region_redirect`: the Bucket is in another region. `not_listable`: Varve does not list a Bucket of this kind. A later version can add a reason. */
+            reason: string | null;
+            /** @description Options to set, on the request or the recorded Bucket, to read it: the `region` of an S3 Bucket when it is another, or when the request gave none. Empty when there is nothing to suggest. */
+            suggested_options: components["schemas"]["BucketOptions"];
+        };
+        /**
          * @description A JSON Merge Patch (RFC 7386) of a storage. An absent member is
          *     unchanged, null removes, a value sets; in `tags` the same holds
          *     for each key. `slug`, `live_listing`, `inventory_retention`,
@@ -8746,6 +8836,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Storage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the Bucket can be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageCheck"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    checkNewStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckStorageRequest"];
+            };
+        };
+        responses: {
+            /** @description Whether the Bucket can be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageCheck"];
                 };
             };
             default: components["responses"]["Error"];

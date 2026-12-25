@@ -33,6 +33,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve storage add`](cli/storage-add.md) | Add a Filesystem or Bucket to the record |
 | [`varve storage list`](cli/storage-list.md) | List Filesystems and Buckets in the record |
 | [`varve storage show`](cli/storage-show.md) | Show saved details for a Filesystem or Bucket |
+| [`varve storage check`](cli/storage-check.md) | Check that Varve can read a Bucket |
 | [`varve storage edit`](cli/storage-edit.md) | Edit a Filesystem or Bucket in the record |
 | [`varve storage remove`](cli/storage-remove.md) | Remove a Filesystem or Bucket from the record |
 | [`varve storage write-marker`](cli/storage-write-marker.md) | Write a marker so Varve can recognize a disk |

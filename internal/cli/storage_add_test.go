@@ -25,13 +25,13 @@ func TestStorageAddOperand(t *testing.T) {
 	}{
 		{word: "s3://example-archive", form: "s3://", bucket: "example-archive"},
 		{word: "s3://example-archive/", form: "s3://", bucket: "example-archive"},
-		{word: "s3://example-archive/atlas", form: "s3://", mistake: "s3://example-archive/atlas names a key; a Bucket is added by s3://example-archive"},
+		{word: "s3://example-archive/atlas", form: "s3://", mistake: "s3://example-archive/atlas names a key; the Bucket's URI is s3://example-archive"},
 		{word: "gs://example-results", form: "gs://", bucket: "example-results"},
 		{word: "az://mediastore/images", form: "az://", bucket: "mediastore/images"},
 		{word: "az://mediastore/images/", form: "az://", bucket: "mediastore/images"},
-		{word: "az://mediastore/images/2026", form: "az://", mistake: "az://mediastore/images/2026 names a key; a Bucket is added by az://mediastore/images"},
+		{word: "az://mediastore/images/2026", form: "az://", mistake: "az://mediastore/images/2026 names a key; the Bucket's URI is az://mediastore/images"},
 		{word: "vercel://store_a1B2c3D4", form: "vercel://", bucket: "store_a1B2c3D4"},
-		{word: "vercel://store_a1B2c3D4/2026", form: "vercel://", mistake: "vercel://store_a1B2c3D4/2026 names a key; a Bucket is added by vercel://store_a1B2c3D4"},
+		{word: "vercel://store_a1B2c3D4/2026", form: "vercel://", mistake: "vercel://store_a1B2c3D4/2026 names a key; the Bucket's URI is vercel://store_a1B2c3D4"},
 		{word: "file:///mnt/work", form: addPath},
 		{word: "lab", form: addPath},
 	}

@@ -77,7 +77,7 @@ description: |
   - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
   - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
   - `reason` (only in these cases):
-    - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+    - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), `checkNewStorage` of one (`field: uri`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
     - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`), `no_inventory_base` (`field: plan_token`), and for a patch at `handle` (`field: handle`): `not_a_patch`, `digest_mismatch`, `other_read`, `part_missing` (with `part`), `part_mismatch` (with `part`).
   - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
 enum:

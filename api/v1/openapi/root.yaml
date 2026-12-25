@@ -82,6 +82,10 @@ paths:
 
   /storage/{storage}: {$ref: paths/storage-by-storage.yaml}
 
+  /storage/{storage}/check: {$ref: paths/storage-by-storage-check.yaml}
+
+  /storage-check: {$ref: paths/storage-check.yaml}
+
   /protocols: {$ref: paths/protocols.yaml}
 
   /storage/{storage}/marker: {$ref: paths/storage-by-storage-marker.yaml}
@@ -348,6 +352,10 @@ components:
     CreateStorageRequest: {$ref: components/schemas/CreateStorageRequest.yaml}
     NewFilesystem: {$ref: components/schemas/NewFilesystem.yaml}
     CreateStorageResult: {$ref: components/schemas/CreateStorageResult.yaml}
+
+    CheckStorageRequest: {$ref: components/schemas/CheckStorageRequest.yaml}
+
+    StorageCheck: {$ref: components/schemas/StorageCheck.yaml}
     StoragePatch: {$ref: components/schemas/StoragePatch.yaml}
     FilesystemPatch: {$ref: components/schemas/FilesystemPatch.yaml}
     StorageRemoval: {$ref: components/schemas/StorageRemoval.yaml}

@@ -83,6 +83,7 @@ var requestBodies = map[string]func([]byte) error{
 	"PATCH /api/v1/record/machine":                         decodesAs[apiv1.UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody],
 	"POST /api/v1/storage":                                 decodesAs[apiv1.AddStorageJSONRequestBody],
 	"PATCH /api/v1/storage/{storage}":                      decodesAs[apiv1.UpdateStorageApplicationMergePatchPlusJSONRequestBody],
+	"POST /api/v1/storage-check":                           decodesAs[apiv1.CheckNewStorageJSONRequestBody],
 	"POST /api/v1/storage/{storage}/analysis":              decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
 	"POST /api/v1/storage/{storage}/drop-offs":             decodesAs[apiv1.ReserveDropOffJSONRequestBody],
 	"POST /api/v1/storage/{storage}/inventories":           decodesAs[apiv1.CreateInventoryJSONRequestBody],

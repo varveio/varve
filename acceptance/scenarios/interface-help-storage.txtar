@@ -18,6 +18,10 @@ varve help storage show
 cmp stdout help/storage-show.txt
 varve storage show --help
 cmp stdout help/storage-show.txt
+varve help storage check
+cmp stdout help/storage-check.txt
+varve storage check --help
+cmp stdout help/storage-check.txt
 varve help storage edit
 cmp stdout help/storage-edit.txt
 varve storage edit --help
@@ -43,7 +47,7 @@ absent $VARVE_HOME
 Manage Filesystems and Buckets in the record.
 
 Use these commands to record a Filesystem or Bucket, inspect it,
-change its settings or remove it from the record.
+check a Bucket, change its settings or remove it from the record.
 
 Usage:
   varve storage COMMAND
@@ -52,6 +56,7 @@ Commands:
   add           Add a Filesystem or Bucket to the record
   list          List Filesystems and Buckets in the record
   show          Show saved details for a Filesystem or Bucket
+  check         Check that Varve can read a Bucket
   edit          Edit a Filesystem or Bucket in the record
   remove        Remove a Filesystem or Bucket from the record
   write-marker  Write a marker so Varve can recognize a disk
@@ -214,6 +219,54 @@ Global flags:
   -o, --output FORMAT         How to print the result: table, tsv or json
       --token-file FILE       Read the server's token from FILE
   -v, --verbose               Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
+-- help/storage-check.txt --
+Check that Varve can read a Bucket.
+
+Varve lists one short page of the Bucket and waits up to five
+seconds. It changes nothing in the record. The provider can charge
+for the request.
+
+Use a URI for a Bucket you have not added, with the flags that say
+how to read it. For s3:// without --s3-region, Varve asks
+us-east-1 and prints the region to use. Use STORAGE to check a
+recorded Bucket with its own settings. For a disk, use `varve machine check`.
+
+Usage:
+  varve storage check STORAGE|URI
+
+Examples:
+  varve storage check archive
+  varve storage check s3://example-archive
+  varve storage check gs://example-public --anonymous
+
+Flags:
+      --anonymous                    Read a public Bucket without credentials
+      --azure-assume-flat            Take the namespace for flat when the storage account does not say
+      --cloud-account CLOUD_ACCOUNT  Read an S3 Bucket with the AWS profile of a cloud account
+      --endpoint-url URL             The URL of an S3-compatible store
+      --gcs-billing-project PROJECT  The project billed for the requests, which a requester-pays bucket needs
+      --no-azure-assume-flat         Turn off --azure-assume-flat
+      --no-s3-dualstack              Turn off --s3-dualstack
+      --no-s3-fips                   Turn off --s3-fips
+      --no-s3-path-style             Turn off --s3-path-style
+      --no-s3-requester-pays         Turn off --s3-requester-pays
+      --s3-compat COMPAT             The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3)
+      --s3-dualstack                 Use AWS's dual-stack (IPv6) endpoint
+      --s3-fips                      Use AWS's FIPS endpoint
+      --s3-path-style                Address the bucket in the URL's path, not its host name; the default with an endpoint URL
+      --s3-profile PROFILE           A profile in the AWS shared configuration, for its credentials
+      --s3-region REGION             The bucket's region
+      --s3-requester-pays            Accept the request charges of a requester-pays bucket
+      --vercel-token-env ENV         The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN
+
+Global flags:
+      --allow-http-host HOST         Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
+      --endpoint URL                 Use the server at URL instead of the record on this machine
+  -h, --help                         Show this help
+      --no-color                     Never use color
+  -o, --output FORMAT                How to print the result: table or json
+      --token-file FILE              Read the server's token from FILE
+  -v, --verbose                      Trace each target and each request to the Varve API on standard error, in every format. Provider requests are outside this trace
 -- help/storage-edit.txt --
 Edit a Filesystem or Bucket in the record.
 

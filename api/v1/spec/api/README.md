@@ -34,6 +34,8 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`getMachineUsage`](getMachineUsage.md)
 - [`getPathPatterns`](getPathPatterns.md)
 - [`addStorage`](addStorage.md)
+- [`checkNewStorage`](checkNewStorage.md)
+- [`checkStorage`](checkStorage.md)
 - [`updateStorage`](updateStorage.md)
 - [`removeStorage`](removeStorage.md)
 - [`writeStorageMarker`](writeStorageMarker.md)

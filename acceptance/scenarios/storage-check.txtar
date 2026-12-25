@@ -1,0 +1,54 @@
+# storage check reads one name of a Bucket and says whether it could, before
+# the Bucket is added and after, and records nothing.
+#
+# provider.py stands in for S3: it refuses every request while a file
+# `refuse` is beside it.
+
+cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
+
+env AWS_ACCESS_KEY_ID=nobody AWS_SECRET_ACCESS_KEY=nothing AWS_MAX_ATTEMPTS=1
+freeport S3
+exec python3 provider.py $S3 &
+waitfor tcp 127.0.0.1:$S3
+
+# Without a region, the answer names the one it was read in.
+varve storage check s3://example-shared --endpoint-url http://127.0.0.1:$S3
+cmp stdout want/new.txt
+varve storage check s3://example-shared --endpoint-url http://127.0.0.1:$S3 --s3-region eu-west-1 -o json
+stdin stdout
+exec jq -e '. == {"reachable": true, "reason": null, "suggested_options": {}}'
+varve storage list -o json
+stdin stdout
+exec jq -e '.items == []'
+
+varve storage add s3://example-shared --slug shared --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3
+varve storage check shared
+cmp stdout want/recorded.txt
+
+cp flag refuse
+! varve storage check shared
+status 1
+stderr '^note: requests to this endpoint, with their signatures'
+cmp stdout want/refused.txt
+! varve storage check shared -o json
+status 1
+stdin stdout
+exec jq -e '. == {"reachable": false, "reason": "access_denied", "suggested_options": {}}'
+rm refuse
+
+# A recorded Bucket is read by its own settings alone.
+! varve storage check shared --anonymous
+status 2
+cmp stderr want/recorded-flag.txt
+
+-- flag --
+-- want/new.txt --
+s3://example-shared can be read
+  to use it: add --s3-region us-east-1
+-- want/recorded.txt --
+shared can be read
+-- want/refused.txt --
+shared cannot be read: access was denied or credentials were unavailable. Check the bucket policy and the credentials available to the Varve server (or the command when no server is used)
+-- want/recorded-flag.txt --
+error: --anonymous is taken only with a URI: a recorded Bucket is checked by its own settings
+  see: varve storage check --help

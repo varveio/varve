@@ -47,6 +47,10 @@ type Runners struct {
 	// command fails.
 	OpenBucket OpenBucket
 
+	// CheckBucket checks a Bucket this command reads itself. Without it such
+	// a check fails.
+	CheckBucket CheckBucket
+
 	// ArmPatch arms a live observer to write a client refresh patch into dir.
 	// When nil, client path refreshes publish observations alone.
 	ArmPatch ArmPatch
@@ -55,6 +59,9 @@ type Runners struct {
 // OpenBucket opens the live observer of the Bucket id that binding names. Its
 // observations name version.
 type OpenBucket func(ctx context.Context, id extid.StorageID, binding storage.BucketRefreshBinding, version string) (observation.MultiSource, error)
+
+// CheckBucket says whether bucket can be read with this process's credentials.
+type CheckBucket func(ctx context.Context, bucket storage.BucketRecord) (storage.BucketCheck, error)
 
 // ArmPatch arms observer to write its next walk of path as a refresh patch
 // against base into dir.
@@ -83,8 +90,9 @@ type app struct {
 	// userAgent is the User-Agent of every request to an endpoint.
 	userAgent string
 
-	openBucket OpenBucket
-	armPatch   ArmPatch
+	openBucket  OpenBucket
+	checkBucket CheckBucket
+	armPatch    ArmPatch
 
 	// machineVariable is parseMachineVariable, read once a run.
 	machineVariable func() (string, error)
@@ -115,7 +123,7 @@ func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners
 // newRoot is New on the machine h.
 func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(h, build)
-	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket, armPatch: runners.ArmPatch}
+	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket, checkBucket: runners.CheckBucket, armPatch: runners.ArmPatch}
 	version := versionLines(shown)
 
 	root := &cobra.Command{

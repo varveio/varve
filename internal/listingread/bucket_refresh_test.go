@@ -280,8 +280,8 @@ func TestAzureNotListableByReason(t *testing.T) {
 		{"the words alone", fmt.Errorf("%w: 400 InvalidQueryParameterValue: %s", listing.ErrUnsupported, unordered), false},
 		{"another refusal", fmt.Errorf("%w: 400 InvalidQueryParameterValue", listing.ErrUnsupported), false},
 	} {
-		if got := azureNotListable(test.err); got != test.want {
-			t.Errorf("%s: azureNotListable(%v) = %t, want %t", test.name, test.err, got, test.want)
+		if got := notListable(test.err); got != test.want {
+			t.Errorf("%s: notListable(%v) = %t, want %t", test.name, test.err, got, test.want)
 		}
 	}
 }
