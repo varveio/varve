@@ -59,7 +59,7 @@ func TestInventoryClosedEndpoint(t *testing.T) {
 	}
 
 	shown, _ := run(0, "inventory", "show", id)
-	if want := "\nError:      " + message + "\n"; !strings.Contains(shown, want) {
+	if want := "\nError:        " + message + "\n"; !strings.Contains(shown, want) {
 		t.Errorf("show output lacks %q:\n%s", want, shown)
 	}
 

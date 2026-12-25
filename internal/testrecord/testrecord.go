@@ -44,6 +44,7 @@ type Store interface {
 	storage.QueryRepository
 	storage.InventoryListStore
 	storage.InventoryImportStore
+	storage.InventoryReceiveStore
 	storage.InventoryDeletionStore
 	storage.StorageRemovalRepository
 	storage.FiguresRepository
@@ -106,7 +107,9 @@ var rules = []group{
 	{"Observations", observationRules},
 	{"Queries", queryRules},
 	{"Inventories", inventoryRules},
+	{"ExternalInventories", externalInventoryRules},
 	{"InventoryUse", inventoryUseRules},
+	{"ListingSettlements", listingSettlementRules},
 	{"InventoryVersions", inventoryVersionRules},
 	{"VersionFigures", versionFiguresRules},
 	{"Figures", figuresRules},

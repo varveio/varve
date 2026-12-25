@@ -32,7 +32,7 @@ function serve(parent: Machine = devbox) {
     [`/api/v1/storage/${work.id}`]: storage,
     "/api/v1/inventories": page([]),
     [create]: { inventory: started, created: true },
-    [`${create}/import`]: { inventory: { ...started, status: "completed" }, created: true },
+    [`${create}/commit`]: { inventory: { ...started, status: "completed" }, created: true },
     [`/api/v1/inventories/${started.id}`]: started,
   });
 }
@@ -89,10 +89,10 @@ it("offers a Filesystem on another machine an import, not a listing, and says wh
   await screen.findByText(/on another machine, so Varve cannot list it from here/);
   expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
 
-  await userEvent.type(screen.getByLabelText("Dataset location"), "/data/listings/run");
+  await userEvent.type(screen.getByLabelText("Dataset location"), "s3://listings/run/");
   await userEvent.click(screen.getByRole("button", { name: "Import" }));
 
-  await waitFor(() => expect(posts(fetcher)).toEqual([{ path: `${create}/import`, body: JSON.stringify({ location: "/data/listings/run" }) }]));
+  await waitFor(() => expect(posts(fetcher)).toEqual([{ path: `${create}/commit`, body: JSON.stringify({ location: "s3://listings/run/" }) }]));
 });
 
 it("opens the inventories of a Filesystem by its ID in any letter case, linking it by its machine", async () => {

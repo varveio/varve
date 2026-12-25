@@ -55,8 +55,14 @@ func New(repository storage.Repository, machine storage.Machine, readers storage
 
 // NewExplore is explore.New over store and readers, with now as explore.New
 // takes it and the process's cursor secret, the one New gives (cursorSecret).
-// It panics where explore.New refuses.
+// Readers that leave Placement out are those of a server in the command's
+// own process, which reads every Bucket. It panics where explore.New refuses.
 func NewExplore(store explore.Store, readers explore.Readers, now func() time.Time) *explore.Service {
+	if readers.Placement == nil {
+		readers.Placement = func() storage.Placement {
+			return storage.Placement{DefaultBucketReader: storage.DefaultBucketReader}
+		}
+	}
 	service, err := explore.New(store, readers, cursorSecret, now)
 	if err != nil {
 		panic(err)

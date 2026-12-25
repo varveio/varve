@@ -113,10 +113,16 @@ Global flags:
 -- help/inventory-import.txt --
 Import a Swath listing into the record.
 
-Give a Swath listing folder on the server's machine or an s3://,
-gs:// or az:// prefix. Varve reads the listing in place, records the
-inventory, and leaves the files untouched. Reads of a remote listing
-can incur charges for the account that hosts it.
+Give a Swath listing folder on this machine or an s3://, gs:// or
+az:// prefix. The folder's listing is sent to the server, which
+checks it and keeps its own copy. A listing at a prefix is read by
+the server where it is, and has to stay there: a server started
+with varve serve reads only under its --allow-import-from. Reads of
+a remote listing can incur charges for the account that hosts it.
+
+The server keeps at most 8 copies of imported listings of a storage
+that are not in use, and deletes the older ones. The listing you
+name stays as it is.
 
 Varve tries to put the listing in use unless you pass --no-use.
 An import of one folder or key prefix keeps an existing whole-storage
@@ -362,9 +368,10 @@ Global flags:
 -- help/inventory-remove.txt --
 Remove an inventory from the record.
 
-Varve deletes the inventory's record and any listing files it wrote.
-It also removes the managed listing folder's registration and any
-metadata on it. Imported listing files stay where they are.
+Varve deletes the inventory's record and the listing files it
+keeps. For a listing the server made, it also removes the
+registration of the listing's folder and any metadata on it. A
+listing kept in place stays where it is.
 
 To remove an active listing, cancel it and wait for it to end. To
 remove the inventory in use, switch to another one or clear the

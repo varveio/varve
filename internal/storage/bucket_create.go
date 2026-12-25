@@ -37,6 +37,9 @@ type NewBucket struct {
 	CloudAccount       *extid.Payload
 	// Anonymous records the Bucket as public, read without credentials.
 	Anonymous *bool
+	// Reader is where the Bucket is read; nil takes the server's default
+	// (Placement.DefaultBucketReader).
+	Reader *BucketReader
 
 	// Region is an S3 bucket's region, a GCS bucket's location, or the
 	// region an Azure container is priced at.
@@ -93,6 +96,14 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	if err := checkRetention(bucket.InventoryRetention); err != nil {
 		return Resource{}, false, false, err
 	}
+	if bucket.Reader != nil && !bucket.Reader.Valid() {
+		return Resource{}, false, false, invalidBucketMember("reader", "is client or server")
+	}
+	placement := s.Placement()
+	reader := placement.readerOf(bucket.Reader)
+	if bucket.LookupLocation && reader == ReaderClient && placement.ClientsRead {
+		return Resource{}, false, false, clientLooksUp()
+	}
 	description, tags, err := bucket.root()
 	if err != nil {
 		return Resource{}, false, false, err
@@ -115,6 +126,15 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		return Resource{}, false, false, fmt.Errorf("generate bucket ID: %w", err)
 	}
 	skipped := bucket.LookupLocation && bucket.Provider != BucketProviderS3 && bucket.Provider != BucketProviderGCS
+	if bucket.LookupLocation && placement.ClientsRead {
+		recorded, err := s.recordedReader(ctx, record)
+		if err != nil {
+			return Resource{}, false, false, err
+		}
+		if recorded == ReaderClient {
+			return Resource{}, false, false, clientLooksUp()
+		}
+	}
 	if bucket.LookupLocation && !skipped {
 		storageID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: id}}
 		location, err := s.locations(ctx, record)
@@ -134,6 +154,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	record.ID, record.Slug, record.CreatedAt, record.UpdatedAt = id, slug, now, now
 	record.LiveListing = bucket.LiveListing == nil || *bucket.LiveListing
 	record.InventoryRetention = retentionOrDefault(bucket.InventoryRetention)
+	record.Reader = reader
 
 	resource, created, err := s.repository.AddBucket(ctx, BucketAddition{
 		Record:      record,
@@ -147,15 +168,38 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		},
 	})
 	if err != nil {
-		return Resource{}, false, false, addBucketError(err, slug, explicit)
+		return Resource{}, false, false, addBucketError(err, record, explicit)
 	}
 
 	return resource, created, skipped, nil
 }
 
-// addBucketError is a failure of the repository's write as the contract
-// reports it.
-func addBucketError(err error, slug string, explicit bool) error {
+// clientLooksUp refuses the location lookup of a Bucket that only the server's
+// clients read
+// (api/v1/spec/api/schemas/CreateStorageRequest.md#lookup_location).
+func clientLooksUp() error {
+	return invalidBucketMember("lookup_location",
+		"is not taken for a Bucket read by the client: this server reads it for no client, which looks its location up itself and states it")
+}
+
+// recordedReader is the reader of the Bucket the record holds at the
+// identity of given, "" when it holds none.
+func (s *Service) recordedReader(ctx context.Context, given BucketRecord) (BucketReader, error) {
+	buckets, err := s.repository.ListBuckets(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, recorded := range buckets {
+		if recorded.Provider == given.Provider && recorded.Namespace == given.Namespace && recorded.Name == given.Name {
+			return recorded.Reader, nil
+		}
+	}
+	return "", nil
+}
+
+// addBucketError is a failure of the repository's write of record as the
+// contract reports it; explicit says that the request states the slug.
+func addBucketError(err error, record BucketRecord, explicit bool) error {
 	var conflict *SlugConflictError
 	switch {
 	case errors.As(err, &conflict) && explicit:
@@ -166,11 +210,11 @@ func addBucketError(err error, slug string, explicit bool) error {
 			"id":       conflict.Owner.String(),
 		})
 	case errors.As(err, &conflict):
-		return slugRequired(slug, "in_use")
+		return slugRequired(record.Slug, "in_use")
 	case errors.Is(err, ErrCloudAccountMismatch):
 		return invalidBucketMember("cloud_account_id", err.Error())
 	case errors.Is(err, ErrCloudAccountNotFound):
-		return apierr.New(apierr.CodeCloudAccountNotFound, "no cloud account has this ID", nil)
+		return bucketCloudAccountNotFound(*record.CloudAccount)
 	}
 
 	return err
@@ -261,8 +305,7 @@ func checkBucketCloudAccountIn(record BucketRecord, id extid.Payload, accounts C
 
 	account, err := accounts(id)
 	if errors.Is(err, ErrCloudAccountNotFound) {
-		typed := extid.ID{Type: extid.CloudAccount, Payload: id}.String()
-		return apierr.New(apierr.CodeCloudAccountNotFound, fmt.Sprintf("no cloud account is %s", typed), map[string]any{"cloud_account": typed})
+		return bucketCloudAccountNotFound(id)
 	}
 	if err != nil {
 		return err
@@ -272,6 +315,12 @@ func checkBucketCloudAccountIn(record BucketRecord, id extid.Payload, accounts C
 	}
 
 	return nil
+}
+
+// bucketCloudAccountNotFound is CLOUD_ACCOUNT_NOT_FOUND for id.
+func bucketCloudAccountNotFound(id extid.Payload) error {
+	typed := extid.ID{Type: extid.CloudAccount, Payload: id}.String()
+	return apierr.New(apierr.CodeCloudAccountNotFound, fmt.Sprintf("no cloud account is %s", typed), map[string]any{"cloud_account": typed})
 }
 
 // invalidBucketMember is INVALID_REQUEST for the one request member at
@@ -547,6 +596,7 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 		{"inventory_retention", bucket.InventoryRetention != nil, given.InventoryRetention == stored.InventoryRetention},
 		{"cloud_account_id", bucket.CloudAccount != nil, sameValue(given.CloudAccount, stored.CloudAccount)},
 		{"anonymous", compareAnonymous, given.Anonymous == stored.Anonymous},
+		{"reader", bucket.Reader != nil, given.Reader == stored.Reader},
 	}
 	protocol, _ := ProtocolOf(given.Provider)
 	for _, member := range protocol.settings(bucket, given, stored) {

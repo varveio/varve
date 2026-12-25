@@ -33,8 +33,13 @@ func LevelNotListable(id extid.StorageID, bucket BucketRecord) error {
 	return notListable(id, bucket, message)
 }
 
-// readNotListable is STORAGE_NOT_LISTABLE for a live refresh of a path of
+// ReadNotListable is STORAGE_NOT_LISTABLE for a live refresh of a path of
 // bucket that its lister refused (ErrNotListable).
+func ReadNotListable(id extid.StorageID, bucket BucketRecord) error {
+	return readNotListable(id, bucket)
+}
+
+// readNotListable is ReadNotListable.
 func readNotListable(id extid.StorageID, bucket BucketRecord) error {
 	message := "Varve cannot list " + bucket.Slug + ": its storage account has a hierarchical namespace, or does not say which it has"
 	return notListable(id, bucket, message)

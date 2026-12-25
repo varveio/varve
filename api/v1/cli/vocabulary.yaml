@@ -35,16 +35,13 @@ vocabulary:
     term: Overlapping registered-path totals
     sentence: For each value, a path adds the subtree its last refresh measured only if no path above it with the same value has a measurement.
 
-  # An imported listing (`importInventory`, and `inventory import`).
+  # An imported listing (`commitInventory`, and `inventory import`).
   import:
     term: Imported listing
-    sentence: Varve reads the listing where it is and never copies, writes to or deletes it.
+    sentence: Varve reads a listing at a cloud address where it is, copies one in a folder, and never writes to or deletes either.
   location:
     term: LOCATION
-    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the server''s machine, or an s3://, gs:// or az:// prefix.'
-  in-varve-store:
-    term: Location in Varve's record
-    sentence: Varve refuses imports from its record’s inventories folder.
+    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the machine that reads it, or an s3://, gs:// or az:// prefix.'
 
   # Why a listing failed (`LISTING_FAILED`, by its reason).
   listing-failed-access-denied:

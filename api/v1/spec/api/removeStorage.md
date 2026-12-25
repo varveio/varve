@@ -28,7 +28,7 @@ Such a stopped listing does not refuse the removal.
 If the storage has an inventory `pending`, `running` or `canceling`, refuse with `INVENTORY_ACTIVE`, with `force` and without it.
 This refusal comes before `STORAGE_NOT_EMPTY`. Cancel the active listing first ([`cancelInventory`](../../openapi/paths/inventories-by-inventory-cancel.yaml)).
 
-In both refusal and answer, `inventory_count` counts every inventory of the storage, managed and external, whatever its status, whether it lists the whole storage or one prefix.
+In both refusal and answer, `inventory_count` counts every inventory of the storage, whatever its `origin` and its status, whether it lists the whole storage or one prefix.
 
 ## What goes
 
@@ -40,11 +40,11 @@ On success, Varve removes these rows in one transaction:
 - The rows of its inventories.
 - The registrations of the storage's own folder and the inventory folders in it, with whatever is written on them, from whichever Filesystem holds Varve's record.
 
-After the transaction commits, Varve deletes the listing files it wrote for those inventories.
-They are under the record's home in `inventories/{storage ID}`, the storage's own folder, in the folder of each managed inventory.
+After the transaction commits, Varve deletes the listing files it keeps for those inventories, and the storage's [drop-offs](reserveDropOff.md#what-becomes-of-the-files).
+They are under the record's home in `inventories/{storage ID}`, the storage's own folder, in the folder of each inventory whose [`files_kept`](schemas/Inventory.md#files_kept) is `in_record`.
 See [`updateStorage`, *Varve's folders for inventories*](updateStorage.md#varves-folders-for-inventories).
 
-After commit, Varve empties each managed inventory folder as [`deleteInventory`](deleteInventory.md) empties one. It deletes what its lister wrote there and nothing else.
+After commit, Varve empties each such folder as [`deleteInventory`](deleteInventory.md) empties one. It deletes the listing's files there and nothing else.
 Varve removes an inventory folder when that leaves it empty, and then the storage's own folder when empty.
 A file or folder that something else put there stays, with the folders above it.
 
@@ -55,8 +55,9 @@ The storage's ID is not used again; its slug is free.
 Varve leaves every file, folder and object in the storage alone except for its own listing files.
 It deletes those under the record's home, also when the home is in the Filesystem being removed.
 
-An inventory imported from outside the record stays where it is. Varve leaves an external inventory's files alone.
-The answer lists the locations in `external_inventory_locations`: it gives the `location` of each, in the order the inventories were recorded.
+Varve deletes its own copy of a listing. The listing it was copied from stays where it is.
+So do the files of an inventory whose `files_kept` is `in_place`.
+The answer lists those in `in_place_inventory_locations`: it gives the `location` of each, in the order the inventories were recorded.
 
 A Filesystem's marker stays on the disk. The answer gives the marker's path.
 Adding a disk that still carries the marker of a removed Filesystem gives `MARKER_CONFLICT` with `unknown_id` until a person removes the file.

@@ -87,6 +87,7 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 	record.Slug = row.Slug
 	record.CloudAccount, record.CloudAccountAWSProfile = account.id, account.awsProfile
 	record.LiveListing = row.LiveListing == 1
+	record.Reader = storage.BucketReader(row.Reader)
 	record.InventoryRetention = storage.InventoryRetention(row.InventoryRetention)
 	record.CreatedAt, record.UpdatedAt = createdAt, updatedAt
 
@@ -116,6 +117,7 @@ func setBucketBinding(ctx context.Context, queries *sqlcgen.Queries, record stor
 	written, err := queries.SetBucketBinding(ctx, sqlcgen.SetBucketBindingParams{
 		CloudAccountPk: account.pk,
 		Settings:       string(settings),
+		Reader:         string(record.Reader.OrServer()),
 		StorageID:      record.ID[:],
 	})
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,44 +29,73 @@ import (
 
 const importIndexCeiling = 256 << 20
 
-// importListings reads the listing at a location for importInventory: a
-// folder on this machine, read rooted at that folder (ImportFolder), or
-// a key prefix in S3 or Cloud Storage, read with the provider's
-// environment and pinned to the versions read. It writes nothing
-// anywhere.
+// importListings reads the listing of a commit: one that stays in an object
+// store, pinned to the versions read, or a received one (readReceived). It
+// writes nothing anywhere.
 type importListings struct {
 	// limits bound what an import reads and holds; nil is the default.
 	limits *settings
+
+	// received reads a received listing within receivedLimits, and never on the
+	// server's disk where it says it was made.
+	received bool
 }
 
-// ReadListing reads the manifest, checks every part (checkParts), and
-// walks every entry once to sum the listing's figures, so a value the
-// reader refuses fails the import here and is never recorded. A whole
+// ReadListing reads the manifest and has check judge it before it opens any
+// part. It then checks every part (checkParts), and walks every entry once to
+// sum the figures, so a value the reader refuses is never recorded. A whole
 // Bucket listing in an object store is the exception: its figures are
 // read from its manifest and footers (statedFigures), and no row is read
 // but those its part checks read.
-// A listing whose key indexes need more than the import keeps
-// (indexLimit) is storage.ErrIndexLimit; every other failure but
-// cancellation is storage.ErrNotAListing. Neither carries its cause: what
-// a listing or a provider says never reaches an answer.
-func (listings importListings) ReadListing(ctx context.Context, location string, binding storage.RefreshBinding) (storage.ImportedListing, error) {
+//
+// Its errors are check's, unopenedPlace's for a place or a manifest that cannot
+// be opened, and partFault's for the parts and their rows. A listing at fault
+// otherwise is storage.ErrNotAListing. Only check's carries its cause: what a
+// listing or a provider says never reaches an answer.
+func (listings importListings) ReadListing(ctx context.Context, location string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
+		return storage.ImportedListing{}, remoteRefusal(nil)
+	}
+	return listings.read(ctx, binding, check, func(limits seekparquet.Limits) (*swathListing, func(), error) {
+		return openImportListing(ctx, location, limits)
+	})
+}
+
+func (listings importListings) readReceived(ctx context.Context, folder func() (*os.Root, error), binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	return listings.read(ctx, binding, check, func(seekparquet.Limits) (*swathListing, func(), error) {
+		root, err := folder()
+		if err != nil {
+			return nil, nil, err
+		}
+		return openReceivedListing(ctx, root, listings.limits.datasetLimits(0))
+	})
+}
+
+func (listings importListings) read(ctx context.Context, binding storage.RefreshBinding, check storage.ManifestCheck, open func(limits seekparquet.Limits) (*swathListing, func(), error)) (storage.ImportedListing, error) {
 	source, err := bindingInventorySource(binding)
 	if err != nil {
 		return storage.ImportedListing{}, err
 	}
-
-	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
-		return storage.ImportedListing{}, remoteRefusal(nil)
-	}
 	return admitted(ctx, listings.limits, func() (storage.ImportedListing, error) {
 		limits := listings.limits.datasetLimits(listings.limits.importIndexLimit())
-		opened, release, err := openImportListing(ctx, location, limits)
+		opened, release, err := open(limits)
 		if err != nil {
-			return storage.ImportedListing{}, notAListing(ctx)
+			return storage.ImportedListing{}, unopenedPlace(ctx, err)
 		}
 		defer release()
 		opened.partsLimits = limits
-		return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil, listings.limits.linkedFileLimit())
+
+		manifest, err := opened.importManifest(ctx, source, "", binding.OnThisMachine())
+		if listings.received && manifest.taken {
+			manifest.listing.Files = listedFiles(opened.dataset.SeekParquet().Metadata().Files())
+		}
+		if err == nil {
+			err = check(manifest.listing)
+		}
+		if err != nil {
+			return storage.ImportedListing{}, err
+		}
+		return opened.readParts(ctx, manifest, nil, listings.limits.linkedFileLimit())
 	})
 }
 
@@ -109,108 +137,179 @@ func readOpenedFolder(ctx context.Context, source inventorySource, open func() (
 // full only when it left nothing out (listingCoverage). A nonempty runFolder
 // names the output folder of a listing made here.
 func readOpenedListing(ctx context.Context, opened *swathListing, source inventorySource, runFolder string, onThisMachine bool, volumeID *storage.VolumeID, linkedFiles int) (storage.ImportedListing, error) {
-	madeHere := runFolder != ""
-	metadata := opened.dataset.Metadata()
-	if !metadata.Swath {
-		return storage.ImportedListing{}, notAListing(ctx)
-	}
-	if err := opened.checkParts(ctx); err != nil {
-		return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
-	}
-	snapshot, err := opened.snapshot()
+	manifest, err := opened.importManifest(ctx, source, runFolder, onThisMachine)
 	if err != nil {
-		return storage.ImportedListing{}, notAListing(ctx)
+		return storage.ImportedListing{}, err
 	}
-	filesystem := source.kind == "local"
-	var prefix []byte
-	var fsScope filesystemImportScope
-	if filesystem && !madeHere {
-		fsScope = source.filesystemScope(metadata)
-		if fsScope.folderRelative || !wholeScope(metadata.Scope) {
-			fsScope, err = admitFilesystemImportScope(ctx, opened.dataset, source, onThisMachine)
-			if err != nil {
-				return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
-			}
-			prefix = scopeKey(metadata)
-		}
-	}
-	if !filesystem && !madeHere {
-		prefix = scopeKey(metadata)
-	}
-	var root string
-	if filesystem && (madeHere || onThisMachine && source.acceptSource(metadata.Source) == nil) {
-		root = source.root
-	}
-	var figures listingFigures
-	stated := opened.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0
-	if stated {
-		var ok bool
-		if figures, ok = statedFigures(metadata); !ok {
-			return storage.ImportedListing{}, notAListing(ctx)
-		}
-	} else if filesystem && len(prefix) > 0 && fsScope.prefix != "" {
-		// Reopen the admitted folder to establish its holding device for the tally.
-		canonical, device, _ := placeImportFolder(ctx, source.root, fsScope.prefix)
-		if device == nil || canonical != fsScope.prefix {
-			return storage.ImportedListing{}, notAListing(ctx)
-		}
-		figures, err = walkPrefixFigures(ctx, opened.dataset, prefix, device, linkedFiles)
-	} else {
-		rootBlocks := manifestRootAllocatedBytes(metadata)
-		if fsScope.folderRelative {
-			// The listing's root is the folder, whose own directory every
-			// reader of the folder counts as unmeasured.
-			rootBlocks = nil
-		}
-		figures, err = walkFigures(ctx, opened.dataset, filesystem, prefix, root, rootBlocks, linkedFiles)
-	}
-	if err != nil {
-		return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
-	}
+	return opened.readParts(ctx, manifest, volumeID, linkedFiles)
+}
 
-	// A prefix walk omits rows outside its range. Refuse a manifest that
-	// committed any of those rows instead of publishing a partial receipt.
-	if len(prefix) > 0 && figures.entries != committedRows(metadata) {
-		return storage.ImportedListing{}, notAListing(ctx)
+// importedManifest is what an import learns from a listing's manifest, and
+// where the folder it names is on this machine's disk.
+type importedManifest struct {
+	// taken is false when Swath did not write the manifest. Only its digest is
+	// known then.
+	taken    bool
+	metadata reader.Metadata
+	source   inventorySource
+
+	// runFolder is the output folder of a listing made here, empty for one made
+	// elsewhere.
+	runFolder     string
+	onThisMachine bool
+
+	// listing holds the members the manifest settles; the rest are unset.
+	listing storage.ImportedListing
+
+	// scope is of a Filesystem listing made elsewhere, placed when it is of a
+	// part. prefix is the key prefix of that part's rows.
+	scope  filesystemImportScope
+	prefix []byte
+}
+
+func (manifest importedManifest) madeHere() bool {
+	return manifest.runFolder != ""
+}
+
+// importManifest reads the manifest of the listing opened, of source, and opens
+// no part. For a listing of part of a Filesystem, it looks for the folder on
+// this machine's disk.
+func (listing *swathListing) importManifest(ctx context.Context, source inventorySource, runFolder string, onThisMachine bool) (importedManifest, error) {
+	manifest := importedManifest{source: source, runFolder: runFolder, onThisMachine: onThisMachine}
+	if listing.dataset != nil {
+		manifest.metadata = listing.dataset.Metadata()
 	}
+	metadata := manifest.metadata
+	if !metadata.Swath {
+		manifest.listing.ManifestSHA256 = listing.manifest
+		return manifest, ctx.Err()
+	}
+	manifest.taken = true
 
 	read := storage.ImportedListing{
 		ManifestSHA256: ManifestSHA256(metadata),
-		VolumeID:       volumeID,
-		Snapshot:       snapshot,
+		Versions:       listsVersions(metadata.SchemaID),
+		StatedBytes:    statedBytes(metadata),
 		Whole:          wholeScope(metadata.Scope),
-		FileCount:      figures.files,
-		SizeBytes:      figures.size,
-		AllocatedBytes: figures.allocated,
-		LeftOut:        figures.leftOut,
 	}
 	read.OfStorage, read.StorageMatch = listsStorage(source, metadata)
-	if filesystem && !madeHere && (fsScope.folderRelative || !read.Whole) {
-		read.Whole = false
-		read.OfStorage = fsScope.ofStorage
-		read.ScopePrefix = fsScope.prefix
-		read.NotOneFilesystem = fsScope.notOneFilesystem
-	}
-	if read.OfStorage && !madeHere && !filesystem {
-		read.ScopePrefix = source.bucketScope(metadata)
-	}
-	if madeHere {
-		// A listing Varve made itself is of the Bucket as recorded,
-		// partition and endpoint included: it is not matched by name.
-		read.StorageMatch = ""
-	}
-	if read.OfStorage && read.Whole && madeHere && filesystem {
-		metadata = managedRunCoverage(metadata, source.root, runFolder)
-	}
 	if coverage := metadata.Coverage; coverage != nil {
 		read.ListingStartedAt = recordableTime(coverage.ListingStartedAt)
 		read.ListingFinishedAt = recordableTime(coverage.ListingFinishedAt)
-		read.Full, read.UnreadEntriesOnly, err = versionListingCoverage(ctx, metadata, figures, source, madeHere, fsScope.prefix != "", volumeID)
+		read.PublishedAt = recordableTime(metadata.PublishedAt)
+	}
+
+	switch filesystem := source.kind == "local"; {
+	case manifest.madeHere():
+		// A listing Varve made itself is of the Bucket as recorded,
+		// partition and endpoint included: it is not matched by name.
+		read.StorageMatch = ""
+	case !filesystem:
+		manifest.prefix = scopeKey(metadata)
+		if read.OfStorage {
+			read.ScopePrefix = source.bucketScope(metadata)
+		}
+	default:
+		manifest.scope = source.filesystemScope(metadata)
+		if !manifest.scope.folderRelative && read.Whole {
+			break
+		}
+		var err error
+		if manifest.scope, err = placeFilesystemImportScope(ctx, metadata, source, onThisMachine); err != nil {
+			return importedManifest{}, err
+		}
+		manifest.prefix = scopeKey(metadata)
+		read.Whole = false
+		read.OfStorage, read.ScopePrefix, read.NotOneFilesystem = manifest.scope.ofStorage, manifest.scope.prefix, manifest.scope.notOneFilesystem
+	}
+	manifest.listing = read
+	return manifest, nil
+}
+
+// readParts checks every part of the listing of manifest, and then reads its
+// rows for the members the manifest does not settle.
+func (listing *swathListing) readParts(ctx context.Context, manifest importedManifest, volumeID *storage.VolumeID, linkedFiles int) (storage.ImportedListing, error) {
+	source, metadata, madeHere := manifest.source, manifest.metadata, manifest.madeHere()
+	filesystem := source.kind == "local"
+	if !manifest.taken {
+		return storage.ImportedListing{}, notAListing(ctx)
+	}
+	if err := listing.checkParts(ctx, madeHere); err != nil {
+		return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
+	}
+
+	read := manifest.listing
+	read.VolumeID = volumeID
+	var err error
+	if read.Snapshot, err = listing.snapshot(); err != nil {
+		return storage.ImportedListing{}, notAListing(ctx)
+	}
+	scope := manifest.scope
+	if scope.device != nil && scope.prefix != "" {
+		if scope, err = scope.checkDevices(ctx, listing.dataset); err != nil {
+			return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
+		}
+		read.OfStorage, read.ScopePrefix = scope.ofStorage, scope.prefix
+	}
+
+	figures, err := listing.importFigures(ctx, manifest, scope, linkedFiles)
+	if err != nil {
+		return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
+	}
+	// A prefix walk omits rows outside its range. Refuse a manifest that
+	// committed any of those rows instead of publishing a partial receipt.
+	if len(manifest.prefix) > 0 && figures.entries != committedRows(metadata) {
+		return storage.ImportedListing{}, notAListing(ctx)
+	}
+	read.FileCount, read.SizeBytes, read.AllocatedBytes, read.LeftOut = figures.files, figures.size, figures.allocated, figures.leftOut
+
+	if read.OfStorage && read.Whole && madeHere && filesystem {
+		metadata = managedRunCoverage(metadata, source.root, manifest.runFolder)
+	}
+	if metadata.Coverage != nil {
+		// Such a listing of another machine's Filesystem stopped where the
+		// Filesystem does: it is the top of its mount there.
+		ownBoundary := madeHere || filesystem && !manifest.onThisMachine && read.OfStorage && read.Whole
+		read.Full, read.UnreadEntriesOnly, err = versionListingCoverage(ctx, metadata, figures, source, ownBoundary, scope.prefix != "", volumeID)
 		if err != nil {
-			return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
+			return storage.ImportedListing{}, listing.unreadPart(ctx, err, madeHere)
 		}
 	}
 	return read, nil
+}
+
+// importFigures are the figures of the listing of manifest, whose scope,
+// checked, is scope. For a whole Bucket listing in an object store they are
+// statedFigures, else of every row.
+func (listing *swathListing) importFigures(ctx context.Context, manifest importedManifest, scope filesystemImportScope, linkedFiles int) (listingFigures, error) {
+	source, metadata := manifest.source, manifest.metadata
+	filesystem := source.kind == "local"
+	switch {
+	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0:
+		figures, ok := statedFigures(metadata)
+		if !ok {
+			return listingFigures{}, notAListing(ctx)
+		}
+		return figures, nil
+	case filesystem && len(manifest.prefix) > 0 && scope.prefix != "":
+		// Reopen the admitted folder to establish its holding device for the tally.
+		canonical, device, _ := placeImportFolder(ctx, source.root, scope.prefix)
+		if device == nil || canonical != scope.prefix {
+			return listingFigures{}, notAListing(ctx)
+		}
+		return walkPrefixFigures(ctx, listing.dataset, manifest.prefix, device, linkedFiles)
+	}
+
+	var root string
+	if filesystem && (manifest.madeHere() || manifest.onThisMachine && source.acceptSource(metadata.Source) == nil) {
+		root = source.root
+	}
+	rootBlocks := manifestRootAllocatedBytes(metadata)
+	if scope.folderRelative {
+		// Every reader of the folder counts its own directory as unmeasured.
+		rootBlocks = nil
+	}
+	return walkFigures(ctx, listing.dataset, listing.walkWorkers, filesystem, manifest.prefix, root, rootBlocks, linkedFiles)
 }
 
 // managedRunCoverage omits the verified output folder for coverage
@@ -224,30 +323,31 @@ func managedRunCoverage(metadata reader.Metadata, root, folder string) reader.Me
 	return metadata
 }
 
-// unreadPart is the error of err, met reading a part of a listing: in a
+// unreadPart is the error of err, met reading the parts of the listing: in a
 // listing Varve made itself (madeHere), unopenedListing's; in an imported
-// one, storage.ErrIndexLimit for a listing whose key indexes need more than
-// the import keeps (indexLimit), else notAListing's. Neither answer
-// carries the cause.
-func unreadPart(ctx context.Context, err error, madeHere bool) error {
-	switch {
-	case madeHere:
+// one, partFault's, of any of its files.
+func (listing *swathListing) unreadPart(ctx context.Context, err error, madeHere bool) error {
+	if madeHere {
 		return unopenedListing(ctx, err)
-	case ctx.Err() == nil && indexLimit(err):
-		return storage.ErrIndexLimit
 	}
-	return notAListing(ctx)
+	return partFault(ctx, err, listing.source(), listing.dataset.SeekParquet().Metadata().Files())
 }
 
-// checkParts checks every part of the listing before an import reads it:
-// a remote listing's by checkRemoteParts, whose checks keep the import's
-// index allowance together (partsLimits), and which pins each part,
-// and a local listing's in full (reader.Dataset.CheckSchema).
-func (listing *swathListing) checkParts(ctx context.Context) error {
+// checkParts checks every part of the listing before an import reads it. A
+// remote listing's checks pin each part and keep the import's index allowance
+// together (partsLimits). A local listing made elsewhere first has each file it
+// names there and of its size. A remote one learns that as it reads them:
+// asking first would double its requests.
+func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) error {
 	if listing.objects != nil {
 		limits := listing.partsLimits
 		limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
 		return checkRemoteParts(ctx, listing.dataset, listing.objects, limits)
+	}
+	if !madeHere {
+		if err := checkPartFiles(ctx, listing.folder, listing.dataset.SeekParquet().Metadata().Files()); err != nil {
+			return err
+		}
 	}
 	return listing.dataset.CheckSchema(ctx)
 }
@@ -288,13 +388,15 @@ func statedComplete(coverage *reader.Coverage) bool {
 }
 
 // listingCoverage qualifies a completed listing only when both its manifest
-// and the walk of its committed rows account for every shortfall.
-func listingCoverage(ctx context.Context, coverage reader.Coverage, figures listingFigures, source inventorySource, madeHere bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
+// and the walk of its committed rows account for every shortfall. A filter
+// that kept a Filesystem's listing to one filesystem filtered nothing out of it
+// when ownBoundary says the Filesystem stops where the filter did.
+func listingCoverage(ctx context.Context, coverage reader.Coverage, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
 	if !figures.whole || !reachedScopeEnd(coverage) {
 		return false, nil, nil
 	}
 	filtered := len(coverage.Filters) != 0
-	if filtered && !scopedFilesystem && (!madeHere || !source.acceptsFilters(coverage.Filters)) {
+	if filtered && !scopedFilesystem && (!ownBoundary || !source.acceptsFilters(coverage.Filters)) {
 		return false, nil, nil
 	}
 	unread := *coverage.Unreadable
@@ -320,8 +422,8 @@ func listingCoverage(ctx context.Context, coverage reader.Coverage, figures list
 // version's count of unread entries is not exact (listingUnread.counted)
 // it is a lower bound: no figure may say they are the only reason, and
 // how many, so the count is nil.
-func versionListingCoverage(ctx context.Context, metadata reader.Metadata, figures listingFigures, source inventorySource, madeHere bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
-	full, unreadOnly, err := listingCoverage(ctx, *versionCoverage(metadata), figures, source, madeHere, scopedFilesystem, volumeID)
+func versionListingCoverage(ctx context.Context, metadata reader.Metadata, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID) (bool, *int64, error) {
+	full, unreadOnly, err := listingCoverage(ctx, *versionCoverage(metadata), figures, source, ownBoundary, scopedFilesystem, volumeID)
 	if !versionUnread(metadata).counted {
 		unreadOnly = nil
 	}
@@ -375,6 +477,19 @@ func openedRootVolume(ctx context.Context, root string, probeID bool) (*uint64, 
 	return device, volumeID, err
 }
 
+// statedBytes is the size of a listing's manifest and of each file it names
+// once, by the sizes it gives, at most the largest int64.
+func statedBytes(metadata reader.Metadata) int64 {
+	total := int64(len(metadata.Manifest.Manifest))
+	for _, file := range metadata.Manifest.Files() {
+		if file.Bytes > math.MaxInt64-total {
+			return math.MaxInt64
+		}
+		total += file.Bytes
+	}
+	return total
+}
+
 // committedRows is the number of rows a listing's parts commit, each
 // part's rows being its manifest entry's (a range of a file's rows, never
 // the file's footer count), or -1 when a part commits a negative number or
@@ -399,7 +514,7 @@ func committedRows(metadata reader.Metadata) int64 {
 // a listing no read will open, and is notAListing's.
 func unopenedListing(ctx context.Context, err error) error {
 	var errno syscall.Errno
-	if !errors.As(err, &errno) || errors.Is(err, fs.ErrNotExist) || errno == syscall.ELOOP || errno == syscall.ENOTDIR || errno == syscall.ENAMETOOLONG {
+	if !errors.As(err, &errno) || isUnopenableListingPath(err) {
 		return notAListing(ctx)
 	}
 	return err
@@ -420,8 +535,8 @@ func notAListing(ctx context.Context) error {
 // the partition or endpoint whose bucket it is, so a listing of an S3
 // bucket is of source by its provider and bucket name alone, which it
 // reports as storage.InventoryMatchedByName (*A listing of an S3 bucket*
-// in api/v1/spec/api/importInventory-checks.md). A listing of another
-// provider or another name is of other storage (importInventory, other_storage).
+// in api/v1/spec/api/commitInventory-checks.md). A listing of another
+// provider or another name is of other storage (commitInventory, other_storage).
 func listsStorage(source inventorySource, metadata reader.Metadata) (bool, storage.InventoryStorageMatch) {
 	if metadata.SchemaID != source.schema || source.acceptSource(metadata.Source) != nil {
 		return false, ""
@@ -476,9 +591,10 @@ type listingFigures struct {
 // Filesystem listing of names alone is counted by name (countNames).
 // rootBlocks is the space on disk of the listing root's own directory,
 // which a whole Filesystem listing adds; nil counts that directory as
-// unmeasured.
-func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, prefix []byte, root string, rootBlocks *int64, linkedFiles int) (listingFigures, error) {
-	inventory, err := swathsource.OpenInventory(dataset)
+// unmeasured. Its walks use at most workers workers, zero for the
+// reader's default (swathsource.OpenBoundedInventory).
+func walkFigures(ctx context.Context, dataset *reader.Dataset, workers int, filesystem bool, prefix []byte, root string, rootBlocks *int64, linkedFiles int) (listingFigures, error) {
+	inventory, err := swathsource.OpenBoundedInventory(dataset, workers)
 	if err != nil {
 		return listingFigures{}, err
 	}

@@ -128,7 +128,7 @@ func TestWarmRemoteInventoryRefusesAReplacedPart(t *testing.T) {
 
 	remote.Replace("data/part-00001.parquet", nil, `"replacement"`)
 	_, err := contentsPage(harness, id, "deep/", 10, nil)
-	assertRefusedHandleCause(t, err, "data/part-00001.parquet", "object changed")
+	swathtest.AssertUnusableInventory(t, err)
 	if count := harness.source.inventories.openCount(); count != 0 {
 		t.Fatalf("open inventories after a refused read = %d, want the inventory evicted", count)
 	}

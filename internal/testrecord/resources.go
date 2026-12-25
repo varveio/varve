@@ -46,7 +46,7 @@ func testResourceReadsOfNone(t *testing.T, s *suite) {
 			t.Errorf("GetResource(%v) = %v, want not found", id, err)
 		}
 	}
-	for _, slug := range []string{"nowhere", ownMachine.Name} {
+	for _, slug := range []string{"nowhere", host.Name} {
 		_, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{Slug: slug}, at(1), keep, storage.UpdateStorageOptions{})
 		wantIs(t, "UpdateStorage("+slug+")", err, storage.ErrStorageNotFound)
 	}
@@ -103,7 +103,8 @@ func testResourceList(t *testing.T, s *suite) {
 // unchanged storage keeps its update time, and a changed one, also one
 // whose live listing alone changed and one that change changed in place,
 // a Bucket's setting included, is answered and read back with the change
-// and now as its update time.
+// and now as its update time. A change that removes a Filesystem's slug is
+// refused (storage.CheckStorageIdentity) and writes nothing.
 func testStorageUpdate(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
@@ -115,6 +116,8 @@ func testStorageUpdate(t *testing.T, s *suite) {
 		// conflict is the slug the update is refused for, held by the
 		// other storage or the machine.
 		conflict string
+		// invalid is whether the change is one no store may write.
+		invalid bool
 	}{
 		{name: "UnchangedFilesystem", kind: extid.Filesystem, change: func(*storage.Resource) error { return nil }},
 		{name: "UnchangedBucket", kind: extid.Bucket, bySlug: true, change: func(*storage.Resource) error { return nil }},
@@ -122,7 +125,11 @@ func testStorageUpdate(t *testing.T, s *suite) {
 		{name: "SlugByID", kind: extid.Bucket, change: func(resource *storage.Resource) error { return setSlug(resource, "renamed") }, changed: true},
 		{name: "SlugOfABucket", kind: extid.Filesystem, change: func(resource *storage.Resource) error { return setSlug(resource, "lake") }, conflict: "lake"},
 		{name: "SlugOfAFilesystem", kind: extid.Bucket, change: func(resource *storage.Resource) error { return setSlug(resource, "disk") }, conflict: "disk"},
-		{name: "SlugOfTheMachine", kind: extid.Bucket, bySlug: true, change: func(resource *storage.Resource) error { return setSlug(resource, ownMachine.Name) }, conflict: ownMachine.Name},
+		{name: "SlugOfTheMachine", kind: extid.Bucket, bySlug: true, change: func(resource *storage.Resource) error { return setSlug(resource, host.Name) }, conflict: host.Name},
+		{name: "SlugRemoved", kind: extid.Filesystem, change: func(resource *storage.Resource) error {
+			resource.Filesystem.Slug = nil
+			return nil
+		}, invalid: true},
 		{name: "Root", kind: extid.Filesystem, change: func(resource *storage.Resource) error {
 			resource.Description, resource.Tags = new("renamed"), map[string]string{"team": "finance"}
 			return nil
@@ -185,11 +192,16 @@ func testStorageUpdate(t *testing.T, s *suite) {
 			}, storage.UpdateStorageOptions{})
 
 			switch {
-			case test.conflict == ownMachine.Name:
-				wantSlugConflict(t, "UpdateStorage", err, test.conflict, extid.ID{Type: extid.Machine, Payload: ownMachine.ID})
+			case test.conflict == host.Name:
+				wantSlugConflict(t, "UpdateStorage", err, test.conflict, extid.ID{Type: extid.Machine, Payload: host.ID})
 				want = before
 			case test.conflict != "":
 				wantSlugConflict(t, "UpdateStorage", err, test.conflict, other.ID)
+				want = before
+			case test.invalid:
+				if err == nil {
+					t.Errorf("UpdateStorage = %s, want a refusal", format(answered))
+				}
 				want = before
 			case test.name == "Refused":
 				wantIs(t, "UpdateStorage", err, errRefused)

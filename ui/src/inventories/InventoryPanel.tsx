@@ -2,7 +2,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { activeInventoriesQuery, cancelInventory, createInventory, importInventory, type Inventory, inventoryKeys, inventoryQuery, newestInventoriesQuery, resumeInventory } from "../api/v1/inventories";
+import { activeInventoriesQuery, cancelInventory, createInventory, importListing, type Inventory, inventoryKeys, inventoryQuery, newestInventoriesQuery, resumeInventory } from "../api/v1/inventories";
 import { usageKeys } from "../api/v1/usage";
 import { pathKeys } from "../api/v1/paths";
 import { storageKeys, storageQuery, updateStorage } from "../api/v1/storage";
@@ -256,7 +256,8 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {!inventory && unlisted && <p>
       Files and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
     </p>}
-    {!listsFromHere(kind, resource) && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " An inventory made there can be imported."}</p>}
+    {!listsFromHere(kind, resource) && kind === "bucket" && <p className="meta">This {resource.provider === "azblob" ? "container" : "bucket"} is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
+    {!listsFromHere(kind, resource) && kind === "filesystem" && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " Run varve inventory create on that machine to list it there."}</p>}
     {unlisted && <p className="meta inventory-facts">
       {inventory ? "In use instead: " : "In use: "}
       <LocationLink href={recordHref({ ...search, inventory: unlisted }, base)}><code className="inventory-id">{unlisted}</code></LocationLink>
@@ -401,41 +402,42 @@ function ResultLine({ inventory, kind }: { inventory: Inventory; kind: StorageKi
 }
 
 /**
- * InventoryFacts names the inventory, who owns its files, with `location` where they are on the
+ * InventoryFacts names the inventory, who made its listing, where its files are kept, with `location` where they are on the
  * server, whether they are there to read, and its clocks, so a person can find it again in the
  * CLI. An imported inventory shows when it was imported and, where its result records it, when
  * its listing ended, which may be long before.
  */
 function InventoryFacts({ inventory, location }: { inventory: Inventory; location: boolean }) {
-  const external = inventory.ownership === "external";
+  // A listing a client made or imported is recorded whole at once, when it is committed.
+  const committed = inventory.origin !== "server";
   const attempt = inventory.attempt;
   const finished = inventory.finished_at;
   const result = inventory.result;
   // An import's finished_at repeats its import time; the listing's own end is in its result.
-  const listingEnded = external ? result?.listing_finished_at : undefined;
+  const listingEnded = committed ? result?.listing_finished_at : undefined;
   return <p className="meta inventory-facts">
     <code className="inventory-id">{inventory.id}</code>
-    <> · {inventory.ownership}</>
+    <> · {inventory.origin}</>
+    <> · kept {inventory.files_kept === "in_place" ? "in place" : "in record"}</>
     {location && inventory.location && <> · <code className="inventory-id">{inventory.location}</code></>}
     {result?.artifact_state && <> · files {result.artifact_state}</>}
     {inventory.anonymous && <> · without credentials</>}
-    <> · {external ? "imported" : "requested"} <RelativeTime value={inventory.created_at} /></>
+    <> · {committed ? (inventory.origin === "client" ? "committed" : "imported") : "requested"} <RelativeTime value={inventory.created_at} /></>
     {attempt !== null && attempt > 1 && <> · attempt {attempt}</>}
-    {!external && finished && <> · ended <RelativeTime value={finished} /></>}
+    {!committed && finished && <> · ended <RelativeTime value={finished} /></>}
     {listingEnded && <> · listing ended <RelativeTime value={listingEnded} /></>}
   </p>;
 }
 
 /**
- * ImportForm records an existing swath dataset as one of the resource's inventories. The
- * location is a folder on the machine running varve, or an s3:// or gs:// folder; it is sent
- * as typed.
+ * ImportForm records an existing Swath listing in an object store as one of the resource's
+ * inventories, by its address, sent as typed. The browser sends no listing in a folder.
  */
 function ImportForm({ onImported, storageID }: { onImported(inventory: Inventory): void; storageID: string }) {
   const [location, setLocation] = useState("");
   const queryClient = useQueryClient();
   const add = useMutation({
-    mutationFn: () => importInventory(storageID, location),
+    mutationFn: () => importListing(storageID, location),
     onSuccess: async ({ inventory }) => {
       queryClient.setQueryData(inventoryKeys.one(inventory.id), inventory);
       setLocation("");
@@ -446,9 +448,9 @@ function ImportForm({ onImported, storageID }: { onImported(inventory: Inventory
 
   return <form aria-labelledby="inventory-import-title" className="inventory-import" noValidate onSubmit={(event) => { event.preventDefault(); if (location) add.mutate(); }}>
     <h3 className="facts-label" id="inventory-import-title">Import an existing inventory</h3>
-    <p className="meta">A Swath listing at an absolute path on the server’s machine or at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} {vocabulary["in-varve-store"].sentence}</p>
+    <p className="meta">A Swath listing at an <code>s3://</code>, <code>gs://</code> or <code>az://</code> prefix. {vocabulary["import"].sentence} Import one in a folder with <code>varve inventory import</code>.</p>
     <div className="inventory-import-row">
-      <LabeledInput autoComplete="off" className="font-mono" label="Dataset location" onChange={(event) => setLocation(event.target.value)} placeholder="/data/listings/run" spellCheck={false} value={location} />
+      <LabeledInput autoComplete="off" className="font-mono" label="Dataset location" onChange={(event) => setLocation(event.target.value)} placeholder="s3://example-inventories/archive/2026-11-20/" spellCheck={false} value={location} />
       <Button disabled={add.isPending || !location} type="submit" variant="outline">{add.isPending ? "Importing…" : "Import"}</Button>
     </div>
     {add.error && <AppError error={add.error} />}

@@ -35,7 +35,7 @@ func TestCheckUsableGivesTheReasonOfTheFirstCheckFailed(t *testing.T) {
 		reason    string
 	}{
 		{"usable", storage.InventoryRecord{StorageID: work, Ownership: storage.InventoryManaged, Status: storage.InventoryCompleted, Result: completed}, ""},
-		{"imported of one prefix", storage.InventoryRecord{StorageID: work, Ownership: storage.InventoryExternal, ScopePrefix: &prefix, Status: storage.InventoryCompleted, Result: completed}, ""},
+		{"imported of one prefix", storage.InventoryRecord{StorageID: work, Origin: storage.OriginImported, ScopePrefix: &prefix, Status: storage.InventoryCompleted, Result: completed}, ""},
 		{"another storage's", storage.InventoryRecord{StorageID: other, Ownership: storage.InventoryManaged, Status: storage.InventoryCompleted, Result: completed}, "other_storage"},
 		{"another storage's, not completed", storage.InventoryRecord{StorageID: other, Ownership: storage.InventoryManaged, Status: storage.InventoryFailed}, "other_storage"},
 		{"not completed", storage.InventoryRecord{StorageID: work, Ownership: storage.InventoryManaged, Status: storage.InventoryFailed}, "not_completed"},
@@ -98,5 +98,15 @@ func TestCanceledInventoryUseIsNotARefusal(t *testing.T) {
 	_, err = fixture.refresher(cancelingResolver{cancel: cancel}).PrepareInventoryUse(ctx, storage.UsableInventory{Record: record}, row.Location)
 	if _, refused := storage.UseRefusal(err); refused || !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled inventory use = %v, want it canceled", err)
+	}
+}
+
+// TestUseNotFinishedNeedsItsReason asks an inventory with no use error, and
+// a use error with no details.
+func TestUseNotFinishedNeedsItsReason(t *testing.T) {
+	for _, useError := range []*storage.InventoryError{nil, {}} {
+		if useError.UseNotFinished() {
+			t.Errorf("UseNotFinished of %+v = true, want false", useError)
+		}
 	}
 }

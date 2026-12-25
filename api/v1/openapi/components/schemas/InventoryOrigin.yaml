@@ -1,0 +1,12 @@
+type: string
+description: >-
+  Who made an inventory's listing, and whether for this inventory.
+  `server`: the server listed the
+  storage. `client`: a client that reads the storage listed it to make
+  this inventory, and committed the listing (`commitInventory`).
+  `imported`: the listing existed already, whoever made it, and a client
+  committed it. The three say nothing of where the files are
+  (`Inventory.files_kept`), nor of whether a refresh may change the
+  inventory (`Inventory.refreshable`).
+enum: [server, client, imported]
+example: server

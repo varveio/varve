@@ -32,6 +32,9 @@ inventory others use. See
 
 On your own Bucket, you pay for LIST requests on a live prefix refresh.
 See [What a listing costs](../concepts/inventories.md#what-a-listing-costs).
+Through a server, a Bucket read by the client is read on the client that
+runs the command. To have the server read it instead, make the server its
+reader: `varve storage edit SLUG --reader server`.
 
 <!-- example: continue -->
 ```console

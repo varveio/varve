@@ -24,9 +24,14 @@ A complete read can mark a path `absent`. See the
 ### When the inventory also changes
 
 A complete live refresh of a folder or key prefix can write its new
-entries into the inventory in use when Varve made that listing. This can
-also update the figures above the folder or prefix. Everyone reading the
-inventory then sees the updated entries under the same inventory ID.
+entries into the inventory in use when the server reads the storage. The `Refreshable` line of
+`varve inventory show ID` says whether that inventory takes them. A listing
+kept `in place`, or of a single folder, does not. A refresh made on a client
+(a disk of another machine, or a Bucket whose reader is `client`) records
+observations only and does not update the inventory in use.
+
+Such a write can also update the figures above the folder or prefix. Everyone
+reading the inventory then sees the updated entries under the same inventory ID.
 
 On eligible storage, a refresh can update the listing for a folder you have
 yet to register. The folder stays unregistered.

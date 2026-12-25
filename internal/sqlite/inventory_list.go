@@ -162,7 +162,12 @@ func (store *Store) StartInventoryAttempt(ctx context.Context, id extid.Payload,
 // nothing written, and false. A use is tried again as storage.RetryUse says:
 // the folders it registers are registered since the use's read, and read
 // from the listing before the next try.
+// A settlement ListingSettlement.Check refuses writes nothing.
 func (store *Store) SettleListing(ctx context.Context, settlement storage.ListingSettlement, home string, plan storage.ListingFolderPlan) (bool, storage.SettledFolders, error) {
+	if err := settlement.Check(); err != nil {
+		return false, storage.SettledFolders{}, err
+	}
+
 	var settled bool
 	var folders storage.SettledFolders
 	err := storage.RetryUse(ctx, settlement.Use, func(use *storage.InventoryUse) error {

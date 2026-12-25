@@ -14,7 +14,6 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/observation"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
 
@@ -52,15 +51,28 @@ func (ranges *bucketRanges) refusal(reader.Metadata) error {
 // end in "/" is an exact key, which the read looks up and does not walk,
 // and a Bucket whose live walk swath refuses hands on none.
 func (ranges *bucketRanges) arm(_ context.Context, path string, _ swathsource.Inventory, prepare *rangePrepare) (rangeCapture, error) {
+	return ranges.bucketObserver.arm(path, prepare)
+}
+
+// walks refuses a read of path that walks no prefix: an exact key
+// (errNoPrefix), or a store whose live walk swath refuses (errWalkRefused).
+func (observer *bucketObserver) walks(path string) error {
 	if !strings.HasSuffix(path, "/") {
-		return nil, errNoPrefix
+		return errNoPrefix
 	}
-	if ranges.walkRefused {
-		return nil, errWalkRefused
+	if observer.walkRefused {
+		return errWalkRefused
+	}
+	return nil
+}
+
+func (observer *bucketObserver) arm(path string, prepare *rangePrepare) (*bucketCapture, error) {
+	if err := observer.walks(path); err != nil {
+		return nil, err
 	}
 
 	capture := &bucketCapture{prefix: path, prepare: prepare}
-	ranges.capture = capture
+	observer.capture = capture
 	return capture, nil
 }
 
@@ -92,8 +104,9 @@ func (ranges *bucketRanges) keepsOthers(context.Context, versionMeasure) (bool, 
 }
 
 // measured measures paths from the new version's rows as a refresh from
-// the inventory does (inventoryObserver), each by one fold.
-func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]storage.AncestorObservation, error) {
+// the inventory does, each by one fold. A read of a prefix records no places,
+// so read changes nothing.
+func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error) {
 	observer := &inventoryObserver{
 		unreadEntriesOnly: measure.unreadOnly,
 		inventory:         measure.rows,
@@ -101,11 +114,7 @@ func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure
 		version:           ranges.version,
 		readError:         func(_ context.Context, err error) error { return err },
 	}
-	results, err := observer.ObserveMany(ctx, observation.Target{Path: paths[0]}, paths, observation.Limits{})
-	if err != nil {
-		return nil, err
-	}
-	return measuredAncestors(results), nil
+	return observer.ObserveMany(ctx, observation.Target{Path: paths[0]}, paths, observation.Limits{})
 }
 
 // summarizeReplaced folds the rows listed holds at or under prefix, as a

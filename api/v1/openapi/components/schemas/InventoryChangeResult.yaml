@@ -21,7 +21,10 @@ example:
   inventory:
     id: inv_d6jf8q0fctc5g3p2m7k0
     storage_id: bk_d6jc2u0fctc5g3p2m7hg
-    ownership: managed
+    origin: server
+    refreshable: false
+    files_kept: in_record
+    imported_from: null
     status: canceling
     in_use: false
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0

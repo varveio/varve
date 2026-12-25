@@ -100,7 +100,9 @@ type InventoryVersionUpdate struct {
 	// KeepsOthers is a version in which a registered path that is neither
 	// at, under nor above ReplacedPath reads as it read in Expected, so
 	// that its figure of Expected is the new version's too and is carried
-	// to it. Without it such a figure keeps naming Expected.
+	// to it. A live figure written into Expected is carried by naming the
+	// new version in WrittenInto, and stays live. Without it such a figure
+	// keeps naming Expected.
 	KeepsOthers bool
 
 	// Counted is what the preparation counted of the range the version
@@ -112,12 +114,14 @@ type InventoryVersionUpdate struct {
 }
 
 // Check refuses an update no store may write, before anything is read:
-// a read of another storage than id, no publication time, or no stated
-// coverage.
+// a read of another storage than id, a manifest that is not 64 lowercase
+// hexadecimal digits, no publication time, or no stated coverage.
 func (update InventoryVersionUpdate) Check(id extid.StorageID) error {
 	switch {
 	case update.Read.StorageID != id:
 		return errors.New("inventory version: the read is of another storage")
+	case !validSHA256(update.ManifestSHA256):
+		return errors.New("inventory version: the manifest's SHA-256 is not 64 lowercase hexadecimal digits")
 	case update.PublishedAt.IsZero():
 		return errors.New("inventory version: the manifest has no publication time")
 	case update.Coverage != InventoryCoverageFull && update.Coverage != InventoryCoverageTruncated:

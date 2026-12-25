@@ -92,7 +92,7 @@ func TestFilesystemImportRefusesAFinishTimeItCannotRecord(t *testing.T) {
 			swathtest.Extension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = finished
 		})
 
-		_, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
+		_, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: dataset})
 		var refused *apierr.Error
 		if !errors.As(err, &refused) || refused.Code() != apierr.CodeInvalidInventory || refused.Details()["reason"] != "not_a_listing" {
 			t.Errorf("import of a listing finished at %s = %v, want INVALID_INVENTORY/not_a_listing", finished, err)
@@ -128,7 +128,7 @@ func TestFilesystemImportIsUsedOnlyWhenUseAdmitsIt(t *testing.T) {
 		swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
 			change(swathtest.Extension(manifest)["coverage"].(map[string]any))
 		})
-		imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
+		imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: dataset})
 		item := imported.Inventory
 		// v1 reports both coverage faults as unreadable without naming the field.
 		if err != nil || !imported.Created || item.InUse || item.UseError == nil || item.UseError.Code != "INVENTORY_NOT_USABLE" || item.UseError.Details["reason"] != "unreadable" {
@@ -204,39 +204,6 @@ func TestFilesystemInventoryIsRequestedAndPutInUse(t *testing.T) {
 	}
 }
 
-// TestFilesystemImportStaysExternal checks that a listing outside the store can
-// be put in use and a refused import inside the store leaves it in place.
-func TestFilesystemImportStaysExternal(t *testing.T) {
-	ctx := context.Background()
-	selected := openV1Record(t)
-	home := selected.home
-	id, root := selected.InventoryFilesystemID(t)
-
-	outside := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)
-	external, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: outside})
-	item := external.Inventory
-	if err != nil || !external.Created || item.Ownership != apiv1.InventoryOwnershipExternal || *item.Location != outside || !item.InUse || item.Result == nil {
-		t.Fatalf("external import = (%+v, %v)", external, err)
-	}
-
-	adopted := filepath.Join(home.InventoriesDirectory(), id.String(), "copied-run")
-	if err := os.MkdirAll(filepath.Dir(adopted), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(adopted, os.DirFS(swathtest.LocalAt(t, swathtest.LocalNames, root))); err != nil {
-		t.Fatal(err)
-	}
-	_, err = selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: adopted})
-	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "in_varve_store" {
-		t.Fatalf("import inside the managed store = %v", err)
-	}
-	read, err := selected.GetStorage(ctx, id.String())
-	if err != nil || read.InventoryID == nil || *read.InventoryID != item.ID {
-		t.Fatalf("Filesystem after refusal = (%+v, %v)", read.InventoryID, err)
-	}
-}
-
 // TestOtherMachineFilesystemRefusesARequestedInventory refuses to list a
 // Filesystem whose tree is on another machine, and still imports a listing
 // of it made there.
@@ -259,7 +226,7 @@ func TestOtherMachineFilesystemRefusesARequestedInventory(t *testing.T) {
 	if err != nil || page.JSON200 == nil || page.JSON200.Total != 0 {
 		t.Fatalf("inventories after a refused create = (%+v, %v)", page, err)
 	}
-	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
+	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import on another machine = (%+v, %v)", imported, err)
 	}

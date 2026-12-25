@@ -7,7 +7,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -19,7 +18,7 @@ func TestInventoryAttachmentAcrossLocations(t *testing.T) {
 	filesystem, root := record.InventoryFilesystem(t)
 	swathtest.ServeS3(t, swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root))
 
-	imported, err := record.ImportInventory(ctx, filesystem.ID, apiv1.ImportInventoryRequest{Location: "s3://datasets/run/"})
+	imported, err := record.ImportListing(ctx, filesystem.ID, swathtest.Import{Location: "s3://datasets/run/"})
 	if err != nil {
 		t.Fatalf("Filesystem inventory in a bucket: %v", err)
 	}

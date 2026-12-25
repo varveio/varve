@@ -4,9 +4,10 @@
 
 Remove an inventory from the record.
 
-Varve deletes the inventory's record and any listing files it wrote.
-It also removes the managed listing folder's registration and any
-metadata on it. Imported listing files stay where they are.
+Varve deletes the inventory's record and the listing files it
+keeps. For a listing the server made, it also removes the
+registration of the listing's folder and any metadata on it. A
+listing kept in place stays where it is.
 
 To remove an active listing, cancel it and wait for it to end. To
 remove the inventory in use, switch to another one or clear the
@@ -44,7 +45,7 @@ It calls [`deleteInventory`](../api.md#deleteinventory).
 
 Formats: `table` and `json` ([output formats](../output-formats.md)).
 
-- `Removed inventory ID of SLUG`; and for an external one, indented by two spaces, `left where it is: LOCATION`
+- `Removed inventory ID of SLUG`; and for one whose `files_kept` is `in_place`, indented by two spaces, `left where it is: LOCATION`
 
 ## Examples
 

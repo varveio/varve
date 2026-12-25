@@ -54,7 +54,16 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
       AND inventories.ownership = 'managed'
-  ) AS managed
+  ) AS managed,
+  EXISTS (
+    SELECT 1
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+      AND inventories.ownership = 'received'
+  ) AS received
 FROM inventory_handles
 WHERE inventory_handles.storage_pk = ?
 `
@@ -74,6 +83,7 @@ type GetInventoryHandleRow struct {
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	Coverage                 sql.NullString `db:"coverage"`
 	Managed                  bool           `db:"managed"`
+	Received                 bool           `db:"received"`
 }
 
 func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetInventoryHandleRow, error) {
@@ -94,6 +104,7 @@ func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetI
 		&i.UnreadEntriesOnly,
 		&i.Coverage,
 		&i.Managed,
+		&i.Received,
 	)
 	return i, err
 }

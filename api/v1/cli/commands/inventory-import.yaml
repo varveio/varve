@@ -1,15 +1,24 @@
   - name: inventory import
     summary: Import a Swath listing into the record
     usage: varve inventory import STORAGE LOCATION
-    operation: importInventory
+    operation: commitInventory
+    operation_when:
+      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'for an address in an object store: `commitInventory` alone'
     formats: [table, tsv, json]
     columns:
       row: 'the row of `inventory list` for the inventory the operation answered'
     description: |
-      Give a Swath listing folder on the server's machine or an s3://,
-      gs:// or az:// prefix. Varve reads the listing in place, records the
-      inventory, and leaves the files untouched. Reads of a remote listing
-      can incur charges for the account that hosts it.
+      Give a Swath listing folder on this machine or an s3://, gs:// or
+      az:// prefix. The folder's listing is sent to the server, which
+      checks it and keeps its own copy. A listing at a prefix is read by
+      the server where it is, and has to stay there: a server started
+      with varve serve reads only under its --allow-import-from. Reads of
+      a remote listing can incur charges for the account that hosts it.
+
+      The server keeps at most 8 copies of imported listings of a storage
+      that are not in use, and deletes the older ones. The listing you
+      name stays as it is.
 
       Varve tries to put the listing in use unless you pass --no-use.
       An import of one folder or key prefix keeps an existing whole-storage
@@ -19,20 +28,21 @@
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
       - name: LOCATION
         help: Where the listing is
-        sends: 'Supply the listing’s cloud address or its path on the server machine. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
+        sends: '`location` for an address in an object store. For a folder, the files, and its path as `imported_from`. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
     flags:
       - name: no-use
         sends: 'use: false'
         help: Keep the current inventory selection
       - name: expected-digest
         value: DIGEST
-        sends: expected_manifest_digest
+        sends: 'manifest_digest for an address. For a folder the command compares it itself. [Rules](spec/cli/commands/inventory-import.md#the-expected-digest).'
         help: 'Require the manifest to match DIGEST (sha256:…)'
     prints:
       - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
       - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
       - 'When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix. [Rules](spec/cli/commands/inventory-import.md#the-whole-storage-listing-note).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
+      - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
     exit_1_when: '`use_error` is not null'
     examples:
       - varve inventory import media /data/listings/media-2026-11-20

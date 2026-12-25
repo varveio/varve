@@ -646,15 +646,11 @@ func TestSummaryTimeLimit(t *testing.T) {
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
 
-				var body struct {
-					Error struct {
-						Code string `json:"code"`
-					} `json:"error"`
-				}
+				var body apiv1.Error
 				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 					t.Fatalf("answer %d %s: %v", response.Code, response.Body, err)
 				}
-				if response.Code != 499 || body.Error.Code != string(apierr.CodeCanceled) {
+				if response.Code != 499 || body.Error.Code != apiv1.ErrorCode(apierr.CodeCanceled) {
 					t.Fatalf("answer %d %s, want 499 CANCELED", response.Code, response.Body)
 				}
 			})

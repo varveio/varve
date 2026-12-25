@@ -6,8 +6,8 @@ info:
     The HTTP contract of Varve: its operations, wire shapes and errors,
     beside `cli.yaml`. Varve lists a storage whole. An imported listing
     can cover one Filesystem folder or Bucket key prefix and can be put
-    in use (`importInventory`, *A listing of one prefix, imported* in
-    spec/api/importInventory-prefix.md). A refresh can name a Filesystem listing
+    in use (`commitInventory`, *A listing of one prefix, imported* in
+    spec/api/commitInventory-prefix.md). A refresh can name a Filesystem listing
     (*A listing named* in spec/api/refreshPath-named-listing.md).
 
     The examples tell one story. A machine `devbox` has a Filesystem `work`
@@ -37,7 +37,7 @@ tags:
   - name: contents
     description: What is in a folder or under a key prefix, and its usage.
   - name: inventories
-    description: Whole-storage listings made by Varve, imported listings of a whole storage or one folder or key prefix, and the inventory in use.
+    description: Whole-storage listings made by Varve or by a client, imported listings of a whole storage or one folder or key prefix, and the inventory in use.
   - name: refresh
     description: Reading storage again for the registered paths.
 
@@ -103,7 +103,11 @@ paths:
   # ── Inventories and refresh ──────────────────────────────────────────────
   /storage/{storage}/inventories: {$ref: paths/storage-by-storage-inventories.yaml}
 
-  /storage/{storage}/inventories/import: {$ref: paths/storage-by-storage-inventories-import.yaml}
+  /storage/{storage}/drop-offs: {$ref: paths/storage-by-storage-drop-offs.yaml}
+
+  /storage/{storage}/drop-offs/files: {$ref: paths/storage-by-storage-drop-offs-files.yaml}
+
+  /storage/{storage}/inventories/commit: {$ref: paths/storage-by-storage-inventories-commit.yaml}
 
   /storage/{storage}/analysis: {$ref: paths/storage-by-storage-analysis.yaml}
 
@@ -165,6 +169,8 @@ components:
     InventoryParam: {$ref: components/parameters.yaml#/InventoryParam}
     InventoryStorageParam: {$ref: components/parameters.yaml#/InventoryStorageParam}
     InventoryStatusParam: {$ref: components/parameters.yaml#/InventoryStatusParam}
+    DropOffHandleParam: {$ref: components/parameters.yaml#/DropOffHandleParam}
+    DropOffFileNameParam: {$ref: components/parameters.yaml#/DropOffFileNameParam}
     PathQueryStorageIDsParam: {$ref: components/parameters.yaml#/PathQueryStorageIDsParam}
     PathQueryStrictlyUnderParam: {$ref: components/parameters.yaml#/PathQueryStrictlyUnderParam}
     PathQueryMachineParam: {$ref: components/parameters.yaml#/PathQueryMachineParam}
@@ -311,6 +317,7 @@ components:
     # ── Storage ────────────────────────────────────────────────────────────
     StorageKind: {$ref: components/schemas/StorageKind.yaml}
     InventoryRetention: {$ref: components/schemas/InventoryRetention.yaml}
+    BucketReader: {$ref: components/schemas/BucketReader.yaml}
     StorageProtocol: {$ref: components/schemas/StorageProtocol.yaml}
     Storage: {$ref: components/schemas/Storage.yaml}
     StorageSettings: {$ref: components/schemas/StorageSettings.yaml}
@@ -363,9 +370,9 @@ components:
     Record: {$ref: components/schemas/Record.yaml}
     Server: {$ref: components/schemas/Server.yaml}
     Machine: {$ref: components/schemas/Machine.yaml}
+    MachinePatch: {$ref: components/schemas/MachinePatch.yaml}
     CreateMachineRequest: {$ref: components/schemas/CreateMachineRequest.yaml}
     CreateMachineResult: {$ref: components/schemas/CreateMachineResult.yaml}
-    MachinePatch: {$ref: components/schemas/MachinePatch.yaml}
     MachinePage: {$ref: components/schemas/MachinePage.yaml}
     MountReport: {$ref: components/schemas/MountReport.yaml}
     Mount: {$ref: components/schemas/Mount.yaml}
@@ -392,7 +399,8 @@ components:
     InventoryStage: {$ref: components/schemas/InventoryStage.yaml}
     InventoryResumeReason: {$ref: components/schemas/InventoryResumeReason.yaml}
     InventoryInterruptionReason: {$ref: components/schemas/InventoryInterruptionReason.yaml}
-    InventoryOwnership: {$ref: components/schemas/InventoryOwnership.yaml}
+    InventoryFilesKept: {$ref: components/schemas/InventoryFilesKept.yaml}
+    InventoryOrigin: {$ref: components/schemas/InventoryOrigin.yaml}
     InventoryStatus: {$ref: components/schemas/InventoryStatus.yaml}
     StorageMatch: {$ref: components/schemas/StorageMatch.yaml}
     InventoryProgress: {$ref: components/schemas/InventoryProgress.yaml}
@@ -401,7 +409,14 @@ components:
     CreateInventoryRequest: {$ref: components/schemas/CreateInventoryRequest.yaml}
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
-    ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
+    DropOffKind: {$ref: components/schemas/DropOffKind.yaml}
+    DropOffOffer: {$ref: components/schemas/DropOffOffer.yaml}
+    DropOffOrigin: {$ref: components/schemas/DropOffOrigin.yaml}
+    DropOffHandle: {$ref: components/schemas/DropOffHandle.yaml}
+    ReserveDropOffRequest: {$ref: components/schemas/ReserveDropOffRequest.yaml}
+    DropOff: {$ref: components/schemas/DropOff.yaml}
+    DropOffFile: {$ref: components/schemas/DropOffFile.yaml}
+    CommitInventoryRequest: {$ref: components/schemas/CommitInventoryRequest.yaml}
     AnalyzeInventoryRequest: {$ref: components/schemas/AnalyzeInventoryRequest.yaml}
     InventoryAnalysis: {$ref: components/schemas/InventoryAnalysis.yaml}
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
@@ -484,16 +499,21 @@ components:
     RefreshRequestNamed: {$ref: components/examples/storage-by-storage-path-refresh.yaml#/RefreshRequestNamed}
     CreateInventoryResultStarted: {$ref: components/examples/inventories.yaml#/CreateInventoryResultStarted}
     CreateInventoryResultJoined: {$ref: components/examples/inventories.yaml#/CreateInventoryResultJoined}
-    ImportInventoryRequestS3: {$ref: components/examples/inventories.yaml#/ImportInventoryRequestS3}
-    ImportInventoryResultImported: {$ref: components/examples/inventories.yaml#/ImportInventoryResultImported}
-    ImportInventoryResultRepeat: {$ref: components/examples/inventories.yaml#/ImportInventoryResultRepeat}
+    ReserveDropOffRequestUpload: {$ref: components/examples/inventories.yaml#/ReserveDropOffRequestUpload}
+    DropOffUpload: {$ref: components/examples/inventories.yaml#/DropOffUpload}
+    CommitInventoryRequestClient: {$ref: components/examples/inventories.yaml#/CommitInventoryRequestClient}
+    CommitInventoryRequestImport: {$ref: components/examples/inventories.yaml#/CommitInventoryRequestImport}
+    CommitInventoryRequestLocation: {$ref: components/examples/inventories.yaml#/CommitInventoryRequestLocation}
+    CommitInventoryResultClient: {$ref: components/examples/inventories.yaml#/CommitInventoryResultClient}
+    CommitInventoryResultImported: {$ref: components/examples/inventories.yaml#/CommitInventoryResultImported}
+    CommitInventoryResultRepeat: {$ref: components/examples/inventories.yaml#/CommitInventoryResultRepeat}
     InventoryArchiveInUse: {$ref: components/examples/inventories.yaml#/InventoryArchiveInUse}
     InventoryArchiveRunning: {$ref: components/examples/inventories.yaml#/InventoryArchiveRunning}
     InventoryChangeResultCanceling: {$ref: components/examples/inventories.yaml#/InventoryChangeResultCanceling}
     InventoryChangeResultNotActive: {$ref: components/examples/inventories.yaml#/InventoryChangeResultNotActive}
     InventoryArchiveInterrupted: {$ref: components/examples/inventories.yaml#/InventoryArchiveInterrupted}
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
-    InventoryArchiveExternal: {$ref: components/examples/inventories.yaml#/InventoryArchiveExternal}
+    InventoryArchiveImported: {$ref: components/examples/inventories.yaml#/InventoryArchiveImported}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
     InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}

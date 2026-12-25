@@ -131,12 +131,26 @@ func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anon
 	if err != nil {
 		return nil, bucket, err
 	}
-	if !bucket.LiveListing {
-		return nil, bucket, storage.LiveListingOff(id)
+	if err := s.checkLiveBucket(id, bucket); err != nil {
+		return nil, bucket, err
 	}
 	bucket.Anonymous = bucket.Anonymous || anonymous
 	source, err := s.bucketWalkSource()
 	return source, bucket, err
+}
+
+// checkLiveBucket refuses a live read of bucket, the Bucket id, that the
+// server may not make, in the order of *Live or the inventory*
+// (api/v1/spec/api/schemas/Storage.md#live_listing): one that only its
+// clients read, and one with live listing off.
+func (s *Service) checkLiveBucket(id extid.StorageID, bucket storage.BucketRecord) error {
+	if err := s.placement().CheckServerRead(bucket); err != nil {
+		return err
+	}
+	if !bucket.LiveListing {
+		return storage.LiveListingOff(id)
+	}
+	return nil
 }
 
 func (s *Service) bucketWalkSource() (LiveReader, error) {

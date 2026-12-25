@@ -6,7 +6,7 @@ folder `addStorage` is given, `MachineScope.path`, a target
 the command line reads as a local path or as `machine:/path`),
 these steps do it, in this order:
 
-1. *Spelling.* On Windows `\` and `/` both separate components,
+1. *Spelling.* On a Windows machine `\` and `/` both separate components,
    a drive letter is read in either case, and a network path's
    server and share are read in either case, so `C:\data\x`,
    `c:/data/x` and `C:/data/x` are one path. Elsewhere the path
@@ -34,7 +34,10 @@ these steps do it, in this order:
 `addStorage` first finds the mount that holds the folder, from
 the mount table. The Filesystem is that mount and no other, and
 the steps then give the path inside it, with that mount standing
-for a Filesystem when none is recorded there yet. Every other
+for a Filesystem when none is recorded there yet. For a
+Filesystem of another machine, `addStorage` reads no mount table:
+the path it is given is the top of the mount, and it takes that path
+only in the forms of [*The path on another machine*](../addStorage.md#the-path-on-another-machine). Every other
 caller places the path among the Filesystems the machine has
 recorded, and a path that none of them holds belongs to no
 Filesystem.

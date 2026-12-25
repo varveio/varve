@@ -4,18 +4,24 @@
 package listingread
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
 	"syscall"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathremote"
 )
 
 // ImportFolder is the folder of a listing, opened for an import. A
@@ -78,11 +84,16 @@ func (folder *ImportFolder) Open(ctx context.Context, name string) (seekparquet.
 	return openMember(ctx, directory, name)
 }
 
+// errNotRegular is a name that is a link or not a regular file's, or that a
+// link is on the way to. It is fs.ErrNotExist too, since no later read would
+// open the name either.
+var errNotRegular = fmt.Errorf("a link or not a regular file: %w", fs.ErrNotExist)
+
 // openMember opens the regular file at the slash-separated name in
 // directory, one component at a time, following no symbolic link and
 // waiting on no named pipe (localfs.OpenMember). An open refused because
-// the name is not a regular file's is fs.ErrNotExist (refusedAsNotRegular),
-// since no later read would open it either. Any other failure is returned
+// the name is not a regular file's (refusedAsNotRegular), or because a link
+// is on the way to it, is errNotRegular. Any other failure is returned
 // as it is, for a later read to try again.
 func openMember(ctx context.Context, directory *os.File, name string) (seekparquet.SourceFile, error) {
 	if !fs.ValidPath(name) {
@@ -102,6 +113,9 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 			break
 		}
 		next, err := localfs.OpenMemberDirectory(ctx, parent, component)
+		if refusedAsNotRegular(parent, component, err) {
+			return nil, &fs.PathError{Op: "open", Path: component, Err: errNotRegular}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +126,7 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 	file, err := localfs.OpenMember(ctx, parent, name)
 	if err != nil {
 		if refusedAsNotRegular(parent, name, err) {
-			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+			return nil, &fs.PathError{Op: "open", Path: name, Err: errNotRegular}
 		}
 		return nil, err
 	}
@@ -123,7 +137,7 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 	}
 	if !info.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		return nil, &fs.PathError{Op: "open", Path: name, Err: errNotRegular}
 	}
 	return folderFile{File: file, size: info.Size()}, nil
 }
@@ -163,42 +177,27 @@ func (file folderFile) Size() int64 {
 	return file.size
 }
 
-// openImportListing opens the listing at location for an import: a
-// folder on this machine (ImportFolder), or a key prefix in an object
-// store (openRemoteDataset), with limits, whose zero IndexMemory is the
-// import index allowance (importIndexCeiling). A remote part is first read
-// at its end only as far as its footer (importFooterWindow). release
+// openImportListing opens the listing at location, a key prefix in an object
+// store, by its manifest (openRemoteManifest), with importOptions. release
 // closes it.
 func openImportListing(ctx context.Context, location string, limits seekparquet.Limits) (*swathListing, func(), error) {
-	return openImportListingWith(ctx, location, limits, openFolderListingWith, openRemoteDataset)
-}
-
-func openImportListingWith(
-	ctx context.Context,
-	location string,
-	limits seekparquet.Limits,
-	openFolder func(context.Context, *ImportFolder, seekparquet.OpenOptions) (*swathListing, func(), error),
-	openRemote func(context.Context, string, []byte, *objfile.ByteCache, seekparquet.OpenOptions) (*swathListing, error),
-) (*swathListing, func(), error) {
-	limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
-	options := seekparquet.OpenOptions{
-		ManifestPath: seekparquet.ManifestName,
-		Limits:       limits,
-	}
-	if RemoteLocation(location) {
-		options.Read.MetadataPrefetchBytes = importFooterWindow
-		opened, err := openRemote(ctx, location, nil, nil, options)
-		if err != nil {
-			return nil, nil, err
-		}
-		return opened, func() { _ = opened.Close() }, nil
-	}
-
-	folder, err := OpenImportFolder(ctx, location)
+	opened, err := openRemoteManifest(ctx, location, importOptions(limits))
 	if err != nil {
 		return nil, nil, err
 	}
-	return openFolder(ctx, folder, options)
+	return opened, func() { _ = opened.Close() }, nil
+}
+
+// importOptions read a listing that stays in an object store within limits.
+// They take no manifest of more bytes or parts than the contract does. A part
+// is first read at its end only as far as its footer (importFooterWindow).
+func importOptions(limits seekparquet.Limits) seekparquet.OpenOptions {
+	limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
+	limits.ManifestBytes = min(cmp.Or(limits.ManifestBytes, swathlist.MaxReceivedManifestBytes), swathlist.MaxReceivedManifestBytes)
+	limits.Parts = min(cmp.Or(limits.Parts, reader.MaxParts), reader.MaxParts)
+	options := seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: limits}
+	options.Read.MetadataPrefetchBytes = importFooterWindow
+	return options
 }
 
 // openFolderListingWith opens the listing in folder with options, which
@@ -216,4 +215,81 @@ func openFolderListingWith(ctx context.Context, folder *ImportFolder, options se
 		_ = folder.Close()
 	}
 	return opened, release, nil
+}
+
+// openFolderManifest opens the listing in folder by its manifest's bytes
+// (readManifest). release closes it with the folder, and an error closes the
+// folder.
+func openFolderManifest(ctx context.Context, folder *ImportFolder, options seekparquet.OpenOptions) (*swathListing, func(), error) {
+	manifest, err := folder.readManifest(ctx, options.Limits.ManifestBytes)
+	if err != nil {
+		_ = folder.Close()
+		return nil, nil, err
+	}
+
+	opened := &swathListing{folder: folder}
+	opened.readManifest(ctx, folderOfManifest{ImportFolder: folder, manifest: manifest}, manifest, options)
+	return opened, func() { _ = opened.Close() }, nil
+}
+
+// openRemoteManifest is openFolderManifest of the listing at location, in an
+// object store, and pins the manifest it reads.
+func openRemoteManifest(ctx context.Context, location string, options seekparquet.OpenOptions) (*swathListing, error) {
+	if swathremote.ValidateLocation(location) != nil {
+		return nil, storage.ErrNotAListing
+	}
+	objects, err := openRemoteObjects(ctx, location, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	manifest, _, err := objects.ReadManifest(ctx, options.Limits.ManifestBytes)
+	if err != nil {
+		return nil, errors.Join(err, objects.Close())
+	}
+
+	opened := &swathListing{objects: objects}
+	opened.readManifest(ctx, objectsOfManifest{ObjectSource: objects, manifest: manifest}, manifest, options)
+	return opened, nil
+}
+
+// unopenedPlace is the refusal of err, met opening the place of a listing or
+// reading its manifest. A place that holds no manifest, or one too long, holds
+// no listing. A failure that says nothing of what is there is
+// storage.InventoryLocationUnreadable.
+func unopenedPlace(ctx context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, errNotRegular), errors.Is(err, listing.ErrLink):
+		return &storage.ListingRefusal{Reason: storage.InventoryNotRegularFile}
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, listing.ErrNotDirectory), isNameTooLong(err),
+		errors.Is(err, seekparquet.ErrObjectTooLarge), errors.Is(err, storage.ErrNotAListing):
+		return storage.ErrNotAListing
+	}
+	return &storage.ListingRefusal{Reason: storage.InventoryLocationUnreadable}
+}
+
+func (folder *ImportFolder) readManifest(ctx context.Context, limit int64) ([]byte, error) {
+	file, err := folder.Open(ctx, seekparquet.ManifestName)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+
+	if file.Size() > limit {
+		return nil, seekparquet.ErrObjectTooLarge
+	}
+	manifest := make([]byte, file.Size())
+	_, err = io.ReadFull(io.NewSectionReader(file, 0, file.Size()), manifest)
+	return manifest, err
+}
+
+type folderOfManifest struct {
+	*ImportFolder
+	manifest []byte
+}
+
+// ReadManifest is the manifest read before.
+func (folder folderOfManifest) ReadManifest(context.Context, int64) ([]byte, string, error) {
+	return bytes.Clone(folder.manifest), "", nil
 }

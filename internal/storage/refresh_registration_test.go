@@ -54,6 +54,7 @@ type registrationBucket struct {
 	store     *storesqlite.Store
 	id        extid.StorageID
 	now       time.Time
+	service   *storage.Service
 	refresher *storage.Refresher
 }
 
@@ -80,8 +81,9 @@ func newRegistrationBucket(t *testing.T, liveListing bool, source storage.Refres
 	}
 
 	clock := func() time.Time { return now }
-	refresher := storage.NewRefresher(store, source, teststorage.New(store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
-	return registrationBucket{store: store, id: id, now: now, refresher: refresher}
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, clock, nil)
+	refresher := storage.NewRefresher(store, source, service, clock)
+	return registrationBucket{store: store, id: id, now: now, service: service, refresher: refresher}
 }
 
 // observeFully publishes a full observation of path, as a refresh of it
@@ -280,7 +282,7 @@ func importedListing(id extid.StorageID, inventoryID extid.Payload, listed time.
 	}
 }
 
-// putInUse imports row and puts it in use as importInventory does, when
+// putInUse imports row and puts it in use as commitInventory does, when
 // its listing ended, and answers its handle.
 func putInUse(t *testing.T, store *storesqlite.Store, row storage.ExternalInventory) storage.InventoryHandleRecord {
 	t.Helper()

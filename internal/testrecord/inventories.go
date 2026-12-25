@@ -4,23 +4,40 @@
 package testrecord
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
-// inventoryRules are the rules of the record's inventories: a managed
-// inventory's first steps, an external one's import, their reads and
-// pages, and the deletions refused (storage.InventoryListStore,
-// storage.InventoryImportStore, storage.InventoryDeletionStore and the
+// inventoryRules are the rules of the record's inventories
+// (storage.InventoryListStore, storage.InventoryImportStore,
+// storage.InventoryReceiveStore, storage.InventoryDeletionStore and the
 // server's inventory reads).
 var inventoryRules = []rule{
 	{"ReadsOfNone", testInventoryReadsOfNone, core},
 	{"Pending", testPendingInventory, core},
 	{"Attempt", testInventoryAttempt, core},
 	{"External", testExternalInventory, core},
+	{"Received", testReceivedInventory, core},
+	{"SameCommitKey", testSameCommitKey, core},
+	{"ManifestCommittedTwice", testManifestCommittedTwice, core},
+	{"CommittedDigest", testCommittedDigest, core},
+	{"ReceivedPastItsContext", testReceivedPastItsContext, core},
+	{"ExternalPastItsContext", testExternalPastItsContext, core},
+	{"ReaderChanged", testReaderChanged, core},
+	{"ReceivedUseRefused", testReceivedUseRefused, core},
+	{"UseNotFinished", testUseNotFinished, core},
+	{"PrefixUseSkipped", testPrefixUseSkipped, core},
+	{"SurplusOfEachOrigin", testSurplusOfEachOrigin, core},
+	{"RetentionKeepsImported", testRetentionKeepsImported, core},
+	{"Retention", testRetention, core},
+	{"CopyDeleted", testCopyDeleted, core},
+	{"StorageRemoved", testInventoryStorageRemoved, core},
 	{"Pages", testInventoryPages, core},
 	{"ListingSettlement", testListingSettlement, core},
 	{"InterruptedListing", testInterruptedListing, core},
@@ -76,9 +93,9 @@ func testPendingInventory(t *testing.T, s *suite) {
 	// A completed external inventory of the same storage is no active one.
 	outside, _ := r.external(lake, "gs://inventories/lake", 1, 0)
 	first := r.pending(lake, 1)
-	if first.Status != storage.InventoryPending || first.Ownership != storage.InventoryManaged || !same(first.Attempt, new(int64(1))) ||
+	if first.Status != storage.InventoryPending || first.Ownership != storage.InventoryManaged || first.Origin != storage.OriginServer || !same(first.Attempt, new(int64(1))) ||
 		first.StorageID != lake || !first.CreatedAt.Equal(at(1)) || first.AttemptStartedAt != nil || first.FinishedAt != nil {
-		t.Errorf("InsertPendingInventory = %s, want pending at attempt 1, created at %v, neither started nor finished", format(first), at(1))
+		t.Errorf("InsertPendingInventory = %s, want pending of the origin server at attempt 1, created at %v, neither started nor finished", format(first), at(1))
 	}
 
 	held := r.everything()
@@ -212,21 +229,21 @@ func testInventoryAttempt(t *testing.T, s *suite) {
 }
 
 // testExternalInventory imports an external inventory: it is completed,
-// external and found by its storage, location and manifest; the same
-// listing imported again records nothing and answers it; another manifest
-// at the same location is another inventory, and one not imported is
-// found nowhere. A new one is not in use; put in use, it cannot be deleted
-// (INVENTORY_IN_USE), and the refusal returns no listing files. One of a
-// key prefix keeps the prefix. One not in use is deleted, with no listing
+// external, of the origin imported and found by its storage, location and
+// manifest. The same listing imported again records nothing and answers it.
+// Another manifest at the same location is another inventory, and one not
+// imported is found nowhere. A new one is not in use; put in use, it cannot be
+// deleted (INVENTORY_IN_USE), and the refusal returns no listing files. One of
+// a key prefix keeps the prefix. One not in use is deleted, with no listing
 // files to remove.
 func testExternalInventory(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 
 	first, created := r.external(lake, "gs://inventories/lake", 1, 1)
-	if !created || first.Status != storage.InventoryCompleted || first.Ownership != storage.InventoryExternal || first.InUse ||
+	if !created || first.Status != storage.InventoryCompleted || first.Ownership != storage.InventoryExternal || first.Origin != storage.OriginImported || first.InUse ||
 		!same(first.Location, new("gs://inventories/lake")) || first.Result == nil || first.Result.ManifestSHA256 != manifest(1) {
-		t.Errorf("InsertExternalInventory = %s, want a completed external inventory", format(first))
+		t.Errorf("InsertExternalInventory = %s, want a completed external inventory of the origin imported", format(first))
 	}
 	held := r.everything()
 	again, created := r.external(lake, "gs://inventories/lake", 1, 2)
@@ -292,6 +309,602 @@ func testExternalInventory(t *testing.T, s *suite) {
 	}
 	if got, err := r.store.GetInventoryRecord(r.ctx(), scoped.ID); err != nil || !same(got.ScopePrefix, new("lab/")) || got.InUse {
 		t.Errorf("GetInventoryRecord of a key prefix's inventory = (%s, %v), want lab/ kept, not in use", format(got), err)
+	}
+}
+
+// testReceivedInventory records a listing a client sent: a completed received
+// inventory of the origin client with no location, found by its commit key.
+func testReceivedInventory(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+
+	first, created := r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+	if !created || first.Status != storage.InventoryCompleted || first.Ownership != storage.InventoryReceived || first.Origin != storage.OriginClient || first.InUse || first.Location != nil {
+		t.Errorf("InsertReceivedInventory = %s, want a completed received inventory of the origin client with no location", format(first))
+	}
+
+	found, ok, err := r.store.FindCommittedInventory(r.ctx(), lake, commitKey(1))
+	if err != nil || !ok {
+		t.Fatalf("FindCommittedInventory = (%t, %v)", ok, err)
+	}
+	wantSame(t, "FindCommittedInventory", found, first)
+	if _, ok, err := r.store.FindCommittedInventory(r.ctx(), lake, commitKey(2)); ok || err != nil {
+		t.Errorf("FindCommittedInventory of a commit not made = (%t, %v), want none", ok, err)
+	}
+}
+
+// testSameCommitKey commits again with a commit key the storage has, and a row
+// that differs in every other member. The first inventory is answered as it
+// was recorded, and nothing is written (commitInventory, A repeat is safe). The
+// key of one storage is nothing to another.
+func testSameCommitKey(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+	pool := r.clientBucket("pool", storage.RetentionTwo)
+	row := r.committed(lake, storage.OriginImported, 1, 1)
+	row.ImportedFrom = "/archive/lake"
+	first, created := r.receive(row)
+	if !created || first.Origin != storage.OriginImported || first.Ownership != storage.InventoryReceived ||
+		!same(first.ImportedFrom, new("/archive/lake")) || first.CommittedManifestSHA256 != manifest(1) {
+		t.Fatalf("InsertReceivedInventory = (%s, %t), want one imported from /archive/lake with manifest 1", format(first), created)
+	}
+
+	repeat := r.committed(lake, storage.OriginClient, 2, 2)
+	repeat.CommitKey = commitKey(1)
+	held := r.everything()
+	again, created := r.receive(repeat)
+	if created {
+		t.Error("the same commit key recorded another inventory")
+	}
+	wantSame(t, "the same commit key again", again, first)
+	wantSame(t, "GetInventoryRecord after the repeat", r.readInventory(first.ID), first)
+	r.wantInventories("after the repeat", lake, first.ID)
+	wantHeld(t, "after the repeat", r.everything(), held)
+
+	elsewhere, created := r.receive(r.committed(pool, storage.OriginClient, 1, 3))
+	if !created || elsewhere.ID == first.ID {
+		t.Errorf("the commit key in another storage = (%s, %t), want another inventory", format(elsewhere), created)
+	}
+}
+
+// testManifestCommittedTwice commits one manifest under two commit keys: each
+// is an inventory of its own, found by its key (commitInventory, A repeat is
+// safe).
+func testManifestCommittedTwice(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+	first, _ := r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+	row := r.committed(lake, storage.OriginClient, 1, 2)
+	row.CommitKey = commitKey(2)
+	second, created := r.receive(row)
+	if !created || second.ID == first.ID {
+		t.Errorf("the manifest under another commit key = (%s, %t), want another inventory", format(second), created)
+	}
+	r.wantInventories("after both commits", lake, first.ID, row.ID)
+	for n, want := range map[int]storage.InventoryRecord{1: first, 2: second} {
+		found, ok, err := r.store.FindCommittedInventory(r.ctx(), lake, commitKey(n))
+		if err != nil || !ok {
+			t.Fatalf("FindCommittedInventory of key %d = (%t, %v)", n, ok, err)
+		}
+		wantSame(t, "FindCommittedInventory", found, want)
+	}
+}
+
+// testCommittedDigest writes a refresh into a received inventory in use. Its
+// commit key still finds it, with the digest it was committed with
+// (commitInventory, A repeat is safe).
+func testCommittedDigest(t *testing.T, s *suite) {
+	v := newVersionRecord(t, s)
+	listed, _ := v.receive(v.committed(v.lake, storage.OriginImported, 5, 4))
+	v.useReceived(v.lake, listed, 5)
+	expected := storage.InventoryVersion{InventoryID: listed.ID, ManifestSHA256: manifest(5)}
+	if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, v.update(expected, manifest(6), 3, 10)); err != nil {
+		t.Fatalf("PublishInventoryVersion = %v", err)
+	}
+
+	found, ok, err := v.store.FindCommittedInventory(v.ctx(), v.lake, commitKey(5))
+	if err != nil || !ok || found.ID != listed.ID || found.Result.ManifestSHA256 != manifest(6) || found.CommittedManifestSHA256 != manifest(5) {
+		t.Errorf("FindCommittedInventory after a refresh = (%s, %t, %v), want it at manifest 6, committed with manifest 5", format(found), ok, err)
+	}
+}
+
+// testReceivedPastItsContext records a received inventory past its context
+// (storage.InventoryReceiveStore).
+func testReceivedPastItsContext(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+	earlier, _ := r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+	r.pastItsContext(earlier, r.committed(lake, storage.OriginClient, 2, 2), r.store.InsertReceivedInventory)
+}
+
+// testExternalPastItsContext records past its context an inventory kept in
+// place (storage.InventoryImportStore).
+func testExternalPastItsContext(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	earlier, _ := r.external(lake, "gs://inventories/lake", 1, 1)
+	row := r.committed(lake, storage.OriginImported, 2, 2)
+	row.Location, row.CommitKey = "gs://inventories/lake", ""
+	r.pastItsContext(earlier, row, r.store.InsertExternalInventory)
+}
+
+// pastItsContext inserts row, of a storage that has earlier alone, once the
+// context has ended. The error is the context's own, with no code, and nothing
+// is written. The same row is taken after that.
+func (r *record) pastItsContext(earlier storage.InventoryRecord, row storage.ExternalInventory, insert func(context.Context, storage.ExternalInventory) (storage.InventoryRecord, bool, error)) {
+	r.t.Helper()
+	before := r.everything()
+
+	canceled, cancel := context.WithCancel(r.ctx())
+	cancel()
+	expired, stop := context.WithDeadline(r.ctx(), time.Unix(0, 0))
+	defer stop()
+	for _, test := range []struct {
+		when string
+		ctx  context.Context
+		want error
+	}{{"canceled", canceled, context.Canceled}, {"past its deadline", expired, context.DeadlineExceeded}} {
+		_, created, err := insert(test.ctx, row)
+		var coded *apierr.Error
+		if created || !errors.Is(err, test.want) || errors.As(err, &coded) {
+			r.t.Errorf("the insert %s = (%t, %v), want %v with no code", test.when, created, err, test.want)
+		}
+		r.wantInventories(test.when, row.StorageID, earlier.ID)
+		wantHeld(r.t, "after a write "+test.when, r.everything(), before)
+	}
+
+	if recorded, created, err := insert(r.ctx(), row); err != nil || !created || recorded.ID != row.ID {
+		r.t.Errorf("the insert of the same row = (%s, %t, %v), want it created", format(recorded), created, err)
+	}
+}
+
+// testReaderChanged makes the server the reader of a Bucket a client read. A
+// client's listing is then refused, when it is recorded and when it is put in
+// use, and nothing is written. An imported one is taken whoever reads the
+// storage (reserveDropOff, Who may send a listing).
+func testReaderChanged(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+	client, _ := r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+	if _, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &lake}, at(2), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		bucket := *current.Bucket
+		bucket.Reader = storage.ReaderServer
+		return storage.Resource{Bucket: &bucket}, nil
+	}, storage.UpdateStorageOptions{}); err != nil {
+		t.Fatalf("UpdateStorage = %v", err)
+	}
+
+	held := r.everything()
+	_, _, err := r.store.InsertReceivedInventory(r.ctx(), r.committed(lake, storage.OriginClient, 2, 3))
+	wantCode(t, "InsertReceivedInventory of a client's", err, apierr.CodeInvalidRequest)
+	_, _, err = r.store.PutReceivedInventoryInUse(r.ctx(), useOf(lake, client, 3), at(3), "")
+	wantCode(t, "PutReceivedInventoryInUse of a client's", err, apierr.CodeInvalidRequest)
+	wantSame(t, "the client's inventory after the refusals", r.readInventory(client.ID), client)
+	r.wantInventories("after the refusals", lake, client.ID)
+	wantHeld(t, "after the refusals", r.everything(), held)
+
+	row := r.committed(lake, storage.OriginImported, 3, 4)
+	row.ScopePrefix = "lab/"
+	for _, row := range []storage.ExternalInventory{row, r.committed(lake, storage.OriginImported, 4, 5)} {
+		imported, _, err := r.store.InsertReceivedInventory(r.ctx(), row)
+		if err != nil {
+			t.Fatalf("InsertReceivedInventory of an imported one = %v", err)
+		}
+		r.useReceived(lake, imported, 6)
+		if got := r.readInventory(imported.ID); !got.InUse {
+			t.Errorf("the imported inventory reads %s, want it in use", format(got))
+		}
+	}
+}
+
+// testReceivedUseRefused puts in use for a Bucket a client's inventory of
+// another, and one deleted since its use was prepared. The first is answered as
+// a refusal, recorded as that inventory's use error (storage.InventoryUseResult).
+// The second is storage.ErrInventoryNotFound (StoragePatch.inventory_id, Putting
+// an inventory in use). Nothing else is written. Neither applies retention,
+// which here would delete a client's listing that is not in use.
+func testReceivedUseRefused(t *testing.T, s *suite) {
+	refusal := &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "other_storage"}}
+	for _, test := range []struct {
+		name string
+		gone bool
+		want storage.InventoryUseResult
+		err  error
+	}{
+		{name: "OtherStorage", want: storage.InventoryUseResult{Refusal: refusal}},
+		{name: "Gone", gone: true, err: storage.ErrInventoryNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake, pool := r.clientBucket("lake", storage.RetentionLatest), r.clientBucket("pool", storage.RetentionLatest)
+			inUse, _ := r.external(lake, "gs://inventories/lake", 1, 1)
+			r.use(lake, inUse, 1)
+			unused, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
+			of := pool
+			if test.gone {
+				of = lake
+			}
+			refused, _ := r.receive(r.committed(of, storage.OriginClient, 3, 3))
+			use := useOf(lake, refused, 4)
+			if test.gone {
+				if _, _, err := r.store.DeleteInventory(r.ctx(), refused.ID, ""); err != nil {
+					t.Fatalf("DeleteInventory = %v", err)
+				}
+			}
+			want := r.everything()
+			if !test.gone {
+				refused.UseError = refusal
+				want[inventoryName(refused)] = refused
+			}
+
+			result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(4), "")
+			if !errors.Is(err, test.err) {
+				t.Errorf("PutReceivedInventoryInUse = %v, want %v", err, test.err)
+			}
+			wantSame(t, "PutReceivedInventoryInUse", result, test.want)
+			wantNone(t, "the files deleted", dropped, nil)
+			r.wantInventories("after the refusal", lake, inUse.ID, unused.ID)
+			if !test.gone {
+				r.wantInventories("of the other storage", pool, refused.ID)
+				wantSame(t, "the use error recorded", r.readInventory(refused.ID).UseError, refusal)
+			}
+			wantHeld(t, "after the refusal", r.everything(), want)
+		})
+	}
+}
+
+// testUseNotFinished records inventories that are to be put in use, kept in
+// the record and in place. Each reads use_not_finished as its use error until
+// another refusal replaces it or its use clears it (commitInventory, Record it,
+// then put it in use).
+func testUseNotFinished(t *testing.T, s *suite) {
+	notFinished := &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "use_not_finished"}}
+	unreadable := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "unreadable"}}
+	for _, test := range []struct {
+		name   string
+		record func(*record, storage.ExternalInventory) (storage.InventoryRecord, bool, error)
+		use    func(*record, extid.StorageID, storage.InventoryRecord, int)
+	}{
+		{"InRecord", func(r *record, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
+			return r.store.InsertReceivedInventory(r.ctx(), row)
+		}, func(r *record, id extid.StorageID, inventory storage.InventoryRecord, minutes int) {
+			r.useReceived(id, inventory, minutes)
+		}},
+		{"InPlace", func(r *record, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
+			row.Location, row.CommitKey = "gs://inventories/lake/", ""
+			return r.store.InsertExternalInventory(r.ctx(), row)
+		}, (*record).use},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake := r.addBucket(r.gcsBucket("lake", "lake"))
+			row := r.committed(lake, storage.OriginImported, 1, 1)
+			row.UseError = notFinished
+			recorded, _, err := test.record(r, row)
+			if err != nil {
+				t.Fatalf("record the inventory = %v", err)
+			}
+			wantSame(t, "the use error answered", recorded.UseError, notFinished)
+			wantSame(t, "the use error recorded", r.readInventory(row.ID).UseError, notFinished)
+
+			if err := r.store.RecordInventoryUseRefusal(r.ctx(), row.ID, unreadable); err != nil {
+				t.Fatalf("RecordInventoryUseRefusal = %v", err)
+			}
+			wantSame(t, "the use error after a refusal", r.readInventory(row.ID).UseError, &unreadable)
+			test.use(r, lake, recorded, 2)
+			if got := r.readInventory(row.ID); !got.InUse || got.UseError != nil {
+				t.Errorf("once put in use the inventory reads %s, want it in use with no use error", format(got))
+			}
+
+			unasked, _, err := test.record(r, r.committed(lake, storage.OriginImported, 2, 3))
+			if err != nil || unasked.UseError != nil {
+				t.Errorf("an inventory not to be put in use = (%s, %v), want no use error", format(unasked), err)
+			}
+		})
+	}
+}
+
+// testPrefixUseSkipped ends the use of an imported listing of one prefix after
+// a listing of the whole storage was put in use, which stays in use. The
+// prefix's use_not_finished is cleared, and an earlier refusal stays
+// (commitInventory, Its use).
+func testPrefixUseSkipped(t *testing.T, s *suite) {
+	refusal := func(reason string) *storage.InventoryError {
+		return &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": reason}}
+	}
+	inRecord := func(r *record, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
+		return r.store.InsertReceivedInventory(r.ctx(), row)
+	}
+	inPlace := func(r *record, row storage.ExternalInventory) (storage.InventoryRecord, bool, error) {
+		row.Location, row.CommitKey = "gs://inventories/lake-lab/", ""
+		return r.store.InsertExternalInventory(r.ctx(), row)
+	}
+	for _, test := range []struct {
+		name   string
+		record func(*record, storage.ExternalInventory) (storage.InventoryRecord, bool, error)
+		end    func(*record, storage.InventoryUse) (storage.InventoryUseResult, error)
+	}{
+		{"InRecord", inRecord, func(r *record, use storage.InventoryUse) (storage.InventoryUseResult, error) {
+			result, _, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(3), "")
+			return result, err
+		}},
+		{"InPlace", inPlace, func(r *record, use storage.InventoryUse) (storage.InventoryUseResult, error) {
+			return r.store.PutInventoryInUse(r.ctx(), use, at(3))
+		}},
+		{"RefusedBefore", inPlace, func(r *record, use storage.InventoryUse) (storage.InventoryUseResult, error) {
+			return storage.InventoryUseResult{}, r.store.RecordInventoryUseRefusal(r.ctx(), use.InventoryID, *refusal("volume_changed"))
+		}},
+	} {
+		for _, recorded := range []struct {
+			reason string
+			want   *storage.InventoryError
+		}{
+			{"use_not_finished", nil},
+			{"unreadable", refusal("unreadable")},
+		} {
+			t.Run(test.name+"/"+recorded.reason, func(t *testing.T) {
+				r := newRecord(t, s)
+				lake := r.addBucket(r.gcsBucket("lake", "lake"))
+				row := r.committed(lake, storage.OriginImported, 1, 1)
+				row.ScopePrefix, row.UseError = "lab/", refusal(recorded.reason)
+				prefix, _, err := test.record(r, row)
+				if err != nil {
+					t.Fatalf("record the prefix's inventory = %v", err)
+				}
+				whole, _ := r.external(lake, "gs://inventories/lake/", 2, 2)
+				r.use(lake, whole, 2)
+
+				result, err := test.end(r, useOf(lake, prefix, 3))
+				if err != nil || result.Changed || result.Refusal != nil {
+					t.Errorf("the use of the prefix's = (%s, %v), want nothing changed or refused", format(result), err)
+				}
+				if got := r.readInventory(whole.ID); !got.InUse {
+					t.Errorf("the whole listing reads %s, want it still in use", format(got))
+				}
+				wantSame(t, "the prefix's use error", r.readInventory(prefix.ID).UseError, recorded.want)
+			})
+		}
+	}
+}
+
+// testSurplusOfEachOrigin records copies of both origins in turn, one of them
+// in use, beside a listing of the server's and one kept in place. The unused
+// copies but the newest two of each origin are deleted, and nothing else is
+// (commitInventory, What is kept).
+func testSurplusOfEachOrigin(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionAll)
+	managed := r.pending(lake, 0)
+	inPlace, _ := r.external(lake, "gs://inventories/lake/", 9, 0)
+	used, _ := r.receive(r.committed(lake, storage.OriginClient, 8, 1))
+	r.useReceived(lake, used, 1)
+	var clients, imported []extid.Payload
+	for n := range 3 {
+		client, _ := r.receive(r.committed(lake, storage.OriginClient, 10+n, 2+n))
+		copied, _ := r.receive(r.committed(lake, storage.OriginImported, 20+n, 2+n))
+		clients, imported = append(clients, client.ID), append(imported, copied.ID)
+	}
+
+	dropped, err := r.store.DeleteSurplusReceivedInventories(r.ctx(), lake, 2)
+	if err != nil {
+		t.Fatalf("DeleteSurplusReceivedInventories = %v", err)
+	}
+	wantSameSet(t, "the files deleted", dropped, []storage.ListingFiles{
+		{StorageID: lake, InventoryID: clients[0], Attempts: 1, Copied: true},
+		{StorageID: lake, InventoryID: imported[0], Attempts: 1, Copied: true},
+	}, func(files storage.ListingFiles) string { return string(files.InventoryID[:]) })
+	r.wantInventories("kept", lake, managed.ID, inPlace.ID, used.ID, clients[1], clients[2], imported[1], imported[2])
+}
+
+// testRetentionKeepsImported puts listings in use in a storage that keeps the
+// latest alone. No imported one goes, in use before or not, and one put in use
+// deletes nothing (Storage.inventory_retention; commitInventory, What is kept).
+func testRetentionKeepsImported(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionLatest)
+	unused, _ := r.receive(r.committed(lake, storage.OriginImported, 1, 1))
+	imported, _ := r.receive(r.committed(lake, storage.OriginImported, 2, 1))
+	first, _ := r.receive(r.committed(lake, storage.OriginClient, 3, 1))
+	second, _ := r.receive(r.committed(lake, storage.OriginClient, 4, 1))
+
+	dropped := r.useReceived(lake, second, 2)
+	wantSame(t, "the files a client's listing in use deletes", dropped, []storage.ListingFiles{{StorageID: lake, InventoryID: first.ID, Attempts: 1, Copied: true}})
+	r.wantInventories("with a client's in use", lake, unused.ID, imported.ID, second.ID)
+
+	dropped = r.useReceived(lake, imported, 3)
+	wantNone(t, "the files an imported listing in use deletes", dropped, nil)
+	r.wantInventories("with an imported one in use", lake, unused.ID, imported.ID, second.ID)
+
+	managed := r.running(lake, 4)
+	managed.Result = listingResult(5, 5)
+	use := useOf(lake, managed, 5)
+	settled, read, err := r.settle(storage.ListingSettlement{ID: managed.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(5), Result: managed.Result, Use: &use})
+	if err != nil || !settled || !read.InUse {
+		t.Fatalf("SettleListing = (%t, %v), reads %s; want it completed and in use", settled, err, format(read))
+	}
+	r.wantInventories("with the server's in use", lake, unused.ID, imported.ID, managed.ID)
+}
+
+// testRetention puts a whole listing in use in place of another, under each
+// setting, by the settlement of the server's and by the use of a client's. An
+// older listing of its origin, one of the other, an imported one and one of
+// another storage are beside them.
+//
+// What stays is createInventory's (One transaction settles it, step 3). The
+// server's settlement deletes listings of both origins. A client's commit
+// deletes none the server made, also not the one it took out of use
+// (commitInventory, What is kept). The write answers the files of exactly those
+// deleted.
+func testRetention(t *testing.T, s *suite) {
+	for _, test := range []struct {
+		name      string
+		client    bool
+		retention storage.InventoryRetention
+		// crossed is whether the one taken out of use is of the other origin.
+		crossed bool
+		// older, replaced and other are whether the older listing, the one
+		// taken out of use and the other origin's are deleted.
+		older, replaced, other bool
+	}{
+		{name: "ServerLatest", retention: storage.RetentionLatest, older: true, replaced: true, other: true},
+		{name: "ServerTwo", retention: storage.RetentionTwo, older: true, other: true},
+		{name: "ServerAll", retention: storage.RetentionAll},
+		{name: "ClientLatest", client: true, retention: storage.RetentionLatest, older: true, replaced: true},
+		{name: "ClientTwo", client: true, retention: storage.RetentionTwo, older: true},
+		{name: "ClientAll", client: true, retention: storage.RetentionAll},
+		{name: "ServerLatestReplacesClient", retention: storage.RetentionLatest, crossed: true, older: true, replaced: true, other: true},
+		{name: "ServerTwoReplacesClient", retention: storage.RetentionTwo, crossed: true, older: true, other: true},
+		{name: "ClientLatestReplacesServer", client: true, retention: storage.RetentionLatest, crossed: true, older: true},
+		{name: "ClientTwoReplacesServer", client: true, retention: storage.RetentionTwo, crossed: true, older: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake, pool := r.clientBucket("lake", test.retention), r.clientBucket("pool", test.retention)
+			// listed is a completed listing of id, a client's or the server's.
+			listed := func(id extid.StorageID, client bool, n, minutes int) storage.InventoryRecord {
+				t.Helper()
+				if client {
+					inventory, _ := r.receive(r.committed(id, storage.OriginClient, n, minutes))
+					return inventory
+				}
+				running := r.running(id, minutes)
+				settled, inventory, err := r.settle(storage.ListingSettlement{ID: running.ID, StorageID: id, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(minutes), Result: listingResult(n, minutes)})
+				if err != nil || !settled {
+					t.Fatalf("SettleListing = (%t, %v)", settled, err)
+				}
+				return inventory
+			}
+			older := listed(lake, test.client, 1, 1)
+			other := listed(lake, !test.client, 2, 2)
+			imported, _ := r.receive(r.committed(lake, storage.OriginImported, 3, 3))
+			replaced := listed(lake, test.client != test.crossed, 4, 4)
+			elsewhere := listed(pool, test.client, 5, 1)
+			r.use(lake, replaced, 5)
+			r.wantInventories("before the use", lake, older.ID, other.ID, imported.ID, replaced.ID)
+
+			var used storage.InventoryRecord
+			var dropped []storage.ListingFiles
+			if test.client {
+				used = listed(lake, true, 6, 6)
+				result, files, err := r.store.PutReceivedInventoryInUse(r.ctx(), useOf(lake, used, 7), at(7), "")
+				if err != nil || !result.Changed || result.Refusal != nil || !same(result.Previous, &replaced.ID) {
+					t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want it put in use in place of %s", format(result), err, format(replaced.ID))
+				}
+				dropped = files
+			} else {
+				used = r.running(lake, 6)
+				used.Result = listingResult(6, 7)
+				use := useOf(lake, used, 7)
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{ID: used.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(7), Result: used.Result, Use: &use}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing = (%t, %v), want it settled", settled, err)
+				}
+				dropped = folders.Dropped
+			}
+
+			kept := []extid.Payload{used.ID, imported.ID}
+			var deleted []storage.ListingFiles
+			for _, each := range []struct {
+				inventory storage.InventoryRecord
+				client    bool
+				deleted   bool
+			}{{older, test.client, test.older}, {replaced, test.client != test.crossed, test.replaced}, {other, !test.client, test.other}} {
+				if each.deleted {
+					deleted = append(deleted, storage.ListingFiles{StorageID: lake, InventoryID: each.inventory.ID, Attempts: 1, Copied: each.client})
+				} else {
+					kept = append(kept, each.inventory.ID)
+				}
+			}
+			wantSameSet(t, "the files deleted", dropped, deleted, func(files storage.ListingFiles) string { return string(files.InventoryID[:]) })
+			r.wantInventories("after the use", lake, kept...)
+			r.wantInventories("of the other storage", pool, elsewhere.ID)
+			for _, id := range kept {
+				if read := r.readInventory(id); read.InUse != (id == used.ID) {
+					t.Errorf("the inventory %s reads in use %t, with %s put in use", format(id), read.InUse, format(used.ID))
+				}
+			}
+		})
+	}
+}
+
+// testCopyDeleted deletes a copy of each origin. The files answered are a
+// copy's, all of which is Varve's (deleteInventory; commitInventory, What is
+// recorded).
+func testCopyDeleted(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionAll)
+	kept, _ := r.receive(r.committed(lake, storage.OriginImported, 1, 1))
+	client, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
+	imported, _ := r.receive(r.committed(lake, storage.OriginImported, 3, 3))
+
+	for _, copied := range []storage.InventoryRecord{client, imported} {
+		deleted, listings, err := r.store.DeleteInventory(r.ctx(), copied.ID, "")
+		if err != nil {
+			t.Fatalf("DeleteInventory = %v", err)
+		}
+		wantSame(t, "the copy deleted", deleted, copied)
+		wantSame(t, "its files", listings, []storage.ListingFiles{{StorageID: lake, InventoryID: copied.ID, Attempts: 1, Copied: true}})
+	}
+	r.wantInventories("kept", lake, kept.ID)
+}
+
+// testInventoryStorageRemoved removes a storage with its inventories:
+// every read and write of a commit to it is storage.ErrStorageNotFound,
+// that of an inventory recorded before too.
+func testInventoryStorageRemoved(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionTwo)
+	recorded, _ := r.receive(r.committed(lake, storage.OriginClient, 1, 1))
+	if _, _, err := r.store.RemoveStorage(r.ctx(), storage.StorageRef{ID: &lake}, "", func(storage.RemovalSnapshot) (storage.RemovalPlan, error) {
+		return storage.RemovalPlan{}, nil
+	}); err != nil {
+		t.Fatalf("RemoveStorage = %v", err)
+	}
+
+	resources, err := r.store.ListResources(r.ctx())
+	wantNone(t, "ListResources after the removal", resources, err)
+	held := r.everything()
+	for _, call := range []struct {
+		name string
+		do   func() error
+	}{
+		{"FindCommittedInventory", func() error {
+			_, _, err := r.store.FindCommittedInventory(r.ctx(), lake, commitKey(1))
+			return err
+		}},
+		{"FindExternalInventory", func() error {
+			_, _, err := r.store.FindExternalInventory(r.ctx(), lake, "gs://inventories/lake/", manifest(1))
+			return err
+		}},
+		{"InsertReceivedInventory of a client's", func() error {
+			_, _, err := r.store.InsertReceivedInventory(r.ctx(), r.committed(lake, storage.OriginClient, 2, 2))
+			return err
+		}},
+		{"InsertReceivedInventory of an imported one", func() error {
+			_, _, err := r.store.InsertReceivedInventory(r.ctx(), r.committed(lake, storage.OriginImported, 3, 2))
+			return err
+		}},
+		{"InsertExternalInventory", func() error {
+			row := r.committed(lake, storage.OriginImported, 4, 2)
+			row.Location, row.CommitKey = "gs://inventories/lake/", ""
+			_, _, err := r.store.InsertExternalInventory(r.ctx(), row)
+			return err
+		}},
+		{"PutInventoryInUse", func() error {
+			_, err := r.store.PutInventoryInUse(r.ctx(), useOf(lake, recorded, 2), at(2))
+			return err
+		}},
+		{"PutReceivedInventoryInUse", func() error {
+			_, _, err := r.store.PutReceivedInventoryInUse(r.ctx(), useOf(lake, recorded, 2), at(2), "")
+			return err
+		}},
+		{"DeleteSurplusReceivedInventories", func() error {
+			_, err := r.store.DeleteSurplusReceivedInventories(r.ctx(), lake, 0)
+			return err
+		}},
+	} {
+		wantIs(t, call.name, call.do(), storage.ErrStorageNotFound)
+		wantHeld(t, "after "+call.name, r.everything(), held)
 	}
 }
 

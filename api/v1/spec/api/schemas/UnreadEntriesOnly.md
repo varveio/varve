@@ -3,8 +3,8 @@
 The member is present only
 then. It is absent in every other case: a read that stopped
 early, at a time limit, at an entry budget or otherwise; one that
-could not establish a folder's device; an external
-inventory whose maker filtered what it lists; a reason that is not
+could not establish a folder's device; an
+inventory a client committed whose maker filtered what it lists; a reason that is not
 known; a read that had unread entries and another reason too;
 an inventory whose count of unread entries is not exact, such as
 one whose listing counted unread entries by their count alone before a refresh recorded

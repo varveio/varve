@@ -206,12 +206,11 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	waitForFile(t, ready)
 
 	dataset := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, record.work)
-	body := inventoryImportForUse(t, dataset)
-	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", body)
+	status, imported := record.Importing(t, map[string]any{"location": dataset})
 	importedInventory, _ := imported["inventory"].(map[string]any)
 	importedID, _ := importedInventory["id"].(string)
 	if status != http.StatusCreated || importedInventory["in_use"] != true {
-		t.Fatalf("importInventory with use = %d %v", status, imported)
+		t.Fatalf("commitInventory with use = %d %v", status, imported)
 	}
 	if held := record.Inventory(t, listed); held["status"] != "pending" && held["status"] != "running" {
 		t.Fatalf("the listing held before it lists is %v", held)

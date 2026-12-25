@@ -22,12 +22,15 @@ type Refresher struct {
 // RefreshSupport is what a Refresher asks of the service whose registered
 // paths it refreshes (*Service): that a Filesystem of this machine is
 // reachable before a live read, and still on the same volume before the
-// read publishes, and the snapshot of a Bucket's stored figures that the
-// count of a new version of its inventory keeps exact.
+// read publishes, and the snapshot of a Bucket's stored figures that the count
+// of a new version keeps exact. Placement and CheckListingRead say what the
+// server may read itself.
 type RefreshSupport interface {
 	CheckReachable(ctx context.Context, id extid.StorageID) (ReachableRoot, error)
 	RecheckReachable(ctx context.Context, first ReachableRoot) error
 	UpdatableFiguresSource(ctx context.Context, id extid.StorageID) (*FiguresSource, error)
+	Placement() Placement
+	CheckListingRead(ctx context.Context, location string) error
 }
 
 // NewRefresher creates the storage refresh operation. resolver, which
@@ -38,6 +41,11 @@ func NewRefresher(repository RefreshRepository, resolver RefreshResolver, paths 
 		now = time.Now
 	}
 	return &Refresher{repository: repository, resolver: resolver, paths: paths, now: now}
+}
+
+// Now is the time by the clock that stamps when a read began and ended.
+func (service *Refresher) Now() time.Time {
+	return service.now()
 }
 
 // refreshSourceKind is where one refresh reads its evidence.

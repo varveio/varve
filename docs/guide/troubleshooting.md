@@ -228,6 +228,10 @@ path that goes through neither the link nor the ambiguous `..`. See
 [Targets](../concepts/targets.md) and the
 [target rules](../../api/v1/spec/cli/targets-local.md#check-a-typed-path-before-a-write).
 
+On macOS, `/tmp` is a link to `/private/tmp`. So `varve inventory import work /tmp/listing`
+reports `/tmp/listing cannot be read: not a folder, or a link to one`.
+Import `/private/tmp/listing` instead.
+
 ## store is busy
 
 > `store is busy`
@@ -308,10 +312,14 @@ A refused `storage add --lookup-location` names the Bucket ID. Both S3 and GCS h
 
 > `the inventory in use for work cannot be read (ID): its listing is gone, was replaced or cannot be opened`
 
-Read the `Location` in `varve inventory show ID`. A moved import or a
-restored record can still point at the old location. Put the original
-listing there with all its parts. Check that the server's account can
-read them. Alternatively, [switch to another completed listing](switch-inventories.md).
+Look at `Files kept` and `Location` in `varve inventory show ID`. If the files
+are kept `in place`, put the original listing back at that location with all its
+parts. Check that the server's account can read them.
+Alternatively, [switch to another completed listing](switch-inventories.md).
+
+On Windows, Varve cannot make a new folder's name last through a loss of power,
+so a listing committed just before one can be missing afterwards while the
+record still names it; send it again.
 
 With live listing on, use `--live` with `ls`, `du` or `summary` on a reachable local disk or [supported Bucket](see-sizes.md#buckets-you-can-read-live).
 The provider may charge the Bucket owner for LIST requests.

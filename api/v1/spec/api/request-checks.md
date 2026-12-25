@@ -15,7 +15,9 @@ No operation takes `HEAD`, so a `HEAD` request on a route an operation has gets 
 
 ## The first checks of a body
 
-On every operation, check the form of the request body in this order. The first check that fails decides the answer.
+On every operation but `uploadDropOffFile`, check the form of the request body in this order. The first check that fails decides the answer.
+The body of `uploadDropOffFile` is a file's bytes, read as it arrives, with its own size and its own checks ([`uploadDropOffFile`](uploadDropOffFile.md#the-body)).
+None of the rules of this page about a body apply to it.
 
 1. Check [the size of the body](#the-size-of-a-body).
 2. Check that the body is JSON. Refuse unreadable JSON with `INVALID_REQUEST` and no `field`, whatever names it repeats before the place where it breaks.
@@ -31,13 +33,13 @@ In such an operation, what its own description refuses of a body that has passed
 
 ## The size of a body
 
-On every operation a request body is at most 1 MiB (1,048,576 bytes as sent). This is the server's body budget.
+On every operation but `uploadDropOffFile`, a request body is at most 1 MiB (1,048,576 bytes as sent). This is the server's body budget.
 A body of exactly the budget passes the size check.
 A `queryPaths` body's `cursor` member is not counted against the budget: such a body passes when it is within the budget without the characters of its `cursor` string and the 12 of `,"cursor":""`, and within the budget and 95,927 bytes more with them, so that a continuation can repeat a request exactly as long as the budget. Whitespace around the member is counted.
 A tag value has no limit of its own: the budget is its bound.
 
 If the body exceeds the budget, refuse it with status 413 and `INVALID_REQUEST` whatever it holds.
-Give `details.limit_bytes` as the number 1048576, with no `field`.
+Give `details.limit_bytes` as 1048576, with no `field`.
 The server does not read that body as a request. It reports no other fault of it and writes nothing.
 
 ## A member given twice

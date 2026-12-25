@@ -1,4 +1,5 @@
 import { withBase } from "../basePath";
+import { setClientsRead } from "./clientsRead";
 import { setSite, type Site } from "./site";
 
 const sessionStorageKey = "varve.ui.session";
@@ -18,9 +19,13 @@ type SessionEnvironment = {
   write(token: string): void;
 };
 
-/** UIConfig is the answer of `/ui/config`: whether the page needs a session, and the site file's content. */
+/**
+ * UIConfig is the answer of `/ui/config`: whether the page needs a session, whether some Buckets
+ * are read by clients alone (clientsRead), and the site file's content.
+ */
 type UIConfig = {
   auth_required: boolean;
+  clients_read?: boolean;
   site?: Site;
 };
 
@@ -73,6 +78,7 @@ export async function initializeSession(
   if (!response.ok || typeof config.auth_required !== "boolean") {
     throw new Error("The UI configuration is unavailable. Restart varve ui.");
   }
+  setClientsRead(config.clients_read === true);
   setSite(config.site ?? {});
   if (!config.auth_required) {
     activeToken = "";

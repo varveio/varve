@@ -19,6 +19,24 @@ import (
 	"github.com/varveio/varve/internal/sqlite"
 )
 
+// decodeRefusal is the refusal in the body of response, which it closes, and
+// the zero one when the body holds none.
+func decodeRefusal(response *http.Response) apiv1.ErrorBody {
+	defer response.Body.Close()
+	var envelope apiv1.Error
+	if json.NewDecoder(response.Body).Decode(&envelope) != nil {
+		return apiv1.ErrorBody{}
+	}
+	return envelope.Error
+}
+
+// refused is the code and details of answer, a decoded refusal.
+func refused(answer map[string]any) (code any, details map[string]any) {
+	refusal, _ := answer["error"].(map[string]any)
+	details, _ = refusal["details"].(map[string]any)
+	return refusal["code"], details
+}
+
 func openRefreshHandler(t *testing.T) http.Handler {
 	t.Helper()
 	return responsecheck.Handler(t, service.NewAPIHandler(openTestBackend(t)))

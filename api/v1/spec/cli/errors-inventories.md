@@ -11,6 +11,7 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Another storage | `it lists another storage` | `it lists another storage` |
 | Incomplete inventory | `it is not completed` | `it is not completed` |
 | Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
+| Unreadable listing with `cause` `client_reader` | `its listing is in BUCKET, which only the client reads` | `its listing is in BUCKET, which only the client reads` |
 | `not_one_filesystem` | `its listing was not kept to one filesystem` | |
 | `index_too_large` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
 | `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |
@@ -18,6 +19,7 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Read and reason | Sentence |
 |---|---|
 | Inventory in use: `refresh` without `--inventory`, `ls` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
+| The same, with `cause` `client_reader` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is in BUCKET, which only the client reads` |
 | Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `summary`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
@@ -33,7 +35,18 @@ Otherwise print these steps in order.
 Omit the three steps for an unreadable inventory in use: this listing is readable.
 Neither of this pair applies to `refresh --inventory`, which reads a named inventory and keeps its own step.
 
+## A listing in a Bucket only the client reads
+
+With `cause` `client_reader`, the files are where they were, and the server may not read them.
+BUCKET is the slug of `details.bucket_storage_id`. Print these steps in order, and no other.
+
+1. `to let the server read it: varve storage edit BUCKET --reader server`.
+2. `to import a copy: download the listing, then varve inventory import SLUG FOLDER`, FOLDER left as that word.
+3. `to use another inventory: varve inventory list SLUG`.
+
 ## Steps to restore an unreadable listing
+
+These steps are for every cause but `client_reader`.
 
 Print this non-command step last on every refusal for an unreadable inventory in use, whatever now occupies its `Location` from `varve inventory show INVENTORY_ID`.
 Keep the inventory in use. Each read checks the [inventory in use](../../openapi/components/schemas/Storage.yaml) (`Storage.inventory_id`) anew.

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { archiveCanceling, archiveExternal, archiveInUse, archivePending, archiveResumed, archiveRunning, inventoryPage } from "../../test/v1-inventories";
 import { establishSession, resetSessionForTest } from "../session";
-import { activeInventories, cancelInventory, createInventory, getInventory, importInventory, listInventories, resumeInventory } from "./inventories";
+import { activeInventories, cancelInventory, createInventory, getInventory, importListing, listInventories, resumeInventory } from "./inventories";
 import { APIFailure, type ErrorBody } from "./request";
 
 beforeEach(() => resetSessionForTest());
@@ -63,8 +63,8 @@ it("starts a listing with an empty body, or asks for no credentials by name", as
 it("imports a listing by its location alone", async () => {
   const fetcher = stub(() => ({ inventory: archiveExternal, created: true }));
 
-  await importInventory("archive", "s3://example-inventories/archive/2026-11-20/");
-  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/storage/archive/inventories/import");
+  await importListing("archive", "s3://example-inventories/archive/2026-11-20/");
+  expect(fetcher.mock.calls[0]?.[0]).toBe("/api/v1/storage/archive/inventories/commit");
   expect(fetcher.mock.calls[0]?.[1]?.body).toBe("{\"location\":\"s3://example-inventories/archive/2026-11-20/\"}");
 });
 

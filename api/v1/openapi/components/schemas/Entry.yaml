@@ -53,8 +53,8 @@ properties:
       live listing, for a file or object, and when the inventory
       could not count it, as for a folder above the prefix of an
       imported listing of one prefix in use, of which that
-      listing has only a part (`importInventory`, *List entries above the
-      prefix* in spec/api/importInventory-reads.md). A folder's
+      listing has only a part (`commitInventory`, *List entries above the
+      prefix* in spec/api/commitInventory-prefix.md). A folder's
       total can be null when the
       page reaches the limit on files with several names
       (`multi_name_limit`), and a key prefix's when summing it

@@ -24,6 +24,9 @@ type InventoryListStore interface {
 	// GetFilesystemByID reads a Filesystem by ID, or ErrFilesystemNotFound.
 	GetFilesystemByID(ctx context.Context, id extid.Payload) (FilesystemRecord, error)
 
+	// GetBucketByID reads a Bucket by ID, or ErrBucketNotFound.
+	GetBucketByID(ctx context.Context, id extid.Payload) (BucketRecord, error)
+
 	// InventoryListingBinding is what the lister reads for the storage; a
 	// Filesystem of another machine is *OtherMachineError.
 	InventoryListingBinding(ctx context.Context, id extid.StorageID) (RefreshBinding, error)
@@ -60,6 +63,8 @@ type InventoryListStore interface {
 	// a cancel was asked for that the settlement did not see
 	// (CancelSeen), and nothing was written. It returns what that
 	// transaction leaves to do after it commits (SettledFolders).
+	//
+	// It first refuses, writing nothing, what ListingSettlement.Check refuses.
 	SettleListing(ctx context.Context, settlement ListingSettlement, home string, plan ListingFolderPlan) (bool, SettledFolders, error)
 
 	// GetInventoryRecord reads the inventory id, ErrInventoryNotFound when
@@ -200,7 +205,7 @@ type ListingEvidence interface {
 	ReachedEnd() bool
 
 	// ReadListing reads the listing in the inventory's folder as
-	// importInventory reads a listing, so both tally it alike.
+	// commitInventory reads a listing, so both tally it alike.
 	ReadListing(ctx context.Context, binding RefreshBinding) (ImportedListing, error)
 }
 
@@ -254,7 +259,7 @@ var ErrListerNotStarted = errors.New("the lister could not be started")
 // what it carries, within the time its caller gives.
 type InventoryLister struct {
 	store        InventoryListStore
-	reachability ReachabilityChecker
+	support      ListingSupport
 	listingFiles ListingFilesRemover
 	runner       ListingRunner
 	home         OwnHome
@@ -283,13 +288,13 @@ type InventoryLister struct {
 
 // NewInventoryLister returns the lister of the record store, whose home,
 // when homeValid, is where Varve's own folders are registered. It requires
-// reachability, which checks a Filesystem before its listing starts; a nil
+// support, which checks a storage before its listing starts. A nil
 // listingFiles leaves the listing files a settlement drops where they are.
-func NewInventoryLister(store InventoryListStore, reachability ReachabilityChecker, listingFiles ListingFilesRemover, runner ListingRunner, home OwnHome, homeValid bool) *InventoryLister {
+func NewInventoryLister(store InventoryListStore, support ListingSupport, listingFiles ListingFilesRemover, runner ListingRunner, home OwnHome, homeValid bool) *InventoryLister {
 	lifetime, stop := context.WithCancel(context.Background())
 	return &InventoryLister{
 		store:        store,
-		reachability: reachability,
+		support:      support,
 		listingFiles: listingFiles,
 		runner:       runner,
 		home:         home,

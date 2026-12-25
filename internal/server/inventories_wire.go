@@ -45,7 +45,9 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 	inventory := apiv1.Inventory{
 		ID:                extid.NewInventoryID(record.ID).String(),
 		StorageID:         record.StorageID.String(),
-		Ownership:         apiv1.InventoryOwnership(record.Ownership),
+		Origin:            apiv1.InventoryOrigin(record.Origin),
+		FilesKept:         inventoryFilesKept(record.Ownership),
+		Refreshable:       status == storage.InventoryCompleted && record.ScopePrefix == nil && record.Ownership.InRecord(),
 		Status:            apiv1.InventoryStatus(status),
 		InUse:             record.InUse,
 		ScopePrefix:       record.ScopePrefix,
@@ -98,26 +100,33 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 	return inventory, nil
 }
 
-// checkInventoryRow refuses a row whose ownership, status, use and scope
-// the contract cannot show together: an external inventory is completed
-// and never anonymous, only a completed inventory is in use, only a
-// Bucket listed by Varve is anonymous, a managed inventory has an attempt
-// from 1, only an external inventory can have a Bucket scope or be in
-// use with a scope, and
-// only an external inventory of a Bucket has a storage match, one the
-// contract names.
+func inventoryFilesKept(ownership storage.InventoryOwnership) apiv1.InventoryFilesKept {
+	if ownership.InRecord() {
+		return apiv1.InventoryFilesKeptInRecord
+	}
+	return apiv1.InventoryFilesKeptInPlace
+}
+
+// checkInventoryRow refuses a row whose ownership, origin, status, use and
+// scope the contract cannot show together. Only an imported inventory can
+// have a Bucket scope or be in use with a scope, and one a client listed
+// has none.
 func checkInventoryRow(record storage.InventoryRecord) error {
 	managed := record.Ownership == storage.InventoryManaged
+	received := record.Ownership == storage.InventoryReceived
+	imported := record.Origin == storage.OriginImported
 	switch {
 	case !record.Status.Valid():
 		return invalidInventoryRow(record, "an unknown status")
-	case !managed && record.Ownership != storage.InventoryExternal:
+	case !managed && !received && record.Ownership != storage.InventoryExternal:
 		return invalidInventoryRow(record, "an unknown ownership")
+	case managed != (record.Origin == storage.OriginServer), !managed && !imported && (!received || record.Origin != storage.OriginClient):
+		return invalidInventoryRow(record, "an origin that its ownership does not have")
 	case !managed && record.Status != storage.InventoryCompleted:
-		return invalidInventoryRow(record, "an external inventory that is not completed")
+		return invalidInventoryRow(record, "an external or received inventory that is not completed")
 	case record.InUse && record.Status != storage.InventoryCompleted:
 		return invalidInventoryRow(record, "an inventory in use that is not completed")
-	case record.ScopePrefix != nil && (*record.ScopePrefix == "" || managed && (record.InUse || record.StorageID.Type == extid.Bucket)):
+	case record.ScopePrefix != nil && (*record.ScopePrefix == "" || received && !imported || managed && (record.InUse || record.StorageID.Type == extid.Bucket)):
 		return invalidInventoryRow(record, "a scope prefix the contract does not allow")
 	case record.Anonymous && (!managed || record.StorageID.Type != extid.Bucket):
 		return invalidInventoryRow(record, "an anonymous listing of what is never listed so")
@@ -256,6 +265,7 @@ var useErrorSlot = inventoryErrorSlot{
 		"volume_changed":                   inventoryUseFailureMessage,
 		storage.UseRefusedNotOneFilesystem: inventoryUseFailureMessage,
 		storage.UseRefusedSettledByList:    inventoryUseFailureMessage,
+		storage.UseRefusedNotFinished:      inventoryUseFailureMessage,
 		storage.UseRefusedIndexLimit:       inventoryUseFailureMessage,
 	},
 	ids: true,
@@ -290,6 +300,9 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 		details["region"] = region
 		message = storage.RegionRedirectMessage(region)
 	}
+	if cause := recorded.Details["cause"]; cause == storage.ReasonClientReader && reason == storage.UseRefusedUnreadable {
+		details["cause"], details["bucket_storage_id"] = cause, recorded.Details["bucket_storage_id"]
+	}
 	if slot.ids {
 		details["storage_id"] = record.StorageID.String()
 		details["inventory_id"] = extid.NewInventoryID(record.ID).String()
@@ -303,10 +316,10 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	return &apiv1.ErrorBody{Code: slot.code, Message: message, Details: details}, nil
 }
 
-// managedHome is the home a managed inventory's location is shown under
-// (inventoryLocation): the record's home, or, for a record kept on no
-// machine's disk (NoHome), the home its listings are kept in, which the
-// server reads them again from (ListingHome).
+// managedHome is the home a managed or received inventory's folder is in
+// (inventoryLocation), and is shown under unless the backend has NoHome. It
+// is the record's home, or, for a record kept on no machine's disk, the
+// home its listings are kept in (ListingHome).
 func (backend Backend) managedHome() string {
 	if backend.NoHome {
 		return backend.ListingHome
@@ -314,13 +327,38 @@ func (backend Backend) managedHome() string {
 	return backend.Home
 }
 
-// inventoryLocation is where an inventory's files are: for a managed one,
-// its folder in home, which its IDs name whatever the row holds; for an
-// external one, the location it records.
+// showInventory is inventoryWire for this backend. A managed or received
+// inventory is read in its folder under managedHome, probed there unless
+// the backend is read-only. Only then is it shown at shownFolder, when the
+// backend has NoHome. A read-only server does not say where the listing was
+// before (Inventory.imported_from).
+func (backend Backend) showInventory(record storage.InventoryRecord) (apiv1.Inventory, error) {
+	inventory, err := inventoryWire(record, backend.managedHome(), !backend.ReadOnly)
+	if !backend.ReadOnly {
+		inventory.ImportedFrom = record.ImportedFrom
+	}
+	if err != nil || !backend.NoHome || !record.Ownership.InRecord() {
+		return inventory, err
+	}
+	shown := shownFolder(record.StorageID, record.ID)
+	inventory.Location = &shown
+	return inventory, nil
+}
+
+// shownFolder is where a backend with NoHome shows the managed or received
+// inventory id of storageID: /inventories/<storage>/<inventory> on every OS,
+// as it names no file of the machine serving it.
+func shownFolder(storageID extid.StorageID, id extid.Payload) string {
+	return "/" + filepath.ToSlash(storage.ManagedListingLocation(storageID, id))
+}
+
+// inventoryLocation is where an inventory's files are. A managed or
+// received one is its folder in home, which its IDs name whatever the row
+// holds; an external one is at the location it records.
 func inventoryLocation(record storage.InventoryRecord, home string) (string, error) {
 	switch {
-	case record.Ownership == storage.InventoryManaged && home != "":
-		return filepath.Join(home, "inventories", record.StorageID.String(), extid.NewInventoryID(record.ID).String()), nil
+	case record.Ownership.InRecord() && home != "":
+		return storage.InventoryFolder(home, record.StorageID, record.ID), nil
 	case record.Ownership == storage.InventoryExternal && record.Location != nil:
 		return *record.Location, nil
 	}

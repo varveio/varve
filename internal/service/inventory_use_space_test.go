@@ -43,7 +43,7 @@ func TestInventoryUseSpace(t *testing.T) {
 
 			status, answer := record.Importing(t, slug, map[string]any{"location": directory, "use": false})
 			if status != http.StatusCreated {
-				t.Fatalf("importInventory = %d %v", status, answer)
+				t.Fatalf("commitInventory = %d %v", status, answer)
 			}
 			id := answer["inventory"].(map[string]any)["id"].(string)
 			status, answer = record.PatchStorage(t, slug, fmt.Sprintf(`{"inventory_id":%q}`, id))

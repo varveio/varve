@@ -22,4 +22,5 @@ The checks, in this order:
    `running` or `canceling` (`INVENTORY_ACTIVE`);
 4. the storage must be one this server can list now, as
    `createInventory` checks it (`ON_OTHER_MACHINE`,
-   `STORAGE_UNREACHABLE`).
+   `INVALID_REQUEST` with the reason `client_reader` for a Bucket whose
+   `reader` is `client`, `STORAGE_UNREACHABLE`).

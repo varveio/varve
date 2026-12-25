@@ -1,7 +1,7 @@
 type: object
 description: >-
   An inventory, and whether this call recorded it. It is the
-  answer of every call that starts or attaches a listing.
+  answer of every call that starts or commits a listing.
 required: [inventory, created]
 properties:
   inventory:
@@ -11,12 +11,15 @@ properties:
     description: >-
       True when this call recorded the inventory; false when it
       was there already: a listing on its way that the call
-      joined, or a listing imported before.
+      joined, or a listing committed before.
 example:
   inventory:
     id: inv_d6jf8q0fctc5g3p2m7k0
     storage_id: bk_d6jc2u0fctc5g3p2m7hg
-    ownership: managed
+    origin: server
+    refreshable: false
+    files_kept: in_record
+    imported_from: null
     status: pending
     in_use: false
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0

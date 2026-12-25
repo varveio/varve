@@ -82,9 +82,14 @@ these defenses fall short.
 - Bucket listings use the credentials of the provider's own SDK: the AWS SDK's
   default credential chain for S3, Application Default Credentials for
   Google Cloud Storage, and for Azure a shared access signature from the
-  server's environment, else an account key from it, else Entra ID through the
+  environment, else an account key from it, else Entra ID through the
   Azure SDK's default credential chain. A public Bucket is listed without
-  credentials only when the request asks for it.
+  credentials only when the request asks for it. Whose environment it is
+  depends on the Bucket's reader ([Readers and the token](#readers-and-the-token)).
+- A command that reads a Bucket itself takes an S3 endpoint only from the
+  Bucket's settings, never from `AWS_ENDPOINT_URL` or a profile's
+  `endpoint_url`, so a Bucket at AWS is not read at an endpoint the
+  environment names.
 
 ## What Varve writes
 
@@ -94,7 +99,9 @@ these defenses fall short.
 - Refreshing a Filesystem or Bucket root starts or joins a managed inventory
   of the whole storage. A machine refresh does this for each of its
   Filesystems. The varve home’s `inventories/` folder keeps every listed
-  name or object key. Imported listings stay at their source.
+  name or object key, and a copy of every listing a client sends or imports
+  from a folder. A listing imported from an address in an object store stays
+  there. Until a sent listing is recorded, its files are in `drop-offs/`.
 - A marker file, `.varveio-fs`, at the top of a mount, only when a command asks
   for one. It holds the Filesystem's ID and is readable by others.
 - Swath's command line built into the executable (`varve swath`) writes a
@@ -143,6 +150,56 @@ the tags and descriptions a user set.
   does, which includes listing this machine's mounts, reading the names and
   sizes of what the server's user can read, writing a marker on a Filesystem
   it adds, and reading Buckets with the server's cloud credentials.
+
+## Readers and the token
+
+The server reads the Filesystems of its own machine. A Filesystem of
+another machine is read by `varve` run on that machine. A Bucket's
+`reader`, who reads it, is `client` or `server`:
+
+- `server`, the default: the server alone reads the Bucket, with its own
+  credentials, and refuses a read of it that a client sends. The figures
+  come from one place you control. Whoever can send the server a request
+  can have it read the Bucket, and a compromised server can read and bill
+  every Bucket its credentials reach.
+- `client`: only the client that runs each command reads the Bucket, with
+  its own credentials, and sends the server what it read. `varve serve`
+  refuses every live read and every listing of such a Bucket, and reads no
+  imported listing kept inside one. It reads a listing kept in an object store
+  with its own credentials, and imports one only from under its
+  `--allow-import-from`. When every Bucket is read by the client and no
+  imported listing is kept in an object store, give the server no cloud
+  credentials. A compromised server without credentials
+  cannot read or bill your private Buckets; a public Bucket stays readable
+  by anyone, without credentials. Each client needs its own for a private
+  Bucket. The figures of the Bucket in the record are those its clients
+  send. Choose it with `--reader client`, or run
+  `varve serve --default-bucket-reader client` to make it the default.
+
+Three things about a listing that a client sends or imports:
+
+- The client chooses the address that is imported. The server reads there
+  with its own credentials and follows no redirect. Allow with
+  `--allow-import-from` only a prefix that every client may have it read.
+- The handle of a drop-off is a secret among the clients that hold the token
+  or can open the socket: any of them that has it can add files to that
+  drop-off and commit it. It does not replace the token or the socket: each
+  request still needs one of them.
+- A `server_folder` drop-off gives a client that runs as the server's account
+  direct writes into a folder in the varve home. The server bounds what is
+  written there only when it is committed. The folder is made for that account
+  alone, and on macOS it is refused when it has an access control list. That
+  check does not see a volume mounted with ownership ignored, as external disks
+  can be, where macOS reports any caller as the owner, nor a network or FUSE
+  volume whose server enforces access lists that macOS does not report.
+
+The `serve-token`, like the socket, has full write scope: its holder can
+change any registration, tag or setting, and can send a read or a listing
+of any storage a client reads, whose figures the record then shows. The
+server checks that what is sent is well formed, not that it is true.
+Do not give the token to a sandbox, an agent or a CI job you would not
+let change the record; give it a proxy that passes only the requests it
+needs.
 
 ## Credentials and output
 

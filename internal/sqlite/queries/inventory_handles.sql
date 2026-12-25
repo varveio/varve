@@ -84,7 +84,16 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
       AND inventories.ownership = 'managed'
-  ) AS managed
+  ) AS managed,
+  EXISTS (
+    SELECT 1
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+      AND inventories.ownership = 'received'
+  ) AS received
 FROM inventory_handles
 WHERE inventory_handles.storage_pk = ?;
 

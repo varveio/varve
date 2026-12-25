@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +17,6 @@ import (
 	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
@@ -36,7 +34,7 @@ func changedInventory(inventory string, changed bool) string {
 // unreadListing is the listing of a Filesystem with a folder it could not
 // read, as the server answers it once it ends: one entry left out, which
 // the count of files does not miss, and the space on disk of what it read.
-const unreadListing = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": true, "attempt": 1, "result": {"allocated_bytes": 12288, "coverage": "truncated", "file_count": 1, "size_bytes": 5, "unmeasured_entries": 0, "unread_entries_only": 1, "unsized_files": 0}, "error": null, "use_error": null}`
+const unreadListing = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": true, "attempt": 1, "result": {"allocated_bytes": 12288, "coverage": "truncated", "file_count": 1, "size_bytes": 5, "unmeasured_entries": 0, "unread_entries_only": 1, "unsized_files": 0}, "error": null, "use_error": null}`
 
 // retentionNote is the note of inventory create on work, whose retention
 // is two.
@@ -93,8 +91,8 @@ func TestInventoryCreate(t *testing.T) {
 			asked:   1,
 		},
 		{
-			name:    "no retention note for an external listing",
-			started: strings.Replace(standInInUse, `"managed"`, `"external"`, 1), end: strings.Replace(standInInUse, `"managed"`, `"external"`, 1),
+			name:    "no retention note for an imported listing",
+			started: strings.Replace(standInInUse, `"server"`, `"imported"`, 1), end: strings.Replace(standInInUse, `"server"`, `"imported"`, 1),
 			want:  commandRun{stdout: inUseLine},
 			asked: 0,
 		},
@@ -204,50 +202,35 @@ func TestInventoryCreate(t *testing.T) {
 	}
 }
 
-// TestInventoryImport checks the importInventory inventory import sends,
-// the receipt it prints, and its exit: 1 when the import is not put in
-// use although it was asked to be.
+// TestInventoryImport checks the commitInventory that inventory import sends
+// for an address, its receipt, and its exit. That is 1 when the import was to
+// be put in use and is not.
 func TestInventoryImport(t *testing.T) {
 	external := strings.Replace(standInExternal, `"result": {`, `"created_at": "2026-11-19T14:00:00Z", "result": {"listing_started_at": "2026-11-19T12:00:00Z", "listing_finished_at": "2026-11-19T13:00:00Z",`, 1)
 	const externalReceipt = "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
-		"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-		"Storage:    work\n" +
-		"Ownership:  external\n" +
-		"Status:     completed\n" +
-		"In use:     no\n" +
-		"Location:   s3://example-inventories/work/\n" +
-		"Created:    2026-11-19 14:00 UTC\n" +
-		"Coverage:   full\n" +
-		"Files:      3\n" +
-		"On disk:    —\n" +
-		"Size:       12 B\n" +
-		"Listed:     2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n"
+		"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+		"Storage:      work\n" +
+		"Origin:       imported\n" +
+		"Files kept:   in place\n" +
+		"Refreshable:  no\n" +
+		"Status:       completed\n" +
+		"In use:       no\n" +
+		"Location:     s3://example-inventories/work/\n" +
+		"Created:      2026-11-19 14:00 UTC\n" +
+		"Coverage:     full\n" +
+		"Files:        3\n" +
+		"On disk:      —\n" +
+		"Size:         12 B\n" +
+		"Listed:       2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n"
 	detailed := strings.Replace(standInExternal, `"coverage":`, `"artifact_state":"available","listing_started_at":"2026-11-19T13:00:00Z","listing_finished_at":"2026-11-19T13:50:00Z","coverage":`, 1)
 	detailed = strings.TrimSuffix(detailed, "}") + `,"created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z","stored_bytes":3145728}`
 	ofLab := strings.Replace(standInExternal, `"result": {"coverage": "full", "file_count": 3, "size_bytes": 12}`,
 		`"scope_prefix": "lab", "result": {"artifact_state":"available","listing_started_at":"2026-11-19T13:00:00Z","listing_finished_at":"2026-11-19T13:50:00Z","coverage": "full", "file_count": 3, "size_bytes": 12, "allocated_bytes": 24576, "unsized_files": 0, "unmeasured_entries": 1}`, 1)
 	ofLab = strings.TrimSuffix(ofLab, "}") + `,"created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z"}`
-	notUsed := strings.Replace(standInNotUsed, `"ownership": "managed"`, `"ownership": "external"`, 1)
+	notUsed := strings.Replace(standInNotUsed, `"origin": "server", "files_kept": "in_record", "refreshable": true`, `"origin": "imported", "files_kept": "in_place", "refreshable": false`, 1)
 	notUsed = strings.Replace(notUsed, `"result": {`, `"created_at": "2026-11-20T16:00:00Z", "result": {"listing_started_at": "2026-11-20T14:00:00Z", "listing_finished_at": "2026-11-20T15:00:00Z",`, 1)
+	clientListing := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
 	notOneFilesystem := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "not_one_filesystem", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
-	directory, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	relative, _ := json.Marshal(filepath.Join(directory, "listings/work"))
-	root := filepath.Join(t.TempDir(), "listings")
-	uri, _ := json.Marshal(root)
-	// A rooted path is absolute as it is, except on Windows, where it
-	// takes the current drive.
-	onThisDisk := func(rooted string) string {
-		absolute, err := filepath.Abs(rooted)
-		if err != nil {
-			t.Fatal(err)
-		}
-		encoded, _ := json.Marshal(absolute)
-		return string(encoded)
-	}
-
 	for _, test := range []struct {
 		name   string
 		args   []string
@@ -257,17 +240,10 @@ func TestInventoryImport(t *testing.T) {
 		json   string
 	}{
 		{
-			name:   "a path, made absolute, with --no-use and --expected-digest",
-			args:   []string{"listings/work", "--no-use", "--expected-digest", "sha256:9b"},
+			name:   "with --no-use and --expected-digest",
+			args:   []string{"s3://example-inventories/work", "--no-use", "--expected-digest", "sha256:9b"},
 			answer: standInAnswer{201, started(external)},
-			sent:   `{"expected_manifest_digest":"sha256:9b","location":` + string(relative) + `,"use":false}`,
-			want:   commandRun{stdout: externalReceipt},
-		},
-		{
-			name:   "a file:// URI is its absolute path",
-			args:   []string{fileuri.FromPath(root) + "/../listings"},
-			answer: standInAnswer{201, started(external)},
-			sent:   `{"location":` + string(uri) + `}`,
+			sent:   `{"location":"s3://example-inventories/work","manifest_digest":"sha256:9b","use":false}`,
 			want:   commandRun{stdout: externalReceipt},
 		},
 		{
@@ -278,83 +254,143 @@ func TestInventoryImport(t *testing.T) {
 			want:   commandRun{stdout: externalReceipt},
 		},
 		{
-			name:   "a refusal of an az:// location is the server's",
+			name:   "another refusal of the location is the server's",
 			args:   []string{"az://acct/listings/"},
 			answer: refusal(400, "INVALID_REQUEST", `{"field": "location"}`),
 			sent:   `{"location":"az://acct/listings/"}`,
 			want:   commandRun{stderr: "error: the server's own words\n", exit: 1},
 		},
 		{
-			name:   "another refusal of the location is the server's",
+			name:   "an address the server may not read",
 			args:   []string{"s3://example-inventories/work/"},
-			answer: refusal(400, "INVALID_REQUEST", `{"field": "location"}`),
+			answer: refusal(400, "INVALID_REQUEST", `{"field": "location", "reason": "location_not_allowed"}`),
 			sent:   `{"location":"s3://example-inventories/work/"}`,
-			want:   commandRun{stderr: "error: the server's own words\n", exit: 1},
+			want: commandRun{stderr: "error: this server does not read listings at s3://example-inventories/work/\n" +
+				"  to let it read there: start the server with varve serve --allow-import-from s3://example-inventories/work/\n" +
+				"  to import a copy: download the listing and give its folder\n", exit: 1},
+		},
+		{
+			name:   "an address inside a Bucket only the client reads",
+			args:   []string{"s3://example-archive/listing/"},
+			answer: refusal(400, "INVALID_REQUEST", `{"field": "location", "reason": "client_reader", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg"}`),
+			sent:   `{"location":"s3://example-archive/listing/"}`,
+			want: commandRun{stderr: "error: s3://example-archive/listing/ is in archive, which only the client reads\n" +
+				"  to import a copy: download the listing and give its folder\n", exit: 1},
+		},
+		{
+			name:   "an address whose store refuses the server",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: refusal(400, "INVALID_INVENTORY", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "s3://example-inventories/work/", "reason": "location_unreadable"}`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{stderr: "error: the server's own words\n" +
+				"  to let the server read it: give the server's account read access to s3://example-inventories/work/\n", exit: 1},
+		},
+		{
+			name:   "a listing of versions",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: refusal(400, "INVALID_INVENTORY", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "s3://example-inventories/work/", "reason": "versions_unsupported"}`),
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want:   commandRun{stderr: "error: the server's own words\n  to import it: list the bucket again without --all-versions\n", exit: 1},
+		},
+		{
+			name:   "not put in use: a listing only the client reads",
+			args:   []string{"s3://example-inventories/work/"},
+			answer: standInAnswer{201, started(clientListing)},
+			sent:   `{"location":"s3://example-inventories/work/"}`,
+			want: commandRun{
+				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
+					"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:             work\n" +
+					"Origin:              imported\n" +
+					"Files kept:          in place\n" +
+					"Refreshable:         no\n" +
+					"Status:              completed\n" +
+					"In use:              no\n" +
+					"Location:            s3://example-inventories/work/\n" +
+					"Created:             2026-11-19 14:00 UTC\n" +
+					"Coverage:            full\n" +
+					"Files:               3\n" +
+					"On disk:             —\n" +
+					"Size:                12 B\n" +
+					"Listed:              2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n" +
+					"Not in use because:  the inventory could not be put in use\n",
+				stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: the inventory could not be put in use\n" +
+					"  to let the server read it: varve storage edit archive --reader server\n" +
+					"  to import a copy: download the listing, then varve inventory import work FOLDER\n" +
+					"  to use another inventory: varve inventory list work\n",
+				exit: 1,
+			},
 		},
 		{
 			name:   "the receipt's every line",
-			args:   []string{"/runs/a", "--no-use"},
+			args:   []string{"s3://example-inventories/work/", "--no-use"},
 			answer: standInAnswer{201, started(detailed)},
-			sent:   `{"location":` + onThisDisk("/runs/a") + `,"use":false}`,
+			sent:   `{"location":"s3://example-inventories/work/","use":false}`,
 			want: commandRun{stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
-				"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-				"Storage:    work\n" +
-				"Ownership:  external\n" +
-				"Status:     completed\n" +
-				"In use:     no\n" +
-				"Location:   s3://example-inventories/work/\n" +
-				"Created:    2026-11-19 14:00 UTC\n" +
-				"Ended:      2026-11-19 14:00 UTC\n" +
-				"Coverage:   full\n" +
-				"Files:      3\n" +
-				"On disk:    —\n" +
-				"Size:       12 B\n" +
-				"Listed:     2026-11-19 13:00 UTC to 2026-11-19 13:50 UTC\n"},
+				"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+				"Storage:      work\n" +
+				"Origin:       imported\n" +
+				"Files kept:   in place\n" +
+				"Refreshable:  no\n" +
+				"Status:       completed\n" +
+				"In use:       no\n" +
+				"Location:     s3://example-inventories/work/\n" +
+				"Created:      2026-11-19 14:00 UTC\n" +
+				"Ended:        2026-11-19 14:00 UTC\n" +
+				"Coverage:     full\n" +
+				"Files:        3\n" +
+				"On disk:      —\n" +
+				"Size:         12 B\n" +
+				"Listed:       2026-11-19 13:00 UTC to 2026-11-19 13:50 UTC\n"},
 		},
 		{
 			name:   "a listing of a folder notes what On disk leaves out",
-			args:   []string{"/runs/a", "--no-use"},
+			args:   []string{"s3://example-inventories/work/", "--no-use"},
 			answer: standInAnswer{201, started(ofLab)},
-			sent:   `{"location":` + onThisDisk("/runs/a") + `,"use":false}`,
+			sent:   `{"location":"s3://example-inventories/work/","use":false}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, 24.0 KiB on disk), of work:lab\n" +
-					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-					"Storage:    work\n" +
-					"Prefix:     work:lab\n" +
-					"Ownership:  external\n" +
-					"Status:     completed\n" +
-					"In use:     no\n" +
-					"Location:   s3://example-inventories/work/\n" +
-					"Created:    2026-11-19 14:00 UTC\n" +
-					"Ended:      2026-11-19 14:00 UTC\n" +
-					"Coverage:   full\n" +
-					"Files:      3\n" +
-					"On disk:    24.0 KiB\n" +
-					"Size:       12 B\n" +
-					"Listed:     2026-11-19 13:00 UTC to 2026-11-19 13:50 UTC\n",
+					"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:      work\n" +
+					"Prefix:       work:lab\n" +
+					"Origin:       imported\n" +
+					"Files kept:   in place\n" +
+					"Refreshable:  no\n" +
+					"Status:       completed\n" +
+					"In use:       no\n" +
+					"Location:     s3://example-inventories/work/\n" +
+					"Created:      2026-11-19 14:00 UTC\n" +
+					"Ended:        2026-11-19 14:00 UTC\n" +
+					"Coverage:     full\n" +
+					"Files:        3\n" +
+					"On disk:      24.0 KiB\n" +
+					"Size:         12 B\n" +
+					"Listed:       2026-11-19 13:00 UTC to 2026-11-19 13:50 UTC\n",
 				stderr: "note: 1 entry under work:lab has no recorded space on disk and is not in On disk\n",
 			},
 		},
 		{
 			name:   "a scoped import beside a listing of the whole storage",
-			args:   []string{"/listings/work"},
+			args:   []string{"s3://example-inventories/work/"},
 			answer: standInAnswer{201, started(strings.Replace(external, `"in_use": false`, `"in_use": false, "scope_prefix": "lab"`, 1))},
-			sent:   `{"location":` + onThisDisk("/listings/work") + `}`,
+			sent:   `{"location":"s3://example-inventories/work/"}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk), of work:lab\n" +
-					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-					"Storage:    work\n" +
-					"Prefix:     work:lab\n" +
-					"Ownership:  external\n" +
-					"Status:     completed\n" +
-					"In use:     no\n" +
-					"Location:   s3://example-inventories/work/\n" +
-					"Created:    2026-11-19 14:00 UTC\n" +
-					"Coverage:   full\n" +
-					"Files:      3\n" +
-					"On disk:    —\n" +
-					"Size:       12 B\n" +
-					"Listed:     2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n",
+					"ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"Storage:      work\n" +
+					"Prefix:       work:lab\n" +
+					"Origin:       imported\n" +
+					"Files kept:   in place\n" +
+					"Refreshable:  no\n" +
+					"Status:       completed\n" +
+					"In use:       no\n" +
+					"Location:     s3://example-inventories/work/\n" +
+					"Created:      2026-11-19 14:00 UTC\n" +
+					"Coverage:     full\n" +
+					"Files:        3\n" +
+					"On disk:      —\n" +
+					"Size:         12 B\n" +
+					"Listed:       2026-11-19 12:00 UTC to 2026-11-19 13:00 UTC\n",
 				stderr: "note: inv_d6jf8q0fctc5g3p2m7k0 was not put in use: work has a listing of the whole storage in use\n" +
 					"  to browse it: varve inventory use inv_d6jf8q0fctc5g3p2m7k0\n",
 			},
@@ -368,7 +404,9 @@ func TestInventoryImport(t *testing.T) {
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (at least 310 files, — on disk)\n" +
 					"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +
 					"Storage:             work\n" +
-					"Ownership:           external\n" +
+					"Origin:              imported\n" +
+					"Files kept:          in place\n" +
+					"Refreshable:         no\n" +
 					"Status:              completed\n" +
 					"In use:              no\n" +
 					"Created:             2026-11-20 16:00 UTC\n" +
@@ -392,14 +430,16 @@ func TestInventoryImport(t *testing.T) {
 		},
 		{
 			name:   "not put in use: a listing not kept to one filesystem",
-			args:   []string{"/listings/work"},
+			args:   []string{"s3://example-inventories/work/"},
 			answer: standInAnswer{201, started(notOneFilesystem)},
-			sent:   `{"location":` + onThisDisk("/listings/work") + `}`,
+			sent:   `{"location":"s3://example-inventories/work/"}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
 					"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +
 					"Storage:             work\n" +
-					"Ownership:           external\n" +
+					"Origin:              imported\n" +
+					"Files kept:          in place\n" +
+					"Refreshable:         no\n" +
 					"Status:              completed\n" +
 					"In use:              no\n" +
 					"Location:            s3://example-inventories/work/\n" +
@@ -417,7 +457,7 @@ func TestInventoryImport(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			server, stand := serveRoutes(t, map[string][]standInAnswer{importInventoryRoute: {test.answer}, workByID: {ok(standInWork)}})
+			server, stand := serveRoutes(t, map[string][]standInAnswer{commitInventoryRoute: {test.answer}, workByID: {ok(standInWork)}, "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)}})
 
 			got := runAgainst(t, server, append([]string{"inventory", "import", "work"}, test.args...)...)
 			if test.json != "" {
@@ -427,123 +467,24 @@ func TestInventoryImport(t *testing.T) {
 				got.stdout = ""
 			}
 			got.check(t, test.want)
-			sameWrites(t, stand, importInventoryRoute+" "+test.sent)
+			sameWrites(t, stand, commitInventoryRoute+" "+test.sent)
 		})
 	}
 }
 
-// TestInventoryImportRefusal checks how inventory import says the
-// server's refusal of a listing: a location typed with a credential is
-// not echoed, in text or in JSON, though the command line sends the
-// location cleaned to a path the server names; an ordinary filename with
-// "@" is named; and a listing of a folder not kept to one filesystem gets
-// the step of how to list it again.
-func TestInventoryImportRefusal(t *testing.T) {
-	dir, err := physicalWorkingDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	relative := "/" + strings.Trim(dir, "/") + "/HTTPS:/user:DEMO_TOKEN@host/listing"
-	const notAListing = "no listing that Varve can read is at "
-	const scoped = " is of part of the storage, not of the whole of it"
-	const stepScoped = "  to import it: list the folder again kept to one filesystem (swath list --one-file-system)\n"
-
-	for _, test := range []struct {
-		typed, sent string
-		// message is the server's message after the location, details
-		// its details after the location.
-		message, details string
-		// named is how the command names the location, and stderr what
-		// it prints, with @@ for named.
-		named, stderr string
-	}{
-		{"//user:DEMO_TOKEN@host/listing", "/user:DEMO_TOKEN@host/listing", "", `"reason": "not_a_listing"`, "the location", "error: " + notAListing + "@@\n"},
-		{"/missing@2026", "/missing@2026", "", `"reason": "not_a_listing"`, "/missing@2026", "error: " + notAListing + "@@\n"},
-		{"HTTPS://user:DEMO_TOKEN@host/listing", relative, "", `"reason": "not_a_listing"`, "the location", "error: " + notAListing + "@@\n"},
-		{"/listing", "/listing", scoped, `"reason": "scoped", "cause": "not_one_filesystem"`, "/listing", "error: the listing at @@" + scoped + "\n" + stepScoped},
-		{"//user:DEMO_TOKEN@host/listing", "/user:DEMO_TOKEN@host/listing", scoped, `"reason": "scoped", "cause": "not_one_filesystem"`, "the location", "error: the listing at @@" + scoped + "\n" + stepScoped},
-	} {
-		t.Run(test.typed+test.message, func(t *testing.T) {
-			location, _ := json.Marshal(test.sent)
-			message := notAListing + test.sent
-			if test.message != "" {
-				message = "the listing at " + test.sent + test.message
-			}
-			text, _ := json.Marshal(message)
-			refused := standInAnswer{400, `{"error": {"code": "INVALID_INVENTORY", "message": ` + string(text) + `, "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": ` + string(location) + `, ` + test.details + `}, "request_id": null}}`}
-			server, stand := serveRoutes(t, map[string][]standInAnswer{importInventoryRoute: {refused}})
-
-			runAgainstOn(t, posixHost(), server, "inventory", "import", "work", test.typed).check(t, commandRun{
-				stderr: strings.ReplaceAll(test.stderr, "@@", test.named),
-				exit:   1,
-			})
-
-			asJSON := runAgainstOn(t, posixHost(), server, "inventory", "import", "work", test.typed, "-o", "json")
-			var refusal struct {
-				Error struct {
-					Message string         `json:"message"`
-					Details map[string]any `json:"details"`
-				} `json:"error"`
-			}
-			if err := json.Unmarshal([]byte(asJSON.stderr), &refusal); err != nil || asJSON.exit != 1 || asJSON.stdout != "" {
-				t.Fatalf("-o json: %+v (%v)", asJSON, err)
-			}
-			wantMessage, wantLocation := strings.ReplaceAll(message, test.sent, test.named), test.sent
-			if test.named == "the location" {
-				wantLocation = "[redacted]"
-			}
-			if refusal.Error.Message != wantMessage || refusal.Error.Details["location"] != wantLocation {
-				t.Errorf("-o json: message %q, details.location %q; want %q, %q", refusal.Error.Message, refusal.Error.Details["location"], wantMessage, wantLocation)
-			}
-			if strings.Contains(asJSON.stderr, "DEMO_TOKEN") {
-				t.Errorf("-o json: %q echoes the secret", asJSON.stderr)
-			}
-
-			sent := importInventoryRoute + ` {"location":` + string(location) + `}`
-			sameWrites(t, stand, sent, sent)
-		})
-	}
-}
-
-// TestInventoryStoredLocation checks that a file URI typed for import is
-// sent as the native path, and that import and show print that location
-// as the server stores it, in text and in TSV.
+// TestInventoryStoredLocation checks that show prints the place of an
+// inventory kept in a folder as the server stores it, in text and in TSV.
 func TestInventoryStoredLocation(t *testing.T) {
-	operand := nativeFixtureURI("/runs/a")
 	location := nativeFixturePath("/runs/a")
-	stored := nativeFixtureQuote(location)
-	item := strings.Replace(inventoryTSVItem, `"s3://example/listing?sig=PRIVATE"`, stored, 1)
+	item := strings.Replace(inventoryTSVItem, `"s3://example/listing?sig=PRIVATE"`, nativeFixtureQuote(location), 1)
 	item = strings.Replace(item, `"listing_finished_at":`, `"listing_started_at":"2026-11-19T11:00:00Z","listing_finished_at":`, 1)
 	row := strings.Replace(singleInventoryTSVRow, "s3://example/listing?sig=PRIVATE", strings.ReplaceAll(location, `\`, `\\`), 1)
-	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		importInventoryRoute: {{201, started(item)}},
-		inventoryRoute:       {ok(item)},
-	})
-
-	for _, command := range []struct {
-		name string
-		args []string
-	}{
-		{"import", []string{"inventory", "import", "work", operand}},
-		{"show", []string{"inventory", "show", standInInventoryID}},
-	} {
-		t.Run(command.name, func(t *testing.T) {
-			got := runAgainst(t, server, command.args...)
-			if !strings.Contains("\n"+got.stdout, "\nLocation:   "+location+"\n") {
-				t.Errorf("stdout = %q, want exact Location line %q", got.stdout, "Location:   "+location)
-			}
-			if got.exit != 0 || got.stderr != "" || strings.Contains(got.stdout, "PRIVATE") || strings.Contains(got.stderr, "PRIVATE") {
-				t.Errorf("exit %d, stdout %q, stderr %q, want success with no PRIVATE and empty stderr", got.exit, got.stdout, got.stderr)
-			}
-		})
-		t.Run(command.name+" TSV", func(t *testing.T) {
-			runAgainst(t, server, append(command.args, "-o", "tsv")...).check(t, commandRun{
-				stdout: inventoryListTSVHeader + row,
-			})
-		})
+	server, _ := serveRoutes(t, map[string][]standInAnswer{inventoryRoute: {ok(item)}})
+	got := runAgainst(t, server, "inventory", "show", standInInventoryID)
+	if !strings.Contains("\n"+got.stdout, "\nLocation:     "+location+"\n") || got.exit != 0 || got.stderr != "" {
+		t.Errorf("inventory show = %+v, want exact Location line %q", got, "Location:     "+location)
 	}
-	sent := importInventoryRoute + ` {"location":` + stored + `}`
-	sameWrites(t, stand, sent, sent)
+	runAgainst(t, server, "inventory", "show", standInInventoryID, "-o", "tsv").check(t, commandRun{stdout: inventoryListTSVHeader + row})
 }
 
 // TestExternalFilesystemInventoryUse imports listings of a Filesystem that
@@ -552,7 +493,7 @@ func TestInventoryStoredLocation(t *testing.T) {
 // not_one_filesystem, and a listing of names alone as unreadable, by
 // import and by inventory use alike. It checks the server's answers
 // through the local client: the rule belongs to the service, whose tests
-// cover not_one_filesystem (TestImportInventoryPutsItInUse) but not the
+// cover not_one_filesystem (TestImportPutsItInUse) but not the
 // names tier or the refusal by updateStorage. What the command prints of
 // these answers is in TestInventoryImport and TestInventoryUse.
 func TestExternalFilesystemInventoryUse(t *testing.T) {
@@ -636,8 +577,8 @@ func TestInventoryResume(t *testing.T) {
 	// The inventory was begun with credentials and its Bucket, at an http
 	// endpoint, recorded anonymous since: the resume lists in the mode the
 	// inventory records, with credentials, so the note is printed.
-	const credentialed = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "ownership": "managed", "status": "pending", "anonymous": false, "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
-	const anonymousBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "protocol": "s3", "anonymous": true, "settings": {"bucket": "archive", "region": "us-east-1", "endpoint_url": "http://minio.lab.example:9000", "path_style": true, "profile": null}}`
+	const credentialed = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "pending", "anonymous": false, "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
+	const anonymousBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol": "s3", "anonymous": true, "settings": {"bucket": "archive", "region": "us-east-1", "endpoint_url": "http://minio.lab.example:9000", "path_style": true, "profile": null}}`
 	const unencrypted = "note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n  endpoint: http://minio.lab.example:9000\n"
 	notResumable := refusal(409, "INVENTORY_NOT_RESUMABLE", `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "reason": "status"}`)
 

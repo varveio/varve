@@ -6,6 +6,7 @@ package testrecord
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +24,9 @@ var inventoryVersionRules = []rule{
 	{"ReplacedHolder", testVersionReplacedHolder, core},
 	{"AllocatedUnknown", testVersionAllocatedUnknown, core},
 	{"Stale", testVersionStale, core},
+	{"RegisteredSince", testVersionRegisteredSince, core},
 	{"Arguments", testVersionArguments, core},
+	{"ManifestDigest", testVersionManifestDigest, core},
 }
 
 // versionRecord is a storage, lake, with an external inventory in use at
@@ -164,8 +167,9 @@ func (v versionRecord) wantObservations(want map[string]*storage.ObservationReco
 
 // wantRefused publishes update, whose Expected is first, and fails the test
 // unless it is refused, as no change of version. The record then holds first
-// in use as newVersionRecord put it, and nothing is written.
-func (v versionRecord) wantRefused(update storage.InventoryVersionUpdate) {
+// in use as newVersionRecord put it, and nothing is written. It returns the
+// refusal.
+func (v versionRecord) wantRefused(update storage.InventoryVersionUpdate) error {
 	v.t.Helper()
 	held := v.everything()
 	_, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update)
@@ -175,6 +179,7 @@ func (v versionRecord) wantRefused(update storage.InventoryVersionUpdate) {
 	}
 	v.wantUsed(v.first, 3)
 	wantHeld(v.t, "after the refusal", v.everything(), held)
+	return err
 }
 
 // testVersionPublished publishes a version over the one in use, then
@@ -392,31 +397,39 @@ func testVersionAllocatedUnknown(t *testing.T, s *suite) {
 }
 
 // testVersionStale publishes against a version no longer in use: another
-// manifest of the inventory is, or another inventory. Each is
+// manifest of the inventory is, or another inventory. The read is of a
+// registered folder, or of one that is not. Each is
 // storage.ErrInventoryVersionChanged and writes nothing: the version in use
 // stays, with its manifest, totals and observations.
 func testVersionStale(t *testing.T, s *suite) {
+	// second publishes manifest 2, of 3 objects in runs/ and 5 beside it.
+	second := func(v versionRecord) func() {
+		if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, v.update(v.first, manifest(2), 3, 10)); err != nil {
+			v.t.Fatalf("PublishInventoryVersion of manifest 2 = %v", err)
+		}
+		return func() {
+			v.t.Helper()
+			current := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(2)}
+			v.wantVersion(current, storage.InventoryCoverageTruncated, 8, 11)
+			root := fromInventory(subtree(observation.KindPrefix, 10, 8, 80, nil, 1), current)
+			runs, a := subtree(observation.KindPrefix, 10, 3, 30, nil, 1), subtree(observation.KindPrefix, 10, 1, 10, nil, 1)
+			runs.WrittenInto, a.WrittenInto = &current, &current
+			v.wantObservations(map[string]*storage.ObservationRecord{"": &root, "runs/": &runs, "runs/a/": &a})
+		}
+	}
+	folder := func(v versionRecord) storage.InventoryVersionUpdate {
+		return v.update(v.first, manifest(3), 7, 20)
+	}
 	for _, test := range []struct {
 		name string
 		// change changes the version in use, and returns a check that the
 		// record holds what the change left.
 		change func(v versionRecord) (wantCurrent func())
+		update func(v versionRecord) storage.InventoryVersionUpdate
 	}{
-		// OtherManifest publishes manifest 2, of 3 objects in runs/ and 5
-		// beside it.
-		{"OtherManifest", func(v versionRecord) func() {
-			if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, v.update(v.first, manifest(2), 3, 10)); err != nil {
-				v.t.Fatalf("PublishInventoryVersion of manifest 2 = %v", err)
-			}
-			return func() {
-				v.t.Helper()
-				current := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(2)}
-				v.wantVersion(current, storage.InventoryCoverageTruncated, 8, 11)
-				root := fromInventory(subtree(observation.KindPrefix, 10, 8, 80, nil, 1), current)
-				runs, a := subtree(observation.KindPrefix, 10, 3, 30, nil, 1), subtree(observation.KindPrefix, 10, 1, 10, nil, 1)
-				runs.WrittenInto, a.WrittenInto = &current, &current
-				v.wantObservations(map[string]*storage.ObservationRecord{"": &root, "runs/": &runs, "runs/a/": &a})
-			}
+		{"OtherManifest", second, folder},
+		{"FolderNotRegistered", second, func(v versionRecord) storage.InventoryVersionUpdate {
+			return v.belowUnregistered(v.first, manifest(3), 7, 20)
 		}},
 		{"OtherInventory", func(v versionRecord) func() {
 			other, _ := v.external(v.lake, "gs://inventories/lake", 2, 4)
@@ -426,18 +439,34 @@ func testVersionStale(t *testing.T, s *suite) {
 				v.wantUsed(storage.InventoryVersion{InventoryID: other.ID, ManifestSHA256: manifest(2)}, 5)
 				v.wantInventory(v.first, false, storage.InventoryCoverageFull, 3)
 			}
-		}},
+		}, folder},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			v := newVersionRecord(t, s)
 			wantCurrent := test.change(v)
 			held := v.everything()
-			_, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, v.update(v.first, manifest(3), 7, 20))
+			_, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, test.update(v))
 			wantIs(t, "PublishInventoryVersion against the first version", err, storage.ErrInventoryVersionChanged)
 			wantCurrent()
 			wantHeld(t, "after the refusal", v.everything(), held)
 		})
 	}
+}
+
+// testVersionRegisteredSince publishes a read of runs/b/, registered by hand
+// since the read. It is refused as storage.PathRead.Settle refuses it, whatever
+// its KeepUncaptured says, and writes nothing.
+func testVersionRegisteredSince(t *testing.T, s *suite) {
+	v := newVersionRecord(t, s)
+	update := v.belowUnregistered(v.first, manifest(2), 3, 10)
+	v.register(v.lake, "runs/b/", storage.RegisterPathInput{}, at(11))
+
+	// The refusal has no exported name, so Settle gives it.
+	_, refusal := update.VersionRead().Settle([]storage.RegisteredPathState{{Path: "runs/b/", RegisteredAt: at(11)}})
+	if refusal == nil {
+		t.Fatal("PathRead.Settle of a folder registered since = nil, want a refusal")
+	}
+	wantIs(t, "PublishInventoryVersion of a folder registered since", v.wantRefused(update), refusal)
 }
 
 // testVersionArguments publishes updates that do not state a version of
@@ -460,6 +489,20 @@ func testVersionArguments(t *testing.T, s *suite) {
 			update := v.update(v.first, manifest(2), 3, 10)
 			test.spoil(v, &update)
 			v.wantRefused(update)
+		})
+	}
+}
+
+// testVersionManifestDigest publishes versions whose manifest is 64 characters
+// and not lowercase hexadecimal. Each is refused and writes nothing.
+func testVersionManifestDigest(t *testing.T, s *suite) {
+	for _, test := range []struct{ name, digest string }{
+		{"Uppercase", strings.Repeat("AB", 32)},
+		{"NotHexadecimal", strings.Repeat("xy", 32)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			v := newVersionRecord(t, s)
+			v.wantRefused(v.update(v.first, test.digest, 3, 10))
 		})
 	}
 }

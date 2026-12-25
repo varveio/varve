@@ -6,6 +6,7 @@ package apiclient
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -226,6 +227,13 @@ func (e *redactedError) Error() string {
 
 func (e *redactedError) Unwrap() error {
 	return e.cause
+}
+
+// Unanswered reports whether err, a client's, says that the connection failed
+// or ended before the server's whole answer had come.
+func Unanswered(err error) bool {
+	var failed *redactedError
+	return errors.As(err, &failed)
 }
 
 func redact(value, token string) string {

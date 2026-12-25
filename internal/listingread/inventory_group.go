@@ -64,7 +64,7 @@ func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageI
 }
 
 func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, binding inventorySource, opened *swathListing, leftOut bool) (map[string]*storage.GroupOwn, error) {
-	inventory, err := source.openInventory(opened.dataset)
+	inventory, err := source.listingInventory(opened)
 	if err != nil {
 		return nil, err
 	}

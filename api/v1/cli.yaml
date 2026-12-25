@@ -264,7 +264,7 @@ commands:
         help: List one level directly from storage without saving the result
       - name: refresh
         sends: 'refreshPath before the inventory read, with require_full: true'
-        help: Refresh TARGET in the managed inventory in use, then read it
+        help: Refresh TARGET in the inventory in use, then read it
       - name: sort
         value: FIELD
         one_of: [name, kind, size, on_disk, file_size, files, modified, registered, issue, tags]
@@ -717,7 +717,7 @@ commands:
         help: Answer from storage now and save nothing
       - name: refresh
         sends: 'refreshPath before the inventory read, with require_full: true'
-        help: Refresh TARGET in the managed inventory in use, then read it
+        help: Refresh TARGET in the inventory in use, then read it
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
@@ -834,7 +834,7 @@ commands:
         help: Answer from storage now and save nothing
       - name: refresh
         sends: 'refreshPath before the inventory read, with require_full: true'
-        help: Refresh TARGET in the managed inventory in use, then read it
+        help: Refresh TARGET in the inventory in use, then read it
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
@@ -1155,7 +1155,7 @@ commands:
       can change shared figures and delete older managed listings.
 
       For an unregistered folder or key prefix, Varve needs an unlimited
-      live read and a managed inventory it can update. It saves what it
+      live read and an inventory in use it can update. It saves what it
       could read, as a lower bound, and leaves the path unregistered.
       With --require-full it saves nothing unless the read is complete.
 
@@ -1227,6 +1227,13 @@ commands:
       Only --lookup-location contacts the provider. With --anonymous the
       lookup sends no credentials.
 
+      --reader says who reads the Bucket. client: the client that runs
+      a command reads it, with its credentials, and the server never
+      does. server: only the server reads it. Without --reader the
+      Bucket takes the server's default.
+      A server that serves other clients does not look up the location
+      of a Bucket read by the client.
+
       Repeating an add keeps the recorded settings. On a recorded
       Filesystem you can still register another folder or request a
       marker.
@@ -1277,6 +1284,11 @@ commands:
         for: a URI
         sends: 'anonymous: true'
         help: Read a public Bucket without credentials
+      - name: reader
+        value: READER
+        for: a URI
+        sends: reader
+        help: "client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default"
       - name: lookup-location
         for: a URI
         sends: 'lookup_location: true'
@@ -1417,6 +1429,7 @@ commands:
         - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
         - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
         - [IN USE SINCE, inventory_use.put_in_use_at, 'TSV only. Time the inventory was put in use. [Rules](spec/cli/commands/storage-list.md#the-in-use-since-column).']
+        - [READER, reader, 'wide; for a Bucket, `client` or `server`']
     examples:
       - varve storage list
       - varve storage list --kind bucket -o json
@@ -1458,6 +1471,7 @@ commands:
       - 'Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space. [Rules](spec/cli/commands/storage-show.md#the-volume-space-line).'
       - 'Cloud account: For a Bucket, show the linked account or `none`. [Rules](spec/cli/commands/storage-show.md#the-cloud-account-line).'
       - 'Access: With anonymous access enabled, print `anonymous`.'
+      - 'Reader: For a Bucket, `reader`: `client` or `server`.'
       - 'Region: For S3 or Azure with a region, show `settings.region`.'
       - 'Endpoint: For S3 with a recorded endpoint, show `settings.endpoint_url`.'
       - 'Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. [Rules](spec/cli/commands/storage-show.md#the-cost-estimate-line).'
@@ -1518,6 +1532,10 @@ commands:
       - name: no-anonymous
         sends: 'anonymous: false'
         help: Use credentials for Bucket reads again
+      - name: reader
+        value: READER
+        sends: reader
+        help: 'client: only the client that runs a command reads the Bucket. server: only the server'
       - name: cloud-account
         value: CLOUD_ACCOUNT
         sends: 'cloud_account_id, the ID of the cloud account named'
@@ -1596,6 +1614,7 @@ commands:
       - varve storage edit archive --no-live-listing
       - varve storage edit archive --inventory-retention latest
       - varve storage edit open-data --anonymous --remove-cloud-account
+      - varve storage edit archive --reader server
       - varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers
 
   - name: storage remove
@@ -1609,9 +1628,9 @@ commands:
       If Varve refuses removal because the storage has registered paths
       or inventories, use --force to remove their records too.
 
-      Varve deletes its managed listing files from the record's home,
+      Varve deletes the listing files it keeps in the record's home,
       even if that home is on the Filesystem you remove. It leaves your
-      data, imported listing files and any disk marker in place.
+      data, listings kept in place and any disk marker where they are.
     arguments:
       - name: STORAGE
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
@@ -1620,7 +1639,7 @@ commands:
         help: Remove the storage even if it has registered paths or inventories
     prints:
       - '`Removed Filesystem STORAGE` or `Removed Bucket STORAGE`, STORAGE as `storage add` prints it'
-      - 'When records were removed or external listings or disk markers remain, show the corresponding counts and locations. [Rules](spec/cli/commands/storage-remove.md#the-removal-details).'
+      - 'When records were removed, or listings kept in place or a disk marker remain, show the corresponding counts and locations. [Rules](spec/cli/commands/storage-remove.md#the-removal-details).'
     examples:
       - varve storage remove scratch
       - varve storage remove work --force
@@ -2090,15 +2109,24 @@ commands:
   - name: inventory import
     summary: Import a Swath listing into the record
     usage: varve inventory import STORAGE LOCATION
-    operation: importInventory
+    operation: commitInventory
+    operation_when:
+      - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md)'
+      - 'for an address in an object store: `commitInventory` alone'
     formats: [table, tsv, json]
     columns:
       row: 'the row of `inventory list` for the inventory the operation answered'
     description: |
-      Give a Swath listing folder on the server's machine or an s3://,
-      gs:// or az:// prefix. Varve reads the listing in place, records the
-      inventory, and leaves the files untouched. Reads of a remote listing
-      can incur charges for the account that hosts it.
+      Give a Swath listing folder on this machine or an s3://, gs:// or
+      az:// prefix. The folder's listing is sent to the server, which
+      checks it and keeps its own copy. A listing at a prefix is read by
+      the server where it is, and has to stay there: a server started
+      with varve serve reads only under its --allow-import-from. Reads of
+      a remote listing can incur charges for the account that hosts it.
+
+      The server keeps at most 8 copies of imported listings of a storage
+      that are not in use, and deletes the older ones. The listing you
+      name stays as it is.
 
       Varve tries to put the listing in use unless you pass --no-use.
       An import of one folder or key prefix keeps an existing whole-storage
@@ -2108,20 +2136,21 @@ commands:
         help: A Filesystem's or Bucket's slug or ID, or a Filesystem's root as machine:/path
       - name: LOCATION
         help: Where the listing is
-        sends: 'Supply the listing’s cloud address or its path on the server machine. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
+        sends: '`location` for an address in an object store. For a folder, the files, and its path as `imported_from`. [Rules](spec/cli/commands/inventory-import.md#the-listing-location).'
     flags:
       - name: no-use
         sends: 'use: false'
         help: Keep the current inventory selection
       - name: expected-digest
         value: DIGEST
-        sends: expected_manifest_digest
+        sends: 'manifest_digest for an address. For a folder the command compares it itself. [Rules](spec/cli/commands/inventory-import.md#the-expected-digest).'
         help: 'Require the manifest to match DIGEST (sha256:…)'
     prints:
       - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
       - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'
       - 'When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix. [Rules](spec/cli/commands/inventory-import.md#the-whole-storage-listing-note).'
       - 'For a Bucket matched by name alone, print the name-match note. [Rules](spec/cli/commands/inventory-import.md#the-bucket-name-match-note).'
+      - 'If the listing is refused, print the refusal alone. [Rules](spec/cli/commands/inventory-import.md#refusals).'
     exit_1_when: '`use_error` is not null'
     examples:
       - varve inventory import media /data/listings/media-2026-11-20
@@ -2162,7 +2191,7 @@ commands:
         - [STORAGE, storage_id, 'in a table the storage''s slug']
         - [PREFIX, scope_prefix, 'For a one-prefix listing, show its folder or key prefix. Otherwise leave the cell empty. [Rules](spec/cli/commands/inventory-list.md#the-prefix-column).']
         - [STATUS, status, '']
-        - [OWNERSHIP, ownership, '']
+        - [ORIGIN, origin, '']
         - [IN-USE, in_use, '`yes`, or empty']
         - [FILES, result.file_count, 'With a result, show the number of files in the listing. Otherwise show `—` in the table. [Rules](spec/cli/commands/inventory-list.md#the-files-column).']
         - [SIZE, result.size_bytes, 'Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
@@ -2201,7 +2230,10 @@ commands:
       - 'ID: `id`'
       - 'Storage: the slug of `storage_id`'
       - 'Prefix: For a one-prefix listing, show the folder or key prefix as a TARGET. [Rules](spec/cli/commands/inventory-show.md#the-prefix-line).'
-      - 'Ownership: `ownership`'
+      - 'Origin: `origin`'
+      - 'Files kept: `in record` or `in place`, from `files_kept`'
+      - 'Imported from: For an imported listing, show where it was. [Rules](spec/cli/commands/inventory-show.md#the-imported-from-line).'
+      - 'Refreshable: `yes` or `no`, from `refreshable`'
       - 'Status: `status`'
       - 'In use: `yes` or `no`'
       - 'Location: `location`'
@@ -2399,9 +2431,10 @@ commands:
     operation: deleteInventory
     formats: [table, json]
     description: |
-      Varve deletes the inventory's record and any listing files it wrote.
-      It also removes the managed listing folder's registration and any
-      metadata on it. Imported listing files stay where they are.
+      Varve deletes the inventory's record and the listing files it
+      keeps. For a listing the server made, it also removes the
+      registration of the listing's folder and any metadata on it. A
+      listing kept in place stays where it is.
 
       To remove an active listing, cancel it and wait for it to end. To
       remove the inventory in use, switch to another one or clear the
@@ -2410,7 +2443,7 @@ commands:
       - name: INVENTORY
         help: An inventory's ID
     prints:
-      - '`Removed inventory ID of SLUG`; and for an external one, indented by two spaces, `left where it is: LOCATION`'
+      - '`Removed inventory ID of SLUG`; and for one whose `files_kept` is `in_place`, indented by two spaces, `left where it is: LOCATION`'
     examples:
       - varve inventory remove inv_d6jd41gfctc5g3p2m7j0
 
@@ -2436,6 +2469,17 @@ commands:
       creates none: it refuses a home that holds no record. Its TCP
       listener then has a new token, which no other server accepts, in
       a file beside the socket that Varve removes when it stops.
+
+      A Bucket read by the client is read by the client that runs each
+      command, with its own credentials, which sends Varve what it read.
+      Varve refuses to read it live or to list it. Varve alone reads a
+      Bucket added without --reader, unless --default-bucket-reader
+      client makes it one read by the client.
+
+      --allow-import-from lets clients import a listing by its address in
+      an object store, when it is under PREFIX. The listing stays where
+      it is, and Varve reads it there with its own credentials. Without
+      the flag, Varve accepts no import by address.
     description_windows: |
       Varve opens the local record or creates it if needed. Only your
       account can open the named pipe to read and change the record.
@@ -2453,6 +2497,17 @@ commands:
       listener then has a new token, which no other server accepts, in
       a file under the system's temporary folder that Varve removes
       when it stops.
+
+      A Bucket read by the client is read by the client that runs each
+      command, with its own credentials, which sends Varve what it read.
+      Varve refuses to read it live or to list it. Varve alone reads a
+      Bucket added without --reader, unless --default-bucket-reader
+      client makes it one read by the client.
+
+      --allow-import-from lets clients import a listing by its address in
+      an object store, when it is under PREFIX. The listing stays where
+      it is, and Varve reads it there with its own credentials. Without
+      the flag, Varve accepts no import by address.
     flags:
       - name: socket
         value: PATH
@@ -2466,9 +2521,17 @@ commands:
         help: Accept this additional name in the TCP request's Host header
       - name: read-only
         help: Serve the record read-only. Nothing in it can be changed, and no storage is read
+      - name: default-bucket-reader
+        value: READER
+        help: 'Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command'
+      - name: allow-import-from
+        value: PREFIX
+        help: 'Let clients import a listing by its address under this s3://, gs:// or az:// prefix. The listing stays where it is'
     examples:
       - varve serve
       - varve serve --listen 127.0.0.1:7410
+      - varve serve --default-bucket-reader client
+      - varve serve --allow-import-from s3://example-inventories
 
   - name: ui
     group: other
@@ -2951,16 +3014,13 @@ vocabulary:
     term: Overlapping registered-path totals
     sentence: For each value, a path adds the subtree its last refresh measured only if no path above it with the same value has a measurement.
 
-  # An imported listing (`importInventory`, and `inventory import`).
+  # An imported listing (`commitInventory`, and `inventory import`).
   import:
     term: Imported listing
-    sentence: Varve reads the listing where it is and never copies, writes to or deletes it.
+    sentence: Varve reads a listing at a cloud address where it is, copies one in a folder, and never writes to or deletes either.
   location:
     term: LOCATION
-    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the server''s machine, or an s3://, gs:// or az:// prefix.'
-  in-varve-store:
-    term: Location in Varve's record
-    sentence: Varve refuses imports from its record’s inventories folder.
+    sentence: 'LOCATION is the folder of one listing written by Swath: a path on the machine that reads it, or an s3://, gs:// or az:// prefix.'
 
   # Why a listing failed (`LISTING_FAILED`, by its reason).
   listing-failed-access-denied:
@@ -3121,6 +3181,12 @@ environment:
       Folders of this machine that the record
       knows under another address:
       LOCAL=TARGET, separated by commas.
+  - name: VARVE_DROP_OFF_KIND
+    reads: 'Read only by a command that has a listing to send. [Which kind it takes when unset](spec/cli/sending-a-listing.md#choose-how-the-files-travel).'
+    help: |-
+      How inventory import of a folder sends a
+      listing it holds: upload or server_folder.
+      When unset, Varve picks one.
   - name: NO_COLOR
     flag: no-color
     reads: 'Anything but the empty value.'
@@ -3195,6 +3261,9 @@ errors:
       - 'For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
       - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
       - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
+      - 'For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](spec/cli/sending-a-listing.md#refusals).'
+      - 'For `location_not_allowed`, show how to let the server read there, or to import a copy. [Rules](spec/cli/commands/inventory-import.md#refusals).'
+      - 'For the reason `client_reader`, show the command that reads the Bucket on the client. [Rules](spec/cli/errors.md#the-client-reader-step).'
     made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'
   - code: INVALID_PATH
     sentence: 'Use the server’s message, except for `ls` with `not_in_inventory` and the target refusals the CLI words itself. [Rules](spec/cli/errors-paths.md#the-invalid-path-sentence).'
@@ -3219,9 +3288,12 @@ errors:
       - 'Suggest a slug and show how to supply it. [Rules](spec/cli/errors-storage.md#the-suggested-slug-step).'
   - code: INVALID_INVENTORY
     sentence: the message
-    message: 'Names the location and says what was found there, by the `reason`.'
+    message: 'Names the location when the listing has one, and says what was found there, by the `reason`.'
+    made_by_the_command_line: 'For `inventory import`, of a folder, when it holds no listing that can be read, or its manifest has another digest than `--expected-digest` (*Refusals* in spec/cli/commands/inventory-import.md).'
     steps:
+      - 'With `location_unreadable` of an address, ask for read access for the server’s account. [Rules](spec/cli/commands/inventory-import.md#refusals).'
       - 'With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
+      - 'With `versions_unsupported`: `to import it: list the bucket again without --all-versions`'
   - code: UNAUTHORIZED
     sentence: 'Say whether the server needs a token or rejected the token it received. [Rules](spec/cli/errors.md#the-token-refusal-sentence).'
     steps:
@@ -3263,7 +3335,7 @@ errors:
       - 'Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing'
       - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'
   - code: INVENTORY_NOT_FOUND
-    sentence: '`no inventory has the ID INVENTORY`'
+    sentence: '`no inventory has the ID INVENTORY`. For a command that sent a listing, the message. [Rules](spec/cli/sending-a-listing.md#refusals).'
     steps:
       - '`to see what is recorded: varve inventory list`'
   - code: PATH_HAS_METADATA
@@ -3326,7 +3398,7 @@ errors:
   - code: CLOUD_ACCOUNT_CONFLICT
     sentence: 'Identify the conflicting cloud account setting or the account ID it already has. [Rules](spec/cli/errors-storage.md#the-cloud-account-conflict-sentence).'
   - code: CLOUD_ACCOUNT_IN_USE
-    sentence: '`1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`'
+    sentence: '`1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`; when `details.bucket_count` is null, `Buckets belong to SLUG`'
     steps:
       - '`to unlink one: varve storage edit BUCKET --remove-cloud-account`'
   - code: INVENTORY_ACTIVE
@@ -3347,9 +3419,11 @@ errors:
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
       - 'for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable'
       - 'For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`'
+      - 'With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).'
+      - 'With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`'
       - 'For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`'
       - 'For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`'
-      - 'For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
+      - 'For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).'
   - code: INVENTORY_NOT_RESUMABLE
     sentence: '`INVENTORY_ID cannot be resumed: ` and `it is STATUS` for `status`, `its files are gone` for `workspace_missing`'
     steps:
@@ -3402,14 +3476,16 @@ errors:
   - code: CANCELED
     sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'
   - code: INTERNAL
-    sentence: the message
+    sentence: 'The message. For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
     steps:
+      - 'For the commit of a listing the command sent, show how to see what is recorded first. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
       - '`this is a fault in varve; --verbose shows the request`'
       - '`report it with varve version output at https://github.com/varveio/varve/issues`'
   - code: NOT_IMPLEMENTED
     sentence: the message
   - code: UNAVAILABLE
-    sentence: 'Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](spec/cli/errors.md#the-unavailable-server-sentence).'
-    made_by_the_command_line: 'For an endpoint that gave no answer, with empty details. An `UNAVAILABLE` that a server answered is never given this sentence.'
+    sentence: 'Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](spec/cli/errors.md#the-unavailable-server-sentence). For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
+    made_by_the_command_line: 'For an endpoint that gave no answer, with empty details; and for a drop-off the command cannot write to (*Refusals* in spec/cli/sending-a-listing.md). An `UNAVAILABLE` that a server answered is never given this sentence.'
     steps:
+      - 'For the commit of a listing the command sent, show how to see what is recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
       - 'Without an endpoint, when permissions block the record folder, show how to choose another. [Rules](spec/cli/errors.md#the-unwritable-record-step).'

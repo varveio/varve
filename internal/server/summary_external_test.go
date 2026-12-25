@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -57,7 +58,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		inventory, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true})
+		imported, err := (&swathtest.Record{Client: client}).ImportListing(ctx, added.ID().String(), swathtest.Import{Location: location})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +67,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 			t.Fatalf("bucket report: %v", err)
 		}
 		report := response.JSON200
-		if report == nil || report.InventoryID == nil || *report.InventoryID != extid.NewInventoryID(inventory.ID).String() || report.Subtree.FileCount == nil || *report.Subtree.FileCount != 1100 || report.Subtree.SizeBytes == nil || *report.Subtree.SizeBytes != 605550 || len(report.Rows) == 0 {
+		if report == nil || report.InventoryID == nil || *report.InventoryID != imported.Inventory.ID || report.Subtree.FileCount == nil || *report.Subtree.FileCount != 1100 || report.Subtree.SizeBytes == nil || *report.Subtree.SizeBytes != 605550 || len(report.Rows) == 0 {
 			t.Fatalf("bucket report = %s", response.Body)
 		}
 
@@ -175,7 +176,11 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
+	importer, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (&swathtest.Record{Client: importer}).ImportInUse(ctx, added.ID().String(), location); err != nil {
 		t.Fatal(err)
 	}
 	// The Service is given the cursor secret of the Explore beside it.

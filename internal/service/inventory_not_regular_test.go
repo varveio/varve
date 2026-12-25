@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -49,8 +48,7 @@ func testReadOfAnInventoryWhoseFileIsReplaced(t *testing.T, replacements []fileR
 				home := Home(t.TempDir())
 				record := openV1RecordAt(t, home)
 				disk, root := record.InventoryFilesystem(t)
-				location := swathtest.OneFilesystemListing(t, root)
-				imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: location})
+				imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: swathtest.OneFilesystemListing(t, root)})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -58,7 +56,7 @@ func testReadOfAnInventoryWhoseFileIsReplaced(t *testing.T, replacements []fileR
 					t.Fatalf("inventory was not put in use: %+v", imported.Inventory.UseError)
 				}
 
-				paths, err := filepath.Glob(filepath.Join(location, filepath.FromSlash(file.pattern)))
+				paths, err := filepath.Glob(filepath.Join(*imported.Inventory.Location, filepath.FromSlash(file.pattern)))
 				if err != nil || len(paths) == 0 {
 					t.Fatalf("files %s of the listing = %v, %v", file.pattern, paths, err)
 				}

@@ -25,15 +25,14 @@ func TestBucketInventoryReadRefusesInvalidParquet(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := bucket.Storage.ID
-	location := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
-	imported, err := record.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(ctx, id, swathtest.Import{Location: swathtest.Dataset(t, swathtest.S3Objects)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !imported.Inventory.InUse {
 		t.Fatalf("inventory was not put in use: %+v", imported.Inventory.UseError)
 	}
-	swathtest.DamageInventoryKeyPage(t, location)
+	swathtest.DamageInventoryKeyPage(t, *imported.Inventory.Location)
 
 	want := map[string]any{
 		"storage_id":   id,

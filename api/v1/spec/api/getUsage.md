@@ -37,7 +37,7 @@ and known sizes are 0 and it has no children. For a listing of one
 prefix, this rule holds only at or below the prefix. Ancestors can have
 partial figures, and unrelated paths are refused with
 `INVENTORY_NOT_USABLE` and reason `outside_prefix`.
-[What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use)
+[What is read while it is in use](commitInventory-prefix.md#what-is-read-while-it-is-in-use)
 
 ## Stored totals
 

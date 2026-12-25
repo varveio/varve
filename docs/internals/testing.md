@@ -33,7 +33,7 @@ contract names what it lacks from the suite's list
 need it and reports them, and a store fails for what it lacks and does not
 name.
 The suite's [core](../../internal/testrecord/core.go), every rule but the
-two a lack skips whole, runs whatever a store declares. An unfiltered run
+three a lack skips whole, runs whatever a store declares. An unfiltered run
 of the rules that apply on the platform fails when a lack would skip one of
 them, or when one does not run. That guarantee does not reach a filtered run:
 a rule that `-run` or `-skip` leaves out is excused, and skipping a nested

@@ -57,6 +57,8 @@ type app struct {
 	// sentToken is whether connectEndpoint gave this run's client a
 	// bearer token, so a 401 says that token was refused.
 	sentToken bool
+	// loopback is whether the endpoint is plain http at a loopback address.
+	loopback bool
 	// userAgent is the User-Agent of every request to an endpoint.
 	userAgent string
 }

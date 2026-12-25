@@ -1,0 +1,16 @@
+type: object
+description: One kind of drop-off a server offers, and the most it takes.
+required: [kind, max_bytes]
+properties:
+  kind:
+    $ref: 'DropOffKind.yaml'
+  max_bytes:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      The most bytes that all the files of one drop-off of this kind may
+      hold together.
+example:
+  kind: upload
+  max_bytes: 1073741824

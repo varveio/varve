@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
+
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -15,6 +17,30 @@ import (
 // manifest meets the index limit.
 func lowerRecordedIndexLimit(limits *settings) {
 	limits.recordedIndex = 1
+}
+
+// TestRecordedReadsKeepAGiBOfKeyIndexes pins the number that
+// api/v1/spec/api/commitInventory-checks.md#what-the-server-reads gives for
+// each later read of a listing kept in place. A host's lower one applies.
+func TestRecordedReadsKeepAGiBOfKeyIndexes(t *testing.T) {
+	for name, test := range map[string]struct {
+		limits *settings
+		want   int64
+	}{
+		"no settings":          {nil, 1_073_741_824},
+		"a host with none":     {&settings{}, 1_073_741_824},
+		"a host with a lower":  {&settings{datasets: seekparquet.Limits{IndexMemory: 1000}}, 1000},
+		"a host with a higher": {&settings{datasets: seekparquet.Limits{IndexMemory: 2 << 30}}, 1_073_741_824},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := test.limits.recordedReads().Limits.IndexMemory; got != test.want {
+				t.Errorf("IndexMemory = %d, want %d", got, test.want)
+			}
+			if got := (&inventoryBrowser{limits: test.limits}).recordedReads().Limits.IndexMemory; got != test.want {
+				t.Errorf("a browser's IndexMemory = %d, want %d", got, test.want)
+			}
+		})
+	}
 }
 
 // TestImportWithUseMeetsTheIndexLimit imports a listing that putting in
@@ -28,7 +54,7 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 
 	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t)})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, answer)
+		t.Fatalf("commitInventory = %d %v", status, answer)
 	}
 	inventory := answer["inventory"].(map[string]any)
 	useError, _ := inventory["use_error"].(map[string]any)
@@ -58,7 +84,7 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	}
 	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": "s3://datasets/run/"})
 	if status != http.StatusCreated || answer["inventory"].(map[string]any)["in_use"] != true {
-		t.Fatalf("importInventory = %d %v, want it in use", status, answer)
+		t.Fatalf("commitInventory = %d %v, want it in use", status, answer)
 	}
 
 	// A backend opened afresh opens the inventory again, within the lower limit.

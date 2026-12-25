@@ -7,17 +7,14 @@ package service
 
 import (
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/varveio/swath/command"
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/swathtest"
-	"golang.org/x/sys/unix"
 )
 
 // A listing is read where its folder is, whatever device its files
@@ -61,8 +58,8 @@ func TestListingFilesOnAnotherDeviceThanTheirFolderAreRead(t *testing.T) {
 // split-device overlay, a listing of its folder lab, checks that nothing
 // was recorded and returns the import's error. The folder holds the file
 // a, which reports another device than lab's, and each named
-// subdirectory, which reports lab's own. The listing is not kept to one
-// filesystem.
+// subdirectory, which reports lab's own. The listing is kept to one
+// filesystem, so that only its rows show the other device.
 func importOverlayFolder(t *testing.T, subdirectories ...string) error {
 	t.Helper()
 	overlay := swathtest.SplitDeviceOverlay(t)
@@ -90,23 +87,21 @@ func importOverlayFolder(t *testing.T, subdirectories ...string) error {
 	disk := record.AddFilesystem(t, overlay)
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if _, err := command.List(t.Context(), command.ListOptions{
-		Source: folder, Output: dataset, Metadata: swathtest.FilesystemListingTier(),
+		Source: folder, Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset, Use: new(false)})
+	_, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: dataset, Use: new(false)})
 	if recorded := record.inventoriesOf(t, disk.ID); len(recorded) != 0 {
 		t.Errorf("inventories after the import = %+v, want none", recorded)
 	}
 	return err
 }
 
-// A listing of a folder not kept to one filesystem, with an entry on
-// another device than the folder's beside entries that record the
-// folder's, is refused as scoped with no cause: a listing kept to one
-// filesystem still lists that entry, so listing again with
-// --one-file-system would not mend it (importScopeDevices). The empty
+// A listing of a folder with an entry on another device than the folder's
+// beside entries that record the folder's is refused as scoped with no
+// cause: it was kept to one filesystem already. The empty
 // subdirectory records the folder's device; the file beside it reports
 // another, as the top of a nested mount does.
 func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
@@ -118,7 +113,7 @@ func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
 }
 
 // "One none of whose entries records that device [...] is
-// `other_storage`" (importInventory-prefix): the folder holds only a
+// `other_storage`" (commitInventory-prefix): the folder holds only a
 // file that reports another device, so no entry of its listing records
 // the folder's.
 func TestImportOfAFolderWithOnlyAnotherDeviceInsideIsOfAnotherStorage(t *testing.T) {
@@ -126,65 +121,5 @@ func TestImportOfAFolderWithOnlyAnotherDeviceInsideIsOfAnotherStorage(t *testing
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "other_storage" {
 		t.Fatalf("import error = %v, want INVALID_INVENTORY other_storage", err)
-	}
-}
-
-// A folder that is Varve's own by its identity is refused as in Varve's
-// store, however it is spelled: here a bind mount of it, which no symbolic
-// link leads to, as another letter case does on a disk that ignores case.
-func TestImportInventoryKnowsVarvesStoreByItsIdentity(t *testing.T) {
-	record := newWiredRecord(t)
-	storageID := record.AddGCSBucket(t, "fixture-gcs")
-	own := filepath.Join(record.home.InventoriesDirectory(), storageID, "copy")
-	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(own, os.DirFS(swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
-		t.Fatal(err)
-	}
-
-	alias := t.TempDir()
-	if err := unix.Mount(record.home.InventoriesDirectory(), alias, "", unix.MS_BIND, ""); err != nil {
-		t.Skipf("test host cannot bind-mount a folder: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := unix.Unmount(alias, 0); err != nil {
-			t.Errorf("unmount alias: %v", err)
-		}
-	})
-
-	location := filepath.Join(alias, storageID, "copy")
-	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
-	swathtest.WantError(t, "Varve's folder under another name", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "in_varve_store", "location": location})
-}
-
-// A managed listing's own folder, bind-mounted at a path outside the
-// record, is still Varve's: it is refused as in Varve's store, not
-// recorded as an external inventory.
-func TestImportInventoryKnowsAManagedListingByItsIdentity(t *testing.T) {
-	record := newWiredRecord(t)
-	storageID := record.AddGCSBucket(t, "fixture-gcs")
-	own := filepath.Join(record.home.InventoriesDirectory(), storageID, "inv_managed")
-	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(own, os.DirFS(swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
-		t.Fatal(err)
-	}
-
-	alias := t.TempDir()
-	if err := unix.Mount(own, alias, "", unix.MS_BIND, ""); err != nil {
-		t.Skipf("test host cannot bind-mount a folder: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := unix.Unmount(alias, 0); err != nil {
-			t.Errorf("unmount alias: %v", err)
-		}
-	})
-
-	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": alias, "use": false})
-	swathtest.WantError(t, "a managed listing under another name", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "in_varve_store", "location": alias})
-	if page := record.Inventories(t, ""); page["total"] != float64(0) {
-		t.Fatalf("listInventories = %v", page)
 	}
 }

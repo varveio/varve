@@ -207,21 +207,24 @@ INSERT INTO bucket_bindings (
   namespace,
   bucket_name,
   cloud_account_pk,
-  settings
+  settings,
+  reader
 ) VALUES (
   sqlc.arg(storage_pk),
   sqlc.arg(provider),
   sqlc.arg(namespace),
   sqlc.arg(bucket_name),
   sqlc.narg(cloud_account_pk),
-  sqlc.arg(settings)
+  sqlc.arg(settings),
+  sqlc.arg(reader)
 );
 
 -- name: SetBucketBinding :execrows
 UPDATE bucket_bindings
 SET
   cloud_account_pk = sqlc.narg(cloud_account_pk),
-  settings = sqlc.arg(settings)
+  settings = sqlc.arg(settings),
+  reader = sqlc.arg(reader)
 WHERE storage_pk = (
   SELECT storage_pk
   FROM storage_resources
@@ -244,6 +247,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -268,6 +272,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -290,6 +295,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
@@ -321,6 +327,7 @@ SELECT
   bindings.namespace,
   bindings.bucket_name,
   bindings.settings,
+  bindings.reader,
   accounts.cloud_account_id,
   accounts.settings AS cloud_account_settings,
   resources.live_listing,

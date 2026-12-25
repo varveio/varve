@@ -109,3 +109,7 @@ it("lists every Bucket from here, an Azure container as an S3 one", () => {
   expect(listsFromHere("filesystem", {})).toBe(true);
   expect(listsFromHere("filesystem", { machine: "devbox" })).toBe(false);
 });
+
+it("lists no Bucket that only the client reads", () => {
+  expect(listsFromHere("bucket", { clientOnly: true })).toBe(false);
+});

@@ -60,7 +60,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 	if err := admitNamedListing(ctx, listing, source, handle); err != nil {
 		return nil, errors.Join(err, listing.Close())
 	}
-	inventory, err := swathsource.OpenInventory(listing.dataset)
+	inventory, err := listing.inventory()
 	if err != nil {
 		return nil, errors.Join(err, listing.Close())
 	}

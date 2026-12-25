@@ -159,6 +159,10 @@ type SettledInventory struct {
 	Status    InventoryStatus
 	Use       ListingUse
 	Replaced  *extid.Payload
+
+	// Received reports a listing a client made (OriginClient), whose retention
+	// deletes only others of that origin.
+	Received bool
 }
 
 // Retains reports whether settling the inventory applies retention: a

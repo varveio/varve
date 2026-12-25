@@ -6,10 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
-	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -94,7 +91,7 @@ func TestCloudAccountConflictsInTheContractsWords(t *testing.T) {
 // notAListing is a reader that finds no listing at any location.
 type notAListing struct{}
 
-func (notAListing) ReadListing(context.Context, string, RefreshBinding) (ImportedListing, error) {
+func (notAListing) ReadListing(context.Context, string, RefreshBinding, ManifestCheck) (ImportedListing, error) {
 	return ImportedListing{}, ErrNotAListing
 }
 
@@ -103,63 +100,9 @@ func (notAListing) ReadListing(context.Context, string, RefreshBinding) (Importe
 func TestInvalidInventoryNamesTheLocation(t *testing.T) {
 	importer := &InventoryImporter{listings: notAListing{}}
 
-	_, err := importer.checkListing(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, "s3://listings/work/", "s3://listings/work/", RefreshBinding{}, "")
+	_, err := importer.checkListing(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, "s3://listings/work/", RefreshBinding{}, "")
 	refused := refusal(t, err)
 	if refused.Message() != "no listing that Varve can read is at s3://listings/work/" || refused.Details()["reason"] != "not_a_listing" {
 		t.Errorf("%q %v", refused.Message(), refused.Details())
-	}
-}
-
-// anyStorage is an import store whose every storage is one, and that
-// answers nothing else.
-type anyStorage struct {
-	InventoryImportStore
-}
-
-func (anyStorage) InventoryAttachmentBinding(context.Context, extid.StorageID) (RefreshBinding, error) {
-	return RefreshBinding{}, nil
-}
-
-// TestInvalidInventoryEchoesNoSecret names a location that holds a
-// credential, a query or a fragment as "the location" in the message and
-// in details.location, for a listing refused before it is read and for
-// one refused after. The second location is what the command line sends
-// for file:///listings/work?q=token#frag.
-func TestInvalidInventoryEchoesNoSecret(t *testing.T) {
-	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	late := now.Add(time.Hour)
-	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
-	future := listingRead{
-		ManifestSHA256:    strings.Repeat("0", 64),
-		OfStorage:         true,
-		Whole:             true,
-		ListingStartedAt:  &now,
-		ListingFinishedAt: &late,
-	}
-
-	for _, given := range []string{
-		"//user:password@host/listing?sig=token#fragment",
-		filepath.Join(t.TempDir(), "listings", "work?q=token#frag"),
-	} {
-		for reason, test := range map[string]struct {
-			listings ListingReader
-			message  string
-		}{
-			"not_a_listing":  {notAListing{}, "no listing that Varve can read is at the location"},
-			"ends_in_future": {future, "the listing says it ended at 2026-11-27T13:00:00.000000000Z, later than now"},
-		} {
-			importer := &InventoryImporter{
-				store:    anyStorage{},
-				listings: test.listings,
-				now:      func() time.Time { return now },
-			}
-
-			_, _, err := importer.Import(t.Context(), id, InventoryImportRequest{Location: given})
-			refused := refusal(t, err)
-			details := refused.Details()
-			if refused.Message() != test.message || details["reason"] != reason || details["location"] != "the location" {
-				t.Errorf("%s, %s: %q %v", given, reason, refused.Message(), details)
-			}
-		}
 	}
 }

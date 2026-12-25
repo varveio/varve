@@ -104,7 +104,7 @@ func (store *Store) addInventoryHandle(ctx context.Context, queries *sqlcgen.Que
 		return classify(err)
 	}
 	// A store opened directly can read resource metadata without a listing home.
-	if row.Managed && store.listingHome == "" {
+	if (row.Managed || row.Received) && store.listingHome == "" {
 		return nil
 	}
 
@@ -313,6 +313,9 @@ func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.St
 	if err != nil {
 		return storage.Resource{}, err
 	}
+	if err := checkReaderChange(ctx, queries, current, changed); err != nil {
+		return storage.Resource{}, err
+	}
 	if err := writeStorageChange(ctx, queries, current, changed, formatTime(now)); err != nil {
 		return storage.Resource{}, err
 	}
@@ -338,6 +341,26 @@ func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.St
 	}
 
 	return updated, nil
+}
+
+// checkReaderChange refuses, with storage.StorageBeingListed, to make the
+// client the reader of a Bucket that has an active inventory. The caller's
+// write transaction holds the record's one write lock, so no inventory
+// becomes active between this check and the commit.
+func checkReaderChange(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.Resource) error {
+	if current.Bucket == nil || changed.Bucket == nil || current.Bucket.Reader == storage.ReaderClient || changed.Bucket.Reader != storage.ReaderClient {
+		return nil
+	}
+
+	storagePK, err := getStoragePK(ctx, queries, current.ID())
+	if err != nil {
+		return err
+	}
+	active, found, err := activeInventory(ctx, queries, storagePK)
+	if err != nil || !found {
+		return err
+	}
+	return storage.StorageBeingListed(active)
 }
 
 // writeAzureAccountPricing updates the other containers of the account
@@ -524,7 +547,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 			return err
 		}
 	}
-	if current.Bucket != nil && !storage.SameBucketSettings(*current.Bucket, *changed.Bucket) {
+	if current.Bucket != nil && (!storage.SameBucketSettings(*current.Bucket, *changed.Bucket) || current.Bucket.Reader != changed.Bucket.Reader) {
 		if err := changeBucketBinding(ctx, queries, *changed.Bucket, stamp); err != nil {
 			return err
 		}

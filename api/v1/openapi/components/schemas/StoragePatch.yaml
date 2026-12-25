@@ -72,6 +72,18 @@ properties:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
+  reader:
+    allOf:
+      - $ref: 'BucketReader.yaml'
+    description: >-
+      Sets a Bucket's `Storage.reader`. Refused for a Filesystem
+      with `INVALID_REQUEST`, and as a change to `client` while the
+      server lists the Bucket with `INVENTORY_ACTIVE`.
+    x-go-type: wire.Field[BucketReader]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
   inventory_id:
     type: string
     nullable: true

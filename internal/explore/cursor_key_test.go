@@ -23,7 +23,7 @@ func TestCursorKeysOfASecret(t *testing.T) {
 	for i := range secret {
 		secret[i] = byte(i)
 	}
-	service, err := New(struct{ Store }{}, Readers{}, secret, nil)
+	service, err := New(struct{ Store }{}, Readers{Placement: readsEveryBucket}, secret, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

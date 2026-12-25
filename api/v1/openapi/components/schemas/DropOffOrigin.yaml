@@ -1,0 +1,11 @@
+type: string
+description: >-
+  Who made the listing a client puts at a drop-off, and whether for this
+  inventory
+  (`Inventory.origin`). `client`: this client lists the storage to make
+  the inventory. Only for a storage the client reads, and only for the
+  whole of it. `imported`: the listing existed already. For any storage, and
+  for the whole of it or for one folder or key prefix (*Who may send a
+  listing* in spec/api/reserveDropOff.md).
+enum: [client, imported]
+example: client

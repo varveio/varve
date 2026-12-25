@@ -17,8 +17,8 @@ properties:
       null with it: in an answer of `getUsage` for a path
       above the prefix of an
       imported listing of one prefix in use, for a set of which
-      that listing counts no file (`importInventory`, *Read usage above the
-      prefix* in spec/api/importInventory-reads.md); in an
+      that listing counts no file (`commitInventory`, *Read usage above the
+      prefix* in spec/api/commitInventory-prefix.md); in an
       estimate of `getPathPatterns`, for a set it does not
       count (`PathPatterns.estimate`); and in `direct` of a usage
       report with `totals_only`, whose figures do not tell the files
@@ -36,7 +36,7 @@ properties:
       0, of no file or of empty files, is 0, except above the
       prefix of the inventory in use, where a size to which the
       listing adds nothing above 0 is null (*Read usage above the prefix*
-      in spec/api/importInventory-reads.md). `file_count` means the
+      in spec/api/commitInventory-prefix.md). `file_count` means the
       same whether this is
       null or not.
   allocated_bytes:

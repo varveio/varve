@@ -138,6 +138,14 @@ func (boundOperations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 	return boundOps(ctx).AnalyzeInventory(ctx, request)
 }
 
+func (boundOperations) ReserveDropOff(ctx context.Context, request apiv1.ReserveDropOffRequestObject) (apiv1.ReserveDropOffResponseObject, error) {
+	return boundOps(ctx).ReserveDropOff(ctx, request)
+}
+
+func (boundOperations) UploadDropOffFile(ctx context.Context, request apiv1.UploadDropOffFileRequestObject) (apiv1.UploadDropOffFileResponseObject, error) {
+	return boundOps(ctx).UploadDropOffFile(ctx, request)
+}
+
 func (boundOperations) ListEntries(ctx context.Context, request apiv1.ListEntriesRequestObject) (apiv1.ListEntriesResponseObject, error) {
 	return boundOps(ctx).ListEntries(ctx, request)
 }
@@ -146,8 +154,8 @@ func (boundOperations) CreateInventory(ctx context.Context, request apiv1.Create
 	return boundOps(ctx).CreateInventory(ctx, request)
 }
 
-func (boundOperations) ImportInventory(ctx context.Context, request apiv1.ImportInventoryRequestObject) (apiv1.ImportInventoryResponseObject, error) {
-	return boundOps(ctx).ImportInventory(ctx, request)
+func (boundOperations) CommitInventory(ctx context.Context, request apiv1.CommitInventoryRequestObject) (apiv1.CommitInventoryResponseObject, error) {
+	return boundOps(ctx).CommitInventory(ctx, request)
 }
 
 func (boundOperations) WriteStorageMarker(ctx context.Context, request apiv1.WriteStorageMarkerRequestObject) (apiv1.WriteStorageMarkerResponseObject, error) {

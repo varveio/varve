@@ -66,7 +66,7 @@ func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle stor
 	if metadata.Source == nil || metadata.Source.Kind == nil || *metadata.Source.Kind != "local" {
 		return nil, nil
 	}
-	return filesystemSpace(metadata), nil
+	return filesystemSpace(metadata, time.Now()), nil
 }
 
 // pinnedListingMetadata is pinnedListingMetadata of handle, admitted and
@@ -131,7 +131,7 @@ func (resolver *liveResolver) listingOnDevice(ctx context.Context, handle storag
 	}
 	defer func() { _ = opened.Close() }()
 
-	inventory, err := swathsource.OpenInventory(opened.dataset)
+	inventory, err := opened.inventory()
 	if err != nil {
 		return false, err
 	}
@@ -266,7 +266,7 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 			return nil, err
 		}
 	}
-	inventory, err := swathsource.OpenInventory(lease.listing.dataset)
+	inventory, err := lease.listing.inventory()
 	if err != nil {
 		lease.release()
 		return nil, inventoryRefreshError(ctx, err)
@@ -596,7 +596,8 @@ func inventoryResult(path string, summary listing.TargetSummary, observedAt time
 }
 
 // inventoryRefreshError maps an inventory refresh failure: cancellation passes
-// through, an attached inventory the reader refuses, on reopening or reading,
+// through, as does a storage.ClientBucketError. An attached inventory the
+// reader refuses, on reopening or reading,
 // is INVALID_REQUEST with the cause and the recovery, one using a feature the
 // reader does not read is UNAVAILABLE naming the feature, one whose key
 // indexes need more memory than a read keeps (indexLimit) is UNAVAILABLE
@@ -605,6 +606,9 @@ func inventoryResult(path string, summary listing.TargetSummary, observedAt time
 func inventoryRefreshError(ctx context.Context, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
+	}
+	if inside, ok := errors.AsType[*storage.ClientBucketError](err); ok {
+		return inside
 	}
 	if invalidInventory(err) {
 		return refusedInventoryHandle(err)

@@ -48,8 +48,8 @@ func (hook *oneAtATime) admit(ctx context.Context) (func(), error) {
 
 // TestACaptureWaitsForTheVersionsLockWithNoAdmission arms a capture of a
 // managed inventory whose owner lock a listing's process holds exclusive,
-// as a worker does until it has settled the listing, through a hook that
-// admits one read at a time. The capture waits for the lock without an
+// as a worker does until it has settled the listing, through an admission
+// of one read at a time. The capture waits for the lock without an
 // admission, so the worker's own read is admitted; once the worker lets go
 // of the lock, the capture goes on.
 func TestACaptureWaitsForTheVersionsLockWithNoAdmission(t *testing.T) {
@@ -139,6 +139,54 @@ func waitInLockVersions(t *testing.T) {
 	}
 }
 
+// TestACaptureOfAReceivedInventoryIsAdmitted arms the capture of a received
+// inventory through an admission of one read at a time. The capture is admitted
+// once, holds its admission while it is armed, and gives it back once dropped.
+func TestACaptureOfAReceivedInventoryIsAdmitted(t *testing.T) {
+	id := testBucketStorageID()
+	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_test")
+	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle := fixtureHandle(t, files.Folder())
+	handle.Received = true
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := newInventoryBrowser(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = browser.Close() })
+	hook := newOneAtATime()
+	var asked atomic.Int32
+	observer := &versionObserver{
+		versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
+		inventories:   browser,
+		binding:       binding,
+		limits: &settings{admission: func(ctx context.Context) (func(), error) {
+			asked.Add(1)
+			return hook.admit(ctx)
+		}},
+	}
+
+	captured, err := observer.CaptureRange(t.Context(), id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureFolder)
+	if err != nil || !captured {
+		t.Fatalf("capture = (%t, %v), declined: %v; want it armed", captured, err, observer.declined)
+	}
+	if asked.Load() != 1 || hook.held.Load() != 1 {
+		t.Fatalf("the armed capture was asked %d admissions and holds %d, want 1 and 1", asked.Load(), hook.held.Load())
+	}
+	observer.disarm()
+	if held := hook.held.Load(); held != 0 {
+		t.Errorf("%d admissions held once the capture was dropped, want none", held)
+	}
+}
+
 // endedOnArm are ranges that end ctx's request once they armed the
 // capture, and record that the live observer was disarmed.
 type endedOnArm struct {
@@ -192,7 +240,7 @@ func TestACaptureWhoseRequestEndedDisarmsTheLiveObserverWhenItsReleasePanics(t *
 		inventories:   browser,
 		binding:       binding,
 		limits: &settings{admission: func(context.Context) (func(), error) {
-			return func() { panic(admissionPanic("the hook failed to take the read back")) }, nil
+			return func() { panic(admissionPanic("the host failed to take the read back")) }, nil
 		}},
 	}
 
@@ -200,7 +248,7 @@ func TestACaptureWhoseRequestEndedDisarmsTheLiveObserverWhenItsReleasePanics(t *
 	got := panicked(func() {
 		captured, err = observer.CaptureRange(ctx, id, "bulk/", storage.InventoryInUse{Handle: &handle}, storage.CaptureFolder)
 	})
-	if got != admissionPanic("the hook failed to take the read back") {
+	if got != admissionPanic("the host failed to take the read back") {
 		t.Fatalf("CaptureRange panicked with %v (it gave %t, %v, declined %v), want the admission's panic", got, captured, err, observer.declined)
 	}
 	if !disarmed {

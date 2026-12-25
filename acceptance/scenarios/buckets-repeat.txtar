@@ -50,6 +50,7 @@ note: no paths registered yet
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,
@@ -74,6 +75,7 @@ Live listing:         on
 Inventory retention:  two
 Inventory:            none
 Cloud account:        none
+Reader:               server
 Region:               eu-west-1
 Added:                @ADDED@
 Updated:              @ADDED@
@@ -102,6 +104,7 @@ Updated:              @ADDED@
       "service": "aws-s3"
     },
     "protocol": "s3",
+    "reader": "server",
     "settings": {
       "bucket": "example-archive",
       "endpoint_url": null,

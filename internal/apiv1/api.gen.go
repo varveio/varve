@@ -90,6 +90,24 @@ func (e AzureRedundancy) Valid() bool {
 	}
 }
 
+// Defines values for BucketReader.
+const (
+	BucketReaderClient BucketReader = "client"
+	BucketReaderServer BucketReader = "server"
+)
+
+// Valid indicates whether the value is a known member of the BucketReader enum.
+func (e BucketReader) Valid() bool {
+	switch e {
+	case BucketReaderClient:
+		return true
+	case BucketReaderServer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudProvider.
 const (
 	CloudProviderAws   CloudProvider = "aws"
@@ -141,6 +159,42 @@ func (e Direction) Valid() bool {
 	case DirectionAsc:
 		return true
 	case DirectionDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DropOffKind.
+const (
+	DropOffKindServerFolder DropOffKind = "server_folder"
+	DropOffKindUpload       DropOffKind = "upload"
+)
+
+// Valid indicates whether the value is a known member of the DropOffKind enum.
+func (e DropOffKind) Valid() bool {
+	switch e {
+	case DropOffKindServerFolder:
+		return true
+	case DropOffKindUpload:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DropOffOrigin.
+const (
+	DropOffOriginClient   DropOffOrigin = "client"
+	DropOffOriginImported DropOffOrigin = "imported"
+)
+
+// Valid indicates whether the value is a known member of the DropOffOrigin enum.
+func (e DropOffOrigin) Valid() bool {
+	switch e {
+	case DropOffOriginClient:
+		return true
+	case DropOffOriginImported:
 		return true
 	default:
 		return false
@@ -468,6 +522,24 @@ func (e InventoryAnalysisPatternsPatternCounts) Valid() bool {
 	}
 }
 
+// Defines values for InventoryFilesKept.
+const (
+	InventoryFilesKeptInPlace  InventoryFilesKept = "in_place"
+	InventoryFilesKeptInRecord InventoryFilesKept = "in_record"
+)
+
+// Valid indicates whether the value is a known member of the InventoryFilesKept enum.
+func (e InventoryFilesKept) Valid() bool {
+	switch e {
+	case InventoryFilesKeptInPlace:
+		return true
+	case InventoryFilesKeptInRecord:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InventoryInterruptionReason.
 const (
 	InventoryInterruptionReasonConfiguration InventoryInterruptionReason = "configuration"
@@ -504,18 +576,21 @@ func (e InventoryInterruptionReason) Valid() bool {
 	}
 }
 
-// Defines values for InventoryOwnership.
+// Defines values for InventoryOrigin.
 const (
-	InventoryOwnershipExternal InventoryOwnership = "external"
-	InventoryOwnershipManaged  InventoryOwnership = "managed"
+	InventoryOriginClient   InventoryOrigin = "client"
+	InventoryOriginImported InventoryOrigin = "imported"
+	InventoryOriginServer   InventoryOrigin = "server"
 )
 
-// Valid indicates whether the value is a known member of the InventoryOwnership enum.
-func (e InventoryOwnership) Valid() bool {
+// Valid indicates whether the value is a known member of the InventoryOrigin enum.
+func (e InventoryOrigin) Valid() bool {
 	switch e {
-	case InventoryOwnershipExternal:
+	case InventoryOriginClient:
 		return true
-	case InventoryOwnershipManaged:
+	case InventoryOriginImported:
+		return true
+	case InventoryOriginServer:
 		return true
 	default:
 		return false
@@ -1852,7 +1927,7 @@ type AWSAccountSettings struct {
 	Profile *AWSProfile `json:"profile"`
 }
 
-// AWSProfile The name of a profile in the AWS shared configuration on the server's machine. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+// AWSProfile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
 //
 // Example: lab-readonly
 type AWSProfile = string
@@ -2030,6 +2105,11 @@ type BootVolumeGroup struct {
 	Firmlinks []Firmlink `json:"firmlinks"`
 }
 
+// BucketReader Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+//
+// Example: client
+type BucketReader string
+
 // CloudAccount The level a provider bills and grants access by, recorded so that
 // Buckets can say which they belong to.
 //
@@ -2118,6 +2198,28 @@ type CloudAccountPatch struct {
 // Example: aws
 type CloudProvider string
 
+// CommitInventoryRequest A listing to record: the handle of the drop-off a client put it at, or the location where it sits already. Exactly one of `handle` and `location` is given (*What a client may name* in spec/api/commitInventory.md).
+//
+// Example: {"location":"s3://example-inventories/archive/2026-11-20/","use":false}
+type CommitInventoryRequest struct {
+	// Handle Names one drop-off to the server that issued it. It is opaque: send it back unchanged. It belongs to one storage and ends at `DropOff.expires_at` (*The handle* in spec/api/reserveDropOff.md).
+	//
+	// Example: d1.b3BhcXVl.c2lnbmF0dXJl
+	Handle *DropOffHandle `json:"handle,omitempty"`
+
+	// ImportedFrom Where the listing was, for people to read: a path on the client's machine or a URI. It contains no U+0000. Only with a `handle` reserved for `origin` `imported`. The server records it as given and never opens it.
+	ImportedFrom *string `json:"imported_from,omitempty"`
+
+	// Location Where a listing sits already in an object store: the URI of a key prefix (`s3://`, `gs://` or `az://ACCOUNT/CONTAINER/PREFIX`). The server is set up to read there, and refuses any other (*What a client may name* in spec/api/commitInventory.md).
+	Location *string `json:"location,omitempty"`
+
+	// ManifestDigest The digest the listing's `manifest.json` must have. Required with `handle`, and taken from the client's own copy. With `location` it is optional, and without it any manifest there is taken.
+	ManifestDigest *ManifestDigest `json:"manifest_digest,omitempty"`
+
+	// Use Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by a commit only into a storage that has no listing of the whole storage in use (`commitInventory`, *Its use* in spec/api/commitInventory.md).
+	Use *bool `json:"use,omitempty"`
+}
+
 // Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 //
 // Example: full
@@ -2172,18 +2274,18 @@ type CreateInventoryRequest struct {
 	Anonymous *bool `json:"anonymous,omitempty"`
 }
 
-// CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or attaches a listing.
+// CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
 //
-// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type CreateInventoryResult struct {
-	// Created True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing imported before.
+	// Created True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing committed before.
 	Created bool `json:"created"`
 
 	// Inventory One listing of what a storage holds, kept as files. It covers
-	// the whole storage or, for an import with `scope_prefix` set,
+	// the whole storage or, for an imported one with `scope_prefix` set,
 	// one Filesystem folder and all under it or one Bucket key prefix
-	// and every key under it (`importInventory`, *A listing of one
-	// prefix, imported* in spec/api/importInventory-prefix.md). A storage
+	// and every key under it (`commitInventory`, *A listing of one
+	// prefix, imported* in spec/api/commitInventory-prefix.md). A storage
 	// has any number of inventories and at most one in use
 	// (`Storage.inventory_id`), which every read
 	// from the source `inventory` takes unless a refresh names
@@ -2193,7 +2295,7 @@ type CreateInventoryResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -2261,7 +2363,7 @@ type CreateStorageRequest struct {
 	// Description Free text about the storage.
 	Description *string `json:"description,omitempty"`
 
-	// InventoryRetention Which of its managed inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
+	// InventoryRetention Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
 	InventoryRetention *InventoryRetention `json:"inventory_retention,omitempty"`
 
 	// Kind The two kinds of storage. A `filesystem` is one mounted filesystem of a machine; a `bucket` is an S3 or GCS bucket or an Azure Blob container.
@@ -2282,7 +2384,10 @@ type CreateStorageRequest struct {
 	// Example: s3
 	Protocol *StorageProtocol `json:"protocol,omitempty"`
 
-	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
+	// Reader Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`.
+	Reader *BucketReader `json:"reader,omitempty"`
+
+	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
 	Refresh  *bool              `json:"refresh,omitempty"`
 	Settings NewStorageSettings `json:"settings"`
 
@@ -2295,7 +2400,7 @@ type CreateStorageRequest struct {
 
 // CreateStorageResult What adding a storage did, with the stored state.
 //
-// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"protocol":"s3","settings":{"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"},"slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
+// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"protocol":"s3","reader":"server","settings":{"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"},"slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
 type CreateStorageResult struct {
 	// Created True when this call added the storage; false when it was already recorded.
 	Created bool `json:"created"`
@@ -2314,7 +2419,7 @@ type CreateStorageResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -2322,6 +2427,82 @@ type CreateStorageResult struct {
 //
 // Example: asc
 type Direction string
+
+// DropOff A temporary place where a client puts the files of one listing, for the
+// server to record: its handle, and where and how to put
+// the files.
+//
+// The full rules are in spec/api/reserveDropOff.md, beside this file.
+//
+// Example: {"expires_at":"2026-11-28T10:21:34.120044000Z","handle":"d1.b3BhcXVl.c2lnbmF0dXJl","kind":"upload","max_bytes":1073741824,"origin":"client","put_at":null,"storage_id":"fs_d6jc2vgfctc5g3p2m7jg"}
+type DropOff struct {
+	// ExpiresAt When the handle ends, 24 hours after the reservation by the server's clock. What was not committed by then has to be put at another drop-off.
+	ExpiresAt Timestamp `json:"expires_at"`
+
+	// Handle Names one drop-off to the server that issued it. It is opaque: send it back unchanged. It belongs to one storage and ends at `DropOff.expires_at` (*The handle* in spec/api/reserveDropOff.md).
+	//
+	// Example: d1.b3BhcXVl.c2lnbmF0dXJl
+	Handle DropOffHandle `json:"handle"`
+
+	// Kind How a client puts the files of a listing at a drop-off. `upload`: it sends them to the server in requests (`uploadDropOffFile`). `server_folder`: it writes them into a folder under the record's home, on the server's own machine.
+	//
+	// Example: upload
+	Kind DropOffKind `json:"kind"`
+
+	// MaxBytes The most bytes that all the files put there may hold together. The server holds an `upload` to it as files arrive, and a `server_folder` at the commit.
+	MaxBytes int64 `json:"max_bytes"`
+
+	// Origin Who made the listing, as the request gave it.
+	Origin DropOffOrigin `json:"origin"`
+
+	// PutAt Where to put the files: an absolute path on the server's machine. Null for `upload`, whose files are sent with `uploadDropOffFile`.
+	PutAt *string `json:"put_at"`
+
+	// StorageID The one storage whose listing this drop-off takes.
+	StorageID StorageID `json:"storage_id"`
+}
+
+// DropOffFile One file the server keeps at a drop-off, as it received it.
+//
+// Example: {"name":"data/part-00000.parquet","sha256":"5b1e0c7d8a92f3466b7c1d20e9f8a35b4c6d7e8f901a2b3c4d5e6f708192a3b4","size_bytes":482113}
+type DropOffFile struct {
+	// Name The file's path in the drop-off, as the request gave it.
+	Name string `json:"name"`
+
+	// Sha256 The SHA-256 of the bytes received.
+	Sha256 string `json:"sha256"`
+
+	// SizeBytes The bytes received.
+	SizeBytes int64 `json:"size_bytes"`
+}
+
+// DropOffHandle Names one drop-off to the server that issued it. It is opaque: send it back unchanged. It belongs to one storage and ends at `DropOff.expires_at` (*The handle* in spec/api/reserveDropOff.md).
+//
+// Example: d1.b3BhcXVl.c2lnbmF0dXJl
+type DropOffHandle = string
+
+// DropOffKind How a client puts the files of a listing at a drop-off. `upload`: it sends them to the server in requests (`uploadDropOffFile`). `server_folder`: it writes them into a folder under the record's home, on the server's own machine.
+//
+// Example: upload
+type DropOffKind string
+
+// DropOffOffer One kind of drop-off a server offers, and the most it takes.
+//
+// Example: {"kind":"upload","max_bytes":1073741824}
+type DropOffOffer struct {
+	// Kind How a client puts the files of a listing at a drop-off. `upload`: it sends them to the server in requests (`uploadDropOffFile`). `server_folder`: it writes them into a folder under the record's home, on the server's own machine.
+	//
+	// Example: upload
+	Kind DropOffKind `json:"kind"`
+
+	// MaxBytes The most bytes that all the files of one drop-off of this kind may hold together.
+	MaxBytes int64 `json:"max_bytes"`
+}
+
+// DropOffOrigin Who made the listing a client puts at a drop-off, and whether for this inventory (`Inventory.origin`). `client`: this client lists the storage to make the inventory. Only for a storage the client reads, and only for the whole of it. `imported`: the listing existed already. For any storage, and for the whole of it or for one folder or key prefix (*Who may send a listing* in spec/api/reserveDropOff.md).
+//
+// Example: client
+type DropOffOrigin string
 
 // EffectiveTag One tag that applies to a path, and where its value is set.
 //
@@ -2385,7 +2566,7 @@ type Entry struct {
 	// Registration The registered path at this address; null when it is not registered.
 	Registration *Path `json:"registration"`
 
-	// Subtree Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_summed`).
+	// Subtree Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`commitInventory`, *List entries above the prefix* in spec/api/commitInventory-prefix.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_summed`).
 	Subtree *SubtreeFacts `json:"subtree"`
 }
 
@@ -2511,12 +2692,12 @@ type ErrorBody struct {
 	//
 	// | Code | Status | When | Details |
 	// |---|---|---|---|
-	// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
+	// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
 	// | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 	// | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-	// | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason`; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
 	// | `UNAUTHORIZED` | 401 | No valid credential | |
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
 	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2525,7 +2706,7 @@ type ErrorBody struct {
 	// | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 	// | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 	// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
-	// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
+	// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID; or the inventory that `commitInventory` recorded was deleted before it was put in use (*Record it, then put it in use* in spec/api/commitInventory.md) | `inventory` |
 	// | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 	// | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 	// | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
@@ -2541,12 +2722,12 @@ type ErrorBody struct {
 	// | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
-	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
+	// | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 	// | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 	// | `PATH_PATTERNS_READ_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_entries`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_entries`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `not_analyzed` (an inventory analysis stores the patterns of the root or the registered folder, whose stored patterns are not of the inventory in use and the paths registered now), both as for `USAGE_READ_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
@@ -2557,7 +2738,31 @@ type ErrorBody struct {
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
 	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-	// | `UNAVAILABLE` | 503 | The server cannot answer now | |
+	// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, a limit of drop-offs or concurrent requests is reached, or the drop-off is busy with another request (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). *The order of the checks* in spec/api/uploadDropOffFile.md and spec/api/commitInventory.md says when. | |
+	//
+	// ### `INVALID_REQUEST` cases and details
+	//
+	// **HTTP status.** 400 by default, and:
+	//
+	// - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
+	// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
+	// - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+	//
+	// **When returned:**
+	//
+	// - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
+	// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+	// - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
+	// - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
+	//
+	// **Details:**
+	//
+	// - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
+	// - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+	// - `reason` (only in these cases):
+	//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+	//   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
+	// - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
 	//
 	//
 	// Example: PATH_NOT_REGISTERED
@@ -2578,12 +2783,12 @@ type ErrorBody struct {
 //
 // | Code | Status | When | Details |
 // |---|---|---|---|
-// | `INVALID_REQUEST` | 400; 405 for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md), 413 for a body longer than 1 MiB | A body or parameter is malformed or breaks a rule stated on its schema; or a body has a member, or the query string a parameter, that the operation does not take (*Unknown members and parameters*); or an object of a body gives one member name twice (*A member given twice*); or a body is longer than 1 MiB (*The size of a body*); or a patch of a Bucket whose protocol, or one of whose stored settings, this server does not know (`updateStorage`), or of a cloud account whose provider, or one of whose stored settings, it does not know (`updateCloudAccount`) | `field` when one member or parameter is at fault: its name, and for one the operation does not take, the name as it was sent; for a member given twice, the name with the members that hold it (`tags.team`). `limit_bytes`, 1048576, for a body that is too long, and then no `field`. No `field` for a patch of a Bucket or a cloud account the server does not change. For `filter.query`, `start` and `end` when one part of the text is at fault: the first character at fault and the one after its last, counted in characters (Unicode code points) from 0 |
+// | `INVALID_REQUEST` | 400 (or 405, 408, 413; see below) | Malformed request, disallowed method, body past budget or timeout, invalid drop-off input, or unsupported storage/patch request. See *INVALID_REQUEST cases and details* below. | `field`, `limit_bytes`, `reason`, `storage_id`, `start`/`end` (see below) |
 // | `INVALID_PATH` | 400 | The path is not a valid path for this kind of storage, or registering it met a symbolic link at the path or among its components inside the storage (`registerPath`); or a listing of a whole Filesystem found the storage's root replaced by a symbolic link (`createInventory`, check 7); or `listEntries` was asked for the contents of a path at which the listing has a file or an object and no folder or key prefix (*A path that is a file or an object* in spec/api/listEntries.md), or of a path at which the inventory that answers has nothing (*A path the inventory does not have*), or of a path at which a live listing of a Filesystem finds nothing | `path`; none for a root replaced by a link; for a path that is a file or an object, `path` and `reason`: `not_a_folder`; for a path the inventory that answers does not have, `path` and `reason`: `not_in_inventory`; and `reason` for those two cases alone |
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 // | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-// | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason`; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
 // | `UNAUTHORIZED` | 401 | No valid credential | |
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
 // | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2592,7 +2797,7 @@ type ErrorBody struct {
 // | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 // | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
 // | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
-// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
+// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID; or the inventory that `commitInventory` recorded was deleted before it was put in use (*Record it, then put it in use* in spec/api/commitInventory.md) | `inventory` |
 // | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 // | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
 // | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
@@ -2608,12 +2813,12 @@ type ErrorBody struct {
 // | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
-// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
+// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
-// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
+// | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 // | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 // | `PATH_PATTERNS_READ_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_entries`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_entries`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `not_analyzed` (an inventory analysis stores the patterns of the root or the registered folder, whose stored patterns are not of the inventory in use and the paths registered now), both as for `USAGE_READ_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
@@ -2624,7 +2829,32 @@ type ErrorBody struct {
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
 // | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-// | `UNAVAILABLE` | 503 | The server cannot answer now | |
+// | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, a limit of drop-offs or concurrent requests is reached, or the drop-off is busy with another request (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). *The order of the checks* in spec/api/uploadDropOffFile.md and spec/api/commitInventory.md says when. | |
+//
+// ### `INVALID_REQUEST` cases and details
+//
+// **HTTP status.** 400 by default, and:
+//
+// - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
+// - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
+// - **413** when a request body exceeds its size budget (1 MiB generally, or the drop-off's `max_bytes` for `uploadDropOffFile`).
+//
+// **When returned:**
+//
+// - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
+// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+// - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
+// - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
+//
+// **Details:**
+//
+// - `field`: the offending member or parameter name (as sent for unknown ones, or dotted path such as `tags.team` for duplicate members). Omitted for 413 body-too-long and unsupported Bucket/cloud-account patches.
+// - `limit_bytes`: `1048576` (1 MiB), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
+// - `reason` (only in these cases):
+//   - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
+//   - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
+//
+// - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
 //
 // Example: PATH_NOT_REGISTERED
 type ErrorCode string
@@ -2808,25 +3038,11 @@ type GCSSettings struct {
 	LocationType *GCSLocationType `json:"location_type"`
 }
 
-// ImportInventoryRequest A listing made elsewhere, to attach to a storage.
-//
-// Example: {"location":"s3://example-inventories/archive/2026-11-20/","use":false}
-type ImportInventoryRequest struct {
-	// ExpectedManifestDigest The digest the listing's manifest must have. Without it any manifest at the location is taken.
-	ExpectedManifestDigest *ManifestDigest `json:"expected_manifest_digest,omitempty"`
-
-	// Location Where the listing is: an absolute path on the server's machine, or the URI of a key prefix (`s3://`, `gs://` or `az://ACCOUNT/CONTAINER/PREFIX`).
-	Location string `json:"location"`
-
-	// Use Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by an import only into a storage that has no listing of the whole storage in use (`importInventory`, *Its use* in spec/api/importInventory-record.md).
-	Use *bool `json:"use,omitempty"`
-}
-
 // Inventory One listing of what a storage holds, kept as files. It covers
-// the whole storage or, for an import with `scope_prefix` set,
+// the whole storage or, for an imported one with `scope_prefix` set,
 // one Filesystem folder and all under it or one Bucket key prefix
-// and every key under it (`importInventory`, *A listing of one
-// prefix, imported* in spec/api/importInventory-prefix.md). A storage
+// and every key under it (`commitInventory`, *A listing of one
+// prefix, imported* in spec/api/commitInventory-prefix.md). A storage
 // has any number of inventories and at most one in use
 // (`Storage.inventory_id`), which every read
 // from the source `inventory` takes unless a refresh names
@@ -2835,27 +3051,33 @@ type ImportInventoryRequest struct {
 //
 // The full rules are in spec/api/schemas/Inventory.md, beside this file.
 //
-// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
-	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an external inventory.
+	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`.
 	Anonymous bool `json:"anonymous"`
 
-	// Attempt The number of the current attempt of a managed inventory: 1 at first, and one more for each `resumeInventory`. Null for an external one.
+	// Attempt The number of the current attempt of an inventory whose `origin` is `server`: 1 at first, and one more for each `resumeInventory`. Null for any other.
 	Attempt *int `json:"attempt"`
 
-	// AttemptStartedAt When the current attempt began to list, which is when the inventory became `running`. Null while it is `pending`, and for an external inventory.
+	// AttemptStartedAt When the current attempt began to list, which is when the inventory became `running`. Null while it is `pending`, and for an inventory whose `origin` is not `server`.
 	AttemptStartedAt *Timestamp `json:"attempt_started_at"`
 
 	// CancelRequestedAt When `cancelInventory` first asked the listing to stop; null when it never did.
 	CancelRequestedAt *Timestamp `json:"cancel_requested_at"`
 
-	// CreatedAt When the inventory was recorded: when its listing was asked for, or when it was imported.
+	// CreatedAt When the inventory was recorded: when its listing was asked for, or when a client committed it.
 	CreatedAt Timestamp `json:"created_at"`
 
 	// Error Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`.
 	Error *ErrorBody `json:"error"`
 
-	// FinishedAt When the inventory entered the status it ended in; for an external one, when it was imported. Null while it is active, and null again once `resumeInventory` has made it `pending`.
+	// FilesKept Whether the files are Varve's own, `in_record`, or stay where they
+	// are, `in_place`. It never changes.
+	//
+	// The full rules are in spec/api/schemas/Inventory.md#files_kept, beside this file.
+	FilesKept InventoryFilesKept `json:"files_kept"`
+
+	// FinishedAt When the inventory entered the status it ended in; for one a client committed, when it was recorded. Null while it is active, and null again once `resumeInventory` has made it `pending`.
 	FinishedAt *Timestamp `json:"finished_at"`
 
 	// ID An inventory's ID. It is given when the inventory is recorded, never changes, and is not used again after the inventory is deleted. An inventory has no slug, by the one exception spec/api/wire-rules.md names (*IDs and slugs*): this is the only way to name one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -2863,22 +3085,35 @@ type Inventory struct {
 	// Example: inv_d6jd41gfctc5g3p2m7j0
 	ID InventoryID `json:"id"`
 
+	// ImportedFrom Where the listing of an imported inventory was before Varve had it: as the client that committed it said (`commitInventory`). For people to read: no operation opens it. Null when the client said nothing, for one kept in place, for every other `origin`, and from a read-only server.
+	ImportedFrom *string `json:"imported_from"`
+
 	// InUse True when this is the inventory its storage names in `Storage.inventory_id`, and false otherwise. The two are written together and never disagree.
 	InUse bool `json:"in_use"`
 
 	// InterruptionReason For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member.
 	InterruptionReason *InventoryInterruptionReason `json:"interruption_reason,omitempty"`
 
-	// Location Where the listing's files are. For a managed inventory, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. For an external one, the location it was imported from: an absolute path on the server's machine, or the URI of a key prefix, in the one form `importInventory` stores (*Store the location* in spec/api/importInventory-record.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other.
+	// Location Where the listing's files are, or the name a server with no home shows them by. With `files_kept` `in_record`, the absolute path on the server's machine of its folder in Varve's record: `inventories`, the storage's ID and the inventory's ID, under the record's home. A server that keeps the record on no machine's disk (`Record.home_path` null) may instead show that folder, named the same way and joined with `/`, under a root of its own that starts with `/`: a name for display, the same on every OS, which need not be a path on any machine, the server's included. With `in_place`, the URI of the key prefix in the one form `commitInventory` stores (*Store the location* in spec/api/commitInventory.md), or for some older inventories an absolute path on the server's machine (*files_kept* in spec/api/schemas/Inventory.md). Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other.
 	Location *string `json:"location"`
 
-	// Ownership Whose an inventory's files are: `managed` when Varve listed the storage and wrote them into its own record, `external` when a listing made elsewhere was imported and stays where it is.
+	// Origin Who made the listing, and whether for this inventory: `server`,
+	// `client` or `imported`. It is
+	// set when the inventory is recorded and never changes.
 	//
-	// Example: managed
-	Ownership InventoryOwnership `json:"ownership"`
+	// The full rules are in spec/api/schemas/Inventory.md#origin, beside this file.
+	Origin InventoryOrigin `json:"origin"`
 
 	// Progress How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status.
 	Progress *InventoryProgress `json:"progress"`
+
+	// Refreshable Whether a live refresh of a folder or prefix may write what it read
+	// into this inventory, as a new version. True for a `completed`
+	// listing of the whole storage whose files are `in_record`,
+	// whatever its `origin`, and false otherwise.
+	//
+	// The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
+	Refreshable bool `json:"refreshable"`
 
 	// Result What the listing holds, once it is `completed`; null in every other status.
 	Result *InventoryResult `json:"result"`
@@ -2889,7 +3124,7 @@ type Inventory struct {
 	// ResumeReason For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null.
 	ResumeReason *InventoryResumeReason `json:"resume_reason,omitempty"`
 
-	// ScopePrefix For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at import. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`importInventory`, *A listing of one prefix, imported* in spec/api/importInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other.
+	// ScopePrefix For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at the commit. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`commitInventory`, *A listing of one prefix, imported* in spec/api/commitInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other.
 	ScopePrefix *string `json:"scope_prefix"`
 
 	// Stage A step of an active inventory that its `status` does not
@@ -2898,7 +3133,7 @@ type Inventory struct {
 	// The full rules are in spec/api/schemas/Inventory.md#stage, beside this file.
 	Stage *InventoryStage `json:"stage,omitempty"`
 
-	// Status Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+	// Status Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on an inventory's registered folder holds one of these words.
 	//
 	// Example: completed
 	Status InventoryStatus `json:"status"`
@@ -2918,7 +3153,7 @@ type Inventory struct {
 	// Supervised While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null.
 	Supervised *bool `json:"supervised,omitempty"`
 
-	// UseError Why this inventory was not put in use when it completed or was imported: the refusal that `updateStorage` would have answered, or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
+	// UseError Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
 	UseError *ErrorBody `json:"use_error"`
 }
 
@@ -2942,7 +3177,7 @@ type InventoryAnalysis struct {
 	// InventoryID The inventory in use that was analyzed.
 	InventoryID string `json:"inventory_id"`
 
-	// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
+	// ManifestDigest The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
 	//
 	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
@@ -3006,16 +3241,16 @@ type InventoryAnalysisPatternsPatternCounts string
 
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
-// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type InventoryChangeResult struct {
 	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
 	Changed bool `json:"changed"`
 
 	// Inventory One listing of what a storage holds, kept as files. It covers
-	// the whole storage or, for an import with `scope_prefix` set,
+	// the whole storage or, for an imported one with `scope_prefix` set,
 	// one Filesystem folder and all under it or one Bucket key prefix
-	// and every key under it (`importInventory`, *A listing of one
-	// prefix, imported* in spec/api/importInventory-prefix.md). A storage
+	// and every key under it (`commitInventory`, *A listing of one
+	// prefix, imported* in spec/api/commitInventory-prefix.md). A storage
 	// has any number of inventories and at most one in use
 	// (`Storage.inventory_id`), which every read
 	// from the source `inventory` takes unless a refresh names
@@ -3025,9 +3260,14 @@ type InventoryChangeResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
+
+// InventoryFilesKept Where an inventory's files are. `in_record`: in Varve's record. Varve wrote them and deletes them with the inventory. `in_place`: at a location Varve does not own. Varve only reads them there, and never writes or deletes them.
+//
+// Example: in_record
+type InventoryFilesKept string
 
 // InventoryID An inventory's ID. It is given when the inventory is recorded, never changes, and is not used again after the inventory is deleted. An inventory has no slug, by the one exception spec/api/wire-rules.md names (*IDs and slugs*): this is the only way to name one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 //
@@ -3037,10 +3277,10 @@ type InventoryID = string
 // InventoryInterruptionReason Why the listing of an `interrupted` inventory stopped (`Inventory.interruption_reason`). `stopped`: the lister was told to stop, by a signal or by the process that carried it, as a command line that is interrupted while it waits tells its own. `folder_in_use`: another run of the lister held the inventory's folder. `network`, `timeout`, `disk` and `configuration`: the lister met what the same word names as the `reason` of `LISTING_FAILED`, and another attempt can carry its listing on. `process_lost`: the process that carried the listing ended and the lister left no account of how the listing ended. `unknown`: anything else.
 type InventoryInterruptionReason string
 
-// InventoryOwnership Whose an inventory's files are: `managed` when Varve listed the storage and wrote them into its own record, `external` when a listing made elsewhere was imported and stays where it is.
+// InventoryOrigin Who made an inventory's listing, and whether for this inventory. `server`: the server listed the storage. `client`: a client that reads the storage listed it to make this inventory, and committed the listing (`commitInventory`). `imported`: the listing existed already, whoever made it, and a client committed it. The three say nothing of where the files are (`Inventory.files_kept`), nor of whether a refresh may change the inventory (`Inventory.refreshable`).
 //
-// Example: managed
-type InventoryOwnership string
+// Example: server
+type InventoryOrigin string
 
 // InventoryPage One page of inventories.
 //
@@ -3079,7 +3319,7 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
-// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An inventory of a whole Bucket kept in place in an object store (`Inventory.files_kept`) is the exception: its rows are not summed, so its `size_bytes` and `unsized_files` are null unless it lists no object (`commitInventory`, *What is recorded* in spec/api/commitInventory.md), until an inventory analysis sums them (`analyzeInventory`).
 //
 // Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
@@ -3092,7 +3332,7 @@ type InventoryResult struct {
 	// Coverage `truncated` when the listing left out anything of what
 	// it lists: an entry it could not read, an entry whose device
 	// or kind it could not establish on a Filesystem, or, for an
-	// external inventory, what its maker filtered.
+	// inventory a client committed, what the listing's maker filtered.
 	//
 	// The full rules are in spec/api/schemas/InventoryResult.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
@@ -3106,7 +3346,7 @@ type InventoryResult struct {
 	// ListingStartedAt When the lister began to read the storage: the beginning of the earliest attempt from which the result keeps anything (`createInventory`, *Attempts* in spec/api/createInventory.md). A path registered at or after this time is never reported `absent` from this inventory (`refreshPath`).
 	ListingStartedAt Timestamp `json:"listing_started_at"`
 
-	// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
+	// ManifestDigest The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
 	//
 	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
@@ -3117,7 +3357,7 @@ type InventoryResult struct {
 	// UnmeasuredEntries The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).
 	UnmeasuredEntries int64 `json:"unmeasured_entries"`
 
-	// UnreadEntriesOnly The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for an external listing whose maker filtered what it lists.
+	// UnreadEntriesOnly The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for a listing a client committed whose maker filtered what it lists.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 
 	// UnsizedFiles The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
@@ -3130,7 +3370,7 @@ type InventoryResultArtifactState string
 // InventoryResumeReason What `resumeInventory` would do with an `interrupted` inventory (`Inventory.resume_reason`).
 type InventoryResumeReason string
 
-// InventoryRetention Which of its managed inventories a storage keeps; `Storage.inventory_retention` says what each value keeps and when an inventory is deleted by it.
+// InventoryRetention Which inventories a storage keeps, of those the server or a client listed; `Storage.inventory_retention` says what each value keeps and when an inventory is deleted by it.
 //
 // Example: two
 type InventoryRetention string
@@ -3138,23 +3378,23 @@ type InventoryRetention string
 // InventoryStage A step of an active inventory that its status does not tell apart (`Inventory.stage`), in the order the server records them: `requested` and then `starting` on a `pending` one, `importing` on a `running` or `canceling` one.
 type InventoryStage string
 
-// InventoryStatus Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on a managed inventory's folder holds one of these words.
+// InventoryStatus Where an inventory's listing is; `Inventory` says what each value means and what it can become. `pending`, `running` and `canceling` are active; `completed`, `failed`, `canceled` and `interrupted` have ended. The tag `varve.inventory_status` on an inventory's registered folder holds one of these words.
 //
 // Example: completed
 type InventoryStatus string
 
 // InventoryUse The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it.
 type InventoryUse struct {
-	// Location Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states for a managed and for an external inventory. Null from a read-only server, as that member is.
+	// Location Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states. Null from a read-only server, as that member is.
 	Location *string `json:"location"`
 
 	// ManifestDigest The digest of the listing's manifest, its `InventoryResult.manifest_digest`.
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
 
-	// PublishedAt When the maker of the listing published it, by the maker's clock, as the listing's manifest records it: for a managed inventory the server's own lister, when it published the result (`InventoryProgress.phase`, `publishing`); for an external one whoever made the listing, on their machine. Null when the manifest records no such time. It is not `Inventory.finished_at`, which is the record's clock when the inventory was completed or imported, and it is not `put_in_use_at`. A live read of a folder or prefix written into a managed inventory in use (`refreshPath`) moves it to when the inventory's new version was published.
+	// PublishedAt When the maker of the listing published it, by the maker's clock, as the listing's manifest records it: for a listing the server made, the server's own lister, when it published the result (`InventoryProgress.phase`, `publishing`); for any other, whoever made the listing, on their machine. Null when the manifest records no such time. It is not `Inventory.finished_at`, which is the record's clock when the inventory was completed or committed, and it is not `put_in_use_at`. A live read of a folder or prefix written into the inventory in use (`refreshPath`) moves it to when the inventory's new version was published.
 	PublishedAt *Timestamp `json:"published_at"`
 
-	// PutInUseAt When the record attached the inventory to the storage: the server's clock at the commit that made it `Storage.inventory_id`. A listing imported, or put in use, long after it was published has the later time here.
+	// PutInUseAt When the record attached the inventory to the storage: the server's clock at the commit that made it `Storage.inventory_id`. A listing committed, or put in use, long after it was published has the later time here.
 	PutInUseAt Timestamp `json:"put_in_use_at"`
 
 	// Space The space of the filesystem that holds the root of a Filesystem's listing, as the lister measured it while it made the listing: its `measured_at` is in that listing and is not now. Absent for a Bucket, and where the listing recorded no complete, plausible measurement.
@@ -3311,10 +3551,10 @@ type MachineUsage struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
-		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
 		SizeBytes *int64 `json:"size_bytes"`
 
 		// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
@@ -3451,7 +3691,7 @@ type MachineUsageInput struct {
 	StorageID FilesystemID `json:"storage_id"`
 }
 
-// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
+// ManifestDigest The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
 //
 // Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
 type ManifestDigest = string
@@ -3483,10 +3723,10 @@ type Measure struct {
 	// AllocatedBytes The sum of the space on disk that the listing records for the entries of the set, folders and symbolic links among them (*A sum of what is known*). Null where the set has no space on disk to measure: in a Bucket, and in a `Measure` said to give lengths alone.
 	AllocatedBytes *int64 `json:"allocated_bytes"`
 
-	// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+	// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 	FileCount *int64 `json:"file_count"`
 
-	// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+	// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
 	SizeBytes *int64 `json:"size_bytes"`
 
 	// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
@@ -3496,7 +3736,7 @@ type Measure struct {
 	UnsizedFiles int64 `json:"unsized_files"`
 }
 
-// MeasuredSpace The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
+// MeasuredSpace The space of a disk as it was measured once and kept: a `Space`, whose three figures mean here what they mean there, with the time they were read. It is given only where a complete, plausible measurement was recorded, not one a listing says was taken more than 5 minutes after the time on the server's clock; where there is none the member that would hold it is absent, and no figure stands for one. `free_bytes` can exceed `total_bytes` where the total is within a user's quota.
 type MeasuredSpace struct {
 	// AvailableBytes What an ordinary user could still write.
 	AvailableBytes int64 `json:"available_bytes"`
@@ -3589,7 +3829,7 @@ type MountReport struct {
 //
 // Example: {"profile":"lab-readonly"}
 type NewAWSAccount struct {
-	// Profile The name of a profile in the AWS shared configuration on the server's machine. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+	// Profile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
 	//
 	// Example: lab-readonly
 	Profile *AWSProfile `json:"profile,omitempty"`
@@ -3666,7 +3906,7 @@ type NewS3Bucket struct {
 	// The full rules are in spec/api/schemas/NewS3Bucket.md#path_style, beside this file.
 	PathStyle *bool `json:"path_style,omitempty"`
 
-	// Profile The name of a profile in the AWS shared configuration on the server's machine. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+	// Profile The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
 	//
 	// Example: lab-readonly
 	Profile *AWSProfile `json:"profile,omitempty"`
@@ -4768,10 +5008,10 @@ type PathUsage struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
-		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
 		SizeBytes *int64 `json:"size_bytes"`
 
 		// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
@@ -4949,10 +5189,10 @@ type PathUsageFields struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
-		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
 		SizeBytes *int64 `json:"size_bytes"`
 
 		// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
@@ -5103,7 +5343,7 @@ type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
-// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
+// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","default_bucket_reader":"server","drop_offs":[{"kind":"upload","max_bytes":1073741824},{"kind":"server_folder","max_bytes":68719476736}],"features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
 type Record struct {
 	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
@@ -5398,6 +5638,19 @@ type RelinkedPath struct {
 	Registration *Path `json:"registration"`
 }
 
+// ReserveDropOffRequest The kind of drop-off a client asks for, and what it puts there.
+//
+// Example: {"kind":"upload","origin":"client"}
+type ReserveDropOffRequest struct {
+	// Kind One of the kinds the server lists in `Server.drop_offs`.
+	Kind DropOffKind `json:"kind"`
+
+	// Origin Who made the listing a client puts at a drop-off, and whether for this inventory (`Inventory.origin`). `client`: this client lists the storage to make the inventory. Only for a storage the client reads, and only for the whole of it. `imported`: the listing existed already. For any storage, and for the whole of it or for one folder or key prefix (*Who may send a listing* in spec/api/reserveDropOff.md).
+	//
+	// Example: client
+	Origin DropOffOrigin `json:"origin"`
+}
+
 // S3Patch The part of a storage's patch that only an S3 Bucket takes. The bucket's name and its endpoint say which bucket it is and never change; `path_style` is fixed when the Bucket is added. None of the three is a member here.
 //
 // Example: {"profile":"lab-readonly"}
@@ -5439,6 +5692,28 @@ type Server struct {
 
 	// Commit The commit the server was built from, as the build stamped it or as the Go toolchain recorded it. Null when the build holds neither, as one made outside a checkout: an unknown commit is null and never a word that stands for one.
 	Commit *string `json:"commit"`
+
+	// DefaultBucketReader The reader a Bucket added without one takes
+	// (`CreateStorageRequest.reader`): `server`, unless the server
+	// was started with `varve serve --default-bucket-reader client`.
+	// Always sent by this server; a client of an earlier one, which
+	// does not send it, takes `server`.
+	//
+	// The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+	//
+	//
+	// Example: server
+	DefaultBucketReader BucketReader `json:"default_bucket_reader"`
+
+	// DropOffs The kinds of drop-off a client may reserve (`reserveDropOff`), each
+	// at most once, in no order. Empty when a client can put a listing
+	// nowhere, as with a read-only server.
+	//
+	// The full rules are in spec/api/schemas/Server.md#drop_offs, beside this file.
+	//
+	//
+	// Example: [{"kind":"upload","max_bytes":1073741824},{"kind":"server_folder","max_bytes":68719476736}]
+	DropOffs []DropOffOffer `json:"drop_offs"`
 
 	// Features What this server can do, as a list of names, for a client that
 	// works with more than one server: the record on its own
@@ -5498,7 +5773,7 @@ type Space struct {
 //
 // The full rules are in spec/api/schemas/Storage.md, beside this file.
 //
-// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 type Storage struct {
 	// Anonymous True for a public Bucket, which Varve reads without
 	// credentials; false for a Bucket added without it, and
@@ -5535,9 +5810,12 @@ type Storage struct {
 	// The full rules are in spec/api/schemas/Storage.md#inventory_id, beside this file.
 	InventoryID *InventoryID `json:"inventory_id"`
 
-	// InventoryRetention Which of the storage's managed inventories Varve keeps.
-	// When a managed listing completes and is put in use, Varve
-	// deletes older managed listings according to this setting.
+	// InventoryRetention Which of the storage's inventories Varve keeps, of those whose
+	// `origin` is `server` or `client`. When a listing of the server's
+	// completes and is put in use, Varve deletes older ones of both
+	// according to this setting. When a commit with `origin` `client`
+	// (`commitInventory`) is put in use, it deletes older ones of that
+	// origin alone. An imported inventory is never deleted by it.
 	// No other operation applies retention, including settlement
 	// by `getInventory` or `listInventories` (*What a read settles*
 	// in spec/api/createInventory.md). The table says which listings
@@ -5545,11 +5823,15 @@ type Storage struct {
 	// (`createInventory`, *One transaction settles it* in
 	// spec/api/createInventory.md, step 3).
 	//
-	// | `inventory_retention` | What the storage keeps of the listings of the whole of it that Varve made |
+	// | `inventory_retention` | What the storage keeps of the listings of the whole of it that the server or a client made |
 	// |---|---|
 	// | `latest` | Only the inventory in use |
 	// | `two` | The inventory in use and the one it replaced |
-	// | `all` | Every managed inventory |
+	// | `all` | Every one of them |
+	//
+	// Apart from this setting, a storage keeps at most 8 copies of
+	// listings clients committed, for each `origin`, that are not in
+	// use (`commitInventory`, *What is kept* in spec/api/commitInventory.md).
 	//
 	// The full rules are in spec/api/schemas/Storage.md#inventory_retention, beside this file.
 	InventoryRetention InventoryRetention `json:"inventory_retention"`
@@ -5573,7 +5855,15 @@ type Storage struct {
 
 	// Protocol A Bucket's protocol; null for a Filesystem. It is an open string: any string is taken, and `StorageProtocol` lists the values this server knows. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with that protocol exactly as it is stored.
 	Protocol *StorageProtocol `json:"protocol"`
-	Settings StorageSettings  `json:"settings"`
+
+	// Reader Who reads a Bucket: who makes its live reads, its listings and
+	// the first measurement of a path registered in it. Null for a
+	// Filesystem, which its own machine reads
+	// (`FilesystemSettings.machine_id`).
+	//
+	// The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
+	Reader   *BucketReader   `json:"reader"`
+	Settings StorageSettings `json:"settings"`
 
 	// Slug The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`).
 	Slug *Slug `json:"slug"`
@@ -5598,7 +5888,7 @@ type StorageID = string
 // Example: filesystem
 type StorageKind string
 
-// StorageMatch How an imported listing was found to be of its storage, where that was by less than the identity `addStorage` states (*Which storage it is* in spec/api/addStorage.md). It has one value. `name_only`: the listing records no S3 partition or endpoint, and was matched to the Bucket by its protocol and its bucket name (`importInventory`, *A listing of an S3 bucket* in spec/api/importInventory-checks.md). An inventory whose listing was matched by the whole identity, or that Varve listed itself, has no such member (`Inventory.storage_match`).
+// StorageMatch How a listing a client committed was found to be of its storage, where that was by less than the identity `addStorage` states (*Which storage it is* in spec/api/addStorage.md). It has one value. `name_only`: the listing records no S3 partition or endpoint, and was matched to the Bucket by its protocol and its bucket name (`commitInventory`, *A listing of an S3 bucket* in spec/api/commitInventory.md). An inventory whose listing was matched by the whole identity, or that Varve listed itself, has no such member (`Inventory.storage_match`).
 //
 // Example: name_only
 type StorageMatch string
@@ -5652,8 +5942,11 @@ type StoragePatch struct {
 	// Protocol The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
 	//
 	// Example: s3
-	Protocol *StorageProtocol      `json:"protocol,omitempty"`
-	Settings *StorageSettingsPatch `json:"settings,omitempty"`
+	Protocol *StorageProtocol `json:"protocol,omitempty"`
+
+	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
+	Reader   wire.Field[BucketReader] `json:"reader,omitempty,omitzero"`
+	Settings *StorageSettingsPatch    `json:"settings,omitempty"`
 
 	// Slug A new slug, in the form of `Slug`.
 	Slug wire.Field[string] `json:"slug,omitempty,omitzero"`
@@ -5713,10 +6006,10 @@ type StorageProtocol string
 
 // StorageRemoval What removing a storage took out of the record, and what it left where it was.
 //
-// Example: {"external_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
+// Example: {"in_place_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
 type StorageRemoval struct {
-	// ExternalInventoryLocations Where the imported inventories among them are kept. Varve did not write those and has not touched them; empty when there are none.
-	ExternalInventoryLocations []string `json:"external_inventory_locations"`
+	// InPlaceInventoryLocations Where the files are of the inventories among them that were kept in place (`Inventory.files_kept`). Varve has not touched them; empty when there are none.
+	InPlaceInventoryLocations []string `json:"in_place_inventory_locations"`
 
 	// InventoryCount The inventories whose rows were removed with it.
 	InventoryCount int64 `json:"inventory_count"`
@@ -6035,10 +6328,10 @@ type UsageFigures struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`commitInventory`, *Read usage above the prefix* in spec/api/commitInventory-prefix.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
-		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
+		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/commitInventory-prefix.md). `file_count` means the same whether this is null or not.
 		SizeBytes *int64 `json:"size_bytes"`
 
 		// UnmeasuredEntries The entries of the set whose space on disk the listing does not record, which `allocated_bytes` leaves out; 0 where the set has no space on disk to measure.
@@ -6426,7 +6719,7 @@ type WriteMarkerRequest struct {
 
 // WriteMarkerResult A Filesystem and what was done with its marker.
 //
-// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
+// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
 type WriteMarkerResult struct {
 	// Marker What a call did with a Filesystem's marker file.
 	//
@@ -6438,7 +6731,7 @@ type WriteMarkerResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"reader":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -6461,6 +6754,12 @@ type CursorParam = string
 //
 // Example: asc
 type DirectionParam = Direction
+
+// DropOffFileNameParam defines model for DropOffFileNameParam.
+type DropOffFileNameParam = string
+
+// DropOffHandleParam defines model for DropOffHandleParam.
+type DropOffHandleParam = string
 
 // EntrySortParam What to order listed entries by, over the whole level and before
 // `limit` and `cursor` are applied.
@@ -6913,6 +7212,15 @@ type UpdateStorageParams struct {
 	AllContainers *AllContainersParam `form:"all_containers,omitempty" json:"all_containers,omitempty"`
 }
 
+// UploadDropOffFileParams defines parameters for UploadDropOffFile.
+type UploadDropOffFileParams struct {
+	// Handle The handle `reserveDropOff` answered.
+	Handle DropOffHandleParam `form:"handle" json:"handle"`
+
+	// Name The file's path in the drop-off: `manifest.json`, or the path the manifest gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+	Name DropOffFileNameParam `form:"name" json:"name"`
+}
+
 // ListEntriesParams defines parameters for ListEntries.
 type ListEntriesParams struct {
 	// Path The path inside the storage. Absent or empty is the root.
@@ -7156,11 +7464,14 @@ type UpdateStorageApplicationMergePatchPlusJSONRequestBody = StoragePatch
 // AnalyzeInventoryJSONRequestBody defines body for AnalyzeInventory for application/json ContentType.
 type AnalyzeInventoryJSONRequestBody = AnalyzeInventoryRequest
 
+// ReserveDropOffJSONRequestBody defines body for ReserveDropOff for application/json ContentType.
+type ReserveDropOffJSONRequestBody = ReserveDropOffRequest
+
 // CreateInventoryJSONRequestBody defines body for CreateInventory for application/json ContentType.
 type CreateInventoryJSONRequestBody = CreateInventoryRequest
 
-// ImportInventoryJSONRequestBody defines body for ImportInventory for application/json ContentType.
-type ImportInventoryJSONRequestBody = ImportInventoryRequest
+// CommitInventoryJSONRequestBody defines body for CommitInventory for application/json ContentType.
+type CommitInventoryJSONRequestBody = CommitInventoryRequest
 
 // WriteStorageMarkerJSONRequestBody defines body for WriteStorageMarker for application/json ContentType.
 type WriteStorageMarkerJSONRequestBody = WriteMarkerRequest
@@ -7882,10 +8193,10 @@ type ClientInterface interface {
 	// to end first.
 	// Switch away from an inventory in use before deleting it.
 	//
-	// Varve removes the inventory record. For a managed inventory, it also
-	// removes the folder registration and deletes the listing files it
-	// wrote. It leaves external files, source data and existing observations
-	// in place.
+	// Varve removes the inventory record and deletes the listing files it
+	// keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+	// the folder registration. It leaves source data, listing files
+	// kept in place and existing observations as they are.
 	//
 	// The full rules are in spec/api/deleteInventory.md, beside this file.
 	//
@@ -8057,21 +8368,21 @@ type ClientInterface interface {
 
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
 	// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
 	ListPublicBucketEntries(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
 	// Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 	GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPublicBucketUsage Read live usage by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 	//
 	// Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
 	GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -8154,7 +8465,7 @@ type ClientInterface interface {
 	//
 	// Varve removes the storage, its path registrations and its inventories
 	// from the record. It deletes its own listing files and leaves source
-	// data, external listings and the Filesystem marker in place.
+	// data, listings kept in place and the Filesystem marker where they are.
 	//
 	// Varve refuses while a listing is active: cancel it and wait for it
 	// to end first. If the storage has inventories or registered paths
@@ -8269,6 +8580,54 @@ type ClientInterface interface {
 	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
 	AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReserveDropOffWithBody Reserve a place to put a listing's files
+	//
+	// A drop-off is a temporary place for the files of one listing. Varve
+	// answers its handle, and says where and how to put the files. The
+	// client puts them there, then calls `commitInventory` with the handle.
+	//
+	// Reserving writes nothing in the record. A drop-off that is never
+	// committed expires after 24 hours.
+	//
+	// The full rules are in spec/api/reserveDropOff.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+	ReserveDropOffWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReserveDropOff Reserve a place to put a listing's files
+	//
+	// A drop-off is a temporary place for the files of one listing. Varve
+	// answers its handle, and says where and how to put the files. The
+	// client puts them there, then calls `commitInventory` with the handle.
+	//
+	// Reserving writes nothing in the record. A drop-off that is never
+	// committed expires after 24 hours.
+	//
+	// The full rules are in spec/api/reserveDropOff.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+	ReserveDropOff(ctx context.Context, storage StorageParam, body ReserveDropOffJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadDropOffFileWithBody Send one file of a listing to a drop-off
+	//
+	// The body is the bytes of one file of a listing: its `manifest.json`,
+	// or one of the parts the manifest names. Only for a drop-off whose
+	// `kind` is `upload`. Send each file in a request of its own, then call
+	// `commitInventory`. A file is created once: other bytes under the same
+	// name are refused.
+	//
+	// The body is not JSON and has its own size limit. The full rules are in
+	// spec/api/uploadDropOffFile.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
+	UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListEntries List the immediate contents of a folder or key prefix
 	//
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -8315,41 +8674,45 @@ type ClientInterface interface {
 	// Corresponds with POST /storage/{storage}/inventories (the `CreateInventory` operationId).
 	CreateInventory(ctx context.Context, storage StorageParam, body CreateInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ImportInventoryWithBody Import an existing listing as an external inventory
+	// CommitInventoryWithBody Record a listing as an inventory
 	//
-	// Varve reads and validates a Swath listing where it is, then records a
-	// completed external inventory. The import leaves the listing files in
-	// place and unchanged. Reading a remote listing can bill the account that
-	// hosts it.
+	// The listing is at a drop-off (`reserveDropOff`), named by its
+	// `handle`, or sits already at a `location` the server is set up to
+	// read. Varve checks it and records a completed inventory. It copies a
+	// listing at a drop-off into its record. It keeps one named by its
+	// `location`, in an object store, in place at the versions it read.
 	//
-	// Varve normally tries to put the inventory in use. Set `use: false` to
-	// skip that step. A failed switch leaves the import recorded and returns
-	// `use_error`.
+	// Varve normally tries to put the inventory in use, and for a listing
+	// the client made then applies the storage's `inventory_retention`. Set
+	// `use: false` to skip both. A failed switch leaves the inventory
+	// recorded and returns `use_error`.
 	//
-	// The full rules are in spec/api/importInventory.md, beside this file.
+	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
 	//
-	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-	ImportInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+	CommitInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ImportInventory Import an existing listing as an external inventory
+	// CommitInventory Record a listing as an inventory
 	//
-	// Varve reads and validates a Swath listing where it is, then records a
-	// completed external inventory. The import leaves the listing files in
-	// place and unchanged. Reading a remote listing can bill the account that
-	// hosts it.
+	// The listing is at a drop-off (`reserveDropOff`), named by its
+	// `handle`, or sits already at a `location` the server is set up to
+	// read. Varve checks it and records a completed inventory. It copies a
+	// listing at a drop-off into its record. It keeps one named by its
+	// `location`, in an object store, in place at the versions it read.
 	//
-	// Varve normally tries to put the inventory in use. Set `use: false` to
-	// skip that step. A failed switch leaves the import recorded and returns
-	// `use_error`.
+	// Varve normally tries to put the inventory in use, and for a listing
+	// the client made then applies the storage's `inventory_retention`. Set
+	// `use: false` to skip both. A failed switch leaves the inventory
+	// recorded and returns `use_error`.
 	//
-	// The full rules are in spec/api/importInventory.md, beside this file.
+	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type.
 	//
-	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-	ImportInventory(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+	CommitInventory(ctx context.Context, storage StorageParam, body CommitInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WriteStorageMarkerWithBody Write a Filesystem marker on disk
 	//
@@ -8457,14 +8820,14 @@ type ClientInterface interface {
 	// For the root, Varve starts or joins a whole-storage inventory and
 	// returns without waiting for the listing. For other paths, Varve reads
 	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the managed inventory in use.
+	// Eligible live reads also update the inventory in use.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use. Such a refresh saves what it
+	// prefix into the inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The path is taken exactly as given. Where a Bucket path without its
@@ -8484,14 +8847,14 @@ type ClientInterface interface {
 	// For the root, Varve starts or joins a whole-storage inventory and
 	// returns without waiting for the listing. For other paths, Varve reads
 	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the managed inventory in use.
+	// Eligible live reads also update the inventory in use.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use. Such a refresh saves what it
+	// prefix into the inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The path is taken exactly as given. Where a Bucket path without its
@@ -8803,10 +9166,10 @@ func (c *Client) ListInventories(ctx context.Context, params *ListInventoriesPar
 // to end first.
 // Switch away from an inventory in use before deleting it.
 //
-// Varve removes the inventory record. For a managed inventory, it also
-// removes the folder registration and deletes the listing files it
-// wrote. It leaves external files, source data and existing observations
-// in place.
+// Varve removes the inventory record and deletes the listing files it
+// keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+// the folder registration. It leaves source data, listing files
+// kept in place and existing observations as they are.
 //
 // The full rules are in spec/api/deleteInventory.md, beside this file.
 //
@@ -9148,7 +9511,7 @@ func (c *Client) QueryPaths(ctx context.Context, body QueryPathsJSONRequestBody,
 
 // ListPublicBucketEntries Read live entries by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
 // Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
 func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9165,7 +9528,7 @@ func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublic
 
 // GetPublicBucketPathPatterns Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
 // Corresponds with GET /public-bucket/path-patterns (the `GetPublicBucketPathPatterns` operationId).
 func (c *Client) GetPublicBucketPathPatterns(ctx context.Context, params *GetPublicBucketPathPatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9182,7 +9545,7 @@ func (c *Client) GetPublicBucketPathPatterns(ctx context.Context, params *GetPub
 
 // GetPublicBucketUsage Read live usage by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 //
 // Corresponds with GET /public-bucket/usage (the `GetPublicBucketUsage` operationId).
 func (c *Client) GetPublicBucketUsage(ctx context.Context, params *GetPublicBucketUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9335,7 +9698,7 @@ func (c *Client) AddStorage(ctx context.Context, body AddStorageJSONRequestBody,
 //
 // Varve removes the storage, its path registrations and its inventories
 // from the record. It deletes its own listing files and leaves source
-// data, external listings and the Filesystem marker in place.
+// data, listings kept in place and the Filesystem marker where they are.
 //
 // Varve refuses while a listing is active: cancel it and wait for it
 // to end first. If the storage has inventories or registered paths
@@ -9510,6 +9873,84 @@ func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, bod
 	return c.Client.Do(req)
 }
 
+// ReserveDropOffWithBody Reserve a place to put a listing's files
+//
+// A drop-off is a temporary place for the files of one listing. Varve
+// answers its handle, and says where and how to put the files. The
+// client puts them there, then calls `commitInventory` with the handle.
+//
+// Reserving writes nothing in the record. A drop-off that is never
+// committed expires after 24 hours.
+//
+// The full rules are in spec/api/reserveDropOff.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+func (c *Client) ReserveDropOffWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReserveDropOffRequestWithBody(c.Server, storage, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReserveDropOff Reserve a place to put a listing's files
+//
+// A drop-off is a temporary place for the files of one listing. Varve
+// answers its handle, and says where and how to put the files. The
+// client puts them there, then calls `commitInventory` with the handle.
+//
+// Reserving writes nothing in the record. A drop-off that is never
+// committed expires after 24 hours.
+//
+// The full rules are in spec/api/reserveDropOff.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+func (c *Client) ReserveDropOff(ctx context.Context, storage StorageParam, body ReserveDropOffJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReserveDropOffRequest(c.Server, storage, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UploadDropOffFileWithBody Send one file of a listing to a drop-off
+//
+// The body is the bytes of one file of a listing: its `manifest.json`,
+// or one of the parts the manifest names. Only for a drop-off whose
+// `kind` is `upload`. Send each file in a request of its own, then call
+// `commitInventory`. A file is created once: other bytes under the same
+// name are refused.
+//
+// The body is not JSON and has its own size limit. The full rules are in
+// spec/api/uploadDropOffFile.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
+func (c *Client) UploadDropOffFileWithBody(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadDropOffFileRequestWithBody(c.Server, storage, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListEntries List the immediate contents of a folder or key prefix
 //
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -9586,24 +10027,26 @@ func (c *Client) CreateInventory(ctx context.Context, storage StorageParam, body
 	return c.Client.Do(req)
 }
 
-// ImportInventoryWithBody Import an existing listing as an external inventory
+// CommitInventoryWithBody Record a listing as an inventory
 //
-// Varve reads and validates a Swath listing where it is, then records a
-// completed external inventory. The import leaves the listing files in
-// place and unchanged. Reading a remote listing can bill the account that
-// hosts it.
+// The listing is at a drop-off (`reserveDropOff`), named by its
+// `handle`, or sits already at a `location` the server is set up to
+// read. Varve checks it and records a completed inventory. It copies a
+// listing at a drop-off into its record. It keeps one named by its
+// `location`, in an object store, in place at the versions it read.
 //
-// Varve normally tries to put the inventory in use. Set `use: false` to
-// skip that step. A failed switch leaves the import recorded and returns
-// `use_error`.
+// Varve normally tries to put the inventory in use, and for a listing
+// the client made then applies the storage's `inventory_retention`. Set
+// `use: false` to skip both. A failed switch leaves the inventory
+// recorded and returns `use_error`.
 //
-// The full rules are in spec/api/importInventory.md, beside this file.
+// The full rules are in spec/api/commitInventory.md, beside this file.
 //
 // Takes any type of body and a specified content type.
 //
-// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-func (c *Client) ImportInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewImportInventoryRequestWithBody(c.Server, storage, contentType, body)
+// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+func (c *Client) CommitInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCommitInventoryRequestWithBody(c.Server, storage, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9614,24 +10057,26 @@ func (c *Client) ImportInventoryWithBody(ctx context.Context, storage StoragePar
 	return c.Client.Do(req)
 }
 
-// ImportInventory Import an existing listing as an external inventory
+// CommitInventory Record a listing as an inventory
 //
-// Varve reads and validates a Swath listing where it is, then records a
-// completed external inventory. The import leaves the listing files in
-// place and unchanged. Reading a remote listing can bill the account that
-// hosts it.
+// The listing is at a drop-off (`reserveDropOff`), named by its
+// `handle`, or sits already at a `location` the server is set up to
+// read. Varve checks it and records a completed inventory. It copies a
+// listing at a drop-off into its record. It keeps one named by its
+// `location`, in an object store, in place at the versions it read.
 //
-// Varve normally tries to put the inventory in use. Set `use: false` to
-// skip that step. A failed switch leaves the import recorded and returns
-// `use_error`.
+// Varve normally tries to put the inventory in use, and for a listing
+// the client made then applies the storage's `inventory_retention`. Set
+// `use: false` to skip both. A failed switch leaves the inventory
+// recorded and returns `use_error`.
 //
-// The full rules are in spec/api/importInventory.md, beside this file.
+// The full rules are in spec/api/commitInventory.md, beside this file.
 //
 // Takes a body of the `application/json` content type.
 //
-// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewImportInventoryRequest(c.Server, storage, body)
+// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+func (c *Client) CommitInventory(ctx context.Context, storage StorageParam, body CommitInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCommitInventoryRequest(c.Server, storage, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9818,14 +10263,14 @@ func (c *Client) GetPathPatterns(ctx context.Context, storage StorageParam, para
 // For the root, Varve starts or joins a whole-storage inventory and
 // returns without waiting for the listing. For other paths, Varve reads
 // live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the managed inventory in use.
+// Eligible live reads also update the inventory in use.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use. Such a refresh saves what it
+// prefix into the inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
 // The path is taken exactly as given. Where a Bucket path without its
@@ -9855,14 +10300,14 @@ func (c *Client) RefreshPathWithBody(ctx context.Context, storage StorageParam, 
 // For the root, Varve starts or joins a whole-storage inventory and
 // returns without waiting for the listing. For other paths, Varve reads
 // live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the managed inventory in use.
+// Eligible live reads also update the inventory in use.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use. Such a refresh saves what it
+// prefix into the inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
 // The path is taken exactly as given. Where a Bucket path without its
@@ -12127,6 +12572,120 @@ func NewAnalyzeInventoryRequestWithBody(server string, storage StorageParam, con
 	return req, nil
 }
 
+// NewReserveDropOffRequest calls the generic ReserveDropOff builder with application/json body
+func NewReserveDropOffRequest(server string, storage StorageParam, body ReserveDropOffJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReserveDropOffRequestWithBody(server, storage, "application/json", bodyReader)
+}
+
+// NewReserveDropOffRequestWithBody constructs an http.Request for the ReserveDropOff method, with any body, and a specified content type
+func NewReserveDropOffRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/drop-offs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUploadDropOffFileRequestWithBody constructs an http.Request for the UploadDropOffFile method, with any body, and a specified content type
+func NewUploadDropOffFileRequestWithBody(server string, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/drop-offs/files"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "handle", params.Handle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListEntriesRequest constructs an http.Request for the ListEntries method
 func NewListEntriesRequest(server string, storage StorageParam, params *ListEntriesParams) (*http.Request, error) {
 	var err error
@@ -12343,19 +12902,19 @@ func NewCreateInventoryRequestWithBody(server string, storage StorageParam, cont
 	return req, nil
 }
 
-// NewImportInventoryRequest calls the generic ImportInventory builder with application/json body
-func NewImportInventoryRequest(server string, storage StorageParam, body ImportInventoryJSONRequestBody) (*http.Request, error) {
+// NewCommitInventoryRequest calls the generic CommitInventory builder with application/json body
+func NewCommitInventoryRequest(server string, storage StorageParam, body CommitInventoryJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := runtime.JSONMarshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewImportInventoryRequestWithBody(server, storage, "application/json", bodyReader)
+	return NewCommitInventoryRequestWithBody(server, storage, "application/json", bodyReader)
 }
 
-// NewImportInventoryRequestWithBody constructs an http.Request for the ImportInventory method, with any body, and a specified content type
-func NewImportInventoryRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
+// NewCommitInventoryRequestWithBody constructs an http.Request for the CommitInventory method, with any body, and a specified content type
+func NewCommitInventoryRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -12370,7 +12929,7 @@ func NewImportInventoryRequestWithBody(server string, storage StorageParam, cont
 		return nil, err
 	}
 
-	operationPath := "/storage/" + pathParam0 + "/inventories/import"
+	operationPath := "/storage/" + pathParam0 + "/inventories/commit"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -13673,10 +14232,10 @@ type ClientWithResponsesInterface interface {
 	// to end first.
 	// Switch away from an inventory in use before deleting it.
 	//
-	// Varve removes the inventory record. For a managed inventory, it also
-	// removes the folder registration and deletes the listing files it
-	// wrote. It leaves external files, source data and existing observations
-	// in place.
+	// Varve removes the inventory record and deletes the listing files it
+	// keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+	// the folder registration. It leaves source data, listing files
+	// kept in place and existing observations as they are.
 	//
 	// The full rules are in spec/api/deleteInventory.md, beside this file.
 	//
@@ -13870,7 +14429,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13879,7 +14438,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13888,7 +14447,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
 	//
-	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+	// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13977,7 +14536,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve removes the storage, its path registrations and its inventories
 	// from the record. It deletes its own listing files and leaves source
-	// data, external listings and the Filesystem marker in place.
+	// data, listings kept in place and the Filesystem marker where they are.
 	//
 	// Varve refuses while a listing is active: cancel it and wait for it
 	// to end first. If the storage has inventories or registered paths
@@ -14096,6 +14655,54 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
 	AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
 
+	// ReserveDropOffWithBodyWithResponse Reserve a place to put a listing's files
+	//
+	// A drop-off is a temporary place for the files of one listing. Varve
+	// answers its handle, and says where and how to put the files. The
+	// client puts them there, then calls `commitInventory` with the handle.
+	//
+	// Reserving writes nothing in the record. A drop-off that is never
+	// committed expires after 24 hours.
+	//
+	// The full rules are in spec/api/reserveDropOff.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+	ReserveDropOffWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReserveDropOffResponse, error)
+
+	// ReserveDropOffWithResponse Reserve a place to put a listing's files
+	//
+	// A drop-off is a temporary place for the files of one listing. Varve
+	// answers its handle, and says where and how to put the files. The
+	// client puts them there, then calls `commitInventory` with the handle.
+	//
+	// Reserving writes nothing in the record. A drop-off that is never
+	// committed expires after 24 hours.
+	//
+	// The full rules are in spec/api/reserveDropOff.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+	ReserveDropOffWithResponse(ctx context.Context, storage StorageParam, body ReserveDropOffJSONRequestBody, reqEditors ...RequestEditorFn) (*ReserveDropOffResponse, error)
+
+	// UploadDropOffFileWithBodyWithResponse Send one file of a listing to a drop-off
+	//
+	// The body is the bytes of one file of a listing: its `manifest.json`,
+	// or one of the parts the manifest names. Only for a drop-off whose
+	// `kind` is `upload`. Send each file in a request of its own, then call
+	// `commitInventory`. A file is created once: other bytes under the same
+	// name are refused.
+	//
+	// The body is not JSON and has its own size limit. The full rules are in
+	// spec/api/uploadDropOffFile.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
+	UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error)
+
 	// ListEntriesWithResponse List the immediate contents of a folder or key prefix
 	//
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -14144,41 +14751,45 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /storage/{storage}/inventories (the `CreateInventory` operationId).
 	CreateInventoryWithResponse(ctx context.Context, storage StorageParam, body CreateInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateInventoryResponse, error)
 
-	// ImportInventoryWithBodyWithResponse Import an existing listing as an external inventory
+	// CommitInventoryWithBodyWithResponse Record a listing as an inventory
 	//
-	// Varve reads and validates a Swath listing where it is, then records a
-	// completed external inventory. The import leaves the listing files in
-	// place and unchanged. Reading a remote listing can bill the account that
-	// hosts it.
+	// The listing is at a drop-off (`reserveDropOff`), named by its
+	// `handle`, or sits already at a `location` the server is set up to
+	// read. Varve checks it and records a completed inventory. It copies a
+	// listing at a drop-off into its record. It keeps one named by its
+	// `location`, in an object store, in place at the versions it read.
 	//
-	// Varve normally tries to put the inventory in use. Set `use: false` to
-	// skip that step. A failed switch leaves the import recorded and returns
-	// `use_error`.
+	// Varve normally tries to put the inventory in use, and for a listing
+	// the client made then applies the storage's `inventory_retention`. Set
+	// `use: false` to skip both. A failed switch leaves the inventory
+	// recorded and returns `use_error`.
 	//
-	// The full rules are in spec/api/importInventory.md, beside this file.
+	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-	ImportInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error)
+	// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+	CommitInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CommitInventoryResponse, error)
 
-	// ImportInventoryWithResponse Import an existing listing as an external inventory
+	// CommitInventoryWithResponse Record a listing as an inventory
 	//
-	// Varve reads and validates a Swath listing where it is, then records a
-	// completed external inventory. The import leaves the listing files in
-	// place and unchanged. Reading a remote listing can bill the account that
-	// hosts it.
+	// The listing is at a drop-off (`reserveDropOff`), named by its
+	// `handle`, or sits already at a `location` the server is set up to
+	// read. Varve checks it and records a completed inventory. It copies a
+	// listing at a drop-off into its record. It keeps one named by its
+	// `location`, in an object store, in place at the versions it read.
 	//
-	// Varve normally tries to put the inventory in use. Set `use: false` to
-	// skip that step. A failed switch leaves the import recorded and returns
-	// `use_error`.
+	// Varve normally tries to put the inventory in use, and for a listing
+	// the client made then applies the storage's `inventory_retention`. Set
+	// `use: false` to skip both. A failed switch leaves the inventory
+	// recorded and returns `use_error`.
 	//
-	// The full rules are in spec/api/importInventory.md, beside this file.
+	// The full rules are in spec/api/commitInventory.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-	ImportInventoryWithResponse(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error)
+	// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+	CommitInventoryWithResponse(ctx context.Context, storage StorageParam, body CommitInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*CommitInventoryResponse, error)
 
 	// WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
 	//
@@ -14292,14 +14903,14 @@ type ClientWithResponsesInterface interface {
 	// For the root, Varve starts or joins a whole-storage inventory and
 	// returns without waiting for the listing. For other paths, Varve reads
 	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the managed inventory in use.
+	// Eligible live reads also update the inventory in use.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use. Such a refresh saves what it
+	// prefix into the inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The path is taken exactly as given. Where a Bucket path without its
@@ -14319,14 +14930,14 @@ type ClientWithResponsesInterface interface {
 	// For the root, Varve starts or joins a whole-storage inventory and
 	// returns without waiting for the listing. For other paths, Varve reads
 	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the managed inventory in use.
+	// Eligible live reads also update the inventory in use.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
 	// incomplete reads can produce truncated observations.
 	//
 	// Register the path first unless the refresh can write a folder or key
-	// prefix into the managed inventory in use. Such a refresh saves what it
+	// prefix into the inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
 	// The path is taken exactly as given. Where a Bucket path without its
@@ -15991,6 +16602,102 @@ func (r AnalyzeInventoryResponse) ContentType() string {
 	return ""
 }
 
+type ReserveDropOffResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *DropOff
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r ReserveDropOffResponse) GetJSON201() *DropOff {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ReserveDropOffResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReserveDropOffResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReserveDropOffResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReserveDropOffResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReserveDropOffResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UploadDropOffFileResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DropOffFile
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UploadDropOffFileResponse) GetJSON200() *DropOffFile {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UploadDropOffFileResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UploadDropOffFileResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadDropOffFileResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadDropOffFileResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UploadDropOffFileResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListEntriesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16094,7 +16801,7 @@ func (r CreateInventoryResponse) ContentType() string {
 	return ""
 }
 
-type ImportInventoryResponse struct {
+type CommitInventoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
@@ -16106,27 +16813,27 @@ type ImportInventoryResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ImportInventoryResponse) GetJSON200() *CreateInventoryResult {
+func (r CommitInventoryResponse) GetJSON200() *CreateInventoryResult {
 	return r.JSON200
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r ImportInventoryResponse) GetJSON201() *CreateInventoryResult {
+func (r CommitInventoryResponse) GetJSON201() *CreateInventoryResult {
 	return r.JSON201
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
-func (r ImportInventoryResponse) GetJSONDefault() *Error {
+func (r CommitInventoryResponse) GetJSONDefault() *Error {
 	return r.JSONDefault
 }
 
 // GetBody returns the raw response body bytes
-func (r ImportInventoryResponse) GetBody() []byte {
+func (r CommitInventoryResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r ImportInventoryResponse) Status() string {
+func (r CommitInventoryResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -16134,7 +16841,7 @@ func (r ImportInventoryResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r ImportInventoryResponse) StatusCode() int {
+func (r CommitInventoryResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -16142,7 +16849,7 @@ func (r ImportInventoryResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ImportInventoryResponse) ContentType() string {
+func (r CommitInventoryResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16927,10 +17634,10 @@ func (c *ClientWithResponses) ListInventoriesWithResponse(ctx context.Context, p
 // to end first.
 // Switch away from an inventory in use before deleting it.
 //
-// Varve removes the inventory record. For a managed inventory, it also
-// removes the folder registration and deletes the listing files it
-// wrote. It leaves external files, source data and existing observations
-// in place.
+// Varve removes the inventory record and deletes the listing files it
+// keeps in its own record. For an inventory whose `origin` is `server`, it also removes
+// the folder registration. It leaves source data, listing files
+// kept in place and existing observations as they are.
 //
 // The full rules are in spec/api/deleteInventory.md, beside this file.
 //
@@ -17226,7 +17933,7 @@ func (c *ClientWithResponses) QueryPathsWithResponse(ctx context.Context, body Q
 
 // ListPublicBucketEntriesWithResponse Read live entries by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17241,7 +17948,7 @@ func (c *ClientWithResponses) ListPublicBucketEntriesWithResponse(ctx context.Co
 
 // GetPublicBucketPathPatternsWithResponse Read live patterns by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17256,7 +17963,7 @@ func (c *ClientWithResponses) GetPublicBucketPathPatternsWithResponse(ctx contex
 
 // GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
 //
-// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
+// Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. An unrecorded Bucket uses its provider's service and prices the listed classes when the read establishes a known price line.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17387,7 +18094,7 @@ func (c *ClientWithResponses) AddStorageWithResponse(ctx context.Context, body A
 //
 // Varve removes the storage, its path registrations and its inventories
 // from the record. It deletes its own listing files and leaves source
-// data, external listings and the Filesystem marker in place.
+// data, listings kept in place and the Filesystem marker where they are.
 //
 // Varve refuses while a listing is active: cancel it and wait for it
 // to end first. If the storage has inventories or registered paths
@@ -17542,6 +18249,72 @@ func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, 
 	return ParseAnalyzeInventoryResponse(rsp)
 }
 
+// ReserveDropOffWithBodyWithResponse Reserve a place to put a listing's files
+//
+// A drop-off is a temporary place for the files of one listing. Varve
+// answers its handle, and says where and how to put the files. The
+// client puts them there, then calls `commitInventory` with the handle.
+//
+// Reserving writes nothing in the record. A drop-off that is never
+// committed expires after 24 hours.
+//
+// The full rules are in spec/api/reserveDropOff.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+func (c *ClientWithResponses) ReserveDropOffWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReserveDropOffResponse, error) {
+	rsp, err := c.ReserveDropOffWithBody(ctx, storage, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReserveDropOffResponse(rsp)
+}
+
+// ReserveDropOffWithResponse Reserve a place to put a listing's files
+//
+// A drop-off is a temporary place for the files of one listing. Varve
+// answers its handle, and says where and how to put the files. The
+// client puts them there, then calls `commitInventory` with the handle.
+//
+// Reserving writes nothing in the record. A drop-off that is never
+// committed expires after 24 hours.
+//
+// The full rules are in spec/api/reserveDropOff.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/drop-offs (the `ReserveDropOff` operationId).
+func (c *ClientWithResponses) ReserveDropOffWithResponse(ctx context.Context, storage StorageParam, body ReserveDropOffJSONRequestBody, reqEditors ...RequestEditorFn) (*ReserveDropOffResponse, error) {
+	rsp, err := c.ReserveDropOff(ctx, storage, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReserveDropOffResponse(rsp)
+}
+
+// UploadDropOffFileWithBodyWithResponse Send one file of a listing to a drop-off
+//
+// The body is the bytes of one file of a listing: its `manifest.json`,
+// or one of the parts the manifest names. Only for a drop-off whose
+// `kind` is `upload`. Send each file in a request of its own, then call
+// `commitInventory`. A file is created once: other bytes under the same
+// name are refused.
+//
+// The body is not JSON and has its own size limit. The full rules are in
+// spec/api/uploadDropOffFile.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /storage/{storage}/drop-offs/files (the `UploadDropOffFile` operationId).
+func (c *ClientWithResponses) UploadDropOffFileWithBodyWithResponse(ctx context.Context, storage StorageParam, params *UploadDropOffFileParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadDropOffFileResponse, error) {
+	rsp, err := c.UploadDropOffFileWithBody(ctx, storage, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadDropOffFileResponse(rsp)
+}
+
 // ListEntriesWithResponse List the immediate contents of a folder or key prefix
 //
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -17608,52 +18381,56 @@ func (c *ClientWithResponses) CreateInventoryWithResponse(ctx context.Context, s
 	return ParseCreateInventoryResponse(rsp)
 }
 
-// ImportInventoryWithBodyWithResponse Import an existing listing as an external inventory
+// CommitInventoryWithBodyWithResponse Record a listing as an inventory
 //
-// Varve reads and validates a Swath listing where it is, then records a
-// completed external inventory. The import leaves the listing files in
-// place and unchanged. Reading a remote listing can bill the account that
-// hosts it.
+// The listing is at a drop-off (`reserveDropOff`), named by its
+// `handle`, or sits already at a `location` the server is set up to
+// read. Varve checks it and records a completed inventory. It copies a
+// listing at a drop-off into its record. It keeps one named by its
+// `location`, in an object store, in place at the versions it read.
 //
-// Varve normally tries to put the inventory in use. Set `use: false` to
-// skip that step. A failed switch leaves the import recorded and returns
-// `use_error`.
+// Varve normally tries to put the inventory in use, and for a listing
+// the client made then applies the storage's `inventory_retention`. Set
+// `use: false` to skip both. A failed switch leaves the inventory
+// recorded and returns `use_error`.
 //
-// The full rules are in spec/api/importInventory.md, beside this file.
+// The full rules are in spec/api/commitInventory.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-func (c *ClientWithResponses) ImportInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error) {
-	rsp, err := c.ImportInventoryWithBody(ctx, storage, contentType, body, reqEditors...)
+// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+func (c *ClientWithResponses) CommitInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CommitInventoryResponse, error) {
+	rsp, err := c.CommitInventoryWithBody(ctx, storage, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseImportInventoryResponse(rsp)
+	return ParseCommitInventoryResponse(rsp)
 }
 
-// ImportInventoryWithResponse Import an existing listing as an external inventory
+// CommitInventoryWithResponse Record a listing as an inventory
 //
-// Varve reads and validates a Swath listing where it is, then records a
-// completed external inventory. The import leaves the listing files in
-// place and unchanged. Reading a remote listing can bill the account that
-// hosts it.
+// The listing is at a drop-off (`reserveDropOff`), named by its
+// `handle`, or sits already at a `location` the server is set up to
+// read. Varve checks it and records a completed inventory. It copies a
+// listing at a drop-off into its record. It keeps one named by its
+// `location`, in an object store, in place at the versions it read.
 //
-// Varve normally tries to put the inventory in use. Set `use: false` to
-// skip that step. A failed switch leaves the import recorded and returns
-// `use_error`.
+// Varve normally tries to put the inventory in use, and for a listing
+// the client made then applies the storage's `inventory_retention`. Set
+// `use: false` to skip both. A failed switch leaves the inventory
+// recorded and returns `use_error`.
 //
-// The full rules are in spec/api/importInventory.md, beside this file.
+// The full rules are in spec/api/commitInventory.md, beside this file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
-func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error) {
-	rsp, err := c.ImportInventory(ctx, storage, body, reqEditors...)
+// Corresponds with POST /storage/{storage}/inventories/commit (the `CommitInventory` operationId).
+func (c *ClientWithResponses) CommitInventoryWithResponse(ctx context.Context, storage StorageParam, body CommitInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*CommitInventoryResponse, error) {
+	rsp, err := c.CommitInventory(ctx, storage, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseImportInventoryResponse(rsp)
+	return ParseCommitInventoryResponse(rsp)
 }
 
 // WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
@@ -17810,14 +18587,14 @@ func (c *ClientWithResponses) GetPathPatternsWithResponse(ctx context.Context, s
 // For the root, Varve starts or joins a whole-storage inventory and
 // returns without waiting for the listing. For other paths, Varve reads
 // live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the managed inventory in use.
+// Eligible live reads also update the inventory in use.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use. Such a refresh saves what it
+// prefix into the inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
 // The path is taken exactly as given. Where a Bucket path without its
@@ -17843,14 +18620,14 @@ func (c *ClientWithResponses) RefreshPathWithBodyWithResponse(ctx context.Contex
 // For the root, Varve starts or joins a whole-storage inventory and
 // returns without waiting for the listing. For other paths, Varve reads
 // live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the managed inventory in use.
+// Eligible live reads also update the inventory in use.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
 // incomplete reads can produce truncated observations.
 //
 // Register the path first unless the refresh can write a folder or key
-// prefix into the managed inventory in use. Such a refresh saves what it
+// prefix into the inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
 // The path is taken exactly as given. Where a Bucket path without its
@@ -19115,6 +19892,72 @@ func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryRespons
 	return response, nil
 }
 
+// ParseReserveDropOffResponse parses an HTTP response from a ReserveDropOffWithResponse call
+func ParseReserveDropOffResponse(rsp *http.Response) (*ReserveDropOffResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReserveDropOffResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DropOff
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUploadDropOffFileResponse parses an HTTP response from a UploadDropOffFileWithResponse call
+func ParseUploadDropOffFileResponse(rsp *http.Response) (*UploadDropOffFileResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadDropOffFileResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DropOffFile
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListEntriesResponse parses an HTTP response from a ListEntriesWithResponse call
 func ParseListEntriesResponse(rsp *http.Response) (*ListEntriesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -19188,15 +20031,15 @@ func ParseCreateInventoryResponse(rsp *http.Response) (*CreateInventoryResponse,
 	return response, nil
 }
 
-// ParseImportInventoryResponse parses an HTTP response from a ImportInventoryWithResponse call
-func ParseImportInventoryResponse(rsp *http.Response) (*ImportInventoryResponse, error) {
+// ParseCommitInventoryResponse parses an HTTP response from a CommitInventoryWithResponse call
+func ParseCommitInventoryResponse(rsp *http.Response) (*CommitInventoryResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &ImportInventoryResponse{
+	response := &CommitInventoryResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -19766,15 +20609,21 @@ type ServerInterface interface {
 	// AnalyzeInventory Analyze the inventory in use and store its totals
 	// (POST /storage/{storage}/analysis)
 	AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// ReserveDropOff Reserve a place to put a listing's files
+	// (POST /storage/{storage}/drop-offs)
+	ReserveDropOff(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// UploadDropOffFile Send one file of a listing to a drop-off
+	// (PUT /storage/{storage}/drop-offs/files)
+	UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, params UploadDropOffFileParams)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
-	// ImportInventory Import an existing listing as an external inventory
-	// (POST /storage/{storage}/inventories/import)
-	ImportInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// CommitInventory Record a listing as an inventory
+	// (POST /storage/{storage}/inventories/commit)
+	CommitInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// WriteStorageMarker Write a Filesystem marker on disk
 	// (POST /storage/{storage}/marker)
 	WriteStorageMarker(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -21352,6 +22201,87 @@ func (siw *ServerInterfaceWrapper) AnalyzeInventory(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ReserveDropOff operation middleware
+func (siw *ServerInterfaceWrapper) ReserveDropOff(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReserveDropOff(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadDropOffFile operation middleware
+func (siw *ServerInterfaceWrapper) UploadDropOffFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadDropOffFileParams
+
+	// ------------- Required query parameter "handle" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "handle", r.URL.Query(), &params.Handle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "handle"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "handle", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadDropOffFile(w, r, storage, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListEntries operation middleware
 func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Request) {
 
@@ -21537,8 +22467,8 @@ func (siw *ServerInterfaceWrapper) CreateInventory(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// ImportInventory operation middleware
-func (siw *ServerInterfaceWrapper) ImportInventory(w http.ResponseWriter, r *http.Request) {
+// CommitInventory operation middleware
+func (siw *ServerInterfaceWrapper) CommitInventory(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -21553,7 +22483,7 @@ func (siw *ServerInterfaceWrapper) ImportInventory(w http.ResponseWriter, r *htt
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ImportInventory(w, r, storage)
+		siw.Handler.CommitInventory(w, r, storage)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22619,9 +23549,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}", wrapper.GetStorage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}", wrapper.UpdateStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/analysis", wrapper.AnalyzeInventory)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/drop-offs", wrapper.ReserveDropOff)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/storage/{storage}/drop-offs/files", wrapper.UploadDropOffFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/entries", wrapper.ListEntries)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories", wrapper.CreateInventory)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/import", wrapper.ImportInventory)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/commit", wrapper.CommitInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/marker", wrapper.WriteStorageMarker)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}/path", wrapper.UnregisterPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/path", wrapper.GetPath)
@@ -23900,6 +24832,87 @@ func (response AnalyzeInventorydefaultJSONResponse) VisitAnalyzeInventoryRespons
 	return err
 }
 
+type ReserveDropOffRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Body    *ReserveDropOffJSONRequestBody
+}
+
+type ReserveDropOffResponseObject interface {
+	VisitReserveDropOffResponse(w http.ResponseWriter) error
+}
+
+type ReserveDropOff201JSONResponse DropOff
+
+func (response ReserveDropOff201JSONResponse) VisitReserveDropOffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReserveDropOffdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReserveDropOffdefaultJSONResponse) VisitReserveDropOffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadDropOffFileRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Params  UploadDropOffFileParams
+	Body    io.Reader
+}
+
+type UploadDropOffFileResponseObject interface {
+	VisitUploadDropOffFileResponse(w http.ResponseWriter) error
+}
+
+type UploadDropOffFile200JSONResponse DropOffFile
+
+func (response UploadDropOffFile200JSONResponse) VisitUploadDropOffFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadDropOffFiledefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UploadDropOffFiledefaultJSONResponse) VisitUploadDropOffFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListEntriesRequestObject struct {
 	Storage StorageParam `json:"storage"`
 	Params  ListEntriesParams
@@ -23994,18 +25007,18 @@ func (response CreateInventorydefaultJSONResponse) VisitCreateInventoryResponse(
 	return err
 }
 
-type ImportInventoryRequestObject struct {
+type CommitInventoryRequestObject struct {
 	Storage StorageParam `json:"storage"`
-	Body    *ImportInventoryJSONRequestBody
+	Body    *CommitInventoryJSONRequestBody
 }
 
-type ImportInventoryResponseObject interface {
-	VisitImportInventoryResponse(w http.ResponseWriter) error
+type CommitInventoryResponseObject interface {
+	VisitCommitInventoryResponse(w http.ResponseWriter) error
 }
 
-type ImportInventory200JSONResponse CreateInventoryResult
+type CommitInventory200JSONResponse CreateInventoryResult
 
-func (response ImportInventory200JSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+func (response CommitInventory200JSONResponse) VisitCommitInventoryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -24017,9 +25030,9 @@ func (response ImportInventory200JSONResponse) VisitImportInventoryResponse(w ht
 	return err
 }
 
-type ImportInventory201JSONResponse CreateInventoryResult
+type CommitInventory201JSONResponse CreateInventoryResult
 
-func (response ImportInventory201JSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+func (response CommitInventory201JSONResponse) VisitCommitInventoryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -24031,12 +25044,12 @@ func (response ImportInventory201JSONResponse) VisitImportInventoryResponse(w ht
 	return err
 }
 
-type ImportInventorydefaultJSONResponse struct {
+type CommitInventorydefaultJSONResponse struct {
 	Body       Error
 	StatusCode int
 }
 
-func (response ImportInventorydefaultJSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+func (response CommitInventorydefaultJSONResponse) VisitCommitInventoryResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24693,15 +25706,21 @@ type StrictServerInterface interface {
 	// AnalyzeInventory Analyze the inventory in use and store its totals
 	// (POST /storage/{storage}/analysis)
 	AnalyzeInventory(ctx context.Context, request AnalyzeInventoryRequestObject) (AnalyzeInventoryResponseObject, error)
+	// ReserveDropOff Reserve a place to put a listing's files
+	// (POST /storage/{storage}/drop-offs)
+	ReserveDropOff(ctx context.Context, request ReserveDropOffRequestObject) (ReserveDropOffResponseObject, error)
+	// UploadDropOffFile Send one file of a listing to a drop-off
+	// (PUT /storage/{storage}/drop-offs/files)
+	UploadDropOffFile(ctx context.Context, request UploadDropOffFileRequestObject) (UploadDropOffFileResponseObject, error)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(ctx context.Context, request ListEntriesRequestObject) (ListEntriesResponseObject, error)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(ctx context.Context, request CreateInventoryRequestObject) (CreateInventoryResponseObject, error)
-	// ImportInventory Import an existing listing as an external inventory
-	// (POST /storage/{storage}/inventories/import)
-	ImportInventory(ctx context.Context, request ImportInventoryRequestObject) (ImportInventoryResponseObject, error)
+	// CommitInventory Record a listing as an inventory
+	// (POST /storage/{storage}/inventories/commit)
+	CommitInventory(ctx context.Context, request CommitInventoryRequestObject) (CommitInventoryResponseObject, error)
 	// WriteStorageMarker Write a Filesystem marker on disk
 	// (POST /storage/{storage}/marker)
 	WriteStorageMarker(ctx context.Context, request WriteStorageMarkerRequestObject) (WriteStorageMarkerResponseObject, error)
@@ -25651,6 +26670,68 @@ func (sh *strictHandler) AnalyzeInventory(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ReserveDropOff operation middleware
+func (sh *strictHandler) ReserveDropOff(w http.ResponseWriter, r *http.Request, storage StorageParam) {
+	var request ReserveDropOffRequestObject
+
+	request.Storage = storage
+
+	var body ReserveDropOffJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReserveDropOff(ctx, request.(ReserveDropOffRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReserveDropOff")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReserveDropOffResponseObject); ok {
+		if err := validResponse.VisitReserveDropOffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadDropOffFile operation middleware
+func (sh *strictHandler) UploadDropOffFile(w http.ResponseWriter, r *http.Request, storage StorageParam, params UploadDropOffFileParams) {
+	var request UploadDropOffFileRequestObject
+
+	request.Storage = storage
+	request.Params = params
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadDropOffFile(ctx, request.(UploadDropOffFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadDropOffFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadDropOffFileResponseObject); ok {
+		if err := validResponse.VisitUploadDropOffFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListEntries operation middleware
 func (sh *strictHandler) ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams) {
 	var request ListEntriesRequestObject
@@ -25714,13 +26795,13 @@ func (sh *strictHandler) CreateInventory(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// ImportInventory operation middleware
-func (sh *strictHandler) ImportInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
-	var request ImportInventoryRequestObject
+// CommitInventory operation middleware
+func (sh *strictHandler) CommitInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
+	var request CommitInventoryRequestObject
 
 	request.Storage = storage
 
-	var body ImportInventoryJSONRequestBody
+	var body CommitInventoryJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -25728,18 +26809,18 @@ func (sh *strictHandler) ImportInventory(w http.ResponseWriter, r *http.Request,
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ImportInventory(ctx, request.(ImportInventoryRequestObject))
+		return sh.ssi.CommitInventory(ctx, request.(CommitInventoryRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ImportInventory")
+		handler = middleware(handler, "CommitInventory")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ImportInventoryResponseObject); ok {
-		if err := validResponse.VisitImportInventoryResponse(w); err != nil {
+	} else if validResponse, ok := response.(CommitInventoryResponseObject); ok {
+		if err := validResponse.VisitCommitInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -13,11 +13,11 @@ import (
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// TestImportInventoryEchoesNoQueryOfTheLocation refuses, over HTTP, a
+// TestImportEchoesNoQueryOfTheLocation refuses, over HTTP, a
 // location URI that carries a query, a fragment or a credential as
 // INVALID_REQUEST of the field location, before anything is opened: no
 // part of the secret is in the answer, and nothing is recorded.
-func TestImportInventoryEchoesNoQueryOfTheLocation(t *testing.T) {
+func TestImportEchoesNoQueryOfTheLocation(t *testing.T) {
 	record := newWiredRecord(t)
 	record.AddGCSBucket(t, "fixture-gcs")
 
@@ -31,7 +31,7 @@ func TestImportInventoryEchoesNoQueryOfTheLocation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/storage/fixture-gcs/inventories/import", strings.NewReader(string(body)))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/storage/fixture-gcs/inventories/commit", strings.NewReader(string(body)))
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
 		record.Handler.ServeHTTP(response, request)

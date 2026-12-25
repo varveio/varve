@@ -157,7 +157,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 // use does not stop the note of the storages after it.
 func TestFindGroupsNoteKeepsScope(t *testing.T) {
 	const listed = "2026-11-29T09:00:00.000000000Z"
-	bucket := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket"}`
+	bucket := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	storage := `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_id": "` + standInInventoryID + `"}`
 	inventory := `{"id": "` + standInInventoryID + `", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `"}}`
 	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "partition", "pricing": null}, {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 2, "file_count": null, "size_bytes": null, "truncated_count": 1, "cost_unknown_count": 1}]}}}`
@@ -195,7 +195,7 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 func TestFindGroupNotesGiveNoStep(t *testing.T) {
 	const bucket = "bk_d6jc2u0fctc5g3p2m7hg"
 	const filesystem = "fs_d6jc2s8fctc5g3p2m7g0"
-	archive := ok(`{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "live_listing": true, "inventory_id": "` + standInInventoryID + `"}`)
+	archive := ok(`{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "reader": "server", "live_listing": true, "inventory_id": "` + standInInventoryID + `"}`)
 	work := ok(`{"id": "` + filesystem + `", "slug": "work", "kind": "filesystem", "inventory_id": null}`)
 	for _, test := range []struct {
 		name, storage, basis, counts, want string
@@ -215,7 +215,7 @@ func TestFindGroupNotesGiveNoStep(t *testing.T) {
 			"POST /api/v1/paths/query":                      {ok(groups)},
 			"GET /api/v1/storage/" + bucket:                 {archive},
 			"GET /api/v1/storage/" + filesystem:             {work},
-			"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"id": "` + standInInventoryID + `", "ownership": "managed", "status": "running", "result": null}`)},
+			"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"id": "` + standInInventoryID + `", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "running", "result": null}`)},
 		})
 		got := runAgainst(t, server, "find", "--group-by", "owner")
 		if got.exit != exitDone || !strings.HasSuffix(got.stderr, test.want) || strings.Contains(got.stderr, "  to ") {

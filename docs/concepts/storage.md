@@ -35,14 +35,31 @@ the disk at that path. It can be a container with its own mount paths.
 Two machines can each have a disk mounted at `/mnt/work`.
 
 A record can hold a disk of a machine its server does not run on, such as
-a sandbox. Add the machine with `varve machine add`, then add the disk from
-that machine with `varve storage add --machine`. Varve on that machine checks
-the mount and writes its marker, and the server reads none of the disk. A
-disk keeps the path its own machine uses, such as `D:\` on Windows.
+a sandbox. Varve on that machine checks the disk and writes its marker, and
+reads the disk for every command run there that needs it: a refresh, a
+listing, a first size. It sends what it read, and the server reads none of
+it. A disk keeps the path its own machine uses, such as `D:\` on Windows.
 See [Add a disk of another machine](../guide/add-a-disk-of-another-machine.md).
 
 A Bucket belongs to no machine. Its address stays the same when Varve
 runs on a different computer. The record can link it to a cloud account.
+
+### Readers
+
+A Bucket's reader is who reads it: the `client` or the `server`. A
+Bucket read by the client is read by the client that runs each command,
+with the credentials found there, which sends the server what it read.
+The server refuses to read it, and needs no cloud credentials for it. A
+Bucket read by the server is read by the server alone, with its
+credentials.
+`storage add --reader` and `storage edit --reader` set it; without it, a
+Bucket takes the server's default, `server` unless the server was
+started with `--default-bucket-reader client`. Without a server, the
+command reads every Bucket itself. A disk has no reader: its machine
+reads it. Through a server, `ls`, `du` and `summary` read a Bucket read by the client from its listing in use, and `--live`, which asks the server to read, is refused. A `refresh` of a registered prefix records observations only and does not update the inventory in use.
+
+Varve never falls back from one reader to another: a read that cannot
+be made by its reader fails, and says so.
 
 ## Example
 
@@ -87,6 +104,10 @@ protocol and address.
 By default, adding a Bucket saves its settings and makes no provider
 request. Your first listing checks access. Adding a disk checks the
 mount and normally measures the folder you named.
+
+A reader says who reads a Bucket, not who may change the record:
+anyone with the server's token can send a read
+([Security policy](../../SECURITY.md#readers-and-the-token)).
 
 A machine and a cloud account have no paths of their own. In the record,
 they identify the environment for a Filesystem or the provider account

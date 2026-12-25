@@ -9,11 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"maps"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,9 +19,9 @@ import (
 )
 
 // ErrNotAListing reports that no listing can be read at a location: no
-// manifest there, a manifest or a file it names that fails the lister's
-// own checks, or one that cannot be reached. A ListingReader returns it
-// for every failure but cancellation and ErrIndexLimit, and carries no
+// manifest there, or a manifest or a file it names that fails the lister's
+// own checks. A ListingReader returns it for every failure but cancellation,
+// ErrIndexLimit and a ListingRefusal. It carries no
 // cause, so nothing the listing or the store said reaches an answer.
 var ErrNotAListing = errors.New("no listing can be read at the location")
 
@@ -34,6 +31,19 @@ var ErrNotAListing = errors.New("no listing can be read at the location")
 // ErrNotAListing, and a reader of a recorded inventory marks a failure
 // with it.
 var ErrIndexLimit = errors.New("the listing's key indexes need more memory than a read keeps")
+
+// ListingRefusal is a ListingReader's refusal of a listing for Reason. Like
+// ErrNotAListing it carries no cause.
+type ListingRefusal struct {
+	Reason InvalidInventoryReason
+
+	// Part is the path of the part at fault, as the manifest gives it, or "".
+	Part string
+}
+
+func (refusal *ListingRefusal) Error() string {
+	return "the listing cannot be read: " + string(refusal.Reason)
+}
 
 // ImportedListing is what a ListingReader read of the listing at a
 // location. Every member comes from a listing someone else wrote; the
@@ -47,6 +57,16 @@ type ImportedListing struct {
 
 	// ManifestSHA256 is the hex SHA-256 of the manifest's bytes.
 	ManifestSHA256 string
+
+	// Versions is true when the listing is of the versions of a bucket's objects.
+	Versions bool
+
+	// Files are the files the manifest names, each once, in its order. Only a
+	// received listing has them.
+	Files []ListedFile
+
+	// StatedBytes is what the manifest and its files hold, by the sizes it gives.
+	StatedBytes int64
 
 	// Snapshot pins the objects of a listing in an object store to the
 	// versions read; nil for a listing in a folder.
@@ -80,6 +100,10 @@ type ImportedListing struct {
 	ListingStartedAt  *time.Time
 	ListingFinishedAt *time.Time
 
+	// PublishedAt is when the listing was published, nil when the manifest does
+	// not say. A refresh gives what it observes that time.
+	PublishedAt *time.Time
+
 	// Full is true when the listing reached the end of the storage, read
 	// every entry, filtered nothing, and every entry it holds was counted.
 	Full bool
@@ -95,14 +119,29 @@ type ImportedListing struct {
 	LeftOut
 }
 
+// ListedFile is a file that a manifest names, with its size and hex SHA-256.
+type ListedFile struct {
+	Path   string
+	Bytes  int64
+	SHA256 string
+}
+
+// ManifestCheck judges a listing by its manifest alone, the figures left unset.
+// Of a manifest that is not one Varve takes, only ManifestSHA256 is set. Its
+// error refuses the listing.
+type ManifestCheck func(manifest ImportedListing) error
+
 // ListingReader reads the listing at a location, for the storage that
 // binding names. It reads and never writes.
 type ListingReader interface {
-	ReadListing(ctx context.Context, location string, binding RefreshBinding) (ImportedListing, error)
+	// ReadListing calls check before it opens any part, and returns check's error
+	// as it is. The rows can still show the listing to be of another storage or of
+	// a part, so the caller checks the listing returned again.
+	ReadListing(ctx context.Context, location string, binding RefreshBinding, check ManifestCheck) (ImportedListing, error)
 }
 
-// ExternalInventory is the row an import records: a completed external
-// inventory of StorageID.
+// ExternalInventory is the row of a listing the server did not make: a
+// completed inventory of StorageID, committed with Result.ManifestSHA256.
 type ExternalInventory struct {
 	ID           extid.Payload
 	StorageID    extid.StorageID
@@ -112,6 +151,16 @@ type ExternalInventory struct {
 	StorageMatch InventoryStorageMatch
 	ScopePrefix  string // Empty for a listing of the whole storage.
 	Result       InventoryResult
+
+	// UseError is what the inventory is recorded with as its use_error:
+	// use_not_finished when it is to be put in use next, else nil.
+	UseError *InventoryError
+
+	// Origin, CommitKey and ImportedFrom are of a received inventory alone. Origin
+	// is OriginClient or OriginImported.
+	Origin       InventoryOrigin
+	CommitKey    string
+	ImportedFrom string
 }
 
 // InventoryImportStore is the record an import reads and writes.
@@ -122,11 +171,15 @@ type InventoryImportStore interface {
 
 	// FindExternalInventory is the inventory of the storage recorded from
 	// location with the manifest manifestSHA256, and whether there is one.
+	// It first refuses a digest that CheckManifestSHA256 refuses.
 	FindExternalInventory(ctx context.Context, id extid.StorageID, location, manifestSHA256 string) (InventoryRecord, bool, error)
 
-	// InsertExternalInventory records row in one transaction, which holds
-	// that row alone. When the storage records that listing already, it
-	// writes nothing and returns the recorded one with false.
+	// InsertExternalInventory records row, of the origin imported, alone in one
+	// transaction, or ErrStorageNotFound. When the storage records that listing
+	// already, it writes nothing and returns the recorded one with false. It first
+	// refuses a row that ExternalInventory.Check refuses. The error of ctx, with
+	// no apierr.Error, says what InventoryReceiveStore.InsertReceivedInventory's
+	// does.
 	InsertExternalInventory(ctx context.Context, row ExternalInventory) (InventoryRecord, bool, error)
 
 	// UsableInventory reads an inventory as putting it in use reads it;
@@ -134,26 +187,22 @@ type InventoryImportStore interface {
 	UsableInventory(ctx context.Context, id extid.Payload) (UsableInventory, error)
 
 	// PutInventoryInUse puts a prepared inventory in use automatically, in
-	// one transaction that records a refusal as its use_error.
+	// one transaction that clears its use_error, or records a refusal as it. While
+	// a listing of the whole storage is in use, an inventory of one prefix is
+	// passed over, with Changed false and no Refusal. Nothing is then written, but
+	// a use_error of use_not_finished is cleared. A use prepared at an older
+	// manifest of an inventory that is not in use is ErrSelectionChanged, and
+	// writes nothing.
 	PutInventoryInUse(ctx context.Context, use InventoryUse, now time.Time) (InventoryUseResult, error)
 
 	// RecordInventoryUseRefusal records why the inventory was not put in
-	// use, when that was refused before its transaction.
+	// use, when that was refused before its transaction. An inventory that
+	// PutInventoryInUse would pass over is passed over, and no refusal recorded.
+	// For one that is gone it writes nothing and returns nil.
 	RecordInventoryUseRefusal(ctx context.Context, inventory extid.Payload, refusal InventoryError) error
 }
 
-// InventoryImportRequest is a listing to attach to a storage. Use asks
-// for the inventory to be put in use once it is recorded.
-// ExpectedManifestSHA256, when not empty, is the hex digest the listing's
-// manifest must have.
-type InventoryImportRequest struct {
-	Location               string
-	Use                    bool
-	ExpectedManifestSHA256 string
-}
-
-// InventoryImporter records listings made elsewhere as external
-// inventories (importInventory).
+// InventoryImporter checks listings that Varve did not make, and uses them.
 type InventoryImporter struct {
 	store    InventoryImportStore
 	listings ListingReader
@@ -161,19 +210,13 @@ type InventoryImporter struct {
 	// refresher reads an imported listing to put it in use.
 	refresher *Refresher
 
-	// varveInventories is the folder inventories of Varve's record, where
-	// nothing is external.
-	varveInventories string
-
 	now    func() time.Time
 	random io.Reader
 }
 
-// NewInventoryImporter returns the import over store, reading listings
-// with listings, and with refresher those it puts in use.
-// varveInventories is the absolute folder that holds the inventories of
-// Varve's record. A nil now is time.Now, and a nil random crypto/rand's.
-func NewInventoryImporter(store InventoryImportStore, listings ListingReader, refresher *Refresher, varveInventories string, now func() time.Time, random io.Reader) *InventoryImporter {
+// NewInventoryImporter returns the importer over store, listings and refresher.
+// A nil now is time.Now, and a nil random crypto/rand's.
+func NewInventoryImporter(store InventoryImportStore, listings ListingReader, refresher *Refresher, now func() time.Time, random io.Reader) *InventoryImporter {
 	if now == nil {
 		now = time.Now
 	}
@@ -181,91 +224,123 @@ func NewInventoryImporter(store InventoryImportStore, listings ListingReader, re
 		random = rand.Reader
 	}
 
-	return &InventoryImporter{store: store, listings: listings, refresher: refresher, varveInventories: varveInventories, now: now, random: random}
+	return &InventoryImporter{store: store, listings: listings, refresher: refresher, now: now, random: random}
 }
 
 // InvalidInventoryReason is why a listing is not an inventory of a
 // storage: the contract's reasons of INVALID_INVENTORY.
 type InvalidInventoryReason string
 
-// The reasons, in the order the checks are made.
+// The reasons, in the order they are first checked for.
 const (
-	InventoryInVarveStore   InvalidInventoryReason = "in_varve_store"
-	InventoryNotAListing    InvalidInventoryReason = "not_a_listing"
-	InventoryIndexLimit     InvalidInventoryReason = "index_too_large"
-	InventoryDigestMismatch InvalidInventoryReason = "digest_mismatch"
-	InventoryOtherStorage   InvalidInventoryReason = "other_storage"
-	InventoryScoped         InvalidInventoryReason = "scoped"
-	InventoryEndsInFuture   InvalidInventoryReason = "ends_in_future"
+	InventoryLocationUnreadable InvalidInventoryReason = "location_unreadable"
+	InventoryNotAListing        InvalidInventoryReason = "not_a_listing"
+	InventoryNotRegularFile     InvalidInventoryReason = "not_a_regular_file"
+	InventoryDigestMismatch     InvalidInventoryReason = "digest_mismatch"
+	InventoryVersions           InvalidInventoryReason = "versions_unsupported"
+	InventoryTooLarge           InvalidInventoryReason = "too_large"
+	InventoryOtherStorage       InvalidInventoryReason = "other_storage"
+	InventoryScoped             InvalidInventoryReason = "scoped"
+	InventoryEndsInFuture       InvalidInventoryReason = "ends_in_future"
+	InventoryPartMissing        InvalidInventoryReason = "part_missing"
+	InventoryPartMismatch       InvalidInventoryReason = "part_mismatch"
+	InventoryIndexLimit         InvalidInventoryReason = "index_too_large"
 )
 
 // futureAllowance is how far after the server's clock a listing may say it
-// began or ended, for a clock that runs ahead where the listing was made.
+// began or ended, for a clock that runs ahead where the listing was made. It
+// is also how far after its end it may say it began.
 const futureAllowance = 5 * time.Minute
+
+// maxListingBytes is the most bytes a listing's manifest and parts hold.
+const maxListingBytes = 64 << 30
 
 // contractTime is the form the contract writes every time in (*Times*).
 const contractTime = "2006-01-02T15:04:05.000000000Z"
 
 const codeInvalidInventory = apierr.CodeInvalidInventory
 
-// invalidInventoryMessages are the fixed messages of each reason, each
-// naming the location by its one %s.
+// invalidInventoryMessages are the fixed messages of the reasons whose
+// message is the listing's name (checkedListing) and these words.
 var invalidInventoryMessages = map[InvalidInventoryReason]string{
-	InventoryInVarveStore:   "%s is in the inventories folder of Varve's record, whose listings are never external",
-	InventoryNotAListing:    "no listing that Varve can read is at %s",
-	InventoryIndexLimit:     "the key indexes of the listing at %s need more memory than an import keeps",
-	InventoryDigestMismatch: "the manifest of the listing at %s does not have the expected digest",
-	InventoryOtherStorage:   "the listing at %s is not of this storage",
-	InventoryScoped:         "the listing at %s is of part of the storage, not of the whole of it",
+	InventoryLocationUnreadable: "%s cannot be read",
+	InventoryNotRegularFile:     "the manifest of %s is a link or not a regular file, or a folder on the way to it is a link",
+	InventoryIndexLimit:         "the key indexes of %s need more memory than a read keeps",
+	InventoryDigestMismatch:     "the manifest of %s does not have the expected digest",
+	InventoryVersions:           "%s is of the versions of a bucket's objects, not of the current ones alone",
+	InventoryOtherStorage:       "%s is not of this storage",
+	InventoryScoped:             "%s is of part of the storage, not of the whole of it",
 }
 
-// Import records the listing at request.Location as an external inventory
-// of the storage id, and reports whether this call recorded it. The checks
-// are the contract's, in its order: the storage, the form of the location,
-// then the listing itself (InvalidInventoryReason). Only then is the
-// listing looked up as a repeat. A refusal records nothing.
-//
-// With Use, the inventory recorded, or found recorded, is then put in use
-// (putInUse). A refusal of that leaves the import standing: the inventory
-// is answered not in use, with its use_error.
-func (importer *InventoryImporter) Import(ctx context.Context, id extid.StorageID, request InventoryImportRequest) (InventoryRecord, bool, error) {
-	binding, err := importer.store.InventoryAttachmentBinding(ctx, id)
-	if err != nil {
-		return InventoryRecord{}, false, err
-	}
-	location, err := ImportLocation(request.Location)
-	if err != nil {
-		return InventoryRecord{}, false, err
-	}
+// invalidPartMessages are those of the reasons that name a part in the
+// details. The part's path is the listing's own word, so no message has it.
+var invalidPartMessages = map[InvalidInventoryReason]string{
+	InventoryPartMissing:    "a part that the manifest of %s names is not there",
+	InventoryNotRegularFile: "a part of %s is a link or not a regular file, or a folder on the way to it is a link",
+	InventoryPartMismatch:   "a part of %s is not the one that its manifest names",
+}
 
-	shown := shownLocation(request.Location, location)
-	listing, err := importer.checkListing(ctx, id, location, shown, binding, request.ExpectedManifestSHA256)
-	if err != nil {
-		return InventoryRecord{}, false, err
-	}
+// checkedListing is how the refusals of a listing name it.
+type checkedListing struct {
+	storage extid.StorageID
 
-	recorded, found, err := importer.store.FindExternalInventory(ctx, id, location, listing.ManifestSHA256)
-	if err != nil {
-		return InventoryRecord{}, false, err
+	// location is the location in the details, nil for one without.
+	location any
+
+	// name is the listing in a message, and notAListing the whole message
+	// of not_a_listing.
+	name, notAListing string
+}
+
+func importedListing(id extid.StorageID, location string) checkedListing {
+	return checkedListing{storage: id, location: location, name: "the listing at " + location, notAListing: "no listing that Varve can read is at " + location}
+}
+
+// refuse is INVALID_INVENTORY for reason, in its fixed message.
+func (listing checkedListing) refuse(reason InvalidInventoryReason) error {
+	return listing.refuseMore(reason, nil)
+}
+
+func (listing checkedListing) refuseMore(reason InvalidInventoryReason, more map[string]any) error {
+	if reason == InventoryNotAListing {
+		return listing.refuseWith(reason, listing.notAListing, more)
 	}
-	created := false
-	if !found {
-		if recorded, created, err = importer.record(ctx, id, location, listing); err != nil {
-			return InventoryRecord{}, false, err
+	return listing.refuseWith(reason, fmt.Sprintf(invalidInventoryMessages[reason], listing.name), more)
+}
+
+// unread is the refusal of err, met reading the listing (ListingReader); any
+// error that refuses no listing is returned as it is.
+func (listing checkedListing) unread(err error) error {
+	if refusal, refused := errors.AsType[*ListingRefusal](err); refused {
+		if refusal.Part != "" {
+			return listing.refuseWith(refusal.Reason, fmt.Sprintf(invalidPartMessages[refusal.Reason], listing.name), map[string]any{"part": refusal.Part})
 		}
+		return listing.refuse(refusal.Reason)
 	}
-	if !request.Use {
-		return recorded, created, nil
+	switch {
+	case errors.Is(err, ErrNotAListing):
+		return listing.refuse(InventoryNotAListing)
+	case errors.Is(err, ErrIndexLimit):
+		return listing.refuse(InventoryIndexLimit)
 	}
+	return err
+}
 
-	used, err := importer.putInUse(ctx, id, recorded)
-	return used, created, err
+func (listing checkedListing) refuseWith(reason InvalidInventoryReason, message string, more map[string]any) error {
+	details := map[string]any{
+		"storage_id": listing.storage.String(),
+		"location":   listing.location,
+		"reason":     string(reason),
+	}
+	maps.Copy(details, more)
+	return apierr.New(codeInvalidInventory, message, details)
 }
 
 // putInUse puts the imported inventory recorded in use, as updateStorage
 // with its inventory_id would, and answers it as the record then holds
 // it. One in use already is answered as it is. A refusal is recorded as
-// its use_error and is no failure of the import.
+// its use_error and is no failure of the import. One of a prefix may be passed
+// over (PutInventoryInUse).
 func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.StorageID, recorded InventoryRecord) (InventoryRecord, error) {
 	if recorded.InUse || recorded.Location == nil {
 		return recorded, nil
@@ -275,17 +350,12 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 	if err != nil {
 		return InventoryRecord{}, err
 	}
-	if usable.Record.ScopePrefix != nil {
-		selected, found, err := importer.refresher.repository.InventoryInUse(ctx, id)
-		if err != nil {
-			return InventoryRecord{}, err
-		}
-		if found && (selected.Handle == nil || selected.Handle.ScopePrefix == "") {
-			return usable.Record, nil
-		}
-	}
 	if !usable.Record.InUse {
-		if err := importer.use(ctx, id, usable); err != nil {
+		err := importer.use(ctx, id, usable, *usable.Record.Location, func(use InventoryUse) error {
+			_, err := importer.store.PutInventoryInUse(ctx, use, Instant(importer.now()))
+			return err
+		})
+		if err != nil {
 			return InventoryRecord{}, err
 		}
 	}
@@ -294,13 +364,20 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 	return stored.Record, err
 }
 
-// use puts usable in use for the storage id, recording a refusal as its
-// use_error.
-func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, usable UsableInventory) error {
+// keepsWhole reports whether the storage id has a listing of the whole of it in
+// use, which no listing of one prefix replaces.
+func (importer *InventoryImporter) keepsWhole(ctx context.Context, id extid.StorageID) (bool, error) {
+	selected, found, err := importer.refresher.repository.InventoryInUse(ctx, id)
+	return err == nil && found && (selected.Handle == nil || selected.Handle.ScopePrefix == ""), err
+}
+
+// use puts usable, whose files are at location, in use for the storage id by
+// the transaction commit. A refusal is recorded as its use_error.
+func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, usable UsableInventory, location string, commit func(InventoryUse) error) error {
 	err := CheckUsable(id, usable.Record)
 	var use InventoryUse
 	if err == nil {
-		use, err = importer.refresher.PrepareInventoryUse(ctx, usable, *usable.Record.Location)
+		use, err = importer.refresher.PrepareInventoryUse(ctx, usable, location)
 	}
 	if refusal, refused := UseRefusal(err); refused {
 		return importer.store.RecordInventoryUseRefusal(ctx, usable.Record.ID, refusal)
@@ -308,51 +385,75 @@ func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, 
 	if err != nil {
 		return err
 	}
-
-	_, err = importer.store.PutInventoryInUse(ctx, use, Instant(importer.now()))
-	return err
+	return commit(use)
 }
 
 // checkListing reads the listing at the canonical location and refuses it
-// by the first reason that holds, naming the location as shown.
-func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.StorageID, location, shown string, binding RefreshBinding, expected string) (ImportedListing, error) {
-	if importer.inVarveStore(location) {
-		return ImportedListing{}, invalidInventory(id, shown, InventoryInVarveStore)
-	}
+// by the first reason that holds.
+func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.StorageID, location string, binding RefreshBinding, expected string) (ImportedListing, error) {
+	checked := importedListing(id, location)
 
-	listing, err := importer.listings.ReadListing(ctx, location, binding)
-	switch {
-	case errors.Is(err, ErrNotAListing):
-		return ImportedListing{}, invalidInventory(id, shown, InventoryNotAListing)
-	case errors.Is(err, ErrIndexLimit):
-		return ImportedListing{}, invalidInventory(id, shown, InventoryIndexLimit)
-	case err != nil:
-		return ImportedListing{}, err
+	check := func(listing ImportedListing) error {
+		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, scoped: true, maxBytes: maxListingBytes})
+	}
+	listing, err := importer.listings.ReadListing(ctx, location, binding, check)
+	if err != nil {
+		return ImportedListing{}, checked.unread(err)
 	}
 	listing.ListingStartedAt, listing.ListingFinishedAt = InstantPtr(listing.ListingStartedAt), InstantPtr(listing.ListingFinishedAt)
 
-	switch {
-	case listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil || !validSHA256(listing.ManifestSHA256):
-		return ImportedListing{}, invalidInventory(id, shown, InventoryNotAListing)
-	case expected != "" && expected != listing.ManifestSHA256:
-		return ImportedListing{}, invalidInventory(id, shown, InventoryDigestMismatch)
-	case !listing.OfStorage:
-		return ImportedListing{}, invalidInventory(id, shown, InventoryOtherStorage)
-	case !listing.Whole && listing.ScopePrefix == "":
-		return ImportedListing{}, scopedInventory(id, shown, listing.NotOneFilesystem)
-	}
-
-	if err := importer.checkNotInFuture(id, shown, listing); err != nil {
-		return ImportedListing{}, err
-	}
-	return listing, nil
+	return listing, check(listing)
 }
 
-// checkNotInFuture refuses a listing that says it ended, or else began,
-// more than futureAllowance after the server's clock (ends_in_future). The
-// time is not moved back to now: an observation is never given a time
-// that has not come, nor one that would keep every later reading out.
-func (importer *InventoryImporter) checkNotInFuture(id extid.StorageID, shown string, listing ImportedListing) error {
+// listingTerms are what a request makes of the checks of its listing.
+type listingTerms struct {
+	// manifestSHA256 is the hex digest the manifest must have, empty for any.
+	manifestSHA256 string
+
+	// scoped takes a listing of one folder or key prefix.
+	scoped bool
+
+	// maxBytes is the most bytes the listing's files hold together.
+	maxBytes int64
+}
+
+// refusal is that of the first check, in the contract's order, that listing
+// fails on terms, nil when it passes them all. The checks are of the manifest,
+// and are made again once the rows are read. The cause
+// UseRefusedNotOneFilesystem is given as a new listing can mend it.
+func (importer *InventoryImporter) refusal(checked checkedListing, listing ImportedListing, terms listingTerms) error {
+	switch {
+	case terms.manifestSHA256 != "" && terms.manifestSHA256 != listing.ManifestSHA256:
+		return checked.refuse(InventoryDigestMismatch)
+	case listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil || !validSHA256(listing.ManifestSHA256):
+		return checked.refuse(InventoryNotAListing)
+	case listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
+		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
+	case listing.Versions:
+		return checked.refuse(InventoryVersions)
+	case listing.StatedBytes > terms.maxBytes:
+		message := fmt.Sprintf("%s holds more than %d bytes", checked.name, terms.maxBytes)
+		return checked.refuseWith(InventoryTooLarge, message, map[string]any{"limit_bytes": terms.maxBytes})
+	case !listing.OfStorage:
+		return checked.refuse(InventoryOtherStorage)
+	case !listing.Whole && (listing.ScopePrefix == "" || !terms.scoped):
+		var more map[string]any
+		if terms.scoped && listing.NotOneFilesystem {
+			more = map[string]any{"cause": UseRefusedNotOneFilesystem}
+		}
+		return checked.refuseMore(InventoryScoped, more)
+	}
+
+	if said := importer.inFuture(listing); said != "" {
+		return checked.refuseWith(InventoryEndsInFuture, said, nil)
+	}
+	return nil
+}
+
+// inFuture is the message that refuses a listing with a time more than
+// futureAllowance after the server's clock, "" for none. Such a time is not
+// moved back to now, as it would keep every later reading out.
+func (importer *InventoryImporter) inFuture(listing ImportedListing) string {
 	latest := Instant(importer.now()).Add(futureAllowance)
 
 	var said string
@@ -361,19 +462,22 @@ func (importer *InventoryImporter) checkNotInFuture(id extid.StorageID, shown st
 		said = "ended at " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingStartedAt.After(latest):
 		said = "began at " + listing.ListingStartedAt.UTC().Format(contractTime)
+	case listing.PublishedAt != nil && listing.PublishedAt.After(latest):
+		said = "was published at " + listing.PublishedAt.UTC().Format(contractTime)
 	default:
-		return nil
+		return ""
 	}
 
-	return refusedInventory(id, shown, InventoryEndsInFuture, "the listing says it "+said+", later than now")
+	return "the listing says it " + said + ", later than now"
 }
 
-// record writes the new external inventory.
-func (importer *InventoryImporter) record(ctx context.Context, id extid.StorageID, location string, listing ImportedListing) (InventoryRecord, bool, error) {
+// newRow is the row of listing, read for the storage id, under a new
+// inventory ID, with no location; use says it is put in use next.
+func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedListing, use bool) (ExternalInventory, error) {
 	now := Instant(importer.now())
 	inventoryID, err := extid.NewPayload(now, importer.random)
 	if err != nil {
-		return InventoryRecord{}, false, err
+		return ExternalInventory{}, err
 	}
 
 	coverage := InventoryCoverageTruncated
@@ -381,15 +485,19 @@ func (importer *InventoryImporter) record(ctx context.Context, id extid.StorageI
 		coverage = InventoryCoverageFull
 	}
 	fileCount := listing.FileCount
+	var useError *InventoryError
+	if use {
+		useError = useNotFinished()
+	}
 
-	return importer.store.InsertExternalInventory(ctx, ExternalInventory{
+	return ExternalInventory{
 		ID:           inventoryID,
 		StorageID:    id,
-		Location:     location,
 		ImportedAt:   now,
 		Snapshot:     listing.Snapshot,
 		StorageMatch: listing.StorageMatch,
 		ScopePrefix:  listing.ScopePrefix,
+		UseError:     useError,
 		Result: InventoryResult{
 			Coverage:          coverage,
 			UnreadEntriesOnly: listing.UnreadEntriesOnly,
@@ -401,195 +509,7 @@ func (importer *InventoryImporter) record(ctx context.Context, id extid.StorageI
 			ListingFinishedAt: *listing.ListingFinishedAt,
 			ManifestSHA256:    listing.ManifestSHA256,
 		},
-	})
-}
-
-// inVarveStore reports whether location is at or under the inventories
-// folder of Varve's record, as it is spelled, as the folder it reaches
-// through a symbolic link is, or as the disk identifies the folders it
-// passes through: each way the listing there is Varve's own. A location
-// in an object store never is.
-func (importer *InventoryImporter) inVarveStore(location string) bool {
-	if !filepath.IsAbs(location) || importer.varveInventories == "" {
-		return false
-	}
-	if within(importer.varveInventories, location) {
-		return true
-	}
-
-	store, err := filepath.EvalSymlinks(importer.varveInventories)
-	if err != nil {
-		store = importer.varveInventories
-	}
-	reached, err := filepath.EvalSymlinks(location)
-	if err != nil {
-		return false
-	}
-	return within(store, reached) || aliasOfStore(store, reached, os.Stat)
-}
-
-// storeDepth is how far below the store a managed listing's folder is:
-// inventories/<storage>/<inventory>.
-const storeDepth = 2
-
-// aliasOfStore reports whether path, or a folder on the way to it, is by
-// the disk's identity (os.SameFile) the store or one of its folders down
-// to the managed listings' own. That catches a name no symbolic link
-// explains: another letter case on a disk that ignores case, or a bind
-// mount of the store or of any folder in it. stat is os.Stat but in a
-// test.
-func aliasOfStore(store, path string, stat func(string) (fs.FileInfo, error)) bool {
-	own := storeFolders(store, storeDepth, stat)
-	if len(own) == 0 {
-		return false
-	}
-
-	for {
-		if info, err := stat(path); err == nil && sameAsAny(own, info) {
-			return true
-		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return false
-		}
-		path = parent
-	}
-}
-
-// sameAsAny reports whether info is the same file as one of folders.
-func sameAsAny(folders []fs.FileInfo, info fs.FileInfo) bool {
-	return slices.ContainsFunc(folders, func(folder fs.FileInfo) bool {
-		return os.SameFile(folder, info)
-	})
-}
-
-// storeFolders is the identity of folder and of each folder below it to
-// depth levels, following no symbolic link. A folder that cannot be read
-// adds only itself.
-func storeFolders(folder string, depth int, stat func(string) (fs.FileInfo, error)) []fs.FileInfo {
-	info, err := stat(folder)
-	if err != nil || !info.IsDir() {
-		return nil
-	}
-	own := []fs.FileInfo{info}
-	if depth == 0 {
-		return own
-	}
-
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return own
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			own = append(own, storeFolders(filepath.Join(folder, entry.Name()), depth-1, stat)...)
-		}
-	}
-	return own
-}
-
-// within reports whether path is root or under it, by components.
-func within(root, path string) bool {
-	relative, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	return relative == "." || relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
-}
-
-// ImportLocation is the one form a location of importInventory is stored
-// and compared in: an absolute path with ".", "..", empty components and a
-// separator at its end removed as text, no symbolic link followed; or an
-// s3://, gs:// or az:// URI with its scheme, bucket (for az://, storage
-// account and container) and key prefix as given and one "/" added at the
-// end of a prefix that is not empty and lacks one. Any other form is
-// INVALID_REQUEST with the field location; a URI with a query, a fragment
-// or a credential in its authority is refused by a message that echoes
-// none of it, before anything is opened, so a secret such as a SAS token
-// never reaches an answer or the record.
-func ImportLocation(location string) (string, error) {
-	if filepath.IsAbs(location) {
-		return filepath.Clean(location), nil
-	}
-
-	scheme, rest, found := strings.Cut(location, "://")
-	if !found || scheme != "s3" && scheme != "gs" && scheme != "az" {
-		return "", invalidLocation("is not an absolute path or an s3://, gs:// or az:// URI")
-	}
-	bucket, prefix, _ := strings.Cut(rest, "/")
-	if strings.ContainsAny(rest, "?#") || strings.ContainsAny(bucket, "@:") {
-		return "", invalidLocation("has a query, a fragment or a credential")
-	}
-	if bucket == "" {
-		return "", invalidLocation("names no bucket")
-	}
-	if scheme == "az" {
-		container, below, _ := strings.Cut(prefix, "/")
-		if container == "" {
-			return "", invalidLocation("names no container")
-		}
-		bucket, prefix = bucket+"/"+container, below
-	}
-	if prefix != "" && !strings.HasSuffix(prefix, "/") {
-		prefix += "/"
-	}
-
-	return scheme + "://" + bucket + "/" + prefix, nil
-}
-
-func invalidLocation(problem string) error {
-	return apierr.New(apierr.CodeInvalidRequest, `"location" `+problem, map[string]any{"field": "location"})
-}
-
-// shownLocation is how the message of a refusal names the location given,
-// whose canonical form is canonical: canonical itself, or "the location"
-// when the location as given may carry a query, a fragment or a
-// credential, which a message never echoes. That is decided from the
-// spelling given, before cleaning: a "?" or "#" anywhere, since a path
-// can be a file:// URI made a path (file:///listing?sig=token); and an
-// "@" in a URI or in a path that begins with two slashes, as an API
-// client may send a URI's authority (//user:password@host/listing). Any
-// other "@" is part of an ordinary filename (/missing@2026) and is shown.
-// The command line sends a typed URI cleaned and hides its location
-// itself. details.location holds the location as shown too.
-func shownLocation(given, canonical string) string {
-	authority := strings.HasPrefix(given, "//") || strings.HasPrefix(given, `\\`) || strings.Contains(given, "://")
-	if strings.ContainsAny(given, "?#") || authority && strings.Contains(given, "@") {
-		return "the location"
-	}
-	return canonical
-}
-
-// invalidInventory is INVALID_INVENTORY for reason, with its fixed
-// message naming the location as shown.
-func invalidInventory(id extid.StorageID, shown string, reason InvalidInventoryReason) error {
-	return refusedInventory(id, shown, reason, fmt.Sprintf(invalidInventoryMessages[reason], shown))
-}
-
-// refusedInventory is the INVALID_INVENTORY refusal for reason, in the
-// words of message, with the location as shown in its details.
-func refusedInventory(id extid.StorageID, shown string, reason InvalidInventoryReason, message string) error {
-	return apierr.New(codeInvalidInventory, message, inventoryRefusalDetails(id, shown, reason))
-}
-
-// scopedInventory is the refusal of a listing of a part of the storage
-// other than one recordable folder or key prefix (InventoryScoped); for
-// one of part of a Filesystem that was not kept to one filesystem, its
-// details' cause says so, which a new listing of the folder can mend.
-func scopedInventory(id extid.StorageID, shown string, notOneFilesystem bool) error {
-	details := inventoryRefusalDetails(id, shown, InventoryScoped)
-	if notOneFilesystem {
-		details["cause"] = UseRefusedNotOneFilesystem
-	}
-	return apierr.New(codeInvalidInventory, fmt.Sprintf(invalidInventoryMessages[InventoryScoped], shown), details)
-}
-
-func inventoryRefusalDetails(id extid.StorageID, shown string, reason InvalidInventoryReason) map[string]any {
-	return map[string]any{
-		"storage_id": id.String(),
-		"location":   shown,
-		"reason":     string(reason),
-	}
+	}, nil
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)

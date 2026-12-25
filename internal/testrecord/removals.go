@@ -294,6 +294,8 @@ func (r removalRecord) wantGone(id extid.StorageID, had addressed) {
 			_, found, err := r.store.FindExternalInventory(ctx, id, *inventory.Location, inventory.Result.ManifestSHA256)
 			r.gone("FindExternalInventory", !found, err)
 		}
+		_, found, err := r.store.FindCommittedInventory(ctx, id, inventory.Result.ManifestSHA256)
+		r.gone("FindCommittedInventory", !found, err)
 	}
 
 	registered, err := r.store.RegisteredPathsUnder(ctx, id, "")
@@ -366,7 +368,7 @@ func testRemovalLeavesAccountAndMachine(t *testing.T, s *suite) {
 	if err != nil || accountBefore.BucketCount != 1 {
 		t.Fatalf("GetCloudAccountByID = (%s, %v), want 1 Bucket", format(accountBefore), err)
 	}
-	machineBefore, err := r.store.GetMachineByID(r.ctx(), ownMachine.ID)
+	machineBefore, err := r.store.GetMachineByID(r.ctx(), host.ID)
 	if err != nil || machineBefore.FilesystemCount != 1 {
 		t.Fatalf("GetMachineByID = (%s, %v), want 1 Filesystem", format(machineBefore), err)
 	}

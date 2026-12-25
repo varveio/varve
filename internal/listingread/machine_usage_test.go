@@ -367,7 +367,7 @@ func TestMachineUsageOfListingOfOnePrefixIsTruncated(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}

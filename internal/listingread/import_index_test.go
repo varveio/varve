@@ -4,13 +4,11 @@
 package listingread
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/objfile"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -18,54 +16,32 @@ import (
 // fixtureGCSIndexBytes is the smallest measured allowance that admits gcsListing.
 const fixtureGCSIndexBytes = 183
 
-func TestImportIndexCeilingLocal(t *testing.T) {
-	var allowance int64
-	openFolder := func(_ context.Context, folder *ImportFolder, options seekparquet.OpenOptions) (*swathListing, func(), error) {
-		allowance = options.Limits.IndexMemory
-		return nil, func() { _ = folder.Close() }, nil
-	}
+// remoteGCSIndexBytes is that allowance for the listing in an object store,
+// whose parts are read by their pages.
+const remoteGCSIndexBytes = 11_712
 
-	_, release, err := openImportListingWith(t.Context(), t.TempDir(), seekparquet.Limits{}, openFolder, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	if allowance != 256<<20 {
-		t.Errorf("local opener index allowance = %d bytes, want 256 MiB", allowance)
-	}
-}
-
-func TestImportIndexCeilingRemote(t *testing.T) {
-	var allowance int64
-	openRemote := func(_ context.Context, _ string, _ []byte, _ *objfile.ByteCache, options seekparquet.OpenOptions) (*swathListing, error) {
-		allowance = options.Limits.IndexMemory
-		return nil, nil
-	}
-
-	_, release, err := openImportListingWith(t.Context(), "gs://fixture-gcs/listing", seekparquet.Limits{}, nil, openRemote)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	if allowance != 256<<20 {
-		t.Errorf("remote opener index allowance = %d bytes, want 256 MiB", allowance)
+func TestImportLimits(t *testing.T) {
+	want := seekparquet.Limits{IndexMemory: 256 << 20, ManifestBytes: 16_777_216, Parts: 100_000}
+	if limits := importOptions(seekparquet.Limits{}).Limits; limits != want {
+		t.Errorf("import limits = %+v, want %+v", limits, want)
 	}
 }
 
 func TestImportIndexBoundary(t *testing.T) {
 	location := swathtest.GCSListing(t)
+	swathtest.ServeS3(t, location)
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	reader := importListings{limits: &settings{importIndex: fixtureGCSIndexBytes}}
-	read, err := reader.ReadListing(t.Context(), location, binding)
+	reader := importListings{limits: &settings{importIndex: remoteGCSIndexBytes}}
+	read, err := reader.ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest)
 	if err != nil || read.FileCount != 1109 {
 		t.Errorf("at the allowance: files = %d, error = %v, want 1109 files", read.FileCount, err)
 	}
 	reader.limits.importIndex--
-	if _, err := reader.ReadListing(t.Context(), location, binding); !errors.Is(err, storage.ErrIndexLimit) {
+	if _, err := reader.ReadListing(t.Context(), "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("one byte below: error = %v, want ErrIndexLimit", err)
 	}
 }
@@ -74,24 +50,25 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	record := newWiredRecord(t)
 	id := record.AddGCSBucket(t, "fixture-gcs")
 	location := swathtest.GCSListing(t)
-	record.limits.importIndex = fixtureGCSIndexBytes - 1
+	record.limits.datasets.IndexMemory = fixtureGCSIndexBytes - 1
 
 	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
 	if page := record.Inventories(t, ""); page["total"] != float64(0) {
 		t.Errorf("listInventories total = %v, want 0", page["total"])
 	}
-	swathtest.WantError(t, "importInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_too_large", "storage_id": id, "location": location})
+	swathtest.WantError(t, "commitInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_too_large", "storage_id": id, "location": nil})
 }
 
 func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 	ctx := t.Context()
 	location := swathtest.GCSListing(t)
+	swathtest.ServeS3(t, location)
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	reader := importListings{limits: &settings{importIndex: 1}}
-	if _, err := reader.ReadListing(ctx, location, binding); !errors.Is(err, storage.ErrIndexLimit) {
+	if _, err := reader.ReadListing(ctx, "s3://datasets/run/", binding, anyManifest); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("one-byte import: error = %v, want ErrIndexLimit", err)
 	}
 

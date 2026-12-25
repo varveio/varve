@@ -38,6 +38,8 @@ type Store struct {
 	objects map[string]storeObject
 	clock   time.Time
 	lists   int
+	// requests counts every request the endpoint was sent.
+	requests int
 	// sorted is the keys of objects in byte order, nil until a listing
 	// needs them after a change.
 	sorted []string
@@ -119,7 +121,17 @@ func (store *Store) Lists() int {
 	return store.lists
 }
 
+// Requests is how many requests the endpoint was sent, of any kind.
+func (store *Store) Requests() int {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.requests
+}
+
 func (store *Store) serve(w http.ResponseWriter, r *http.Request) {
+	store.mu.Lock()
+	store.requests++
+	store.mu.Unlock()
 	query := r.URL.Query()
 	if key, ok := strings.CutPrefix(r.URL.Path, "/"+store.bucket+"/"); ok && r.Method == http.MethodHead {
 		store.head(w, key)

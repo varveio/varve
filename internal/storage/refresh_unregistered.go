@@ -14,9 +14,10 @@ import (
 )
 
 // UnregisteredRefreshInventory returns nil for a registered path and the
-// captured inventory for an unregistered refresh candidate. Other
-// unregistered targets are refused before the source or its members are checked.
-// An automatic registration is a folder that is not registered.
+// captured inventory for an unregistered refresh candidate: a storage whose
+// inventory in use can take a version (versionable). Other unregistered targets
+// are refused before the source or its members are checked. An automatic
+// registration counts as none.
 func (service *Refresher) UnregisteredRefreshInventory(ctx context.Context, id extid.StorageID, path string) (*InventoryInUse, error) {
 	record, err := service.repository.GetRegisteredPath(ctx, id.Owner(), path)
 	if err == nil && record.RegistrationMethod.Manual() || err != nil && !errors.Is(err, ErrPathRecordNotFound) {
@@ -30,14 +31,15 @@ func (service *Refresher) UnregisteredRefreshInventory(ctx context.Context, id e
 	if err != nil {
 		return nil, err
 	}
-	if !ok || !inUse.Completed || inUse.Handle == nil || !inUse.Handle.Managed ||
-		inUse.Handle.InventoryID == nil || *inUse.Handle.InventoryID != inUse.ID {
+	if !versionable(inUse, ok) {
 		return nil, ErrPathRecordNotFound
 	}
 	return &inUse, nil
 }
 
-func checkUnregisteredMembers(request PathRefreshRequest) error {
+// CheckUnregisteredMembers refuses the members of request that a refresh of a
+// folder not registered does not take.
+func CheckUnregisteredMembers(request PathRefreshRequest) error {
 	switch {
 	case request.Source != nil && *request.Source == EntrySourceInventory:
 		return refusedMember("source", "an unregistered folder is read live")
@@ -68,10 +70,7 @@ func (service *Refresher) refreshUnregistered(ctx context.Context, target pathSt
 		return PathRefreshResult{}, ErrPathRecordNotFound
 	}
 	requireFull := request.RequireFull != nil && *request.RequireFull
-	mode := CaptureFolderWithGaps
-	if requireFull || target.id.Type != extid.Filesystem {
-		mode = CaptureFolder
-	}
+	mode := RangeCaptureMode(target.id.Type, false, requireFull)
 	captured, err := writer.CaptureRange(ctx, target.id, path, inUse, mode)
 	if err != nil {
 		return PathRefreshResult{}, versionKeptChanging(err)
@@ -84,26 +83,49 @@ func (service *Refresher) refreshUnregistered(ctx context.Context, target pathSt
 	if err != nil {
 		return PathRefreshResult{}, err
 	}
-	// A refusal counts, and a version holds, only what the walk reached.
-	read = read.walkedOnly()
 	if err := service.paths.RecheckReachable(ctx, reachable); err != nil {
 		return PathRefreshResult{}, err
 	}
-	if read.LeftOut && requireFull {
-		return PathRefreshResult{}, service.refuseLeftOut(ctx, read)
+	result, err := service.publishUnregistered(ctx, read, requireFull, writer)
+	if errors.Is(err, ErrInventoryVersionChanged) {
+		return PathRefreshResult{}, service.inventoryConflict(ctx, target.id, inUse.ID)
 	}
-	if requireFull {
-		// A registered path the read did not reach refuses it too, as
-		// settlement would after the version was written: the capture
-		// handed such a walk to no version when the lookups found it.
-		if err := service.settleRefusal(ctx, read); err != nil {
-			return PathRefreshResult{}, err
-		}
-	}
-
-	version, err := service.prepareVersion(ctx, writer, read)
 	if err != nil {
 		return PathRefreshResult{}, versionKeptChanging(err)
+	}
+	return result, nil
+}
+
+// inventoryConflict is INVENTORY_CONFLICT for a read written into a version of
+// expected, which is no longer the version in use.
+func (service *Refresher) inventoryConflict(ctx context.Context, id extid.StorageID, expected extid.Payload) error {
+	inUse, ok, err := service.repository.InventoryInUse(ctx, id)
+	if err != nil {
+		return err
+	}
+	var current *extid.Payload
+	if ok {
+		current = &inUse.ID
+	}
+	return InventoryConflict(id, expected, current)
+}
+
+// publishUnregistered publishes read, of a folder that is not registered,
+// through the version that writer wrote it into, and refuses it when there is
+// none. A version replaced since the read began is ErrInventoryVersionChanged,
+// and a path registered above the folder errPathRegisteredDuringRead.
+func (service *Refresher) publishUnregistered(ctx context.Context, read PathRead, requireFull bool, writer RangeVersionWriter) (PathRefreshResult, error) {
+	path := read.Path
+	if err := service.requireFullRefusal(ctx, read, requireFull); err != nil {
+		return PathRefreshResult{}, err
+	}
+
+	var version *InventoryVersionUpdate
+	if writer != nil {
+		var err error
+		if version, err = service.prepareVersion(ctx, writer, read); err != nil {
+			return PathRefreshResult{}, err
+		}
 	}
 	if version == nil || version.ReplacedHolder {
 		if read.LeftOut {
@@ -116,7 +138,7 @@ func (service *Refresher) refreshUnregistered(ctx context.Context, target pathSt
 	version.Subtree = refreshedSubtree(anchor)
 	result, err := service.publishVersion(ctx, version)
 	if err != nil {
-		return PathRefreshResult{}, versionKeptChanging(err)
+		return PathRefreshResult{}, err
 	}
 	if !found {
 		anchor = ObservationRecord{Coverage: observation.CoverageFull}
@@ -125,23 +147,31 @@ func (service *Refresher) refreshUnregistered(ctx context.Context, target pathSt
 	return result, nil
 }
 
+// requireFullRefusal is the refusal that requireFull gives read, of a folder
+// that is not registered; nil when it would publish. It is found before a
+// version is written, as settlement would find it only after.
+func (service *Refresher) requireFullRefusal(ctx context.Context, read PathRead, requireFull bool) error {
+	switch {
+	case !requireFull:
+		return nil
+	case read.LeftOut:
+		return service.refuseLeftOut(ctx, read)
+	}
+	return service.settleRefusal(ctx, read)
+}
+
 // refuseLeftOut is the INCOMPLETE_COVERAGE refusal of read, a read of a
 // folder that is not registered that left something out and publishes
 // nothing, with the counts of the registered paths it serves.
 func (service *Refresher) refuseLeftOut(ctx context.Context, read PathRead) error {
-	rows, err := service.repository.RegisteredPathsUnder(ctx, read.StorageID, read.Path)
-	if err != nil {
-		return err
-	}
-	if _, err := read.Settle(rows); err != nil {
+	if err := service.settleRefusal(ctx, read); err != nil {
 		return err
 	}
 	return errors.New("refresh: a read that left something out settled without being written into a version")
 }
 
-// settleRefusal is the refusal settling read, a read of a folder that is
-// not registered, would give, with the registered paths it serves as they
-// are now (PathRead.Settle); nil when it would publish.
+// settleRefusal is the refusal that settling read would give now, or the
+// failure to read its paths; nil when it would publish.
 func (service *Refresher) settleRefusal(ctx context.Context, read PathRead) error {
 	rows, err := service.repository.RegisteredPathsUnder(ctx, read.StorageID, read.Path)
 	if err != nil {

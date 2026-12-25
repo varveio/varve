@@ -33,8 +33,8 @@ varve tag ./lab/runs/42 owner=lee
 If you are replacing a home, stop `varve serve` and `varve ui` on that
 record and let other commands finish. Work from outside that home.
 
-Put any imported listings back at their recorded locations. See
-[Import a listing](import-a-listing.md).
+Check that each listing the record keeps `in place` is still at its recorded
+location. See [Inventories](../concepts/inventories.md#where-the-files-are).
 
 ## 2. Check the copy and put it in place
 

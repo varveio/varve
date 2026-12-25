@@ -198,6 +198,7 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		Snapshot:          row.Snapshot,
 		Space:             space,
 		Managed:           row.Managed,
+		Received:          row.Received,
 		ListingFinishedAt: finishedAt,
 		UnreadEntriesOnly: int64Pointer(row.UnreadEntriesOnly),
 		Coverage:          storage.InventoryCoverage(row.Coverage.String),
@@ -205,12 +206,12 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 }
 
 // handleLocation is the location of the handle row holds for resource
-// storageID and inventory id. A managed listing's is accepted only when it
-// is storage.ManagedListingLocation of both, which keeps it inside the
-// home's inventories folder, and is read in listingHome, which must be
-// absolute. Any other location is returned as stored.
+// storageID and inventory id. A managed or received listing's must be
+// storage.ManagedListingLocation of both, which keeps it inside the home's
+// inventories folder, and is read in listingHome, which must be absolute. Any
+// other location is returned as stored.
 func handleLocation(row sqlcgen.GetInventoryHandleRow, storageID extid.StorageID, id *extid.Payload, listingHome string) (string, error) {
-	if !row.Managed {
+	if !row.Managed && !row.Received {
 		return row.Location, nil
 	}
 	if !isManagedLocation(row.Location, storageID, id) {

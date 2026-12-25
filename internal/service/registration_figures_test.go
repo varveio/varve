@@ -5,7 +5,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -158,31 +157,6 @@ func TestRegistrationReadsLiveWhereNoInventoryHasThePath(t *testing.T) {
 		if err != nil || got.Observation == nil || got.Observation.Source != apiv1.SourceLive || got.Observation.Kind != apiv1.ObservedKindDirectory || got.Observation.Coverage != apiv1.CoverageFull || got.Observation.Subtree == nil || got.Observation.Subtree.FileCount != 1 {
 			t.Errorf("%q after registration = (%+v, %v), want its one file read live", path, got, err)
 		}
-	}
-}
-
-// TestRegistrationOnAnotherMachineWithoutAnInventoryIsUnobserved registers
-// a path on a Filesystem whose tree is on another machine and that has no
-// inventory: nothing can be read, and the registration succeeds.
-func TestRegistrationOnAnotherMachineWithoutAnInventoryIsUnobserved(t *testing.T) {
-	ctx := context.Background()
-	selected := openV1Record(t)
-	id, root := selected.InventoryFilesystemID(t)
-	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", selected.home.DatabasePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	moveToMachine(t, db, id.Payload, "laptop")
-
-	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir"}); err != nil {
-		t.Fatal(err)
-	}
-	if source, observedAt := pathSource(t, selected, id, "dir"); source != "" || observedAt != nil {
-		t.Fatalf("path on another machine = (%q, %v), want it unobserved", source, observedAt)
 	}
 }
 

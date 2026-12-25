@@ -42,6 +42,8 @@ const homeDirectoryName = ".varveio"
 
 // The layout of a varve home: the record database, with everything SQLite
 // and varve keep beside it, in db/, and varve's inventories in inventories/.
+// The files clients put for it to record are in drop-offs/
+// (dropoff.FolderName).
 const (
 	databaseDirectoryName    = "db"
 	databaseFileName         = "varve.db"

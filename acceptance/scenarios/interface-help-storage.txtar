@@ -74,6 +74,13 @@ Bucket. With --anonymous, omit --s3-profile and --cloud-account.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
+--reader says who reads the Bucket. client: the client that runs
+a command reads it, with its credentials, and the server never
+does. server: only the server reads it. Without --reader the
+Bucket takes the server's default.
+A server that serves other clients does not look up the location
+of a Bucket read by the client.
+
 Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
 marker.
@@ -117,6 +124,7 @@ Flags:
       --no-live-listing                Require inventory reads for browsing and non-root refreshes
       --no-refresh                     Register the folder without a first size reading
       --no-s3-path-style               Put the bucket name in the hostname (the default except for HTTP to a non-loopback host)
+      --reader READER                  client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default
       --s3-path-style                  Put the bucket name in the URL path
       --s3-profile NAME                Use this AWS profile for Bucket reads
       --s3-region REGION               Set the region (required for s3://)
@@ -204,6 +212,7 @@ Examples:
   varve storage edit archive --no-live-listing
   varve storage edit archive --inventory-retention latest
   varve storage edit open-data --anonymous --remove-cloud-account
+  varve storage edit archive --reader server
   varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers
 
 Flags:
@@ -223,6 +232,7 @@ Flags:
       --no-inventory                   Stop using the current inventory
       --no-live-listing                Require inventory reads for browsing and non-root refreshes
       --path PATH                      Record the new mount point of the same Filesystem
+      --reader READER                  client: only the client that runs a command reads the Bucket. server: only the server
       --remove-azure-pricing           Clear the container's recorded region, account kind and redundancy
       --remove-cloud-account           Unlink the Bucket from its cloud account
       --remove-description             Remove the description
@@ -251,9 +261,9 @@ to end first.
 If Varve refuses removal because the storage has registered paths
 or inventories, use --force to remove their records too.
 
-Varve deletes its managed listing files from the record's home,
+Varve deletes the listing files it keeps in the record's home,
 even if that home is on the Filesystem you remove. It leaves your
-data, imported listing files and any disk marker in place.
+data, listings kept in place and any disk marker where they are.
 
 Usage:
   varve storage remove STORAGE

@@ -47,7 +47,8 @@ The row ending in `true` marks the current choice.
 
 The switch changes which listing other readers see. Varve
 reads the chosen listing and updates stored path measurements where it
-can. A remote listing can incur charges on the account that hosts it.
+can. Reading a listing kept at a cloud address can incur charges on the
+account that hosts it.
 
 <!-- example: continue -->
 ```console

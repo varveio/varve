@@ -17,7 +17,7 @@
       can change shared figures and delete older managed listings.
 
       For an unregistered folder or key prefix, Varve needs an unlimited
-      live read and a managed inventory it can update. It saves what it
+      live read and an inventory in use it can update. It saves what it
       could read, as a lower bound, and leaves the path unregistered.
       With --require-full it saves nothing unless the read is complete.
 

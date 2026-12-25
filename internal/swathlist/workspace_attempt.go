@@ -79,7 +79,7 @@ func (workspace *Workspace) ClearUnfinishedRun(files InventoryFiles) error {
 	}
 	defer folder.Close()
 
-	own, err := onOwnDevice(workspace.root, folder)
+	own, err := onOwnDevice(workspace.root.FS(), folder.FS())
 	if err != nil {
 		return fmt.Errorf("inspect the unfinished run: %w", err)
 	}

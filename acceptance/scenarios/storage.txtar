@@ -95,6 +95,7 @@ Updated:              @ADDED@
   "live_listing": true,
   "pricing": null,
   "protocol": null,
+  "reader": null,
   "settings": {
     "boot_volume_group": null,
     "machine_id": "@MCH@",

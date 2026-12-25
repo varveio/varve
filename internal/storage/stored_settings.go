@@ -13,7 +13,8 @@ import (
 )
 
 // The settings a record stores as one JSON object beside a Bucket's or a
-// cloud account's identity.
+// cloud account's identity. Every record of a storage service writes and
+// reads them here, so that one reads what another wrote.
 
 // bucketSettings is the JSON object a Bucket's binding stores in its settings
 // column: everything about the Bucket that the database neither enforces nor

@@ -349,6 +349,7 @@ func TestStorageAddConflictStep(t *testing.T) {
 			`Inventory retention:  two\n`+
 			`Inventory:            none\n`+
 			`Cloud account:        none\n`+
+			`Reader:               server\n`+
 			`Location:             us \(dual-region\) us-central1 \+ us-east1\n`+
 			`Added:                [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\n`+
 			`Updated:              [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\n\z`,

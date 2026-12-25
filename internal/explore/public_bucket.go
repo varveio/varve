@@ -46,7 +46,7 @@ func (r PublicBucketRead) Region() *string {
 
 var publicBucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*[a-z0-9]$`)
 
-// ResolvePublicBucket applies recorded URI ambiguity and live-listing policy
+// ResolvePublicBucket applies recorded URI ambiguity and live-read policy
 // before constructing any transient binding. It contacts no provider.
 func (s *Service) ResolvePublicBucket(ctx context.Context, uri, region string) (PublicBucketRead, error) {
 	root, path, err := storage.SplitBucketURI(uri)
@@ -69,8 +69,8 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri, region string) (
 	case 0:
 	case 1:
 		read.recorded = true
-		if !read.bucket.LiveListing {
-			return PublicBucketRead{}, storage.LiveListingOff(*read.StorageID())
+		if err := s.checkLiveBucket(*read.StorageID(), read.bucket); err != nil {
+			return PublicBucketRead{}, err
 		}
 		if region != "" {
 			return PublicBucketRead{}, invalidBucketMember("s3_region", "is only used for an unrecorded S3 Bucket")

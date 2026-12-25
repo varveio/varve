@@ -35,8 +35,8 @@ func TestStoredListingError(t *testing.T) {
 		}
 	}
 
-	// The refusal of a code that is not text reads as it always has.
-	const want = "database contains an invalid inventory listing error: json: cannot unmarshal number into Go struct field storedError.code of type string"
+	// The refusal of a code that is not text names the stored field.
+	const want = "database contains an invalid inventory listing error: json: cannot unmarshal number into Go struct field storedInventoryError.code of type string"
 	if _, err := ListingErrorOf(InventoryFailed, []byte(`{"code":123,"details":{}}`)); err == nil || err.Error() != want {
 		t.Errorf("a code that is a number is refused with %v, want %s", err, want)
 	}

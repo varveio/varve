@@ -19,6 +19,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
@@ -88,9 +89,12 @@ type Backend struct {
 	// reports it; "" leaves getRecord NOT_IMPLEMENTED, unless NoHome.
 	Home string
 
-	// NoHome makes getRecord answer home_path null, and makes a managed
-	// inventory's location its folder under ListingHome. Home is then "".
-	// It does not change where the record is stored.
+	// NoHome makes getRecord answer home_path null, and shows a managed or
+	// received inventory, in itself and in a storage's inventory_use, at
+	// /inventories/<storage>/<inventory> on every OS (shownFolder). That
+	// names no file of the server's machine: every read, use and deletion
+	// finds the files under ListingHome. Home is then "". It does not
+	// change where the record is stored.
 	NoHome bool
 
 	// Name is the server's name, as getRecord reports it; "" is "varve".
@@ -105,9 +109,10 @@ type Backend struct {
 
 	// ListingHome is Home with every symbolic link in its path resolved
 	// once, when the backend is composed, as the lister resolved it: the
-	// root below which a managed listing is read again, following no link.
-	// A home whose link is retargeted later can then only refuse a read,
-	// never serve one from the new target. "" reads no managed listing.
+	// root below which a managed or received listing is read again,
+	// following no link. A home whose link is retargeted later can then
+	// only refuse a read, never serve one from the new target. "" reads no
+	// managed or received listing.
 	ListingHome string
 
 	// Mounts reads the mount table of the server's machine for
@@ -119,9 +124,14 @@ type Backend struct {
 	// home; it never fails the request. nil registers none.
 	FilesystemAdded func(context.Context, extid.StorageID)
 
-	// Inventories imports listings made elsewhere; nil leaves
-	// importInventory NOT_IMPLEMENTED.
-	Inventories *storage.InventoryImporter
+	// Receiver records the listings at drop-offs (DropOffs) as received
+	// inventories; nil leaves commitInventory NOT_IMPLEMENTED.
+	Receiver *storage.InventoryReceiver
+
+	// DropOffs keeps what clients put for the server to record; nil offers
+	// no drop-off, and leaves reserveDropOff, uploadDropOffFile and
+	// commitInventory NOT_IMPLEMENTED.
+	DropOffs *dropoff.DropOffs
 
 	// Lister lists a storage as a new inventory and settles every listing
 	// no process carries any more; nil leaves createInventory
@@ -133,34 +143,43 @@ type Backend struct {
 	InventoryDeleter *storage.InventoryDeleter
 }
 
+// handlerLife is what a handler keeps for its life.
+type handlerLife struct {
+	// uploads bounds the drop-off file uploads sent to the handler.
+	uploads uploadLimits
+}
+
 type operations struct {
+	handlerLife
 	backend Backend
+
 	// anchors seals the anchors of cursors (newOperations).
 	anchors anchorSealer
 }
 
-// newOperations serves backend. The key that encrypts a cursor's anchor,
-// a registration's key in place of a long path (pathAnchor), is derived
-// from the Service's cursor secret, so handlers over services given one
-// secret take each other's cursors. A backend without a Service, which
-// serves only reads of the record, seals them under a key of its own,
-// for the handler's life (NewLoggedHandler); NewBoundHandler refuses one.
-// A backend with a Service and no Explore is refused
-// (errServiceWithoutExplore), and so is one whose Service and Explore
-// were given different cursor secrets (errCursorSecretsDiffer).
-func newOperations(backend Backend) (*operations, error) {
+// newOperations serves backend for the handler whose life is life. The key
+// that encrypts a cursor's anchor (pathAnchor) is derived from the
+// Service's cursor secret, so handlers over services given one secret take
+// each other's cursors. A backend without a Service, which serves only
+// reads of the record, seals them under a key of its own, for the handler's
+// life (NewLoggedHandler); NewBoundHandler refuses one. A backend with a
+// Service and no Explore is refused (errServiceWithoutExplore), and so is
+// one whose Service and Explore were given different cursor secrets
+// (errCursorSecretsDiffer).
+func newOperations(backend Backend, life handlerLife) (*operations, error) {
+	var key [32]byte
 	if backend.Service == nil {
-		var key [32]byte
 		rand.Read(key[:])
-		return &operations{backend: backend, anchors: newAnchorSealer(key)}, nil
+	} else {
+		if backend.Explore == nil {
+			return nil, errServiceWithoutExplore
+		}
+		if backend.Service.CursorSecretID() != backend.Explore.CursorSecretID() {
+			return nil, errCursorSecretsDiffer
+		}
+		key = backend.Service.PathAnchorKey()
 	}
-	if backend.Explore == nil {
-		return nil, errServiceWithoutExplore
-	}
-	if backend.Service.CursorSecretID() != backend.Explore.CursorSecretID() {
-		return nil, errCursorSecretsDiffer
-	}
-	return &operations{backend: backend, anchors: newAnchorSealer(backend.Service.PathAnchorKey())}, nil
+	return &operations{handlerLife: life, backend: backend, anchors: newAnchorSealer(key)}, nil
 }
 
 // errServiceWithoutExplore refuses a Backend with a Service and no
@@ -187,22 +206,32 @@ func NewHandler(backend Backend) http.Handler {
 // What a request meets that its answer does not carry, an internal error's
 // cause, a failure of the record or files a deletion left, is logged to
 // logger. It panics on a Backend with a Service and no Explore, or whose
-// Service and Explore were given different cursor secrets.
+// Service and Explore were given different cursor secrets, as a composition
+// that sets one is wrong.
 func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
-	served, err := newOperations(backend)
+	return newLoggedHandler(backend, logger, HandlerLimits{})
+}
+
+func newLoggedHandler(backend Backend, logger *slog.Logger, limits HandlerLimits) http.Handler {
+	served, err := newOperations(backend, limits.life())
 	if err != nil {
 		panic(err)
 	}
 	return newHandler(backend, served, nil, logger)
 }
 
-// newHandler mounts served under /api/v1. backend gives what is fixed
-// for the handler's life, ReadOnly and RecordVersion; bind, when not nil,
-// gives each request, before it is routed, the operations that serve it
-// (NewBoundHandler). A nil logger is the default logger.
-func newHandler(backend Backend, served apiv1.StrictServerInterface, bind func(*http.Request) (*operations, error), logger *slog.Logger) http.Handler {
+// newHandler mounts the v1 operations under /api/v1. backend gives what is
+// fixed for the handler's life, ReadOnly and RecordVersion. fixed serves
+// every request, or, when bind is not nil, the operations it gives each
+// request before it is routed (NewBoundHandler). A nil logger is the
+// default logger.
+func newHandler(backend Backend, fixed *operations, bind func(*http.Request) (*operations, error), logger *slog.Logger) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	var served apiv1.StrictServerInterface = fixed
+	if bind != nil {
+		served = boundOperations{}
 	}
 	mux := http.NewServeMux()
 	strict := apiv1.NewStrictHandlerWithOptions(served, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
@@ -225,6 +254,7 @@ func newHandler(backend Backend, served apiv1.StrictServerInterface, bind func(*
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, logger))
 		w := &startedWriter{ResponseWriter: original}
 		defer recoverPanic(w, r)
+		ops := fixed
 		if bind != nil {
 			bound, err := bind(r)
 			if failure := (*apierr.Error)(nil); errors.As(err, &failure) {
@@ -237,6 +267,7 @@ func newHandler(backend Backend, served apiv1.StrictServerInterface, bind func(*
 				return
 			}
 			r = r.WithContext(context.WithValue(r.Context(), boundOpsKey{}, bound))
+			ops = bound
 		}
 
 		// ServeMux cleans the escaped path and preserves a trailing slash.
@@ -273,7 +304,14 @@ func newHandler(backend Backend, served apiv1.StrictServerInterface, bind func(*
 			writeError(w, errReadOnly)
 			return
 		}
-		if !readBody(w, original, r, pattern) {
+		if streamed, ok := streamedRoutes[pattern]; ok {
+			var done func()
+			r, done = ops.uploads.accept(w, original, r, streamed)
+			defer done()
+			if r == nil {
+				return
+			}
+		} else if !readBody(w, original, r, pattern) {
 			return
 		}
 		if answers != nil {
@@ -407,13 +445,18 @@ func requestLogger(ctx context.Context) *slog.Logger {
 // invalidRequest answers a request the generated layer cannot bind. A
 // decoder's own refusal is answered as it is.
 func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
+	writeError(w, requestError(err))
+}
+
+// requestError is the INVALID_REQUEST refusal of a fault of a request,
+// naming the member or parameter at fault, or err itself when it is a
+// refusal already.
+func requestError(err error) *apierr.Error {
 	var failure *apierr.Error
 	if errors.As(err, &failure) {
-		writeError(w, failure)
-		return
+		return failure
 	}
-
-	writeError(w, apierr.New(apierr.CodeInvalidRequest, requestMessage(err), requestDetails(err)))
+	return apierr.New(apierr.CodeInvalidRequest, requestMessage(err), requestDetails(err))
 }
 
 // operationError answers an operation's failure, and logs it when it is
@@ -421,7 +464,8 @@ func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
 // caused once the request's own context is done is the request's
 // cancellation, whatever classified it, and is not logged.
 func operationError(w http.ResponseWriter, r *http.Request, err error) {
-	if r.Context().Err() != nil && isContextError(err) {
+	var detached detachedFailure
+	if !errors.As(err, &detached) && r.Context().Err() != nil && isContextError(err) {
 		err = canceled(err)
 	}
 	var failure *apierr.Error

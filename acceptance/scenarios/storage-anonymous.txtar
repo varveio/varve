@@ -75,6 +75,7 @@ Inventory retention:  two
 Inventory:            none
 Cloud account:        none
 Access:               anonymous
+Reader:               server
 Region:               us-east-1
 Endpoint:             http://127.0.0.1:@S3@
 Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ

@@ -17,7 +17,7 @@ func TestDecodeAttributeValue(t *testing.T) {
 	}{
 		{`"a b"`, "a b"},
 		{`true`, true},
-		// A number not in its canonical form is read in it.
+		// A store may rewrite a number: jsonb gives 1e-7 back as 0.0000001.
 		{`0.0000001`, json.Number("1e-7")},
 		{`1.50`, json.Number("1.5")},
 	}

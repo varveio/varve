@@ -34,7 +34,6 @@ s3://1000genomes/1000G_2504_high_coverage/  6,659 files · 49.3 TiB
                 .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
   + 6 smaller patterns · 176 files · 76.1 GiB · --all shows them
   Outside all 9 patterns: 35 files · 80.3 GiB
-  {#} a number · {*} a name · --fields shows ranges and counts
 stderr> …
 ```
 

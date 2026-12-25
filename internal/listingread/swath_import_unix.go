@@ -5,7 +5,12 @@
 
 package listingread
 
-import "os"
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"syscall"
+)
 
 func openedDirectoryDevice(opened *os.File) (uint64, bool) {
 	info, err := opened.Stat()
@@ -13,4 +18,19 @@ func openedDirectoryDevice(opened *os.File) (uint64, bool) {
 		return 0, false
 	}
 	return fileDevice(info)
+}
+
+func isNotDirOrNameTooLong(err error) bool {
+	return errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG)
+}
+
+func isNameTooLong(err error) bool {
+	return errors.Is(err, syscall.ENAMETOOLONG)
+}
+
+func isUnopenableListingPath(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) ||
+		errors.Is(err, syscall.ELOOP) ||
+		errors.Is(err, syscall.ENOTDIR) ||
+		errors.Is(err, syscall.ENAMETOOLONG)
 }

@@ -133,7 +133,7 @@ var figureReaders = []figureReader{
 		}
 		return nil
 	}},
-	{"importInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+	{"getInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		r := p.receipt
 		return &swathtest.Figures{Files: &r.FileCount, Size: r.SizeBytes, Allocated: r.AllocatedBytes, Unsized: *r.UnsizedFiles, Unmeasured: r.UnmeasuredEntries}
 	}},
@@ -158,7 +158,7 @@ var figureReaders = []figureReader{
 var figureOperations = map[string][]string{
 	"a Path's stored observation, as getPath gives it": {"listPaths", "registerPath", "updatePath",
 		"relinkPath", "unregisterPath", "applyPathBatch", "addStorage"},
-	"an Inventory's result, the receipt importInventory gives": {"createInventory", "getInventory",
+	"an Inventory's result, as getInventory gives it": {"createInventory", "commitInventory",
 		"listInventories", "cancelInventory", "deleteInventory", "resumeInventory", "refreshMachine"},
 	"queryPaths with its query in the URL, answered alike": {"queryPathsGet"},
 	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketPathPatterns",

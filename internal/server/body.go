@@ -18,8 +18,9 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// maxBodyBytes is the most bytes a request body may have as it was sent,
-// but for the cursor of a continuation (maxContinuationCursor).
+// maxBodyBytes is the most bytes a request body may have as it was sent.
+// The exceptions are the cursor of a continuation (maxContinuationCursor)
+// and the operations of bodyBudgets.
 const maxBodyBytes = 1 << 20
 
 // maxContinuationCursor is the most bytes a continuation's body may have
@@ -43,11 +44,24 @@ var continuations = map[string]bool{
 	"POST /api/v1/paths/query": true,
 }
 
-var errBodyTooLong = apierr.New(
-	apierr.CodeInvalidRequest,
-	fmt.Sprintf("the body is longer than %d bytes", maxBodyBytes),
-	map[string]any{"limit_bytes": maxBodyBytes},
-).WithHTTPStatus(http.StatusRequestEntityTooLarge)
+// bodyBudgets holds, by route pattern, each operation whose body budget is
+// not maxBodyBytes.
+var bodyBudgets = map[string]int64{}
+
+func bodyBudget(pattern string) int64 {
+	if budget, ok := bodyBudgets[pattern]; ok {
+		return budget
+	}
+	return maxBodyBytes
+}
+
+func bodyTooLong(budget int64) *apierr.Error {
+	return apierr.New(
+		apierr.CodeInvalidRequest,
+		fmt.Sprintf("the body is longer than %d bytes", budget),
+		map[string]any{"limit_bytes": budget},
+	).WithHTTPStatus(http.StatusRequestEntityTooLarge)
+}
 
 // requestBodies holds, by route pattern, each operation that takes a body
 // and a check that decodes a body as the operation's generated handler
@@ -62,8 +76,9 @@ var requestBodies = map[string]func([]byte) error{
 	"POST /api/v1/storage":                              decodesAs[apiv1.AddStorageJSONRequestBody],
 	"PATCH /api/v1/storage/{storage}":                   decodesAs[apiv1.UpdateStorageApplicationMergePatchPlusJSONRequestBody],
 	"POST /api/v1/storage/{storage}/analysis":           decodesAs[apiv1.AnalyzeInventoryJSONRequestBody],
+	"POST /api/v1/storage/{storage}/drop-offs":          decodesAs[apiv1.ReserveDropOffJSONRequestBody],
 	"POST /api/v1/storage/{storage}/inventories":        decodesAs[apiv1.CreateInventoryJSONRequestBody],
-	"POST /api/v1/storage/{storage}/inventories/import": decodesAs[apiv1.ImportInventoryJSONRequestBody],
+	"POST /api/v1/storage/{storage}/inventories/commit": decodesAs[apiv1.CommitInventoryJSONRequestBody],
 	"POST /api/v1/storage/{storage}/marker":             decodesAs[apiv1.WriteStorageMarkerJSONRequestBody],
 	"PATCH /api/v1/storage/{storage}/path":              decodesAs[apiv1.UpdatePathApplicationMergePatchPlusJSONRequestBody],
 	"POST /api/v1/storage/{storage}/path/refresh":       checkRefreshBody,
@@ -112,14 +127,15 @@ func readBody(w, server http.ResponseWriter, r *http.Request, pattern string) bo
 	}
 
 	// Read the whole bounded body because the strict decoder stops after one value.
-	limit := int64(maxBodyBytes)
+	budget := bodyBudget(pattern)
+	limit := budget
 	if continuations[pattern] {
 		limit += int64(maxContinuationCursor + cursorMemberSyntax)
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(server, r.Body, limit))
 	var tooLong *http.MaxBytesError
-	if errors.As(err, &tooLong) || (err == nil && !withinBodyLimit(data)) {
-		writeError(w, errBodyTooLong)
+	if errors.As(err, &tooLong) || (err == nil && continuations[pattern] && !withinBodyLimit(data)) {
+		writeError(w, bodyTooLong(budget))
 		return false
 	}
 	if err != nil {
@@ -181,10 +197,7 @@ func checkBody(r *http.Request, pattern string, data []byte) error {
 			return errors.New("expected Content-Type " + want)
 		}
 	}
-	if !json.Valid(data) {
-		return errors.New("invalid JSON body")
-	}
-	if err := apiv1.RepeatedMember(data, ""); err != nil {
+	if err := checkJSON(data); err != nil {
 		return err
 	}
 
@@ -192,6 +205,26 @@ func checkBody(r *http.Request, pattern string, data []byte) error {
 		return unexpectedBody(data)
 	}
 	return decode(data)
+}
+
+// checkJSON refuses data when it is not JSON, and when an object in it
+// gives one member name twice.
+func checkJSON(data []byte) error {
+	if !json.Valid(data) {
+		return errors.New("invalid JSON body")
+	}
+	return apiv1.RepeatedMember(data, "")
+}
+
+// decodeJSONBody decodes data, a JSON body not sent as the request's own,
+// by the checks the request's own body passes (checkBody). A refusal is
+// reported as the request's would be (requestError).
+func decodeJSONBody[T any](data []byte) (T, error) {
+	if err := checkJSON(data); err != nil {
+		var zero T
+		return zero, err
+	}
+	return decodeAs[T](data)
 }
 
 // unexpectedBody refuses the JSON body of an operation that takes none,

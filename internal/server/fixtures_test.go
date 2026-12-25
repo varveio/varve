@@ -166,7 +166,9 @@ func (record testRecord) overSecret(t *testing.T, secret []byte) Backend {
 	if err != nil {
 		t.Fatal(err)
 	}
-	explorer, err := explore.New(record.store, localExploreReaders(), secret, nil)
+	readers := localExploreReaders()
+	readers.Placement = service.Placement
+	explorer, err := explore.New(record.store, readers, secret, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +467,7 @@ var testBuild = BuildStamp{Version: "1.4.2", Commit: "2f36aba415cc", Date: "2026
 
 func wantTestServer(t *testing.T) string {
 	t.Helper()
-	return `{"name": "varve", "version": "1.4.2", "commit": "2f36aba415cc", "built_at": "2026-11-20T08:00:00.000000000Z", "api_version": "1.0.0", "features": ` + wantRecordFeatures(t) + `, "read_only": false}`
+	return `{"name": "varve", "version": "1.4.2", "commit": "2f36aba415cc", "built_at": "2026-11-20T08:00:00.000000000Z", "api_version": "1.0.0", "features": ` + wantRecordFeatures(t) + `, "read_only": false, "default_bucket_reader": "server", "drop_offs": []}`
 }
 
 // machineRecord is a real record in a temporary folder with no machine
@@ -516,7 +518,7 @@ func (record *machineRecord) addFilesystem(t *testing.T, slug string) (string, s
 }
 
 // exec writes the record directly, for a state no operation of the
-// contract makes: another machine, or one of Varve's own tags.
+// contract makes, such as one of Varve's own tags.
 func (record *machineRecord) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	db, err := sql.Open("sqlite", record.database)
@@ -529,11 +531,13 @@ func (record *machineRecord) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// addOtherMachine records a machine slug that is not the server's.
+// addOtherMachine records a machine slug that is not the server's, as
+// addMachine does.
 func (record *machineRecord) addOtherMachine(t *testing.T, slug string) {
 	t.Helper()
-	record.exec(t, `INSERT INTO machines (machine_id, name, created_at, updated_at)
-VALUES (randomblob(12), ?, '2026-11-03T12:00:00.000000000Z', '2026-11-03T12:00:00.000000000Z')`, slug)
+	if _, _, err := record.backend.Service.AddMachine(t.Context(), storage.NewMachine{Slug: slug}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (record *machineRecord) client(t *testing.T) *apiv1.ClientWithResponses {

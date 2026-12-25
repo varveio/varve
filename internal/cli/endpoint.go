@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -88,6 +89,7 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 		return nil, nil, err
 	}
 	a.sentToken = token != ""
+	a.loopback = pinned != nil
 
 	direct := &http.Transport{}
 	if standard, ok := http.DefaultTransport.(*http.Transport); ok && standard != nil {
@@ -111,9 +113,13 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 // localClient is a client of the server on this machine that dial reaches.
 // It sends no token, and a failed dial is unreachable's error.
 func (a *app) localClient(dial func(context.Context) (net.Conn, error), unreachable func(error) error) (*apiv1.ClientWithResponses, func() error, error) {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dial(ctx)
-	}}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dial(ctx)
+		},
+		// As http.DefaultTransport, for a request that asks first (wholeBody).
+		ExpectContinueTimeout: time.Second,
+	}
 	client, err := apiclient.Remote("http://varve.local/api/v1", noRedirects(identified{failing{transport, unreachable}, a.userAgent}))
 
 	return client, noRelease, err

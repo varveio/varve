@@ -16,7 +16,7 @@ import (
 
 // recordReaching are the test files of this package that reach a record:
 // they import internal/sqlite or internal/service, or build a record with
-// the fixture (newTestRecord, openRecord, recordSession). The command
+// a fixture (newTestRecord, openRecord, recordSession, newMachineRecord). The command
 // line's tests run against a stand-in server and check the request sent
 // and the text printed (docs/internals/testing.md); a record belongs only
 // in a test of the local client path, or of a rule its owner layer does
@@ -36,6 +36,7 @@ var recordReaching = []string{
 	"inventory_unix_test.go",   // belongs in internal/service: resume and cancel of a listing
 	"register_test.go",         // belongs in internal/server or internal/sqlite: a non-ASCII description kept
 	"s3_vendor_test.go",        // belongs in internal/swathlist: complete listings at S3-compatible vendors
+	"send_listing_test.go",     // client reads: a listing sent by drop-off is committed to a record, and a commit made again finds it there
 	"status_test.go",           // belongs in internal/server: which examples status selects
 	"storage_add_test.go",      // belongs in internal/storage: no location lookup for an Azure container
 	"summary_test.go",          // belongs in internal/server: a summary's round trip through HTTP
@@ -49,7 +50,7 @@ func TestRecordReachingFilesDoNotGrow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builders := map[string]bool{"newTestRecord": true, "openRecord": true, "recordSession": true}
+	builders := map[string]bool{"newTestRecord": true, "openRecord": true, "recordSession": true, "newMachineRecord": true}
 	files := token.NewFileSet()
 	found := map[string]bool{}
 	for _, name := range names {

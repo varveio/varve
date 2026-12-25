@@ -43,18 +43,36 @@ or a live refresh of a registered folder, `--max-duration` stops a wait for
 the mount to open, not a stall partway through. On live `du` and `summary`,
 it limits the listing once the walk starts.
 
-To browse, use a saved listing.
-
 ## A mount changes while a listing starts
 
-For a whole-disk inventory, Varve checks the disk before the lister opens it.
-A mount changed in between can be read in its place.
+Varve checks a disk before a server or client lists it whole.
+On a server, a mount changed in between can be read in its place.
+A client refuses to list another disk than the one it checked, where the
+device, folder and volume IDs tell the two apart.
 List disks whose mount points and parent folders you trust.
 
 ## A client runs out of memory reading a response
 
 The client reads a successful response in full. Point `--endpoint` at a
 trusted server. [Security policy](../../SECURITY.md#known-limits).
+
+## A refresh does not update every inventory
+
+A refresh of a folder updates the inventory in use only when
+`varve inventory show ID` prints `Refreshable: yes`. A listing of one folder, or
+one kept `in place`, never does. For one that does, refresh the root first.
+[Refresh](../concepts/refresh.md#when-the-inventory-also-changes).
+
+## A listing over 1 GiB made on another machine
+
+A command on another machine than the server's sends at most 1 GiB of listing
+files. For a larger listing, `inventory create` and `refresh` of the root stop
+with `this server takes at most 1.0 GiB from this client`.
+
+List the storage with `varve swath list` instead, and copy the listing's folder
+to the server's machine. Then run `varve inventory import` there, with the
+server's socket or named pipe as the endpoint.
+[Listings sent to a server](../concepts/sent-listings.md).
 
 ## A server listens only on its own machine
 
@@ -98,7 +116,7 @@ report, try a smaller folder.
 ## The listing table omits tags
 
 Use `varve find --tag KEY=VALUE` to find registered paths with a tag.
-Use `varve show TARGET` to check one path. [Find registered paths](find-paths.md).
+[Find registered paths](find-paths.md).
 
 ## A path summary of a disk needs sizes
 
@@ -141,9 +159,9 @@ until `varve inventory analyze`. [analyzeInventory rules](../../api/v1/spec/api/
 
 ## An inventory grows as folders change
 
-When a refresh updates a managed inventory, it writes new listing parts
-and a manifest. Earlier parts stay on disk until Varve removes that
-inventory. A new whole-storage listing starts with its own files.
+When a refresh updates an inventory, it writes new listing parts and a
+manifest. Earlier parts stay on disk until Varve removes that inventory.
+A new whole-storage listing starts with its own files.
 [Inventory retention](../concepts/inventories.md#how-many-listings-varve-keeps).
 
 ## A report cannot privately select another listing
@@ -162,15 +180,22 @@ scope before treating that amount as the cost of the path.
 
 If you have a native AWS S3 Inventory report, make a new listing with
 Swath. To save a listing of one folder, list it with Swath and import it.
-Keep the listing outside Varve's inventory folder.
 [Import a listing](import-a-listing.md).
+
+## An import address has an empty or dotted part
+
+No part of an import address can be empty, `.` or `..`, as in
+`s3://example-inventories/archive//`. Varve refuses such an address as holding
+no listing, and asks the store nothing. Put the listing at a prefix without such
+a part, and import that.
+[Address rules](../../api/v1/spec/api/commitInventory.md#what-a-client-may-name).
 
 ## Two services have the same S3 bucket name
 
 If a listing gives neither an AWS partition nor an endpoint, Varve
 matches by bucket name and prints `it was matched to BUCKET by name`.
 Check its source against the address from `varve storage show SLUG`.
-[Import matching rules](../../api/v1/spec/api/importInventory-checks.md#a-listing-of-an-s3-bucket).
+[Import matching rules](../../api/v1/spec/api/commitInventory.md#a-listing-of-an-s3-bucket).
 
 ## Windows arm64 lacks a native CI run
 
@@ -205,9 +230,9 @@ Paste a command printed by Varve into PowerShell. For a path you cannot type as 
 ## The backup and restore scripts use a POSIX shell
 
 On Windows, stop Varve and copy the whole record home to a new private
-folder. Back up imported listings separately. To check a restore, point
-`VARVE_HOME` at a separate copy, put imports back at their recorded
-locations and read a known path and listing before replacing the live home.
+folder. To check a restore, point `VARVE_HOME` at a separate copy and read a
+known path and listing before replacing the live home. Listings kept
+`in place` must still be at their recorded locations.
 [Back up the record](backup.md).
 
 ## A removable disk refuses a marker

@@ -26,7 +26,7 @@ func inventoryInUseRecord(t *testing.T, paths ...string) (wiredRecord, string, s
 
 	status, imported := record.Importing(t, "work", map[string]any{"location": swathtest.OneFilesystemListing(t, root), "use": false})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	return record, imported["inventory"].(map[string]any)["id"].(string), root
 }

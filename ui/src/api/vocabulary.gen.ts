@@ -46,12 +46,8 @@ export const vocabulary = {
     "term": "Files with several hard links"
   },
   "import": {
-    "sentence": "Varve reads the listing where it is and never copies, writes to or deletes it.",
+    "sentence": "Varve reads a listing at a cloud address where it is, copies one in a folder, and never writes to or deletes either.",
     "term": "Imported listing"
-  },
-  "in-varve-store": {
-    "sentence": "Varve refuses imports from its record’s inventories folder.",
-    "term": "Location in Varve's record"
   },
   "inventory": {
     "sentence": "An inventory is one listing of what a storage holds, kept as files: listed by Varve, or made elsewhere and imported.",
@@ -106,7 +102,7 @@ export const vocabulary = {
     "term": "Unknown"
   },
   "location": {
-    "sentence": "LOCATION is the folder of one listing written by Swath: a path on the server's machine, or an s3://, gs:// or az:// prefix.",
+    "sentence": "LOCATION is the folder of one listing written by Swath: a path on the machine that reads it, or an s3://, gs:// or az:// prefix.",
     "term": "LOCATION"
   },
   "mounts": {

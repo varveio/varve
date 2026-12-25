@@ -217,7 +217,7 @@ func writeInventoryDetailFile(t *testing.T, path string, content []byte) {
 }
 
 func TestStorageShowsAttachedInventoryReceipt(t *testing.T) {
-	record, id := importedAt(t, t.TempDir())
+	record, id := keptAt(t, t.TempDir())
 	status, inventory := record.Call(t, http.MethodGet, "/api/v1/inventories/"+id, "")
 	if status != http.StatusOK {
 		t.Fatalf("getInventory = %d %v", status, inventory)

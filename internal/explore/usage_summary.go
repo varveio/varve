@@ -222,8 +222,10 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 				return Summary{}, err
 			}
 		}
-		if live && !bucket.LiveListing {
-			return Summary{}, storage.LiveListingOff(id)
+		if live {
+			if err := s.checkLiveBucket(id, bucket); err != nil {
+				return Summary{}, err
+			}
 		}
 		prices, err := storage.BucketPrices(bucket)
 		if err != nil {

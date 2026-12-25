@@ -31,6 +31,10 @@ type filesystemImportScope struct {
 	folderRelative   bool
 	ofStorage        bool
 	notOneFilesystem bool
+
+	// device is of the folder of a part on this machine's disk, nil when it
+	// could not be placed.
+	device *uint64
 }
 
 func (source inventorySource) filesystemScope(metadata reader.Metadata) filesystemImportScope {
@@ -176,41 +180,51 @@ func importScopeDevices(ctx context.Context, dataset *reader.Dataset, prefix []b
 	return matched, other, err
 }
 
-func admitFilesystemImportScope(ctx context.Context, dataset *reader.Dataset, source inventorySource, here bool) (filesystemImportScope, error) {
-	metadata := dataset.Metadata()
+// placeFilesystemImportScope is the scope of a listing of part of source, by
+// its manifest and by the folder it names on this machine's disk (here). prefix
+// is empty when they refuse it. The rows of one they admit have to record the
+// folder's device too (checkDevices).
+func placeFilesystemImportScope(ctx context.Context, metadata reader.Metadata, source inventorySource, here bool) (filesystemImportScope, error) {
 	scope := source.filesystemScope(metadata)
 	if scope.rootAlias != "" && (!here || !sameImportRoot(ctx, source.root, scope.rootAlias)) {
 		return filesystemImportScope{}, ctx.Err()
 	}
-	if scope.prefix == "" || !here {
-		scope.prefix = ""
-		return scope, nil
-	}
-	prefix, device, _ := placeImportFolder(ctx, source.root, scope.prefix)
+	prefix := scope.prefix
 	scope.prefix = ""
-	if err := ctx.Err(); err != nil {
-		return scope, err
-	}
-	if device == nil {
-		return scope, nil
+	if prefix == "" || !here {
+		return scope, ctx.Err()
 	}
 
-	matched, other, err := importScopeDevices(ctx, dataset, scopeKey(metadata), *device)
+	var placed string
+	placed, scope.device, _ = placeImportFolder(ctx, source.root, prefix)
+	if err := ctx.Err(); err != nil || scope.device == nil {
+		return scope, err
+	}
+	scope.ofStorage = true
+	switch {
+	case scope.folderRelative && !wholeScope(metadata.Scope), source.acceptCoverage(metadata) != nil:
+	case !stopsAtMounts(metadata):
+		scope.notOneFilesystem = true
+	default:
+		scope.prefix = placed
+	}
+	return scope, nil
+}
+
+// checkDevices is scope after the devices the rows of dataset record. A listing
+// whose root is the folder is of this storage only when one is the folder's,
+// and none may be another.
+func (scope filesystemImportScope) checkDevices(ctx context.Context, dataset *reader.Dataset) (filesystemImportScope, error) {
+	matched, other, err := importScopeDevices(ctx, dataset, scopeKey(dataset.Metadata()), *scope.device)
 	if err != nil {
 		return scope, err
 	}
 	if scope.folderRelative {
 		scope.ofStorage = matched
 	}
-	if !scope.ofStorage || other ||
-		scope.folderRelative && !wholeScope(metadata.Scope) || source.acceptCoverage(metadata) != nil {
-		return scope, nil
+	if !scope.ofStorage || other {
+		scope.prefix = ""
 	}
-	if !stopsAtMounts(metadata) {
-		scope.notOneFilesystem = true
-		return scope, nil
-	}
-	scope.prefix = prefix
 	return scope, nil
 }
 

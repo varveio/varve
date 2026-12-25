@@ -26,8 +26,8 @@ import (
 
 // failingStore is the record's store, but for the reads and writes that
 // fail returns a failure for: the metadata of a path, an atomic or an
-// independent batch's writes, and a query. A nil fail, or a nil failure,
-// leaves the call to the store.
+// independent batch's writes, a query, and adding a cloud account. A nil
+// fail, or a nil failure, leaves the call to the store.
 type failingStore struct {
 	*sqlite.Store
 	fail func(call, path string) error
@@ -91,6 +91,13 @@ func (store *failingStore) ClaimRegistrationObservation(ctx context.Context, id 
 		return storage.FirstObservationClaim{}, err
 	}
 	return store.Store.ClaimRegistrationObservation(ctx, id, path, key, replace)
+}
+
+func (store *failingStore) AddCloudAccount(ctx context.Context, decide func([]storage.CloudAccountRecord) (storage.CloudAccountRecord, bool, error)) (storage.CloudAccountRecord, bool, error) {
+	if err := store.failure("add_account", ""); err != nil {
+		return storage.CloudAccountRecord{}, false, err
+	}
+	return store.Store.AddCloudAccount(ctx, decide)
 }
 
 // recordFailure is a failure of the record as a store classifies it:

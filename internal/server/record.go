@@ -37,6 +37,8 @@ func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordReq
 		server.Name = &ops.backend.Name
 	}
 	server.Features = ops.featuresWithPathPatterns()
+	server.DefaultBucketReader = apiv1.BucketReader(ops.backend.Service.Placement().DefaultBucketReader)
+	server.DropOffs = ops.dropOffOffers()
 	record := apiv1.Record{Server: server}
 	if !ops.backend.NoHome {
 		record.HomePath = &ops.backend.Home

@@ -219,6 +219,8 @@ An `operationId` says what happens to the record, since a generated client turns
 | `create…` and `delete…` | Varve makes or deletes the thing itself (an inventory). |
 | `add…` and `remove…` | Varve changes the record of something that exists elsewhere (a storage, a cloud account). The operation leaves that thing untouched. |
 | `register…` and `unregister…` | These name operations on a path. |
+| `reserve…` and `upload…` | The record does not change. A client gets a place for a listing's files, and puts them there. |
+| `commit…` | Varve records what is at such a place, or at a location it may read (an inventory). |
 | `relink…` | Varve moves a path's record to another path of its storage and touches nothing in it. |
 
 No `operationId` says `create` or `delete` of a thing in storage, because no operation creates or deletes one.

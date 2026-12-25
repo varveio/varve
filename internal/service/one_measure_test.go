@@ -199,7 +199,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 		before, _ := usageMeasures(t, selected, id, "")
 		const rootBytes = 1 << 20
 		dataset := swathtest.ListingWithRootAllocation(t, root, new(int64(rootBytes)))
-		imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
+		imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: dataset})
 		if err != nil || !imported.Inventory.InUse {
 			t.Fatalf("import with saved root allocation = %+v, %v", imported, err)
 		}

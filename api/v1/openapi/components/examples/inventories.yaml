@@ -8,7 +8,10 @@ CreateInventoryResultStarted:
     inventory:
       id: inv_d6jf8q0fctc5g3p2m7k0
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
-      ownership: managed
+      origin: server
+      refreshable: false
+      files_kept: in_record
+      imported_from: null
       status: pending
       in_use: false
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
@@ -31,7 +34,10 @@ CreateInventoryResultJoined:
     inventory: &id002
       id: inv_d6jf8q0fctc5g3p2m7k0
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
-      ownership: managed
+      origin: server
+      refreshable: false
+      files_kept: in_record
+      imported_from: null
       status: running
       in_use: false
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
@@ -52,13 +58,80 @@ CreateInventoryResultJoined:
       error: null
       use_error: null
     created: false
-ImportInventoryRequestS3:
-  summary: Attach a listing kept in another bucket, without putting it in use
+ReserveDropOffRequestUpload:
+  summary: Ask for a drop-off whose files are sent in requests, for a listing the client makes
+  value:
+    kind: upload
+    origin: client
+DropOffUpload:
+  summary: A drop-off of the Filesystem `scratch`, for files sent in requests
+  value:
+    handle: d1.b3BhcXVl.c2lnbmF0dXJl
+    storage_id: fs_d6jc2vgfctc5g3p2m7jg
+    origin: client
+    kind: upload
+    put_at: null
+    max_bytes: 1073741824
+    expires_at: '2026-11-28T10:21:34.120044000Z'
+CommitInventoryRequestClient:
+  summary: Commit a listing the client has just made
+  value:
+    handle: d1.b3BhcXVl.c2lnbmF0dXJl
+    manifest_digest: sha256:9e2b6c5a8371d4e0f9b641c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f
+CommitInventoryRequestImport:
+  summary: Import a listing the client put at a drop-off, without putting it in use
+  value:
+    handle: d1.c2hhcmVk.c2lnbmF0dXJl
+    manifest_digest: sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6
+    imported_from: /home/dana/listings/archive-2026-11-20
+    use: false
+CommitInventoryRequestLocation:
+  summary: Import a listing by its address, where it stays
   value:
     location: s3://example-inventories/archive/2026-11-20/
     use: false
-ImportInventoryResultImported:
-  summary: The listing, recorded as an external inventory and matched by name
+CommitInventoryResultClient:
+  summary: A listing of a sandbox's disk, made on the sandbox and put in use
+  description: >-
+    `scratch` is a Filesystem of the machine `sandbox`, whose disk the
+    server does not read. The command line on the sandbox listed the
+    disk and committed the listing, which the server keeps in Varve's
+    record.
+  value:
+    inventory: &id005
+      id: inv_d6jg0q8fctc5g3p2m7n0
+      storage_id: fs_d6jc2vgfctc5g3p2m7jg
+      origin: client
+      refreshable: true
+      files_kept: in_record
+      imported_from: null
+      status: completed
+      in_use: true
+      location: /home/dana/.varveio/inventories/fs_d6jc2vgfctc5g3p2m7jg/inv_d6jg0q8fctc5g3p2m7n0
+      scope_prefix: null
+      anonymous: false
+      created_at: '2026-11-27T10:21:40.118204551Z'
+      attempt: null
+      attempt_started_at: null
+      finished_at: '2026-11-27T10:21:40.118204551Z'
+      cancel_requested_at: null
+      resumable: false
+      progress: null
+      result:
+        coverage: full
+        file_count: 1824
+        size_bytes: 734003200
+        allocated_bytes: 741220352
+        unsized_files: 0
+        unmeasured_entries: 0
+        listing_started_at: '2026-11-27T10:21:31.402551803Z'
+        listing_finished_at: '2026-11-27T10:21:33.950716231Z'
+        manifest_digest: sha256:9e2b6c5a8371d4e0f9b641c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f
+      error: null
+      use_error: null
+    created: true
+CommitInventoryResultImported:
+  summary: The listing, kept in place as an imported inventory and matched by name
   description: >-
     `archive` is an S3 Bucket, and the listing records the name of
     its bucket and no partition or endpoint. It was matched to the
@@ -67,7 +140,10 @@ ImportInventoryResultImported:
     inventory: &id001
       id: inv_d6jd2n8fctc5g3p2m7jg
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
-      ownership: external
+      origin: imported
+      refreshable: false
+      files_kept: in_place
+      imported_from: null
       status: completed
       in_use: false
       location: s3://example-inventories/archive/2026-11-20/
@@ -84,9 +160,9 @@ ImportInventoryResultImported:
       result:
         coverage: full
         file_count: 47950
-        size_bytes: 1311020417024
+        size_bytes: null
         allocated_bytes: null
-        unsized_files: 0
+        unsized_files: null
         unmeasured_entries: 0
         listing_started_at: '2026-11-20T01:00:00.000000000Z'
         listing_finished_at: '2026-11-20T01:11:42.000000000Z'
@@ -94,8 +170,8 @@ ImportInventoryResultImported:
       error: null
       use_error: null
     created: true
-ImportInventoryResultRepeat:
-  summary: The same listing imported again
+CommitInventoryResultRepeat:
+  summary: The same location committed again, with the same manifest there
   value:
     inventory: *id001
     created: false
@@ -104,7 +180,10 @@ InventoryArchiveInUse:
   value: &id004
     id: inv_d6jd41gfctc5g3p2m7j0
     storage_id: bk_d6jc2u0fctc5g3p2m7hg
-    ownership: managed
+    origin: server
+    refreshable: true
+    files_kept: in_record
+    imported_from: null
     status: completed
     in_use: true
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
@@ -138,7 +217,10 @@ InventoryChangeResultCanceling:
     inventory:
       id: inv_d6jf8q0fctc5g3p2m7k0
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
-      ownership: managed
+      origin: server
+      refreshable: false
+      files_kept: in_record
+      imported_from: null
       status: canceling
       in_use: false
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
@@ -157,7 +239,7 @@ InventoryChangeResultCanceling:
     changed: true
 InventoryChangeResultNotActive:
   summary: An inventory that had ended already, answered as it is
-  description: An external inventory has no listing to stop, so a call to stop it changes nothing.
+  description: An imported inventory has no listing to stop, so a call to stop it changes nothing.
   value:
     inventory: *id001
     changed: false
@@ -166,7 +248,10 @@ InventoryArchiveInterrupted:
   value:
     id: inv_d6jf8q0fctc5g3p2m7k0
     storage_id: bk_d6jc2u0fctc5g3p2m7hg
-    ownership: managed
+    origin: server
+    refreshable: false
+    files_kept: in_record
+    imported_from: null
     status: interrupted
     in_use: false
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
@@ -190,7 +275,10 @@ InventoryChangeResultResumed:
     inventory:
       id: inv_d6jf8q0fctc5g3p2m7k0
       storage_id: bk_d6jc2u0fctc5g3p2m7hg
-      ownership: managed
+      origin: server
+      refreshable: false
+      files_kept: in_record
+      imported_from: null
       status: pending
       in_use: false
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
@@ -207,8 +295,8 @@ InventoryChangeResultResumed:
       error: null
       use_error: null
     changed: true
-InventoryArchiveExternal:
-  summary: An external inventory of the Bucket, not in use
+InventoryArchiveImported:
+  summary: An imported inventory of the Bucket, not in use
   description: Its files are in another bucket and stay there, whatever happens to the inventory.
   value: *id001
 InventoryPageArchive:

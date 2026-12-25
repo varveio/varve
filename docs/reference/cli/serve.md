@@ -20,6 +20,17 @@ creates none: it refuses a home that holds no record. Its TCP
 listener then has a new token, which no other server accepts, in
 a file beside the socket that Varve removes when it stops.
 
+A Bucket read by the client is read by the client that runs each
+command, with its own credentials, which sends Varve what it read.
+Varve refuses to read it live or to list it. Varve alone reads a
+Bucket added without --reader, unless --default-bucket-reader
+client makes it one read by the client.
+
+--allow-import-from lets clients import a listing by its address in
+an object store, when it is under PREFIX. The listing stays where
+it is, and Varve reads it there with its own credentials. Without
+the flag, Varve accepts no import by address.
+
 On Windows, help says instead:
 
 Varve opens the local record or creates it if needed. Only your
@@ -39,6 +50,17 @@ listener then has a new token, which no other server accepts, in
 a file under the system's temporary folder that Varve removes
 when it stops.
 
+A Bucket read by the client is read by the client that runs each
+command, with its own credentials, which sends Varve what it read.
+Varve refuses to read it live or to list it. Varve alone reads a
+Bucket added without --reader, unless --default-bucket-reader
+client makes it one read by the client.
+
+--allow-import-from lets clients import a listing by its address in
+an object store, when it is under PREFIX. The listing stays where
+it is, and Varve reads it there with its own credentials. Without
+the flag, Varve accepts no import by address.
+
 ## Usage
 
 ```text
@@ -49,7 +71,9 @@ varve serve
 
 | Flag | What it does |
 |---|---|
+| `--allow-import-from PREFIX` | Let clients import a listing by its address under this s3://, gs:// or az:// prefix. The listing stays where it is. |
 | `--allowed-host HOST` | Accept this additional name in the TCP request's Host header. Repeatable. |
+| `--default-bucket-reader READER` | Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command. |
 | `--listen HOST:PORT` | Also listen on this loopback address. Use port 0 for a free port. |
 | `--read-only` | Serve the record read-only. Nothing in it can be changed, and no storage is read. |
 | `--socket PATH` | Use this Unix socket path or Windows named pipe URL. |
@@ -67,6 +91,8 @@ varve serve
 ```text
 varve serve
 varve serve --listen 127.0.0.1:7410
+varve serve --default-bucket-reader client
+varve serve --allow-import-from s3://example-inventories
 ```
 
 ## Rules

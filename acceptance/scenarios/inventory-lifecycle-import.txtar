@@ -1,9 +1,9 @@
-# A listing made elsewhere is attached where it is, as an external
-# inventory, and put in use; it takes no newer observation away. Attaching
-# it again records nothing. A read from it is refused while its folder is
-# away. A refresh of the machine lists the Filesystem anew, and with the
-# external inventory in use before, keeps no listing of Varve's own beside
-# the new one.
+# A listing made elsewhere is copied into the record, as an imported
+# inventory, and put in use. It takes no newer observation away. Importing it
+# again records another copy. The folder it came from is not needed any more. A
+# read is refused while the copy's own folder is away. A refresh of the machine
+# lists the Filesystem anew, and with the imported inventory in use before,
+# keeps no listing of Varve's own beside the new one.
 
 cp $SCENARIO_HELPERS/copy-listing.sh copy-listing.sh
 cp $SCENARIO_HELPERS/folders.sh folders.sh
@@ -67,40 +67,45 @@ varve show lab/data -o json
 stdin stdout
 exec jq -e --slurpfile list managed.json '.observation | .source == "inventory" and .inventory_id == $list[0].items[0].id and .subtree.file_count == 3'
 
-# A repeat records nothing new, and the folder spelled with a slash at its
-# end is the same location.
-varve inventory import work ext -o json
-stdin stdout
-exec jq -e --slurpfile import import.json '.created == false and .inventory.id == $import[0].inventory.id'
+# A repeat records a copy of its own, from the same place: the folder spelled
+# with a slash at its end is that folder.
 varve inventory import work ext/ -o json
-stdin stdout
-exec jq -e --slurpfile import import.json '.created == false and .inventory.id == $import[0].inventory.id and .inventory.location == $import[0].inventory.location'
+cp stdout again.json
+exec jq -e --slurpfile import import.json '.created == true and .inventory.in_use == true and .inventory.id != $import[0].inventory.id and .inventory.imported_from == $import[0].inventory.imported_from and .inventory.result.manifest_digest == $import[0].inventory.result.manifest_digest' again.json
+stdin again.json
+exec jq -r .inventory.id
+capture COPY stdout '\A(inv_[0-9a-v]{19}[0g])$'
+stdin again.json
+exec jq -r .inventory.storage_id
+capture FS stdout '\A(fs_[0-9a-v]{19}[0g])$'
 
-# With the folder moved away a read from it is refused, and not answered
-# from anything else; the inventory stays in use, and reads again once the
-# folder is back.
+# With the folder it came from moved away, a read is answered from the copy.
 varve storage edit work --no-live-listing
 mv ext ext-away
+varve refresh lab/data -o json
+stdin stdout
+exec jq -e '.source == "inventory" and .updated_count == 0 and .unchanged_count == 1 and .unchanged[0].reason == "superseded"'
+mv ext-away ext
+
+# With the copy's own folder moved away a read from it is refused, and not
+# answered from anything else. The inventory stays in use, and reads again once
+# the folder is back.
+mv .varve-home/inventories/$FS/$COPY copy-away
 ! varve refresh lab/data -o json
 status 1
 empty stdout
 stdin stderr
-exec jq -e --slurpfile import import.json '(.error | has("message") and has("details") and has("request_id")) and (.error | .code == "INVENTORY_NOT_USABLE" and .details.reason == "unreadable" and .details.inventory_id == $import[0].inventory.id)'
+exec jq -e --slurpfile import again.json '(.error | has("message") and has("details") and has("request_id")) and (.error | .code == "INVENTORY_NOT_USABLE" and .details.reason == "unreadable" and .details.inventory_id == $import[0].inventory.id)'
 varve storage show work -o json
 stdin stdout
-exec jq -e --slurpfile import import.json '.inventory_id == $import[0].inventory.id'
-mv ext-away ext
+exec jq -e --slurpfile import again.json '.inventory_id == $import[0].inventory.id'
+mv copy-away .varve-home/inventories/$FS/$COPY
 varve refresh lab/data -o json
 stdin stdout
 exec jq -e '.source == "inventory" and .updated_count == 0 and .unchanged_count == 1 and .unchanged[0].reason == "superseded"'
 varve storage edit work --live-listing
 
-# What Varve itself wrote is never external, and a folder that holds no
-# listing is no inventory.
-! varve inventory import work .varve-home/inventories -o json
-status 1
-stdin stderr
-exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_INVENTORY" and .error.details.reason == "in_varve_store"'
+# A folder that holds no listing is no inventory.
 ! varve inventory import work lab -o json
 status 1
 stdin stderr
@@ -109,17 +114,17 @@ exec jq -e '(.error | has("message") and has("details") and has("request_id")) a
 # Every inventory of the record, newest first.
 varve inventory list -o json
 stdin stdout
-exec jq -e '.total == 3 and (.items | map([.ownership, .status, .in_use])) == [["external", "completed", true], ["managed", "completed", false], ["managed", "completed", false]]'
+exec jq -e '.total == 4 and (.items | map([.origin, .status, .in_use])) == [["imported", "completed", true], ["imported", "completed", false], ["server", "completed", false], ["server", "completed", false]]'
 varve inventory list work
-stdout '\bexternal\b'
-stdout '\bmanaged\b'
+stdout '\bimported\b'
+stdout '\bserver\b'
 
 # The machine's refresh puts a new listing in use; both of Varve's older
-# listings go, and the external one stays, not in use.
+# listings go, and the imported ones stay, not in use.
 varve machine refresh
 varve inventory list work -o json
 cp stdout after.json
-exec jq -n -e --slurpfile import import.json --slurpfile after after.json '$after[0] | .total == 2 and (.items | map([.ownership, .status, .in_use])) == [["managed", "completed", true], ["external", "completed", false]] and .items[1].id == $import[0].inventory.id'
+exec jq -n -e --slurpfile import import.json --slurpfile again again.json --slurpfile after after.json '$after[0] | .total == 3 and (.items | map([.origin, .status, .in_use])) == [["server", "completed", true], ["imported", "completed", false], ["imported", "completed", false]] and (.items[1:] | map(.id)) == [$again[0].inventory.id, $import[0].inventory.id]'
 exec sh folders.sh managed.json
 stdout '\Agone\ngone\n\z'
 exec sh folders.sh after.json
@@ -141,12 +146,15 @@ gamma!
     "cancel_requested_at": null,
     "created_at": "TIME",
     "error": null,
+    "files_kept": "in_record",
     "finished_at": "TIME",
     "id": "INV",
+    "imported_from": "EXT",
     "in_use": true,
-    "location": "EXT",
-    "ownership": "external",
+    "location": "MANAGED",
+    "origin": "imported",
     "progress": null,
+    "refreshable": true,
     "result": {
       "allocated_bytes": "ALLOCATED",
       "artifact_state": "available",

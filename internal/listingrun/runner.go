@@ -134,25 +134,23 @@ type Options struct {
 	// what it follows.
 	StopAllowance time.Duration
 
-	// OwnProcessGroup starts each child, on Linux, in a process group of its
-	// own (swathlist.Command.OwnProcessGroup). What the child started and
-	// is still in that group, such as a credential command, is then asked to
-	// stop with it, and is killed once the child has exited. When this
-	// process dies first, nothing ends what the child started. Nor does
-	// anything when this process cannot observe the child's exit before it
-	// is reaped, which is not expected on Linux: then the group is neither
-	// signaled nor killed, only the child is signaled, and the listing's
-	// Run (storage.ListingProcess.Run) returns the failure, joined to
-	// anything else it returns, while the attempt's outcome stays as the
-	// child said it.
-	//
-	// The child is then outside the terminal's foreground group. A command
-	// it starts that prompts on the terminal, such as a credential helper
-	// asking for a password, is stopped (SIGTTIN) instead of asking. So it
-	// suits only a program that embeds the runner and has no terminal.
-	//
-	// Varve leaves it off: a child shares Varve's process group, and only
-	// the child is signaled. Other systems ignore it.
+	// OwnProcessGroup starts each child, on Linux, in a process group of
+	// its own, so that what it started, such as a credential command that
+	// would otherwise outlive it, is asked to stop with it and ends once
+	// it has exited, unless it left the group; when this process dies
+	// first, what the child started is not ended. Nor is it when this
+	// process cannot observe the child's exit before it is reaped, which
+	// is not expected on Linux: then the group is neither signaled nor
+	// killed, only the child is signaled, and the listing's Run
+	// (storage.ListingProcess.Run) returns the failure, joined to anything
+	// else it returns, while the attempt's outcome stays as the child said
+	// it. The cost is the terminal: the child leaves the terminal's
+	// foreground group, so a command it starts that prompts on the
+	// terminal, such as a credential helper asking for a password, is
+	// stopped (SIGTTIN) instead of asking. A host with no terminal, such
+	// as a server, sets it; off, the default, a child shares this
+	// process's group and only the child is signaled. Other systems ignore
+	// it (swathlist.Command.OwnProcessGroup).
 	OwnProcessGroup bool
 }
 

@@ -61,9 +61,9 @@ Its code with `-o json` is `NOT_A_DATA_TOOL` as well.
 
 `--force` waives one refusal, the one that the flag's help names. It has no short form.
 It never makes a command replace or delete a file or an object in the storage the command is about, with one exception.
-`storage remove --force` deletes the listing files that Varve itself wrote for the storage's managed inventories.
+`storage remove --force` deletes the listing files that Varve keeps for the storage's inventories.
 It deletes them under Varve's home, where they are kept, also when the home is on the disk being removed.
-Nothing else in a storage is deleted, and an inventory that was imported never is.
+Nothing else in a storage is deleted, and neither is the listing an inventory was imported from.
 The marker, the one thing Varve writes to a storage, is never replaced, and a removal leaves it where it is.
 
 `-f` is `--file`, wherever a command reads a file. It is never `--force`.

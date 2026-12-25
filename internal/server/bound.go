@@ -8,8 +8,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 )
 
 // NewBoundHandler mounts the v1 operations under /api/v1 once and serves
@@ -45,7 +47,38 @@ import (
 // errBoundWithoutService, errServiceWithoutExplore,
 // errCursorSecretsDiffer).
 func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Logger) http.Handler {
-	return newHandler(Backend{}, boundOperations{}, func(r *http.Request) (*operations, error) {
+	return NewLimitedBoundHandler(bind, logger, HandlerLimits{})
+}
+
+// HandlerLimits are limits a host states for a handler, at most the
+// contract's (api/v1/spec/api/uploadDropOffFile.md#the-body).
+// A zero member keeps the contract's limit.
+//
+// SendAllowance is how long a file upload may take to arrive; a longer one is
+// refused with 408.
+type HandlerLimits struct {
+	SendAllowance time.Duration
+}
+
+// life is the handlerLife of a new handler with limits. It panics for
+// limits a host may not state.
+func (limits HandlerLimits) life() handlerLife {
+	uploads := defaultUploadLimits
+	if limits.SendAllowance < 0 || limits.SendAllowance > uploads.sendAllowance {
+		panic(fmt.Errorf("server: HandlerLimits.SendAllowance %s is not between 0 and the contract's %s", limits.SendAllowance, uploads.sendAllowance))
+	}
+	if limits.SendAllowance != 0 {
+		uploads.sendAllowance = limits.SendAllowance
+	}
+	return handlerLife{uploads: uploads}
+}
+
+// NewLimitedBoundHandler is NewBoundHandler with the limits a host
+// states. It panics for limits over the contract's or below zero, as a
+// composition that states one is wrong.
+func NewLimitedBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Logger, limits HandlerLimits) http.Handler {
+	life := limits.life()
+	return newHandler(Backend{}, nil, func(r *http.Request) (*operations, error) {
 		backend, err := bind(r)
 		if err != nil {
 			return nil, err
@@ -57,7 +90,7 @@ func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Log
 			return nil, errBoundWithoutService
 		}
 		backend.RecordVersion = nil
-		return newOperations(backend)
+		return newOperations(backend, life)
 	}, logger)
 }
 

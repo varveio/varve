@@ -24,10 +24,11 @@ import (
 // writer (refresh.Prepare), its move of CURRENT (refresh.SetCurrent, in
 // service) and its removal of an inventory's versions (refresh.PruneIn and
 // refresh.ClearCurrentIn, in swathlist) read with the reader's default
-// limits, since they take none. Of these only the range writer, which
-// these reads run, is admitted, inside its capture's admission (Admit). A
-// runner's ReachedEnd reads only the manifest's JSON, at most 64 MiB, and
-// is not admitted, having no context.
+// limits, since they take none. The range writer reads a received listing so
+// too, outside receivedLimits. The other three reach managed listings alone.
+// Only the range writer is admitted, inside its capture's admission (Admit). A
+// runner's ReachedEnd reads only the manifest's JSON, at most 64 MiB, and is
+// not admitted.
 type Options struct {
 	// RecordHome is the record's home. A live read of a Filesystem's path
 	// patterns writes a temporary listing under os.TempDir, and refuses to
@@ -48,13 +49,21 @@ type Options struct {
 	// imports (Importer). It does not refuse a Bucket's live lister
 	// (OpenLive).
 	LocalOnly bool
+	// CheckRemote, when not nil, is asked with its location before anything is
+	// read of a recorded inventory kept in an object store. Its error refuses
+	// the read. A *storage.ClientBucketError is INVENTORY_NOT_USABLE with that
+	// cause (storage.Service.CheckListingRead). An import does not ask it: its
+	// caller checks the location first.
+	CheckRemote func(ctx context.Context, location string) error
 	// Datasets say how the listings the reads open are read: an inventory
 	// browsed, counted into figures or groups, refreshed from or updated
-	// over a range, an import, a settlement, and a runner's measure of its
-	// inventories (Reads.DatasetLimits). A zero field of its Limits is the
+	// over a range, an import, a received listing (within receivedLimits
+	// as well), a settlement, and a runner's measure of its inventories
+	// (Reads.DatasetLimits). A zero field of its Limits is the
 	// reader's default; an import keeps no more key indexes than
-	// importIndexCeiling, a lower IndexMemory than that applying. The reads
-	// of a saved listing outside it are listed above.
+	// importIndexCeiling, and a read of a recorded listing no more than
+	// recordedIndexCeiling, a lower IndexMemory than that applying. The
+	// reads of a saved listing outside it are listed above.
 	Datasets DatasetReads
 	// Usage bounds the reads of usage reports and of the sums of a level
 	// sorted by size; nil is explore.UsageReadLimit and
@@ -68,10 +77,10 @@ type Options struct {
 	// it is used for nothing else here: reads built with one secret take
 	// each other's cursors, so a program that builds its reads again, or
 	// more than one of them, keeps a client's cursors valid while the
-	// inventory is unchanged. It may be the secret given to storage.New and
-	// to explore.New, whose keys are derived under other labels. Nil draws a
-	// key at random for each New, and a cursor then outlives none; New
-	// panics on a shorter secret.
+	// inventory is unchanged. It may be the secret given to storage.New,
+	// whose keys are derived under other labels, and to explore.New. Nil
+	// draws a key at random for each New, and a cursor then outlives none;
+	// New panics on a shorter secret.
 	CursorSecret []byte
 	// Admit, when not nil, is called for the reads of a saved listing that
 	// these reads make, with the read's context and before the read opens
@@ -101,7 +110,7 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if options.CursorSecret != nil {
 		reads.listingSource.cursorKey, reads.listingSource.cursorErr = derivedCursorKey(options.CursorSecret), nil
 	}
-	limits := &settings{localOnly: options.LocalOnly, datasets: options.Datasets.Limits, admission: options.Admit}
+	limits := &settings{localOnly: options.LocalOnly, checkRemote: options.CheckRemote, datasets: options.Datasets.Limits, admission: options.Admit}
 	reads.listingSource.limits, reads.liveReads.limits = limits, limits
 	if options.OpenLive != nil {
 		reads.listingSource.openLive, reads.liveReads.openLive = options.OpenLive, options.OpenLive
@@ -150,12 +159,12 @@ func (reads Reads) ReadFolderListing(ctx context.Context, binding storage.Refres
 }
 
 // DatasetLimits are the reader's limits of a listing the reads open again
-// (Options.Datasets), for a listing their caller opens itself.
+// (Options.Datasets), for a listing their host opens itself.
 func (reads Reads) DatasetLimits() seekparquet.Limits {
 	return reads.settings().recordedReads().Limits
 }
 
-// Admit admits a read of a saved listing that the reads' caller makes
+// Admit admits a read of a saved listing that the reads' host makes
 // itself, as the reads admit their own (Options.Admit): the read runs
 // under ctx, and the func returned gives its turn back.
 func (reads Reads) Admit(ctx context.Context) (func(), error) {
@@ -167,4 +176,13 @@ func (reads Reads) Admit(ctx context.Context) (func(), error) {
 // bounds of a recorded dataset opened again.
 func (reads Reads) OpenFolderVersion(ctx context.Context, folder *ImportFolder, digest string) (*reader.Dataset, error) {
 	return openFolderVersion(ctx, folder, digest, reads.settings().recordedReads().Limits)
+}
+
+// ReadReceived reads the received listing in the folder that open opens. It
+// reads as Importer reads a folder on this machine, within receivedLimits. For
+// a listing that a client made of its own machine, binding is the storage's on
+// another machine. Nothing the listing names is then looked up on the server's
+// disk.
+func (reads Reads) ReadReceived(ctx context.Context, open func() (*os.Root, error), binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
+	return importListings{limits: reads.settings(), received: true}.readReceived(ctx, open, binding, check)
 }

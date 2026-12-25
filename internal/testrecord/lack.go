@@ -14,11 +14,25 @@ import (
 type Lack int
 
 const (
+	// NoOwnMachine is a store whose record never has a machine of its own.
+	// GetRecordMachine answers nil and no error, and every Filesystem is on a
+	// machine AddMachine added (storage.FilesystemAddition.Machine).
+	// InventoryListingBinding of a Filesystem is a *storage.OtherMachineError.
+	// The suite asserts each.
+	//
+	// It lacks UpdateRecordMachine, AddFilesystem without a machine and the
+	// reads by a locator alone, GetFilesystemByLocator and
+	// ListFilesystemLocators. It keeps all it is given of a Filesystem on
+	// another machine, though storage.Service writes its boot volume group
+	// alone there. A repeated AddFilesystem with no boot volume group keeps the
+	// recorded one (storage.FilesystemAddition).
+	NoOwnMachine Lack = iota + 1
+
 	// NoMachinePathReads is a store that does not read a machine as the
 	// root of its paths: GetRegisteredPath, GetMetadataState,
 	// NearestRegisteredAncestor and ListTagsForPaths of a machine's ID, all
 	// or any of them.
-	NoMachinePathReads Lack = iota + 1
+	NoMachinePathReads
 
 	// NoTagPagesWithoutOwn is a store whose ListTagKeyPage and
 	// ListTagValuePage cannot leave out the tags of Varve's own paths
@@ -43,6 +57,7 @@ const (
 )
 
 var lackNames = map[Lack]string{
+	NoOwnMachine:           "NoOwnMachine",
 	NoMachinePathReads:     "NoMachinePathReads",
 	NoTagPagesWithoutOwn:   "NoTagPagesWithoutOwn",
 	NoQueryByPath:          "NoQueryByPath",

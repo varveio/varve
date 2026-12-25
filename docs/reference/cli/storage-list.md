@@ -76,6 +76,7 @@ Columns of `storage`:
 | INVENTORY DIGEST | `inventory_use.manifest_digest` | TSV only. Digest of the inventory in use. |
 | INVENTORY PUBLISHED | `inventory_use.published_at` | TSV only. Publication time of the inventory in use. |
 | IN USE SINCE | `inventory_use.put_in_use_at` | TSV only. Time the inventory was put in use. |
+| READER | `reader` | wide; for a Bucket, `client` or `server` |
 
 ## Examples
 

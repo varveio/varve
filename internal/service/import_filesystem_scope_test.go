@@ -65,7 +65,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 				})
 			}
 
-			imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{
+			imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{
 				Location: dataset, Use: new(false),
 			})
 			if test.refusal != "" {
@@ -123,7 +123,7 @@ func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
 		swathtest.Extension(manifest)["root_directory"] = map[string]any{"allocated_bytes": 4096}
 	})
 
-	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: dataset})
 	if err != nil || imported.Inventory.Result == nil {
 		t.Fatalf("import of lab = %+v, %v", imported.Inventory, err)
 	}
@@ -208,7 +208,7 @@ func TestFilesystemImportRootAliasNeedsDiskIdentity(t *testing.T) {
 				swath["source"].(map[string]any)["uri"] = uri
 			})
 
-			got, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: location})
+			got, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: location})
 			if !foldsCase {
 				var refusal *apierr.Error
 				if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory ||

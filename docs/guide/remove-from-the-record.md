@@ -42,16 +42,16 @@ Find the finished listing's ID with `varve inventory list work`. If
 `IN-USE` says `yes`, clearing the selection takes its figures out of use
 for everyone. To clear it, run `varve storage edit work --no-inventory`.
 
-Removing the inventory deletes its entry and any listing files Varve
-wrote. Imported files stay where they are. Run `varve inventory remove ID`
-with the ID you chose.
+Removing the inventory deletes its entry and any listing files kept in the
+record. The folder or address you imported from stays as it is. Run
+`varve inventory remove ID` with the ID you chose.
 
 ## 3. Remove a storage
 
 Varve refuses removal if the storage has registered paths or inventories.
 
 - `--force` deletes the storage and all its registered paths, including their descriptions, tags and attributes.
-- Varve also deletes its inventories and managed listing files. Imported files and disk markers stay.
+- Varve also deletes its inventories and the listing files kept in the record. Listings kept in place and disk markers stay.
 - Re-adding the storage restores none of the deleted entries.
 
 <!-- example: continue -->

@@ -39,7 +39,7 @@ func (q *Queries) CountInventoryPage(ctx context.Context, arg CountInventoryPage
 
 const getActiveInventoryOfStorage = `-- name: GetActiveInventoryOfStorage :one
 SELECT
-  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details,
+  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from,
   storage_resources.resource_kind,
   storage_resources.storage_id,
   storage_resources.inventory_id AS in_use_id
@@ -108,6 +108,10 @@ func (q *Queries) GetActiveInventoryOfStorage(ctx context.Context, storagePk int
 		&i.Inventory.ArtifactState,
 		&i.Inventory.UseError,
 		&i.Inventory.UseErrorDetails,
+		&i.Inventory.Origin,
+		&i.Inventory.CommitKey,
+		&i.Inventory.CommittedManifestSha256,
+		&i.Inventory.ImportedFrom,
 		&i.ResourceKind,
 		&i.StorageID,
 		&i.InUseID,
@@ -115,9 +119,79 @@ func (q *Queries) GetActiveInventoryOfStorage(ctx context.Context, storagePk int
 	return i, err
 }
 
+const getCommittedInventory = `-- name: GetCommittedInventory :one
+SELECT
+  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details, origin, commit_key, committed_manifest_sha256, imported_from
+FROM inventories
+WHERE storage_pk = ?1
+  AND commit_key = ?2
+`
+
+type GetCommittedInventoryParams struct {
+	StoragePk int64          `db:"storage_pk"`
+	CommitKey sql.NullString `db:"commit_key"`
+}
+
+// The inventory of the storage that the commit with this key recorded.
+func (q *Queries) GetCommittedInventory(ctx context.Context, arg GetCommittedInventoryParams) (Inventory, error) {
+	row := q.db.QueryRowContext(ctx, getCommittedInventory, arg.StoragePk, arg.CommitKey)
+	var i Inventory
+	err := row.Scan(
+		&i.InventoryPk,
+		&i.ID,
+		&i.StoragePk,
+		&i.InterruptionReason,
+		&i.Status,
+		&i.EnginePhase,
+		&i.EngineStatus,
+		&i.ScopePrefix,
+		&i.AuthMode,
+		&i.Attempt,
+		&i.RequestedAt,
+		&i.ImportedAt,
+		&i.Ownership,
+		&i.Location,
+		&i.Snapshot,
+		&i.StorageMatch,
+		&i.AttemptStartedAt,
+		&i.SettledAt,
+		&i.CancelRequestedAt,
+		&i.LaunchOptions,
+		&i.Resupply,
+		&i.ProgressPhase,
+		&i.ProgressEntriesListed,
+		&i.ProgressEntriesRetained,
+		&i.ProgressObjectBytesListed,
+		&i.ProgressAllocatedBytes,
+		&i.ProgressAsOf,
+		&i.ListingError,
+		&i.Coverage,
+		&i.ObjectCount,
+		&i.TotalBytes,
+		&i.AllocatedBytes,
+		&i.UnsizedFiles,
+		&i.UnmeasuredEntries,
+		&i.ObservedFrom,
+		&i.ObservedThrough,
+		&i.UnreadEntriesOnly,
+		&i.ManifestSha256,
+		&i.VolumeIDKind,
+		&i.VolumeIDValue,
+		&i.DatasetBytes,
+		&i.ArtifactState,
+		&i.UseError,
+		&i.UseErrorDetails,
+		&i.Origin,
+		&i.CommitKey,
+		&i.CommittedManifestSha256,
+		&i.ImportedFrom,
+	)
+	return i, err
+}
+
 const getImportedInventory = `-- name: GetImportedInventory :one
 SELECT
-  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details
+  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details, origin, commit_key, committed_manifest_sha256, imported_from
 FROM inventories
 WHERE storage_pk = ?1
   AND location = ?2
@@ -178,13 +252,17 @@ func (q *Queries) GetImportedInventory(ctx context.Context, arg GetImportedInven
 		&i.ArtifactState,
 		&i.UseError,
 		&i.UseErrorDetails,
+		&i.Origin,
+		&i.CommitKey,
+		&i.CommittedManifestSha256,
+		&i.ImportedFrom,
 	)
 	return i, err
 }
 
 const getInventoryByID = `-- name: GetInventoryByID :one
 SELECT
-  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details,
+  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from,
   storage_resources.resource_kind,
   storage_resources.storage_id,
   storage_resources.inventory_id AS in_use_id
@@ -251,6 +329,10 @@ func (q *Queries) GetInventoryByID(ctx context.Context, id []byte) (GetInventory
 		&i.Inventory.ArtifactState,
 		&i.Inventory.UseError,
 		&i.Inventory.UseErrorDetails,
+		&i.Inventory.Origin,
+		&i.Inventory.CommitKey,
+		&i.Inventory.CommittedManifestSha256,
+		&i.Inventory.ImportedFrom,
 		&i.ResourceKind,
 		&i.StorageID,
 		&i.InUseID,
@@ -266,6 +348,10 @@ INSERT INTO inventories (
   scope_prefix,
   imported_at,
   ownership,
+  origin,
+  commit_key,
+  committed_manifest_sha256,
+  imported_from,
   location,
   snapshot,
   storage_match,
@@ -297,12 +383,12 @@ INSERT INTO inventories (
   ?7,
   ?8,
   ?9,
-  '[]',
-  '[]',
   ?10,
   ?11,
   ?12,
   ?13,
+  '[]',
+  '[]',
   ?14,
   ?15,
   ?16,
@@ -312,10 +398,14 @@ INSERT INTO inventories (
   ?20,
   ?21,
   ?22,
-  ?23
+  ?8,
+  ?23,
+  ?24,
+  ?25,
+  ?26
 )
 RETURNING
-  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details
+  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details, origin, commit_key, committed_manifest_sha256, imported_from
 `
 
 type InsertImportedInventoryParams struct {
@@ -324,6 +414,10 @@ type InsertImportedInventoryParams struct {
 	ScopePrefix       sql.NullString `db:"scope_prefix"`
 	ImportedAt        sql.NullString `db:"imported_at"`
 	Ownership         string         `db:"ownership"`
+	Origin            string         `db:"origin"`
+	CommitKey         sql.NullString `db:"commit_key"`
+	ManifestSha256    sql.NullString `db:"manifest_sha256"`
+	ImportedFrom      sql.NullString `db:"imported_from"`
 	Location          sql.NullString `db:"location"`
 	Snapshot          []byte         `db:"snapshot"`
 	StorageMatch      sql.NullString `db:"storage_match"`
@@ -337,7 +431,6 @@ type InsertImportedInventoryParams struct {
 	UnmeasuredEntries int64          `db:"unmeasured_entries"`
 	ObservedFrom      sql.NullString `db:"observed_from"`
 	ObservedThrough   sql.NullString `db:"observed_through"`
-	ManifestSha256    sql.NullString `db:"manifest_sha256"`
 	DatasetBytes      sql.NullInt64  `db:"dataset_bytes"`
 	ArtifactState     sql.NullString `db:"artifact_state"`
 	UseError          sql.NullString `db:"use_error"`
@@ -353,6 +446,10 @@ func (q *Queries) InsertImportedInventory(ctx context.Context, arg InsertImporte
 		arg.ScopePrefix,
 		arg.ImportedAt,
 		arg.Ownership,
+		arg.Origin,
+		arg.CommitKey,
+		arg.ManifestSha256,
+		arg.ImportedFrom,
 		arg.Location,
 		arg.Snapshot,
 		arg.StorageMatch,
@@ -366,7 +463,6 @@ func (q *Queries) InsertImportedInventory(ctx context.Context, arg InsertImporte
 		arg.UnmeasuredEntries,
 		arg.ObservedFrom,
 		arg.ObservedThrough,
-		arg.ManifestSha256,
 		arg.DatasetBytes,
 		arg.ArtifactState,
 		arg.UseError,
@@ -418,6 +514,10 @@ func (q *Queries) InsertImportedInventory(ctx context.Context, arg InsertImporte
 		&i.ArtifactState,
 		&i.UseError,
 		&i.UseErrorDetails,
+		&i.Origin,
+		&i.CommitKey,
+		&i.CommittedManifestSha256,
+		&i.ImportedFrom,
 	)
 	return i, err
 }
@@ -433,6 +533,7 @@ INSERT INTO inventories (
   requested_at,
   auth_mode,
   ownership,
+  origin,
   launch_options,
   resupply
 ) VALUES (
@@ -445,11 +546,12 @@ INSERT INTO inventories (
   ?7,
   ?8,
   'managed',
+  'server',
   ?9,
   ?10
 )
 RETURNING
-  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details
+  inventory_pk, id, storage_pk, interruption_reason, status, engine_phase, engine_status, scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership, location, snapshot, storage_match, attempt_started_at, settled_at, cancel_requested_at, launch_options, resupply, progress_phase, progress_entries_listed, progress_entries_retained, progress_object_bytes_listed, progress_allocated_bytes, progress_as_of, listing_error, coverage, object_count, total_bytes, allocated_bytes, unsized_files, unmeasured_entries, observed_from, observed_through, unread_entries_only, manifest_sha256, volume_id_kind, volume_id_value, dataset_bytes, artifact_state, use_error, use_error_details, origin, commit_key, committed_manifest_sha256, imported_from
 `
 
 type InsertInventoryParams struct {
@@ -524,13 +626,17 @@ func (q *Queries) InsertInventory(ctx context.Context, arg InsertInventoryParams
 		&i.ArtifactState,
 		&i.UseError,
 		&i.UseErrorDetails,
+		&i.Origin,
+		&i.CommitKey,
+		&i.CommittedManifestSha256,
+		&i.ImportedFrom,
 	)
 	return i, err
 }
 
 const listActiveManagedInventories = `-- name: ListActiveManagedInventories :many
 SELECT
-  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details,
+  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from,
   storage_resources.resource_kind,
   storage_resources.storage_id,
   storage_resources.inventory_id AS in_use_id
@@ -605,6 +711,10 @@ func (q *Queries) ListActiveManagedInventories(ctx context.Context) ([]ListActiv
 			&i.Inventory.ArtifactState,
 			&i.Inventory.UseError,
 			&i.Inventory.UseErrorDetails,
+			&i.Inventory.Origin,
+			&i.Inventory.CommitKey,
+			&i.Inventory.CommittedManifestSha256,
+			&i.Inventory.ImportedFrom,
 			&i.ResourceKind,
 			&i.StorageID,
 			&i.InUseID,
@@ -666,7 +776,7 @@ func (q *Queries) ListCompletedManagedInventories(ctx context.Context, storagePk
 
 const listInventoryPage = `-- name: ListInventoryPage :many
 SELECT
-  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details,
+  inventories.inventory_pk, inventories.id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.engine_status, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.requested_at, inventories.imported_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.settled_at, inventories.cancel_requested_at, inventories.launch_options, inventories.resupply, inventories.progress_phase, inventories.progress_entries_listed, inventories.progress_entries_retained, inventories.progress_object_bytes_listed, inventories.progress_allocated_bytes, inventories.progress_as_of, inventories.listing_error, inventories.coverage, inventories.object_count, inventories.total_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_through, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.dataset_bytes, inventories.artifact_state, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from,
   storage_resources.resource_kind,
   storage_resources.storage_id,
   storage_resources.inventory_id AS in_use_id
@@ -773,6 +883,10 @@ func (q *Queries) ListInventoryPage(ctx context.Context, arg ListInventoryPagePa
 			&i.Inventory.ArtifactState,
 			&i.Inventory.UseError,
 			&i.Inventory.UseErrorDetails,
+			&i.Inventory.Origin,
+			&i.Inventory.CommitKey,
+			&i.Inventory.CommittedManifestSha256,
+			&i.Inventory.ImportedFrom,
 			&i.ResourceKind,
 			&i.StorageID,
 			&i.InUseID,

@@ -94,6 +94,7 @@ cmpvars stdout want/path.json BK REG
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,
@@ -129,6 +130,7 @@ cmpvars stdout want/path.json BK REG
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,

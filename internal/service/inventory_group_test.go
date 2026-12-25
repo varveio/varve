@@ -9,11 +9,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -85,16 +85,12 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	}
 }
 
-// seedGroupInventory imports the listing at location for selected and
+// seedGroupInventory records the listing at location for selected and
 // puts it in use, and for a Bucket counts its stored totals.
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
 	store := swathtest.RecordStore(t, backend)
-	recorded, _, err := backend.Inventories.Import(ctx, selected, storage.InventoryImportRequest{Location: location})
-	if err != nil {
-		t.Fatal(err)
-	}
 	binding, err := store.InventoryAttachmentBinding(ctx, selected)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +99,11 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := swathtest.PutInventoryInUse(ctx, store, selected, recorded.ID, handle, time.Now()); err != nil {
+	listing, err := readListing(ctx, listingread.New(nil, listingread.Options{}), binding, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := swathtest.RecordResultInUse(ctx, store, selected, handle, swathtest.ResultOf(listing)); err != nil {
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {

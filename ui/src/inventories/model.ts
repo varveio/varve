@@ -8,11 +8,12 @@ export type StorageKind = "filesystem" | "bucket";
 
 /**
  * listsFromHere reports whether this server can list the resource, and so start a listing or
- * read it live: every Bucket, whatever its provider, and a Filesystem of this machine. A
- * Filesystem on another machine can only take an inventory listed there and imported.
+ * read it live. It can list a Bucket, whatever its provider, unless only the client that runs a
+ * command reads it (`clientOnly`), and a Filesystem of this machine. Any other storage can only take an
+ * inventory listed elsewhere: by a command, or on the Filesystem's machine and imported.
  */
-export function listsFromHere(kind: StorageKind, resource: { machine?: string | null }) {
-  return kind === "bucket" || !resource.machine;
+export function listsFromHere(kind: StorageKind, resource: { clientOnly?: boolean; machine?: string | null }) {
+  return kind === "bucket" ? !resource.clientOnly : !resource.machine;
 }
 
 /** RefreshSource is where a refresh reads its evidence: the inventory in use, or the storage itself. */
@@ -28,8 +29,9 @@ export type RefreshPlan = { reads: RefreshSource; named: boolean };
  *
  * Storage this server can list is read live. With an inventory in use the request names that
  * source, whatever the server advertises, so a press never reads a source other than the one the
- * page names; a server that refuses it says so. Storage this server cannot list, such as a
- * Filesystem on another machine, reads its inventory and has nothing to read without one.
+ * page names. A server that refuses it says so. Storage this server cannot list, such as a
+ * Filesystem on another machine or a Bucket only the client reads, reads its inventory and has
+ * nothing to read without one.
  *
  * At a storage's root the button takes an inventory instead: it lists the whole storage again and
  * names no source, whatever is planned here.
@@ -311,7 +313,7 @@ function completedState(inventory: Inventory): InventoryState {
   }
 
   // Only imported listings of one prefix can be put in use.
-  const usable = (inventory.scope_prefix ?? null) === null || inventory.ownership === "external";
+  const usable = (inventory.scope_prefix ?? null) === null || inventory.origin === "imported";
   const refusal = inventory.use_error;
   if (refusal) {
     const { sentence, code } = reasonOf(refusal, "INVENTORY_NOT_USABLE", unusableReasons);

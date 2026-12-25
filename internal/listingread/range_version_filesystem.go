@@ -38,16 +38,31 @@ func (ranges *filesystemRanges) refusal(metadata reader.Metadata) error {
 // to prepare. That is the folder at path, or the one holding it when the
 // listing has a folder where the tree now has another kind of entry.
 func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swathsource.Inventory, prepare *rangePrepare) (rangeCapture, error) {
-	folder, err := listed.Lookup(ctx, []byte(path))
+	held, err := listsFolder(ctx, listed, path)
 	if err != nil {
 		return nil, err
 	}
+	capture := folderCapture(prepare, held)
+	ranges.Capture(capture)
+	return capture, nil
+}
 
+func listsFolder(ctx context.Context, listed swathsource.Inventory, path string) (bool, error) {
+	folder, err := listed.Lookup(ctx, []byte(path))
+	if err != nil {
+		return false, err
+	}
+	return folder.State == listing.LookupPresent && folder.Entry != nil && folder.Entry.Kind == listing.KindDir, nil
+}
+
+// folderCapture is the capture of the folder a read of a Filesystem walks,
+// whose walk prepare writes. held says the listing holds a folder at the path.
+func folderCapture(prepare *rangePrepare, held bool) *localfs.FolderCapture {
 	capture := &localfs.FolderCapture{
 		VolumeID:    prepare.volumeID,
 		FolderOnly:  prepare.required,
 		Strict:      prepare.allowOtherDevice,
-		ListsFolder: folder.State == listing.LookupPresent && folder.Entry != nil && folder.Entry.Kind == listing.KindDir,
+		ListsFolder: held,
 		LeftOut:     prepare.ownOutput,
 	}
 	// Swath's read leaves the listing's own output folder out, whether or
@@ -65,8 +80,7 @@ func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swa
 		}
 		return summary, err
 	}
-	ranges.Capture(capture)
-	return capture, nil
+	return capture
 }
 
 // disarm drops the capture of the next read.
@@ -88,8 +102,8 @@ func (ranges *filesystemRanges) replaced(ctx context.Context, measure versionMea
 	if err != nil {
 		return replacedRows{}, replacedRows{}, err
 	}
-	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata())
-	after := ranges.listing(measure, measure.rows, measure.metadata)
+	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata(), measure.capture.handle.UnreadEntriesOnly)
+	after := ranges.listing(measure, measure.rows, measure.metadata, measure.unreadOnly)
 	return tallyFilesystemReplacement(ctx, before, after, replaced, keys)
 }
 
@@ -127,8 +141,8 @@ func (ranges *filesystemRanges) keepsOthers(ctx context.Context, measure version
 		return false, nil
 	}
 
-	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata())
-	after := ranges.listing(measure, measure.rows, measure.metadata)
+	before := ranges.listing(measure, measure.capture.listed, measure.capture.lease.listing.Metadata(), measure.capture.handle.UnreadEntriesOnly)
+	after := ranges.listing(measure, measure.rows, measure.metadata, measure.unreadOnly)
 	return sameRootDevice(ctx, before, after)
 }
 
@@ -155,28 +169,25 @@ func sameRootDevice(ctx context.Context, before, after localfs.Inventory) (bool,
 // measured measures paths from the new version's rows in one walk of the
 // highest, by the rules of a refresh from the inventory
 // (localfs.ObserveInventory).
-func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]storage.AncestorObservation, error) {
+func (ranges *filesystemRanges) measured(ctx context.Context, measure versionMeasure, paths []string) ([]observation.TargetResult, error) {
 	// The walk reads every row under the highest path once, so it bypasses
 	// the byte cache, as a refresh from the inventory does.
-	listed := ranges.listing(measure, measure.rows, measure.metadata)
-	listed.UnreadEntriesOnly = measure.unreadOnly
-	results, err := localfs.ObserveInventory(objfile.WithCacheMode(ctx, objfile.CacheBypass), listed, observation.Target{Path: paths[0]}, paths, ranges.version)
-	if err != nil {
-		return nil, err
-	}
-	return measuredAncestors(results), nil
+	listed := ranges.listing(measure, measure.rows, measure.metadata, measure.unreadOnly)
+	return localfs.ObserveInventory(objfile.WithCacheMode(ctx, objfile.CacheBypass), listed, observation.Target{Path: paths[0]}, paths, ranges.version)
 }
 
 // listing is a version of the inventory, read through rows, as a refresh
-// from it reads it.
-func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource.Lister, metadata reader.Metadata) localfs.Inventory {
+// from it reads it. unreadOnly is
+// storage.InventoryVersionUpdate.UnreadEntriesOnly.
+func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource.Lister, metadata reader.Metadata, unreadOnly *int64) localfs.Inventory {
 	listed := withUnread(localfs.Inventory{
 		Lister:             rows,
 		RootAllocatedBytes: manifestRootAllocatedBytes(metadata),
 		MaxLinkedFiles:     measure.capture.limits.linkedFileLimit(),
+		UnreadEntriesOnly:  unreadOnly,
 		ListedAt:           measure.readAt,
 		OpenRootDevice:     rootDeviceOpener(ranges.binding, measure.capture.source.root),
-	}, metadata, inventoryGaps(rows), measure.capture.handle.UnreadEntriesOnly != nil)
+	}, metadata, inventoryGaps(rows), unreadOnly != nil)
 	if metadata.Coverage != nil {
 		listed.Excluded = metadata.Coverage.Exclusions
 	}

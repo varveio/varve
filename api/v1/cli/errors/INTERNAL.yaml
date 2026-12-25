@@ -1,5 +1,6 @@
   - code: INTERNAL
-    sentence: the message
+    sentence: 'The message. For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
     steps:
+      - 'For the commit of a listing the command sent, show how to see what is recorded first. [Rules](spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).'
       - '`this is a fault in varve; --verbose shows the request`'
       - '`report it with varve version output at https://github.com/varveio/varve/issues`'

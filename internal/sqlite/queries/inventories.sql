@@ -9,6 +9,7 @@ INSERT INTO inventories (
   requested_at,
   auth_mode,
   ownership,
+  origin,
   launch_options,
   resupply
 ) VALUES (
@@ -21,6 +22,7 @@ INSERT INTO inventories (
   sqlc.narg(requested_at),
   sqlc.narg(auth_mode),
   'managed',
+  'server',
   sqlc.arg(launch_options),
   sqlc.arg(resupply)
 )
@@ -37,6 +39,10 @@ INSERT INTO inventories (
   scope_prefix,
   imported_at,
   ownership,
+  origin,
+  commit_key,
+  committed_manifest_sha256,
+  imported_from,
   location,
   snapshot,
   storage_match,
@@ -64,6 +70,10 @@ INSERT INTO inventories (
   sqlc.arg(scope_prefix),
   sqlc.arg(imported_at),
   sqlc.arg(ownership),
+  sqlc.arg(origin),
+  sqlc.narg(commit_key),
+  sqlc.arg(manifest_sha256),
+  sqlc.narg(imported_from),
   sqlc.arg(location),
   sqlc.arg(snapshot),
   sqlc.narg(storage_match),
@@ -95,6 +105,14 @@ FROM inventories
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND location = sqlc.arg(location)
   AND manifest_sha256 = sqlc.arg(manifest_sha256);
+
+-- name: GetCommittedInventory :one
+-- The inventory of the storage that the commit with this key recorded.
+SELECT
+  *
+FROM inventories
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND commit_key = sqlc.arg(commit_key);
 
 -- name: ListCompletedManagedInventories :many
 SELECT

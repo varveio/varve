@@ -13,6 +13,13 @@ Bucket. With --anonymous, omit --s3-profile and --cloud-account.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
+--reader says who reads the Bucket. client: the client that runs
+a command reads it, with its credentials, and the server never
+does. server: only the server reads it. Without --reader the
+Bucket takes the server's default.
+A server that serves other clients does not look up the location
+of a Bucket read by the client.
+
 Repeating an add keeps the recorded settings. On a recorded
 Filesystem you can still register another folder or request a
 marker.
@@ -60,6 +67,7 @@ varve storage add PATH|URI
 | `--no-live-listing` | Require inventory reads for browsing and non-root refreshes. |
 | `--no-refresh` | Register the folder without a first size reading. For a `PATH` operand. |
 | `--no-s3-path-style` | Put the bucket name in the hostname (the default except for HTTP to a non-loopback host). For a `s3://` operand. |
+| `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default. For a `a URI` operand. |
 | `--s3-path-style` | Put the bucket name in the URL path. For a `s3://` operand. |
 | `--s3-profile NAME` | Use this AWS profile for Bucket reads. For a `s3://` operand. |
 | `--s3-region REGION` | Set the region (required for s3://). For a `s3://` operand. |

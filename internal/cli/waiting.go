@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/swath/reader/du/tree"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // The first and the longest pause between two getInventory calls while a
@@ -173,7 +174,7 @@ func listingEnd(inventory apiv1.Inventory) error {
 // reportListingEnd writes why a listing that was waited for was not put
 // in use, when its answer says, and ends the command with exit 1. slug is
 // the storage it lists.
-func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error {
+func (s *session) reportListingEnd(ctx context.Context, inventory apiv1.Inventory, slug string) error {
 	stderr := s.command.ErrOrStderr()
 	switch {
 	case inventory.Status == apiv1.InventoryStatusFailed && inventory.Error != nil:
@@ -183,10 +184,30 @@ func (s *session) reportListingEnd(inventory apiv1.Inventory, slug string) error
 		}
 		s.app.writeDiagnostic(stderr, "error", false, "", text, nil, nil)
 	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:
-		s.app.writeDiagnostic(stderr, "error", false, "", failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}, nil, nil)
+		s.app.writeDiagnostic(stderr, "error", false, "", s.notPutInUse(ctx, inventory, slug), nil, nil)
 	}
 
 	return listingEnd(inventory)
+}
+
+// notPutInUse says why inventory, of the storage slug, was not put in use, and
+// what puts it in use when something does.
+func (s *session) notPutInUse(ctx context.Context, inventory apiv1.Inventory, slug string) failureText {
+	text := failureText{sentence: inventory.ID + " was not put in use: " + inventory.UseError.Message}
+	if inventory.UseError.Code != apiv1.ErrorCodeINVENTORYNOTUSABLE {
+		return text
+	}
+	switch inventory.UseError.Details["reason"] {
+	case storage.UseRefusedNotOneFilesystem:
+		text.steps = oneFilesystemStep(s.app.host, slug)
+	case storage.UseRefusedNotFinished:
+		text.steps = s.app.connected(s.command, []step{{"to put it in use", s.app.commandLine(programName+" inventory use", inventory.ID)}})
+	case storage.UseRefusedUnreadable:
+		if details := failureDetails(inventory.UseError.Details); details.text("cause") == storage.ReasonClientReader {
+			text.steps = s.app.connected(s.command, s.clientListingSteps(ctx, details, slug))
+		}
+	}
+	return text
 }
 
 // writeStarted writes the answer of a command given --no-wait: the

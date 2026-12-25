@@ -802,15 +802,13 @@ func TestFolderRefreshReadsAgainForAPathRegisteredAboveIt(t *testing.T) {
 }
 
 // TestFolderRefreshLeavesAnImportedInventoryAlone: a Filesystem whose
-// inventory in use was imported, its files not Varve's own, is refreshed
+// inventory in use is kept in a folder that is not Varve's own is refreshed
 // as before: the folder's figures from a live read, and nothing written
 // into the listing's folder. That holds for a listing a Varve home wrote,
 // imported with the lock file beside its folder.
 func TestFolderRefreshLeavesAnImportedInventoryAlone(t *testing.T) {
-	wired, inventory, root := inventoryInUseRecord(t, "dir")
-	if status, answer := wired.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`); status != http.StatusOK {
-		t.Fatalf("updateStorage = %d %v", status, answer)
-	}
+	wired, _, root := inventoryInUseRecord(t, "dir")
+	wired.KeptInFolder(t, wired.store, "work", swathtest.OneFilesystemListing(t, root), true)
 	_, described := wired.Call(t, http.MethodGet, "/api/v1/storage/work", "")
 	id, err := extid.ParseStorageID(described["id"].(string))
 	if err != nil {

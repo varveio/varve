@@ -27,6 +27,7 @@ Each shared section has an entry file in `spec/cli/`. Individual command rules l
 - [The path map](cli/the-path-map.md)
 - [Output](cli/output.md)
 - [Waiting for a listing](cli/waiting-for-a-listing.md)
+- [Sending a listing to the server](cli/sending-a-listing.md)
 - [Errors](cli/errors.md)
 - [Help](cli/help.md)
 - [Stability](cli/stability.md)

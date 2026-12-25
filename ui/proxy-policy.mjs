@@ -112,7 +112,7 @@ export const v1Routes = [
   { method: "POST", pattern: "/inventories/{inventory}/cancel", body: "v1NoBody" },
   { method: "POST", pattern: "/inventories/{inventory}/resume", body: "v1NoBody" },
   { method: "POST", pattern: "/storage/{storage}/inventories", body: "v1InventoryCreateBody" },
-  { method: "POST", pattern: "/storage/{storage}/inventories/import", body: "v1InventoryImportBody" },
+  { method: "POST", pattern: "/storage/{storage}/inventories/commit", body: "v1InventoryCommitBody" },
   { method: "POST", pattern: "/storage/{storage}/paths", body: "v1PathCreateBody" },
   { method: "PATCH", pattern: "/storage/{storage}/path", required: ["path"], body: "v1PathPatchBody" },
   { method: "POST", pattern: "/storage/{storage}/path/refresh", required: ["path"], body: "v1RefreshBody" },
@@ -136,7 +136,7 @@ const v1MergePatchMediaType = /^application\/merge-patch\+json(?:[ \t]*;[ \t]*ch
 const v1MediaTypes = new Map([
   ["v1Body", v1JSONMediaType],
   ["v1InventoryCreateBody", v1JSONMediaType],
-  ["v1InventoryImportBody", v1JSONMediaType],
+  ["v1InventoryCommitBody", v1JSONMediaType],
   ["v1PathCreateBody", v1JSONMediaType],
   ["v1PathPatchBody", v1MergePatchMediaType],
   ["v1RefreshBody", v1JSONMediaType],
@@ -328,7 +328,7 @@ function usageQueryValueAdmitted(key, escaped) {
 /**
  * isAdmittedBody reports whether a raw request body is exactly the JSON
  * object a body-shaped route admits: for a v1 body any object, whose members the API checks, for a v1 inventory create {}
- * or {"anonymous": boolean}, for a v1 import {"location": string}, for a v1
+ * or {"anonymous": boolean}, for a v1 commit {"location": string}, for a v1
  * registration {"path": string}, for a v1 path edit an object whose members
  * are among description, tags and attributes, for a v1 refresh {} or
  * {"source": "live" or "inventory"}, for a v1 storage create what
@@ -352,7 +352,7 @@ export function isAdmittedBody(raw, shape) {
   if (repeatsChecked.has(shape) && repeatsMember(raw, shape === "v1StorageCreateBody" ? 2 : 1)) return false;
 
   const keys = Object.keys(body);
-  if (shape === "v1InventoryImportBody") return keys.length === 1 && keys[0] === "location" && typeof body.location === "string";
+  if (shape === "v1InventoryCommitBody") return keys.length === 1 && keys[0] === "location" && typeof body.location === "string";
   if (shape === "v1InventoryCreateBody") return keys.length === 0 || (keys.length === 1 && keys[0] === "anonymous" && typeof body.anonymous === "boolean");
   if (shape === "v1PathCreateBody") return keys.length === 1 && keys[0] === "path" && typeof body.path === "string";
   if (shape === "v1PathPatchBody") return keys.every((key) => key === "description" || key === "tags" || key === "attributes");
@@ -377,7 +377,7 @@ function isNullableNonemptyString(value) {
 }
 
 /** repeatsChecked are the body shapes refused when an object in them repeats a member. */
-const repeatsChecked = new Set(["v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
+const repeatsChecked = new Set(["v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
 
 const isString = (value) => typeof value === "string";
 const isBoolean = (value) => typeof value === "boolean";
@@ -459,7 +459,7 @@ function jsonStringEnd(raw, start) {
   return index;
 }
 
-const bodyShapes = new Set(["v1Body", "v1NoBody", "v1InventoryCreateBody", "v1InventoryImportBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
+const bodyShapes = new Set(["v1Body", "v1NoBody", "v1InventoryCreateBody", "v1InventoryCommitBody", "v1PathCreateBody", "v1PathPatchBody", "v1RefreshBody", "v1StorageCreateBody", "v1StoragePatchBody", "v1MachinePatchBody", "v1NamedMachinePatchBody"]);
 
 const notPermitted = {
   status: 405,

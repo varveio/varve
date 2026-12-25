@@ -102,6 +102,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
     "service": "aws-s3"
   },
   "protocol": "s3",
+  "reader": "server",
   "settings": {
     "bucket": "example-archive",
     "endpoint_url": null,
@@ -153,7 +154,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
 }
 -- want/removed.json --
 {
-  "external_inventory_locations": [],
+  "in_place_inventory_locations": [],
   "inventory_count": 0,
   "marker_path": null,
   "path_count": 1,
@@ -177,6 +178,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
       "service": "aws-s3"
     },
     "protocol": "s3",
+    "reader": "server",
     "settings": {
       "bucket": "example-archive",
       "endpoint_url": null,

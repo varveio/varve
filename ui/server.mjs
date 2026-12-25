@@ -263,7 +263,7 @@ const server = http.createServer((request, response) => {
 
   const pathname = new URL(request.url, "http://ui.local").pathname;
   if (pathname === "/ui/config" && request.method === "GET") {
-    sendJSON(response, 200, { auth_required: !noAuth });
+    sendJSON(response, 200, { auth_required: !noAuth, clients_read: true });
   }
   else if (pathname === "/ui/session" && request.method === "POST") {
     void exchangeSession(request, response).catch(() => {

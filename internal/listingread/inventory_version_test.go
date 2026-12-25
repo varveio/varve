@@ -261,15 +261,13 @@ func TestInventoryVersionChecksAFileWhenAReadTouchesIt(t *testing.T) {
 	})
 }
 
-// TestExternalInventoryHasNoVersions puts an imported listing in use and
+// TestExternalInventoryHasNoVersions keeps a listing in a folder in use and
 // has swath write a later version of it beside its manifest.json: a handle
 // that names that version is refused as one whose manifest changed, since
 // an inventory that is not Varve's own is read at its manifest.json alone.
 func TestExternalInventoryHasNoVersions(t *testing.T) {
-	wired, inventory, root := inventoryInUseRecord(t, "dir")
-	if status, answer := wired.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`); status != http.StatusOK {
-		t.Fatalf("updateStorage = %d %v", status, answer)
-	}
+	wired, _, root := inventoryInUseRecord(t, "dir")
+	wired.KeptInFolder(t, wired.store, "work", swathtest.OneFilesystemListing(t, root), true)
 	_, described := wired.Call(t, http.MethodGet, "/api/v1/storage/work", "")
 	id, err := extid.ParseStorageID(described["id"].(string))
 	if err != nil {
@@ -437,7 +435,7 @@ func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
 }
 
 // TestGroupedReadTakesTheCoverageOfTheVersionItReads: a grouped query reads
-// the record, and a version of another coverage is published before it reads
+// the record, and a version judged otherwise is published before it reads
 // the inventory. Its figures are truncated as the version they are read
 // from is: the one the record named, or the later one when the first's
 // manifest is gone.
@@ -452,14 +450,17 @@ func TestGroupedReadTakesTheCoverageOfTheVersionItReads(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			record := newVersionedRecord(t)
 			record.version(t)
-			query := storage.PathQuery{Filter: storage.PathFilter{StorageIDs: []extid.StorageID{record.id}}, Summary: true}
-			result, err := record.lister.store.QueryPaths(t.Context(), query)
+			store := record.lister.store
+			result, err := store.QueryPaths(t.Context(), storage.PathQuery{Filter: storage.PathFilter{StorageIDs: []extid.StorageID{record.id}}, Summary: true})
 			if err != nil {
 				t.Fatal(err)
 			}
 			named := result.InventoryInUse[record.id].Handle
 
-			record.versionCovering(t, storage.InventoryCoverageTruncated)
+			later := swathtest.WriteInventoryVersion(t, named.Location, named.ManifestSHA256, record.work, "data/")
+			files, bytes := int64(4), int64(5117)
+			totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
+			swathtest.PublishInventoryVersion(t, store, record.id, *named.InventoryID, named.ManifestSHA256, later.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", *named.ListingFinishedAt, later.PublishedAt)
 			if test.removed {
 				if err := os.Remove(swathtest.VersionFile(t, named.Location, named.ManifestSHA256)); err != nil {
 					t.Fatal(err)

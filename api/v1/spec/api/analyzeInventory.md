@@ -66,7 +66,7 @@ so, and the answer counts the paths whose stored totals have one in
 
 The analysis also gives the inventory its `file_count`, `size_bytes` and
 `unsized_files` where the inventory has no sum of the lengths. Such an
-inventory is an import that counted the objects without summing them:
+inventory is one kept in place in an object store whose objects were counted and not summed:
 its `size_bytes` and `unsized_files` are null. After the analysis,
 `unsized_files` counts the objects with no length, and `size_bytes` is
 null only where no object has one. A

@@ -47,8 +47,6 @@ var AnsweredInService = map[string]string{
 	"createInventory 200":             "inventory_lister_test.go: a listing joined on its way",
 	"deleteInventory 200":             "inventory_delete_test.go: a listing deleted",
 	"getMachineUsageAnalysis 200":     "machine_usage_test.go: a machine read over imported listings",
-	"importInventory 200":             "backend_inventories_test.go: a listing imported again",
-	"importInventory 201":             "backend_inventories_test.go: a listing imported",
 	"listInventories 200":             "backend_inventories_test.go: listings paged",
 	"refreshPath 200":                 "refresh_named_test.go: a path refreshed from a listing",
 	"resumeInventory 200":             "inventory_attempt_files_test.go: a listing resumed",

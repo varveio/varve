@@ -14,6 +14,7 @@ A flag wins over its variable.
 | `VARVE_SITE` | `--site` | The site file of varve ui: --site. Read by `varve ui` alone. [The site file](../../api/v1/spec/cli/commands/ui.md#the-site-file). |
 | `VARVE_OUTPUT` | `--output` | The format when -o is not given. A value the command does not take, or no format at all, is read as `table`. |
 | `VARVE_PATH_MAP` |  | Folders of this machine that the record knows under another address: LOCAL=TARGET, separated by commas. See *The path map*. |
+| `VARVE_DROP_OFF_KIND` |  | How inventory import of a folder sends a listing it holds: upload or server_folder. When unset, Varve picks one. Read only by a command that has a listing to send. [Which kind it takes when unset](../../api/v1/spec/cli/sending-a-listing.md#choose-how-the-files-travel). |
 | `NO_COLOR` | `--no-color` | Set to anything: never use color. Anything but the empty value. |
 | `TERM` |  | `dumb`: no color. |
 | `HOME` |  | On Windows `USERPROFILE`. Where `~/.varveio` is, when VARVE_HOME is not set. |

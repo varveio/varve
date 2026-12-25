@@ -96,8 +96,8 @@ var readOnlyUsage = explore.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 // readOnlyReads are how a read-only server reads the inventories it opens:
 // with the reader's defaults, but for the two caches it keeps of each
 // dataset, which never refuse a read: past them a read loads again what it
-// needs. The key indexes keep the default, 1 GiB, past which an inventory
-// is refused. It opens no remote inventory (localOnly).
+// needs. The key indexes keep the bound of every server, 1 GiB, past which
+// an inventory is refused. It opens no remote inventory (localOnly).
 var readOnlyReads = listingread.DatasetReads{
 	Limits: seekparquet.Limits{
 		OffsetIndexMemory:    32 << 20,

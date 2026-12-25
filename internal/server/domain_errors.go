@@ -24,10 +24,12 @@ func domainError(err error, storageParam string) error {
 }
 
 // domainErrorWithContext gives the caller's cancellation precedence over
-// the cause of a classified provider refusal. Without it, a context error
-// that nothing classified is the request's cancellation, as the record's
-// own store returns one; a classified error, such as a store's own
-// timeout that it found to be a failure of the record, keeps its code.
+// the cause of a classified provider refusal. Without it, a storage that is
+// not there is STORAGE_NOT_FOUND even when a context error is joined to
+// that refusal. A context error that nothing classified is the request's
+// cancellation, as the record's own store returns one. A classified error,
+// such as a store's own timeout that it found to be a failure of the
+// record, keeps its code.
 func domainErrorWithContext(ctx context.Context, err error, storageParam string) error {
 	if err == nil {
 		return nil
@@ -36,15 +38,15 @@ func domainErrorWithContext(ctx context.Context, err error, storageParam string)
 		return canceled(ctx.Err())
 	}
 
+	if isStorageNotFound(err) {
+		return storageNotFound(storageParam)
+	}
+
 	var failure *apierr.Error
 	classified := errors.As(err, &failure)
 	if !classified && isContextError(err) {
 		return canceled(err)
 	}
-	if errors.Is(err, storage.ErrStorageNotFound) || errors.Is(err, storage.ErrFilesystemNotFound) || errors.Is(err, storage.ErrBucketNotFound) {
-		return storageNotFound(storageParam)
-	}
-
 	if !classified {
 		return apierr.Wrap(apierr.CodeInternal, "internal error", nil, err)
 	}
@@ -63,8 +65,56 @@ func domainErrorWithContext(ctx context.Context, err error, storageParam string)
 	return failure
 }
 
+// detachedFailure marks an error from work that outlives its request context
+// (context.WithoutCancel), or whose context error came from a store/host
+// rather than the caller, so operationError preserves it instead of rewriting
+// it to CANCELED.
+type detachedFailure struct {
+	err error
+}
+
+func (failure detachedFailure) Error() string { return failure.err.Error() }
+
+func (failure detachedFailure) Unwrap() error { return failure.err }
+
+// detachedError maps err for work that the end of its request no longer stops
+// (context.WithoutCancel), or whose request has not ended. A context error
+// that nothing classified, or that was classified CANCELED, becomes INTERNAL;
+// any other classified error keeps its code, HTTP status, details, and cause.
+// The returned error is wrapped in detachedFailure so operationError does not
+// convert it to CANCELED.
+func detachedError(err error, storageParam string) error {
+	if err == nil {
+		return nil
+	}
+	var already detachedFailure
+	if errors.As(err, &already) {
+		return err
+	}
+	if !isContextError(err) || isStorageNotFound(err) {
+		return detachedFailure{err: domainError(err, storageParam)}
+	}
+	var classified *apierr.Error
+	if errors.As(err, &classified) && classified.Code() != apierr.CodeCanceled {
+		return detachedFailure{err: domainError(err, storageParam)}
+	}
+
+	cause := err
+	if classified != nil && classified.Unwrap() != nil {
+		cause = classified.Unwrap()
+	}
+	if apierr.IsRecordFailure(err) {
+		cause = apierr.RecordFailure(cause)
+	}
+	return detachedFailure{err: apierr.Wrap(apierr.CodeInternal, "internal error", nil, cause)}
+}
+
 func canceled(err error) error {
 	return apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, err)
+}
+
+func isStorageNotFound(err error) bool {
+	return errors.Is(err, storage.ErrStorageNotFound) || errors.Is(err, storage.ErrFilesystemNotFound) || errors.Is(err, storage.ErrBucketNotFound)
 }
 
 func isContextError(err error) bool {

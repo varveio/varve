@@ -21,12 +21,12 @@ func TestARefreshNamingItsInventoryReadsThatOneOrNone(t *testing.T) {
 	ctx := context.Background()
 	record := openV1Record(t)
 	id := record.gcsTestBucket(t, true).ID
-	first, err := record.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))})
+	first, err := record.ImportListing(ctx, id, swathtest.Import{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Another listing comes into use after the first was looked at.
-	second, err := record.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))})
+	second, err := record.ImportListing(ctx, id, swathtest.Import{Location: swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))})
 	if err != nil || !second.Inventory.InUse {
 		t.Fatalf("second import = (%+v, %v)", second, err)
 	}

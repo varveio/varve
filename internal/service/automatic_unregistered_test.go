@@ -59,13 +59,15 @@ var automaticElsewhere = map[string]string{
 	"updateCloudAccount":            "it answers no path",
 	"removeCloudAccount":            "it answers no path",
 	"createInventory":               "it lists the storage, whatever is registered",
-	"importInventory":               "it reads a listing, whatever is registered",
 	"listInventories":               "it answers no path",
 	"getInventory":                  "it answers no path",
 	"deleteInventory":               "it answers no path",
 	"cancelInventory":               "it answers no path",
 	"resumeInventory":               "it answers no path",
 	"addMachine":                    "it answers no path",
+	"commitInventory":               "it records a listing, whatever is registered",
+	"reserveDropOff":                "it makes a place for a listing, whatever is registered",
+	"uploadDropOffFile":             "it keeps a file of a listing, whatever is registered",
 }
 
 // automaticReads are requests that change nothing, the refusals of a

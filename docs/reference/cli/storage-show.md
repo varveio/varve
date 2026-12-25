@@ -65,6 +65,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 | Volume space | When the inventory in use measured the Filesystem’s disk space, show its available and total space. |
 | Cloud account | For a Bucket, show the linked account or `none`. |
 | Access | With anonymous access enabled, print `anonymous`. |
+| Reader | For a Bucket, `reader`: `client` or `server`. |
 | Region | For S3 or Azure with a region, show `settings.region`. |
 | Endpoint | For S3 with a recorded endpoint, show `settings.endpoint_url`. |
 | Cost estimate | For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. |

@@ -30,6 +30,10 @@ type BucketRepository interface {
 	// *SlugConflictError. It applies options in the same transaction, as
 	// UpdateStorageOptions states; a zero options value writes only change.
 	// A result of change that CheckStorageIdentity refuses is refused, and
-	// nothing is written.
+	// nothing is written. A change of a Bucket's reader from ReaderServer to
+	// ReaderClient while the Bucket has an active inventory is refused with
+	// StorageBeingListed, and nothing is written. The same transaction makes
+	// that check, serialized with InsertPendingInventory and ResumeListing,
+	// so that no listing starts between the check and the commit.
 	UpdateStorage(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, options UpdateStorageOptions) (Resource, error)
 }

@@ -36,7 +36,7 @@ func (ops *operations) DeleteInventory(ctx context.Context, request apiv1.Delete
 		return nil, domainError(err, "")
 	}
 
-	inventory, err := inventoryWire(deletion.Inventory, ops.backend.managedHome(), !ops.backend.ReadOnly)
+	inventory, err := ops.backend.showInventory(deletion.Inventory)
 	logCleanupError(ctx, "inventory_id", request.Inventory, deletion.RemoveFiles(ctx))
 	if err != nil {
 		return nil, err

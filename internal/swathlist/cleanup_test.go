@@ -357,6 +357,56 @@ func TestRemoveInventoryFilesFollowsNoLink(t *testing.T) {
 	}
 }
 
+// TestRemoveCopiedInventoryRemovesItWhole removes a copy whose parts have
+// names of their own, and links among them: to a file, to a folder and to
+// another inventory. What they lead to stays, and so does the inventory
+// beside it.
+func TestRemoveCopiedInventoryRemovesItWhole(t *testing.T) {
+	base := testDir(t)
+	inventories := filepath.Join(base, "inventories")
+	outside := filepath.Join(base, "outside")
+	writeTestFile(t, filepath.Join(outside, "kept"), "outside")
+	copied, other := NewInventoryFiles(inventories, "fs_one", "inv_one"), NewInventoryFiles(inventories, "fs_one", "inv_two")
+	for _, name := range []string{manifestName, "rows.parquet", "data/part-00000.parquet", "a/b/c/part", ".swath/own", "note.txt"} {
+		writeTestFile(t, filepath.Join(copied.Folder(), filepath.FromSlash(name)), "x")
+	}
+	writeTestFile(t, copied.OwnerPath(), "")
+	writeTestFile(t, filepath.Join(other.Folder(), manifestName), "x")
+	writeTestFile(t, other.OwnerPath(), "")
+	testtemp.Symlink(t, filepath.Join(outside, "kept"), filepath.Join(copied.Folder(), "a", "link"))
+	testtemp.DirectoryLink(t, outside, filepath.Join(copied.Folder(), "a", "b", "outside"))
+	testtemp.DirectoryLink(t, other.Folder(), filepath.Join(copied.Folder(), "other"))
+
+	for range 2 { // A removal can be made again.
+		if err := RemoveCopiedInventory(copied); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"inventories/", "inventories/fs_one/", "inventories/fs_one/inv_two.owner", "inventories/fs_one/inv_two/", "inventories/fs_one/inv_two/manifest.json", "outside/", "outside/kept"}
+	if got := testTree(t, base); !slices.Equal(got, want) {
+		t.Fatalf("after the removal = %q, want %q", got, want)
+	}
+}
+
+// TestRemoveCopiedInventoryLeavesAnotherDevice mounts a folder in a copy: it
+// stays with all in it, and the rest goes.
+func TestRemoveCopiedInventoryLeavesAnotherDevice(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file information names no device")
+	}
+	files := NewInventoryFiles(filepath.Join(testDir(t), "inventories"), "fs_one", "inv_one")
+	for _, name := range []string{manifestName, "a/part", "a/mount/kept"} {
+		writeTestFile(t, filepath.Join(files.Folder(), filepath.FromSlash(name)), "x")
+	}
+	placeOnAnotherDevice(t, filepath.Join(files.Folder(), "a", "mount"))
+	if err := RemoveCopiedInventory(files); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := testTree(t, files.Folder()), []string{"a/", "a/mount/", "a/mount/kept"}; !slices.Equal(got, want) {
+		t.Fatalf("after the removal = %q, want %q", got, want)
+	}
+}
+
 // TestRemoveStorageFolderRemovesOnlyAnEmptyFolder removes three storage
 // folders: an empty one goes; one holding a person's note stays with it;
 // a link in a storage folder's place stays, and so does the folder it

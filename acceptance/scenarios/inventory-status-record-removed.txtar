@@ -63,7 +63,7 @@ exec jq -n -e --slurpfile read got.json --slurpfile storage kept.json -f kept-re
 # and so does its own folder. The Buckets' inventories stay as they were.
 varve storage remove work --force -o json
 stdin stdout
-exec jq -e '.path_count == 1 and .inventory_count == 2 and .external_inventory_locations == []'
+exec jq -e '.path_count == 1 and .inventory_count == 2 and .in_place_inventory_locations == []'
 exec sh own-folders.sh work.json
 stdout '\Agone\n\z'
 varve inventory list dead -o json

@@ -39,7 +39,7 @@ func (ops *operations) ListStorage(ctx context.Context, request apiv1.ListStorag
 	}
 	matching := make([]apiv1.Storage, 0, len(resources))
 	for _, resource := range resources {
-		item, err := storageFromResource(resource)
+		item, err := ops.backend.storageFromResource(resource)
 		if err != nil {
 			return nil, err
 		}
@@ -68,7 +68,7 @@ func (ops *operations) GetStorage(ctx context.Context, request apiv1.GetStorageR
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	result, err := storageFromResource(resource)
+	result, err := ops.backend.storageFromResource(resource)
 	if err != nil {
 		return nil, err
 	}

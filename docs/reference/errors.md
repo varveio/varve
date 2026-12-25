@@ -23,6 +23,9 @@ Steps:
 - For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
+- For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](../../api/v1/spec/cli/sending-a-listing.md#refusals).
+- For `location_not_allowed`, show how to let the server read there, or to import a copy. [Rules](../../api/v1/spec/cli/commands/inventory-import.md#refusals).
+- For the reason `client_reader`, show the command that reads the Bucket on the client. [Rules](../../api/v1/spec/cli/errors.md#the-client-reader-step).
 
 Made by the command line: For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.
 
@@ -77,11 +80,15 @@ Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
 Sentence: the message
 
-Message: Names the location and says what was found there, by the `reason`.
+Message: Names the location when the listing has one, and says what was found there, by the `reason`.
 
 Steps:
 
+- With `location_unreadable` of an address, ask for read access for the server’s account. [Rules](../../api/v1/spec/cli/commands/inventory-import.md#refusals).
 - With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-single-filesystem-step).
+- With `versions_unsupported`: `to import it: list the bucket again without --all-versions`
+
+Made by the command line: For `inventory import`, of a folder, when it holds no listing that can be read, or its manifest has another digest than `--expected-digest` (*Refusals* in spec/cli/commands/inventory-import.md).
 
 ## [UNAUTHORIZED](../../api/v1/cli/errors/UNAUTHORIZED.yaml)
 
@@ -173,7 +180,7 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `no inventory has the ID INVENTORY`
+Sentence: `no inventory has the ID INVENTORY`. For a command that sent a listing, the message. [Rules](../../api/v1/spec/cli/sending-a-listing.md#refusals).
 
 Steps:
 
@@ -319,7 +326,7 @@ Sentence: Identify the conflicting cloud account setting or the account ID it al
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: `1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`
+Sentence: `1 Bucket belongs to SLUG`, or `N Buckets belong to SLUG`; when `details.bucket_count` is null, `Buckets belong to SLUG`
 
 Steps:
 
@@ -360,9 +367,11 @@ Steps:
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
 - for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable
 - For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`
+- With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](../../api/v1/spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).
+- With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`
 - For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
-- For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).
+- For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).
 
 ## [INVENTORY_NOT_RESUMABLE](../../api/v1/cli/errors/INVENTORY_NOT_RESUMABLE.yaml)
 
@@ -478,10 +487,11 @@ Sentence: `canceled`, or, where the command's own time limit ended the call, wha
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: the message
+Sentence: The message. For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](../../api/v1/spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).
 
 Steps:
 
+- For the commit of a listing the command sent, show how to see what is recorded first. [Rules](../../api/v1/spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).
 - `this is a fault in varve; --verbose shows the request`
 - `report it with varve version output at https://github.com/varveio/varve/issues`
 
@@ -495,13 +505,14 @@ Sentence: the message
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](../../api/v1/spec/cli/errors.md#the-unavailable-server-sentence).
+Sentence: Print the server’s message when it answers, or say that the selected endpoint cannot be reached. [Rules](../../api/v1/spec/cli/errors.md#the-unavailable-server-sentence). For the commit of a listing the command sent, say too that the listing may have been recorded. [Rules](../../api/v1/spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).
 
 Steps:
 
+- For the commit of a listing the command sent, show how to see what is recorded. [Rules](../../api/v1/spec/cli/sending-a-listing.md#when-the-listing-may-have-been-recorded).
 - Without an endpoint, when permissions block the record folder, show how to choose another. [Rules](../../api/v1/spec/cli/errors.md#the-unwritable-record-step).
 
-Made by the command line: For an endpoint that gave no answer, with empty details. An `UNAVAILABLE` that a server answered is never given this sentence.
+Made by the command line: For an endpoint that gave no answer, with empty details; and for a drop-off the command cannot write to (*Refusals* in spec/cli/sending-a-listing.md). An `UNAVAILABLE` that a server answered is never given this sentence.
 
 ## NOT_A_DATA_TOOL
 

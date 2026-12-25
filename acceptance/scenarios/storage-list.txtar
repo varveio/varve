@@ -91,6 +91,7 @@ fs_d6jc2s8fctc5g3p2m7g0
       "live_listing": true,
       "pricing": null,
       "protocol": null,
+      "reader": null,
       "settings": {
         "boot_volume_group": null,
         "machine_id": "@MCH@",
@@ -124,6 +125,7 @@ fs_d6jc2s8fctc5g3p2m7g0
         "service": "aws-s3"
       },
       "protocol": "s3",
+      "reader": "server",
       "settings": {
         "bucket": "example-archive",
         "endpoint_url": null,

@@ -5,7 +5,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiclient"
@@ -22,14 +24,14 @@ import (
 
 // checkInventory prepares the handle of the whole-storage listing at
 // location, of the storage binding names, without putting an inventory in
-// use: an import reads it (listingread.Reads.Importer), and the refresher's
+// use: a commit reads it (listingread.Reads), and the refresher's
 // resolver dates it and reads a Filesystem listing's disk space, as they do
 // when an inventory is put in use. A listing the import refuses, or one of
 // another storage or of part of one, is an error.
 func checkInventory(ctx context.Context, binding storage.RefreshBinding, location string) (storage.InventoryHandleRecord, error) {
 	reads := listingread.New(nil, listingread.Options{})
 	defer func() { _ = reads.Close() }()
-	listing, err := reads.Importer().ReadListing(ctx, location, binding)
+	listing, err := readListing(ctx, reads, binding, location)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
 	}
@@ -44,6 +46,15 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 	}
 	handle.Space, err = publication.ListingSpace(ctx, handle)
 	return handle, err
+}
+
+// readListing reads the listing at location, a folder or an address in an
+// object store, as a commit of it does.
+func readListing(ctx context.Context, reads listingread.Reads, binding storage.RefreshBinding, location string) (storage.ImportedListing, error) {
+	if listingread.RemoteLocation(location) {
+		return reads.Importer().ReadListing(ctx, location, binding, anyManifest)
+	}
+	return reads.ReadReceived(ctx, func() (*os.Root, error) { return os.OpenRoot(location) }, binding, anyManifest)
 }
 
 // attachBucketHandle records the dataset at location as an external
@@ -97,8 +108,8 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 			t.Error(err)
 		}
 	})
-	record := v1Over(t, backend, home)
-	return record
+	backend.Service.SetPlacement(ownClient)
+	return v1Over(t, backend, home)
 }
 
 // v1Over is the v1 record over a backend the caller opened and closes.
@@ -109,6 +120,17 @@ func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
 		t.Fatal(err)
 	}
 	return &v1Record{Record: &swathtest.Record{Client: client}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
+}
+
+// decodeError is the failure that data, the body of an answer with status,
+// reports, and the zero one when it reports none.
+func decodeError(t *testing.T, status int, data []byte) apiv1.ErrorBody {
+	t.Helper()
+	var envelope apiv1.Error
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		t.Fatalf("answer %d %s is no error: %v", status, data, err)
+	}
+	return envelope.Error
 }
 
 // gcsTestBucket adds "fixture-gcs", the Cloud Storage bucket swathtest.GCSObjects
@@ -132,3 +154,7 @@ func patchStorageSettings(value any) *apiv1.StorageSettingsPatch {
 	swathtest.EncodeFixtureSettings(value, settings)
 	return settings
 }
+
+// anyManifest is a check that takes every manifest, for a test of what the
+// parts and their rows show.
+func anyManifest(storage.ImportedListing) error { return nil }

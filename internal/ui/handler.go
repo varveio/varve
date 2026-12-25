@@ -73,6 +73,8 @@ type handler struct {
 	// site is the content of the site file, or nil without one: the server
 	// sets it. It is served in the answer of /ui/config.
 	site *Site
+	// clientsRead is Options.ClientsRead.
+	clientsRead bool
 	// readOnly is set for a server over a read-only API handler
 	// (server.Backend.ReadOnly): the server sets it. The bridge then
 	// leaves which operations and parameters are answered to that
@@ -218,6 +220,7 @@ func (handler *handler) serveHealth(response http.ResponseWriter, request *http.
 // uiConfig is the answer of /ui/config.
 type uiConfig struct {
 	AuthRequired bool  `json:"auth_required"`
+	ClientsRead  bool  `json:"clients_read,omitempty"`
 	Site         *Site `json:"site,omitempty"`
 }
 
@@ -228,7 +231,7 @@ func (handler *handler) serveConfig(response http.ResponseWriter, request *http.
 		return
 	}
 
-	handler.writeJSON(response, http.StatusOK, uiConfig{AuthRequired: handler.authRequired, Site: handler.site})
+	handler.writeJSON(response, http.StatusOK, uiConfig{AuthRequired: handler.authRequired, ClientsRead: handler.clientsRead, Site: handler.site})
 }
 
 func (handler *handler) exchange(response http.ResponseWriter, request *http.Request) {
@@ -326,10 +329,10 @@ const (
 	// v1InventoryCreateBody admits no query, the media type of v1Body and
 	// exactly the JSON body {} or {"anonymous": boolean}.
 	v1InventoryCreateBody
-	// v1InventoryImportBody admits no query, the media type of v1Body and
-	// exactly the JSON body {"location": string}: the other import members
-	// stay with the CLI.
-	v1InventoryImportBody
+	// v1InventoryCommitBody admits no query, the media type of v1Body and
+	// exactly the JSON body {"location": string}. The other members, for a
+	// listing at a drop-off, stay with the CLI.
+	v1InventoryCommitBody
 	// v1PathCreateBody admits the media type of v1Body and exactly the JSON
 	// body {"path": string}: the browser registers a path and writes on it
 	// afterwards.
@@ -436,7 +439,7 @@ var v1Routes = []v1Route{
 	{method: http.MethodPost, pattern: "/inventories/{inventory}/cancel", body: v1NoBody},
 	{method: http.MethodPost, pattern: "/inventories/{inventory}/resume", body: v1NoBody},
 	{method: http.MethodPost, pattern: "/storage/{storage}/inventories", body: v1InventoryCreateBody},
-	{method: http.MethodPost, pattern: "/storage/{storage}/inventories/import", body: v1InventoryImportBody},
+	{method: http.MethodPost, pattern: "/storage/{storage}/inventories/commit", body: v1InventoryCommitBody},
 	{method: http.MethodPost, pattern: "/storage/{storage}/paths", body: v1PathCreateBody},
 	{method: http.MethodPatch, pattern: "/storage/{storage}/path", required: []string{"path"}, body: v1PathPatchBody},
 	{method: http.MethodPost, pattern: "/storage/{storage}/path/refresh", required: []string{"path"}, body: v1RefreshBody},
@@ -682,7 +685,7 @@ func admitRequestShape(response http.ResponseWriter, request *http.Request, rout
 			return false
 		}
 		return route.v1.queryAdmitted(request.URL.RawQuery)
-	case v1Body, v1InventoryCreateBody, v1InventoryImportBody, v1PathCreateBody, v1RefreshBody, v1StorageCreateBody:
+	case v1Body, v1InventoryCreateBody, v1InventoryCommitBody, v1PathCreateBody, v1RefreshBody, v1StorageCreateBody:
 		return route.v1.bodyQueryAdmitted(request.URL) && v1MediaTypeAdmitted(request.Header, v1JSONMediaType) && shapedBodyAdmitted(response, request, shape)
 	case v1PathPatchBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return route.v1.bodyQueryAdmitted(request.URL) && v1MediaTypeAdmitted(request.Header, v1MergePatchMediaType) && shapedBodyAdmitted(response, request, shape)
@@ -744,7 +747,7 @@ func bodyAdmitted(body []byte, shape requestShape) bool {
 		return membersAmong(object, "description", "tags") && namedMachinePatchValuesAdmitted(object)
 	}
 	field := "inventory_id"
-	if shape == v1InventoryImportBody {
+	if shape == v1InventoryCommitBody {
 		field = "location"
 	}
 	if shape == v1PathCreateBody {
@@ -787,7 +790,7 @@ func isNullableNonemptyString(raw json.RawMessage) bool {
 // member: each body the browser writes since the path writes.
 func checksRepeats(shape requestShape) bool {
 	switch shape {
-	case v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
+	case v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return true
 	default:
 		return false

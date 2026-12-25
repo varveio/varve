@@ -60,7 +60,7 @@ var (
 // one JSON object, or larger than storedJSONMaxBytes.
 func encodeStoredJSON(column string, value []byte) ([]byte, error) {
 	if err := storage.CheckStoredJSON(column, value); err != nil {
-		return nil, fmt.Errorf("sqlite: %v", err)
+		return nil, fmt.Errorf("sqlite: %w", err)
 	}
 
 	if len(value) >= storedJSONPlainBelow {

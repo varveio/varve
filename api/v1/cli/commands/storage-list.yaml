@@ -49,6 +49,7 @@
         - [INVENTORY DIGEST, inventory_use.manifest_digest, 'TSV only. Digest of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-digest-column).']
         - [INVENTORY PUBLISHED, inventory_use.published_at, 'TSV only. Publication time of the inventory in use. [Rules](spec/cli/commands/storage-list.md#the-inventory-published-column).']
         - [IN USE SINCE, inventory_use.put_in_use_at, 'TSV only. Time the inventory was put in use. [Rules](spec/cli/commands/storage-list.md#the-in-use-since-column).']
+        - [READER, reader, 'wide; for a Bucket, `client` or `server`']
     examples:
       - varve storage list
       - varve storage list --kind bucket -o json

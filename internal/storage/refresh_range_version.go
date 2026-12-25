@@ -86,21 +86,16 @@ func (service *Refresher) rangeVersion(request PathRefreshRequest, observer obse
 }
 
 // captureRange arms writer, when the refresh has one, for the next read
-// of path when the storage has a completed inventory in use with a handle
-// that names it, and reports whether it did. Whether that inventory takes
-// a version is the writer's to say.
+// of path when the storage's inventory in use can take a version written
+// here (versionable), and reports whether it did. Whether that inventory's
+// listing takes this version is the writer's to say.
 func (service *Refresher) captureRange(ctx context.Context, id extid.StorageID, path string, writer RangeVersionWriter) (bool, error) {
 	if writer == nil {
 		return false, nil
 	}
 	inUse, ok, err := service.repository.InventoryInUse(ctx, id)
-	if err != nil || !ok {
+	if err != nil || !versionable(inUse, ok) {
 		return false, err
-	}
-
-	handle := inUse.Handle
-	if !inUse.Completed || handle == nil || handle.InventoryID == nil || *handle.InventoryID != inUse.ID {
-		return false, nil
 	}
 	return writer.CaptureRange(ctx, id, path, inUse, CaptureWhole)
 }
@@ -165,6 +160,27 @@ func (service *Refresher) registeredBeside(ctx context.Context, read PathRead) (
 		}
 	}
 	return false, nil
+}
+
+// RangeCaptureMode is how a read of a storage of kind is captured. Of a path
+// not registered, only a Filesystem's without requireFull keeps what its walk
+// read past places it could not read.
+func RangeCaptureMode(kind extid.Type, registered, requireFull bool) CaptureMode {
+	switch {
+	case registered:
+		return CaptureWhole
+	case requireFull || kind != extid.Filesystem:
+		return CaptureFolder
+	}
+	return CaptureFolderWithGaps
+}
+
+// versionable reports whether inUse, the storage's inventory in use when ok,
+// can take a version written here (Inventory.refreshable).
+func versionable(inUse InventoryInUse, ok bool) bool {
+	handle := inUse.Handle
+	return ok && inUse.Completed && handle != nil && (handle.Managed || handle.Received) &&
+		handle.ScopePrefix == "" && handle.InventoryID != nil && *handle.InventoryID == inUse.ID
 }
 
 // publishVersion publishes a prepared version. The answer is a live

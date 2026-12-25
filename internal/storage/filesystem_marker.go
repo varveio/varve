@@ -77,10 +77,11 @@ type ReachableRoot struct {
 	record FilesystemRecord
 }
 
-// ReachabilityChecker checks, before a listing reads a Filesystem's disk,
-// that the place its record names is reachable (*Service).
-type ReachabilityChecker interface {
+// ListingSupport is what an InventoryLister asks of the service of its record
+// (*Service) before it lists a storage.
+type ListingSupport interface {
 	CheckReachableRecord(ctx context.Context, record FilesystemRecord) (ReachableRoot, error)
+	Placement() Placement
 }
 
 // CheckReachable checks, before its disk is read, that a Filesystem of the
@@ -180,21 +181,32 @@ func checkReachableTop(ctx context.Context, record FilesystemRecord, directory s
 		return ReachableRoot{}, errNotReachable(record, TopMarker{Marker: markerPath(directory)}, UnreachableMarkerUnreadable)
 	case err != nil:
 		return ReachableRoot{}, errReadTop(directory, err)
-	case !top.Top():
-		return ReachableRoot{}, errNotReachable(record, top, UnreachableNotAMount)
 	}
-	switch top.State {
-	case MarkerAbsent:
-		return ReachableRoot{}, errNotReachable(record, top, UnreachableMarkerMissing)
-	case MarkerNamed:
-		if top.ID != filesystemStorageID(record.ID).String() {
-			return ReachableRoot{}, errNotReachable(record, top, UnreachableMarkerOther)
-		}
-	default:
-		return ReachableRoot{}, errNotReachable(record, top, UnreachableMarkerUnreadable)
+	if reason := TopUnreachable(top, filesystemStorageID(record.ID).String(), true); reason != "" {
+		return ReachableRoot{}, errNotReachable(record, top, reason)
 	}
 
 	return ReachableRoot{Checked: true, Device: top.Device, volumeID: top.VolumeID, record: record}, nil
+}
+
+// TopUnreachable is why top is not the disk of the Filesystem id, "" when it
+// is: the top of a mount whose marker names id. Unless markerRequired, a top
+// that holds no marker is that disk too.
+func TopUnreachable(top TopMarker, id string, markerRequired bool) UnreachableFilesystemReason {
+	switch {
+	case !top.Top():
+		return UnreachableNotAMount
+	case top.State == MarkerNamed && top.ID == id:
+		return ""
+	case top.State == MarkerNamed:
+		return UnreachableMarkerOther
+	case top.State == MarkerAbsent && markerRequired:
+		return UnreachableMarkerMissing
+	case top.State == MarkerAbsent:
+		return ""
+	default:
+		return UnreachableMarkerUnreadable
+	}
 }
 
 // RecheckReachable checks again, before a result read from the disk is

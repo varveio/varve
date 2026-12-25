@@ -45,6 +45,10 @@
       - name: no-anonymous
         sends: 'anonymous: false'
         help: Use credentials for Bucket reads again
+      - name: reader
+        value: READER
+        sends: reader
+        help: 'client: only the client that runs a command reads the Bucket. server: only the server'
       - name: cloud-account
         value: CLOUD_ACCOUNT
         sends: 'cloud_account_id, the ID of the cloud account named'
@@ -123,4 +127,5 @@
       - varve storage edit archive --no-live-listing
       - varve storage edit archive --inventory-retention latest
       - varve storage edit open-data --anonymous --remove-cloud-account
+      - varve storage edit archive --reader server
       - varve storage edit media --azure-region eastus --azure-account-kind StorageV2 --azure-redundancy ZRS --all-containers

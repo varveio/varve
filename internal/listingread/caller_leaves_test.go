@@ -12,14 +12,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/varveio/varve/internal/swathtest"
 )
 
 // leavingIn is an admission (Options.Admit) that admits each read, but the
 // first one made, once armed, from a function whose name holds frame: it
 // ends that read's caller's context, as a client that leaves while its
-// read waits, and fails the read with the context's cause, as an
+// read waits, and fails the read with the context's cause, as a host's
 // admission does. It counts the reads it is asked for after that.
 type leavingIn struct {
 	mu    sync.Mutex
@@ -105,36 +103,4 @@ func encoded(t *testing.T, answer map[string]any) string {
 		t.Fatal(err)
 	}
 	return string(content)
-}
-
-// TestACallerWhoLeavesDuringAnImportToPutInUseChangesNothing leaves while
-// an import of a listing to put in use waits for its read's admission
-// (Options.Admit): the inventory in use is as it was, and no inventory has
-// a use_error. The import asked again puts the listing in use.
-func TestACallerWhoLeavesDuringAnImportToPutInUseChangesNothing(t *testing.T) {
-	record := newListerRecord(t)
-	hook := new(leavingIn)
-	record.limits.admission = hook.admit
-	location := swathtest.OneFilesystemListing(t, record.work)
-	body, err := json.Marshal(map[string]any{"location": location, "use": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, work := record.Serve(http.MethodGet, "/api/v1/storage/work", "")
-
-	serveLeaving(t, apiHandler(record.backend), hook, "PrepareInventoryUse", http.MethodPost, "/api/v1/storage/work/inventories/import", string(body))
-	if _, now := record.Serve(http.MethodGet, "/api/v1/storage/work", ""); now["inventory_id"] != work["inventory_id"] {
-		t.Errorf("in use %v, was %v", now["inventory_id"], work["inventory_id"])
-	}
-	_, inventories := record.Serve(http.MethodGet, "/api/v1/inventories?storage=work", "")
-	for _, inventory := range inventories["items"].([]any) {
-		if failure := inventory.(map[string]any)["use_error"]; failure != nil {
-			t.Errorf("an inventory has use_error %v, want none", failure)
-		}
-	}
-
-	status, imported := record.Serve(http.MethodPost, "/api/v1/storage/work/inventories/import", string(body))
-	if status != http.StatusOK && status != http.StatusCreated || swathtest.At(imported, "inventory.in_use") != true {
-		t.Fatalf("importInventory asked again = %d %v, want it in use", status, imported)
-	}
 }

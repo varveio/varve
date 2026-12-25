@@ -159,7 +159,7 @@ func TestCreateFilesystem(t *testing.T) {
 	added := record.add(t, body(`"slug": "work", "tags": {"site": "lab-2"}, `+folder(lab)), http.StatusCreated)
 	work := storageOf(added)
 	wantJSON(t, without(work, "id", "created_at", "updated_at", "settings"), `{"slug": "work", "kind": "filesystem",
-		"uri": `+quote(diskTestURI(disk))+`, "description": null, "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "inventory_id": null, "inventory_use": null,
+		"uri": `+quote(diskTestURI(disk))+`, "description": null, "tags": {"site": "lab-2"}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": null, "inventory_id": null, "inventory_use": null,
 		"protocol": null, "cloud_account_id": null, "pricing": null}`)
 	wantJSON(t, without(work["settings"].(map[string]any), "machine_id"), `{"path": `+quote(disk)+`, "marker_required": false, "boot_volume_group": null, "volume_id": `+wantFilesystemVolumeID+`}`)
 	registration := added["registration_result"].(map[string]any)

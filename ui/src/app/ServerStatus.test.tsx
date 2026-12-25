@@ -51,7 +51,7 @@ it("reports the latest API contact after a refused mutation and subsequent answe
 });
 
 it("names the server's version and the API's once the record read names the server's build, and sends no read of its own", async () => {
-  const server = { name: "varve", version: "0.1.0", commit: null, built_at: null, api_version: "1.0.0-rc.1", features: [], read_only: false };
+  const server = { name: "varve", version: "0.1.0", commit: null, built_at: null, api_version: "1.0.0-rc.1", features: [], read_only: false, default_bucket_reader: "server" as const, drop_offs: [] };
   const fetcher = vi.fn().mockResolvedValue(Response.json(record));
   vi.stubGlobal("fetch", fetcher);
   const client = new QueryClient();
@@ -68,7 +68,7 @@ it("names the server's version and the API's once the record read names the serv
   expect(fetcher).toHaveBeenCalledTimes(1);
 
   // A build that names only its version is named by that alone.
-  act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: false, version: "1.4.2" } }));
+  act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: false, default_bucket_reader: "server", drop_offs: [], version: "1.4.2" } }));
   expect(await screen.findByRole("status", { name: `Connected to ${window.location.origin} (1.4.2)` })).toBeTruthy();
 });
 
@@ -81,7 +81,7 @@ it("marks a read-only server with one badge, or in the icon rail a lock of the s
   act(() => client.setQueryData(recordQuery.queryKey, record));
   expect(screen.queryByText("Read-only")).toBeNull();
 
-  act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: true } }));
+  act(() => client.setQueryData(recordQuery.queryKey, { ...record, server: { features: [], read_only: true, default_bucket_reader: "server", drop_offs: [] } }));
   const badge = await screen.findByText("Read-only");
   act(() => badge.focus());
   expect((await screen.findByRole("tooltip")).textContent).toBe(note);

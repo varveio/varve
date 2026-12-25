@@ -39,6 +39,11 @@ type InventoryHandleRecord struct {
 	// folder. It is read with the handle and never written through it.
 	Managed bool
 
+	// Received reports that the handle names a received inventory, which is read
+	// within tighter limits. It is read with the handle and never written through
+	// it.
+	Received bool
+
 	// ListingFinishedAt is when the listing of the inventory in use ended
 	// (its listing_finished_at), as its record holds it; nil when the
 	// handle names no recorded inventory or the record holds no such time.
@@ -46,8 +51,8 @@ type InventoryHandleRecord struct {
 	ListingFinishedAt *time.Time
 
 	// Coverage is the coverage of the inventory in use at the version
-	// ManifestSHA256 names, as its record holds it: a record reads both
-	// together, since publishing another version replaces both. It is
+	// ManifestSHA256 names, as its record holds it: a record reads both in
+	// one snapshot, since publishing another version replaces both. It is
 	// empty when the handle names no recorded inventory or the record
 	// holds no result. It is read with the handle and never written
 	// through it.

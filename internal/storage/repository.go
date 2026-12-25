@@ -4,6 +4,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,8 +32,6 @@ var (
 	ErrStorageNotFound = errors.New("storage resource not found")
 	// ErrPathRecordNotFound reports a missing sparse path inside the adapter.
 	ErrPathRecordNotFound = errors.New("prefix not found")
-	// ErrPathNotRegistered reports that refresh addressed a path with no path row.
-	ErrPathNotRegistered = errors.New("path is not registered")
 	// ErrInventoryHandleChanged reports that the attached inventory is no
 	// longer what a refresh selected.
 	ErrInventoryHandleChanged = errors.New("attached inventory changed")
@@ -186,6 +185,8 @@ type BucketRecord struct {
 	Anonymous bool
 	// LiveListing records whether varve may list the Bucket from its provider.
 	LiveListing bool
+	// Reader is where the Bucket's reads are made (BucketReader).
+	Reader BucketReader
 	// InventoryRetention is which of its managed inventories it keeps.
 	InventoryRetention InventoryRetention
 	// UnreadSettings reports that the stored settings hold one this binary
@@ -194,6 +195,30 @@ type BucketRecord struct {
 	UnreadSettings bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+// BucketReader is who makes a Bucket's live reads, its listings, and the first
+// measurement of a path registered in it
+// (api/v1/spec/api/schemas/Storage.md#reader).
+type BucketReader string
+
+const (
+	// ReaderClient is a Bucket that only the client that runs the command reads,
+	// with its own credentials. It sends the server what it read.
+	ReaderClient BucketReader = "client"
+
+	// ReaderServer is a Bucket that only the server reads.
+	ReaderServer BucketReader = "server"
+)
+
+// OrServer is reader, or ReaderServer for a record that states none.
+func (reader BucketReader) OrServer() BucketReader {
+	return cmp.Or(reader, ReaderServer)
+}
+
+// Valid reports whether reader is one of the readers a Bucket can have.
+func (reader BucketReader) Valid() bool {
+	return reader == ReaderClient || reader == ReaderServer
 }
 
 // ReadProfile is the AWS profile that reads the Bucket: its own, else its
@@ -345,7 +370,8 @@ type ObservationRecord struct {
 	// WrittenInto is the version of an inventory a refresh of a folder or
 	// path wrote this live figure into; nil when none did, and always
 	// for a figure read from an inventory, whose InventoryID and Run name
-	// its version.
+	// its version. A later version that carries the figure
+	// (InventoryVersionUpdate.KeepsOthers) names itself here.
 	WrittenInto *InventoryVersion
 }
 
@@ -521,6 +547,18 @@ type RefreshRepository interface {
 	// is no longer registered is ErrPathRecordNotFound. An observation of
 	// a kind the storage cannot hold (observation.KindValidFor) refuses
 	// the read, as it refuses PublishRegistrationObservation.
+	//
+	// A host's store must keep these rules, by which a client's refresh plan,
+	// which publishes once, is given back or stays spent.
+	//   - A refusal says that nothing was written. It has a code other than
+	//     INTERNAL and UNAVAILABLE. With no code, it is ErrStorageNotFound,
+	//     ErrFilesystemNotFound, ErrBucketNotFound, ErrPathRecordNotFound,
+	//     ErrInventoryVersionChanged or what PathRead.Settle refused with.
+	//   - Any other error says that the read may be published. A store that
+	//     cannot tell whether it committed, as when its connection fails or its
+	//     context ends during the commit, returns one.
+	//   - A store that tries the write again answers a refusal only when no
+	//     attempt wrote.
 	PublishPathRefresh(ctx context.Context, id extid.StorageID, read PathRead) (PathRefreshResult, error)
 
 	// PublishNamedRefresh writes a refresh read from a listing named
@@ -544,6 +582,9 @@ type RefreshRepository interface {
 	//
 	// It first refuses, writing nothing, an update that
 	// InventoryVersionUpdate.Check refuses.
+	// Its error says of the write what PublishPathRefresh's does. A later attempt
+	// that finds update's own version in use, as an earlier one committed it,
+	// never answers ErrInventoryVersionChanged.
 	PublishInventoryVersion(ctx context.Context, id extid.StorageID, update InventoryVersionUpdate) (PathRefreshResult, error)
 }
 

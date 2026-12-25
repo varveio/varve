@@ -92,6 +92,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse
 	record := storage.InventoryRecord{
 		StorageID:          storageID,
 		Ownership:          storage.InventoryOwnership(row.Ownership),
+		Origin:             storage.InventoryOrigin(row.Origin),
 		Status:             storage.InventoryStatus(row.Status),
 		InterruptionReason: storage.InterruptionReason(row.InterruptionReason.String),
 		Stage:              storage.InventoryStage(row.EnginePhase.String),
@@ -100,6 +101,9 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse
 		ScopePrefix:        optionalString(row.ScopePrefix),
 		Anonymous:          row.AuthMode.String == "anonymous",
 		Attempt:            int64Pointer(row.Attempt),
+		ImportedFrom:       optionalString(row.ImportedFrom),
+
+		CommittedManifestSHA256: row.CommittedManifestSha256.String,
 
 		StorageMatch: storage.InventoryStorageMatch(row.StorageMatch.String),
 	}

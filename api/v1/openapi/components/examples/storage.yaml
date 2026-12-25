@@ -22,6 +22,7 @@ StorageWork:
     protocol: null
     cloud_account_id: null
     anonymous: false
+    reader: null
     pricing: null
 StorageArchive:
   summary: The Bucket `archive`, an S3 bucket with an inventory in use
@@ -45,6 +46,7 @@ StorageArchive:
     protocol: s3
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
     anonymous: false
+    reader: server
     settings:
       bucket: example-archive
       region: eu-west-1
@@ -82,6 +84,7 @@ StoragePageStory:
       protocol: null
       cloud_account_id: null
       anonymous: false
+      reader: null
       pricing: null
     - id: bk_d6jc2u0fctc5g3p2m7hg
       slug: archive
@@ -102,6 +105,7 @@ StoragePageStory:
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
+      reader: server
       settings:
         bucket: example-archive
         region: eu-west-1
@@ -136,6 +140,7 @@ StoragePageStory:
       protocol: null
       cloud_account_id: null
       anonymous: false
+      reader: null
       pricing: null
     total: 3
     next_cursor: null
@@ -190,6 +195,7 @@ CreateStorageResultFolder:
       protocol: null
       cloud_account_id: null
       anonymous: false
+      reader: null
       pricing: null
     created: true
     registration_result:
@@ -249,6 +255,7 @@ CreateStorageResultBucket:
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
+      reader: server
       settings:
         bucket: example-archive
         region: eu-west-1
@@ -288,6 +295,7 @@ CreateStorageResultRepeat:
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
+      reader: server
       settings:
         bucket: example-archive
         region: eu-west-1
@@ -342,6 +350,7 @@ StorageWorkRenamed:
     protocol: null
     cloud_account_id: null
     anonymous: false
+    reader: null
     pricing: null
 StorageRemovalWork:
   summary: The Filesystem `work` removed with `force`, and the two paths registered in it
@@ -369,10 +378,11 @@ StorageRemovalWork:
       protocol: null
       cloud_account_id: null
       anonymous: false
+      reader: null
       pricing: null
     path_count: 2
     inventory_count: 0
-    external_inventory_locations: []
+    in_place_inventory_locations: []
     marker_path: null
 StoragePatchUseInventory:
   summary: Put an inventory of the Bucket in use

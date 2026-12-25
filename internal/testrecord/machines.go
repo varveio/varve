@@ -15,7 +15,7 @@ import (
 // (storage.MachineRepository and the server's machine reads).
 var machineRules = []rule{
 	{"ReadsOfNone", testMachineReadsOfNone, core},
-	{"OwnMachineCreated", testOwnMachineCreated, core},
+	{"OwnMachineCreated", testOwnMachineCreated, skippable},
 	{"ReadsAgree", testMachineReadsAgree, core},
 	{"Update", testMachineUpdate, core},
 }
@@ -43,7 +43,8 @@ func testMachineReadsOfNone(t *testing.T, s *suite) {
 // writing nothing, an own machine with no name or with a name the write's
 // own slug takes (storage.MachineNameRequiredError).
 func testOwnMachineCreated(t *testing.T, s *suite) {
-	nameless := storage.OwnMachine{ID: ownMachine.ID}
+	s.needs(t, NoOwnMachine)
+	nameless := storage.OwnMachine{ID: host.ID}
 	for _, test := range []struct {
 		name  string
 		write func(r *record) error
@@ -64,7 +65,7 @@ func testOwnMachineCreated(t *testing.T, s *suite) {
 		{
 			name: "UpdateRecordMachine",
 			write: func(r *record) error {
-				_, err := r.store.UpdateRecordMachine(r.ctx(), ownMachine, storage.MachineUpdate{}, base)
+				_, err := r.store.UpdateRecordMachine(r.ctx(), host, storage.MachineUpdate{}, base)
 				return err
 			},
 		},
@@ -89,10 +90,10 @@ func testOwnMachineCreated(t *testing.T, s *suite) {
 		{
 			name: "AddFilesystemWhoseSlugIsTheName",
 			write: func(r *record) error {
-				_, err := r.store.AddFilesystem(r.ctx(), r.filesystemAddition("file:///mnt/a", new(ownMachine.Name)))
+				_, err := r.store.AddFilesystem(r.ctx(), r.filesystemAddition("file:///mnt/a", new(host.Name)))
 				return err
 			},
-			refused: new(ownMachine.Name),
+			refused: new(host.Name),
 			refusal: true,
 		},
 	} {
@@ -122,19 +123,19 @@ func testOwnMachineCreated(t *testing.T, s *suite) {
 			if err != nil {
 				t.Fatalf("GetRecordMachine = %v", err)
 			}
-			if machine == nil || machine.ID != ownMachine.ID || machine.Name != ownMachine.Name || machine.FilesystemCount != test.wantDisk {
-				t.Errorf("GetRecordMachine = %s, want %v named %q with %d Filesystems", format(machine), ownMachine.ID, ownMachine.Name, test.wantDisk)
+			if machine == nil || machine.ID != host.ID || machine.Name != host.Name || machine.FilesystemCount != test.wantDisk {
+				t.Errorf("GetRecordMachine = %s, want %v named %q with %d Filesystems", format(machine), host.ID, host.Name, test.wantDisk)
 			}
 		})
 	}
 }
 
-// testMachineReadsAgree reads the record's own machine by each read and
-// finds the same machine, as its first write created it and an update gave
-// it a description and tags, its times as written, to the microsecond. A
+// testMachineReadsAgree reads host by each read and finds the same machine, as
+// it was created and updated, its times to the microsecond. A
 // Filesystem added after the update is counted and leaves the update time,
 // which only a change of the machine's slug, description or tags moves
-// (Machine in the HTTP contract).
+// (Machine in the HTTP contract). host is the record's own machine, and in
+// a store with NoOwnMachine the record still has none.
 //
 // That a machine's slug is its Name, which GetMachineBySlug finds it by,
 // and that MachineRecord.Slug is nil, is current behavior, not stated in
@@ -142,7 +143,7 @@ func testOwnMachineCreated(t *testing.T, s *suite) {
 func testMachineReadsAgree(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
-	if _, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, storage.MachineUpdate{
+	if _, err := r.store.UpdateMachine(r.ctx(), host.ID, storage.MachineUpdate{
 		SetDescription: true,
 		Description:    new("rack 4"),
 		Tags:           map[string]*string{"team": new("ops")},
@@ -155,8 +156,8 @@ func testMachineReadsAgree(t *testing.T, s *suite) {
 		t.Fatalf("AddFilesystem after the update = %v", err)
 	}
 	want := storage.MachineRecord{
-		ID:              ownMachine.ID,
-		Name:            ownMachine.Name,
+		ID:              host.ID,
+		Name:            host.Name,
 		Description:     new("rack 4"),
 		Tags:            map[string]string{"team": "ops"},
 		FilesystemCount: 2,
@@ -164,17 +165,21 @@ func testMachineReadsAgree(t *testing.T, s *suite) {
 		UpdatedAt:       at(1),
 	}
 
-	own, err := r.store.GetRecordMachine(r.ctx())
-	if err != nil || own == nil {
-		t.Fatalf("GetRecordMachine = (%s, %v)", format(own), err)
+	if s.lacking(NoOwnMachine) {
+		r.wantNoOwnMachine("of a record with a machine")
+	} else {
+		own, err := r.store.GetRecordMachine(r.ctx())
+		if err != nil || own == nil {
+			t.Fatalf("GetRecordMachine = (%s, %v)", format(own), err)
+		}
+		wantSame(t, "GetRecordMachine", *own, want)
 	}
-	wantSame(t, "GetRecordMachine", *own, want)
-	byID, err := r.store.GetMachineByID(r.ctx(), ownMachine.ID)
+	byID, err := r.store.GetMachineByID(r.ctx(), host.ID)
 	if err != nil {
 		t.Fatalf("GetMachineByID = %v", err)
 	}
 	wantSame(t, "GetMachineByID", byID, want)
-	bySlug, err := r.store.GetMachineBySlug(r.ctx(), ownMachine.Name)
+	bySlug, err := r.store.GetMachineBySlug(r.ctx(), host.Name)
 	if err != nil {
 		t.Fatalf("GetMachineBySlug = %v", err)
 	}
@@ -208,7 +213,7 @@ func testMachineUpdate(t *testing.T, s *suite) {
 	}{
 		{
 			name:    "NothingChanges",
-			updates: []storage.MachineUpdate{{Slug: new(ownMachine.Name)}, {}, {SetDescription: true, Description: new("rack 4")}, {Tags: map[string]*string{"team": new("ops")}}},
+			updates: []storage.MachineUpdate{{Slug: new(host.Name)}, {}, {SetDescription: true, Description: new("rack 4")}, {Tags: map[string]*string{"team": new("ops")}}},
 			want:    func(m storage.MachineRecord) storage.MachineRecord { return m },
 		},
 		{
@@ -269,7 +274,7 @@ func testMachineUpdate(t *testing.T, s *suite) {
 		t.Run(test.name, func(t *testing.T) {
 			r := newRecord(t, s)
 			disk := r.addFilesystem("file:///mnt/a", new("disk"))
-			before, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, storage.MachineUpdate{
+			before, err := r.store.UpdateMachine(r.ctx(), host.ID, storage.MachineUpdate{
 				SetDescription: true,
 				Description:    new("rack 4"),
 				Tags:           map[string]*string{"team": new("ops")},
@@ -278,8 +283,8 @@ func testMachineUpdate(t *testing.T, s *suite) {
 				t.Fatalf("UpdateMachine of the setup = %v", err)
 			}
 			wantSame(t, "UpdateMachine of the setup", before, storage.MachineRecord{
-				ID:              ownMachine.ID,
-				Name:            ownMachine.Name,
+				ID:              host.ID,
+				Name:            host.Name,
 				Description:     new("rack 4"),
 				Tags:            map[string]string{"team": "ops"},
 				FilesystemCount: 1,
@@ -294,7 +299,7 @@ func testMachineUpdate(t *testing.T, s *suite) {
 				if last && test.conflict != "" {
 					held = r.everything()
 				}
-				answered, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, update, at(2))
+				answered, err := r.store.UpdateMachine(r.ctx(), host.ID, update, at(2))
 				switch {
 				case last && test.conflict != "":
 					wantSlugConflict(t, "UpdateMachine", err, test.conflict, disk.ID)
@@ -305,7 +310,7 @@ func testMachineUpdate(t *testing.T, s *suite) {
 					wantSame(t, "UpdateMachine", answered, want)
 				}
 			}
-			read, err := r.store.GetMachineByID(r.ctx(), ownMachine.ID)
+			read, err := r.store.GetMachineByID(r.ctx(), host.ID)
 			if err != nil {
 				t.Fatalf("GetMachineByID = %v", err)
 			}

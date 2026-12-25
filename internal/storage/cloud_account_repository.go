@@ -28,6 +28,8 @@ type CloudAccountRepository interface {
 	// RemoveCloudAccount deletes the row of the cloud account ref names,
 	// read in the same transaction, once check allows it, and returns it
 	// as it was. check gets the cloud account and must not call the repository.
+	// One a Bucket belongs to, although check allows it, is
+	// ErrCloudAccountInUse, and nothing is deleted.
 	RemoveCloudAccount(ctx context.Context, ref CloudAccountRef, check func(account CloudAccountRecord) error) (CloudAccountRecord, error)
 }
 

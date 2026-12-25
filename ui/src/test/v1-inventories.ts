@@ -5,7 +5,10 @@ import { archive, work } from "./v1";
 export const archiveInUse = {
   id: "inv_d6jd41gfctc5g3p2m7j0",
   storage_id: archive.id,
-  ownership: "managed",
+  origin: "server",
+  files_kept: "in_record",
+  refreshable: true,
+  imported_from: null,
   status: "completed",
   in_use: true,
   location: "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0",
@@ -38,6 +41,7 @@ export const archiveRunning = {
   ...archiveInUse,
   id: "inv_d6jf8q0fctc5g3p2m7k0",
   status: "running",
+  refreshable: false,
   in_use: false,
   location: "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
   created_at: "2026-11-26T09:14:02.660127045Z",
@@ -68,11 +72,14 @@ export const archiveFailed = {
   error: { code: "LISTING_FAILED", message: "the listing failed", details: { reason: "access_denied" }, request_id: null },
 } satisfies Inventory;
 
-/** archiveExternal is the contract's example: an external inventory of archive, imported and not in use. */
+/** archiveExternal is the contract's example: an imported inventory of archive, kept in place and not in use. */
 export const archiveExternal = {
   id: "inv_d6jd2n8fctc5g3p2m7jg",
   storage_id: archive.id,
-  ownership: "external",
+  origin: "imported",
+  files_kept: "in_place",
+  refreshable: false,
+  imported_from: null,
   status: "completed",
   in_use: false,
   location: "s3://example-inventories/archive/2026-11-20/",
@@ -100,7 +107,7 @@ export const archiveExternal = {
   use_error: null,
 } satisfies Inventory;
 
-/** archiveRefused is that external inventory, imported and refused use: its listing is of other storage. */
+/** archiveRefused is that imported inventory, refused use: its listing is of other storage. */
 export const archiveRefused = {
   ...archiveExternal,
   use_error: { code: "INVENTORY_NOT_USABLE", message: "the inventory cannot be put in use", details: { storage_id: archive.id, inventory_id: archiveExternal.id, reason: "other_storage" }, request_id: null },

@@ -137,7 +137,8 @@ func (store *Store) EditCloudAccount(ctx context.Context, ref storage.CloudAccou
 // RemoveCloudAccount deletes, in one transaction, the row of the cloud
 // account ref names, resolved in that transaction, and nothing else, once
 // check allows it, and returns the cloud account as it was. An error from
-// check deletes nothing.
+// check deletes nothing. A cloud account a Bucket belongs to, which the
+// foreign key of bucket_bindings holds, is storage.ErrCloudAccountInUse.
 func (store *Store) RemoveCloudAccount(ctx context.Context, ref storage.CloudAccountRef, check func(account storage.CloudAccountRecord) error) (storage.CloudAccountRecord, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -158,7 +159,11 @@ func (store *Store) RemoveCloudAccount(ctx context.Context, ref storage.CloudAcc
 		return storage.CloudAccountRecord{}, err
 	}
 
-	if _, err := queries.DeleteCloudAccount(ctx, row.CloudAccountID); err != nil {
+	_, err = queries.DeleteCloudAccount(ctx, row.CloudAccountID)
+	if isConstraint(err) {
+		return storage.CloudAccountRecord{}, storage.ErrCloudAccountInUse
+	}
+	if err != nil {
 		return storage.CloudAccountRecord{}, classify(err)
 	}
 	if err := tx.Commit(); err != nil {

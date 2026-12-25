@@ -532,9 +532,9 @@ func testMachineMetadata(t *testing.T, s *suite) {
 	s.needs(t, NoMachinePathReads)
 	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
-	machine := extid.NewMachineID(ownMachine.ID).Owner()
+	machine := extid.NewMachineID(host.ID).Owner()
 
-	if _, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, storage.MachineUpdate{
+	if _, err := r.store.UpdateMachine(r.ctx(), host.ID, storage.MachineUpdate{
 		SetDescription: true,
 		Description:    new("rack 4"),
 		Tags:           map[string]*string{"team": new("ops")},

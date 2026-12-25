@@ -218,8 +218,8 @@ func (binding RefreshBinding) Bucket() (BucketRefreshBinding, bool) {
 	return result, true
 }
 
-// RefreshResolver binds the observers a Refresher reads from and checks
-// the listings it puts in use.
+// RefreshResolver binds the observers a Refresher reads from and checks the
+// listings it puts in use.
 type RefreshResolver interface {
 	RefreshObserverResolver
 	InventoryRefreshObserverResolver

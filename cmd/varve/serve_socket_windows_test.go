@@ -22,6 +22,11 @@ func skipUnixSocket(t *testing.T) {
 	t.Skip("serve listens on a named pipe on Windows")
 }
 
+// localEndpoint is a named pipe of the test's own.
+func localEndpoint(*testing.T) string {
+	return "npipe:///varve-test-" + rand.Text()
+}
+
 // TestServeOnNamedPipe checks that serve announces the pipe it listens on,
 // that a command naming it as its endpoint is answered there, and that a
 // second server can take neither that pipe nor a filesystem path.

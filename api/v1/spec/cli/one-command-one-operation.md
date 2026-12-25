@@ -79,9 +79,9 @@ On the record itself, without an endpoint, a command asks `queryPaths`.
 
 With `--refresh`, `du`, `summary` and `ls` call `refreshPath` before their
 usual inventory operation. They may read `getRecord` and `getInventory` to
-check that the refresh can write into a managed inventory in use and to
-choose a recovery step. These reads also choose the rerun in an inventory
-age note.
+check that the refresh can write into the inventory in use
+(`Inventory.refreshable`) and to choose a recovery step. These reads also choose the rerun in an
+inventory age note.
 
 Send the same target as `refresh TARGET` with `require_full: true`.
 Continue only when the receipt is from a live read and names the inventory
@@ -159,12 +159,14 @@ No other command has a `for`.
 `varve status -o
 json` prints them with the rest of that answer.
 The command line may read the list, with the reads above, to word a note or a next step.
+This is said of `features` alone: [a command that sends a listing](sending-a-listing.md) follows `server.drop_offs`.
 It does nothing else with the list. No command is refused, left out or sent otherwise because of it.
 The CLI sends what was typed. A server that cannot do it says so.
 No sentence and no step of this contract depends on the list in this release.
 
 ## Operations and commands
 
-Every operation has a command.
+Every operation has a command, with these exceptions.
+The commands that [send a listing](sending-a-listing.md) call `reserveDropOff` and `uploadDropOffFile`.
 `getUsage`, which the browser's overview page reads, is `varve du`.
 `varve version`, `completion`, `help`, `serve` and `ui` call no operation.

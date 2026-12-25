@@ -54,7 +54,7 @@ func TestAReadOnlyServerSettlesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend := selected.backend
-	if !backend.ReadOnly || backend.Observer != nil || backend.Refresher != nil || backend.Lister != nil || backend.Inventories != nil || backend.InventoryDeleter != nil || backend.Mounts != nil || backend.FilesystemAdded != nil {
+	if !backend.ReadOnly || backend.Observer != nil || backend.Refresher != nil || backend.Lister != nil || backend.InventoryDeleter != nil || backend.Mounts != nil || backend.FilesystemAdded != nil {
 		t.Fatalf("a read-only backend has a writer: %+v", backend)
 	}
 
@@ -222,12 +222,7 @@ func newRemoteServer(t *testing.T, readOnly bool) remoteServer {
 // with the reason remote_inventory, the storage and the inventory, and
 // name neither where the inventory is kept nor a Go type.
 func refusedRemote(status int, body string, id extid.StorageID, inventory string) string {
-	var answer struct {
-		Error struct {
-			Code    string         `json:"code"`
-			Details map[string]any `json:"details"`
-		} `json:"error"`
-	}
+	var answer apiv1.Error
 	if err := json.Unmarshal([]byte(body), &answer); err != nil {
 		return err.Error()
 	}
@@ -252,8 +247,8 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 // READ_ONLY for the reason remote_inventory, twice over: entries, the
 // usage and patterns of a folder the count stored nothing for, and the
 // decision of a key given without its final slash, an object's (a) or not
-// (deep), which exact reads as given. A live read and a change of the
-// record are refused as before. The store serves no request, from the
+// (deep), which exact reads as given. A change of the record is
+// refused as before. The store serves no request, from the
 // server's start on.
 func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	served := newRemoteServer(t, true)
@@ -309,17 +304,14 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		}
 	}
 
-	for _, refusal := range []struct{ method, target, body, reason string }{
-		{http.MethodGet, served.base + "/entries?path=a/&source=live", "", "live_read"},
-		{http.MethodGet, served.base + "/usage?path=a/&source=live", "", "live_read"},
-		{http.MethodGet, served.base + "/path-patterns?path=a/&source=live", "", "live_read"},
-		{http.MethodPost, served.base + "/paths", `{"path": "bulk/", "refresh": false}`, "operation"},
-		{http.MethodPost, served.base + "/inventories", `{}`, "operation"},
-		{http.MethodPost, served.base + "/analysis", `{}`, "operation"},
+	for _, refusal := range []struct{ target, body string }{
+		{served.base + "/paths", `{"path": "bulk/", "refresh": false}`},
+		{served.base + "/inventories", `{}`},
+		{served.base + "/analysis", `{}`},
 	} {
-		status, body := served.call(refusal.method, refusal.target, refusal.body)
-		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"`+refusal.reason+`"`) {
-			t.Errorf("%s %s = %d %s, want READ_ONLY for the reason %s", refusal.method, refusal.target, status, body, refusal.reason)
+		status, body := served.call(http.MethodPost, refusal.target, refusal.body)
+		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"operation"`) {
+			t.Errorf("POST %s = %d %s, want READ_ONLY for the reason operation", refusal.target, status, body)
 		}
 	}
 	if requests := served.remote.RequestCount() - served.unopened; requests != 0 {

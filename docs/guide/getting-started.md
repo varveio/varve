@@ -26,6 +26,7 @@ Added Bucket 1000genomes
 Address:              1000genomes:
 …
 Access:               anonymous
+Reader:               server
 Region:               us-east-1
 …
 stderr> note: no paths registered yet

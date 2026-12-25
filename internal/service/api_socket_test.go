@@ -185,7 +185,7 @@ func TestHEADIsRefusedByRoute(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodHead, want.target, nil))
 		body := decodeError(t, response.Code, response.Body.Bytes())
-		if response.Code != want.status || body.Code != want.code || response.Header().Get("Allow") != want.allow {
+		if response.Code != want.status || body.Code != want.code || body.Details == nil || response.Header().Get("Allow") != want.allow {
 			t.Fatalf("HEAD %s = %d Allow %q %s", want.target, response.Code, response.Header().Get("Allow"), response.Body)
 		}
 	}
@@ -296,20 +296,9 @@ func (record socketRecord) sendRaw(t *testing.T, method, target, body string) (i
 func expectRefusal(t *testing.T, what string, status int, data []byte, wantStatus int, wantCode string) {
 	t.Helper()
 	body := decodeError(t, status, data)
-	if status != wantStatus || string(body.Code) != wantCode {
+	if status != wantStatus || string(body.Code) != wantCode || body.Details == nil {
 		t.Errorf("%s = %d %s, want %d %s", what, status, data, wantStatus, wantCode)
 	}
-}
-
-// decodeError reads the contract's error body.
-func decodeError(t *testing.T, status int, data []byte) apiv1.ErrorBody {
-	t.Helper()
-	var envelope apiv1.Error
-	if err := json.Unmarshal(data, &envelope); err != nil || envelope.Error.Code == "" || envelope.Error.Details == nil {
-		t.Fatalf("answer %d is not the contract's error body: %s", status, data)
-	}
-
-	return envelope.Error
 }
 
 // state lists the record's storages and registered paths and the names

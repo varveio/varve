@@ -25,7 +25,7 @@ func TestImportNamesOnlyCountsItsFiles(t *testing.T) {
 	selected := openV1Record(t)
 	id, root := selected.InventoryFilesystemID(t)
 
-	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.LocalAt(t, swathtest.LocalNames, root), Use: new(false)})
+	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.LocalAt(t, swathtest.LocalNames, root), Use: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestImportNamesOnlyFoldersSumsNoLength(t *testing.T) {
 		swathtest.Extension(manifest)["collected"] = map[string]any{"metadata": "names", "columns": []any{}}
 	})
 
-	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location, Use: new(false)})
+	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: location, Use: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

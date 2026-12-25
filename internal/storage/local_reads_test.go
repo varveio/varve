@@ -31,13 +31,10 @@ var localReads = map[string]struct {
 	count  int
 	reason string
 }{
-	"server/inventories_wire.go os.Lstat":               {1, "whether a managed inventory's folder in the home is there to resume"},
-	"storage/bucket_location_lookup.go os.Getenv":       {1, "the GCS emulator's host, for ProviderLocations"},
-	"storage/bucket_location_lookup.go source.Open":     {2, "the provider's lookup from this process, ProviderLocations"},
-	"storage/inventory_import.go filepath.EvalSymlinks": {2, "an imported listing's folder against the home's inventory store"},
-	"storage/inventory_import.go os.Stat":               {1, "an imported listing's folder against the home's inventory store"},
-	"storage/inventory_import.go os.ReadDir":            {1, "an imported listing's folder against the home's inventory store"},
-	"storage/service.go readBucketLocation":             {1, "ProviderLocations, the lookup internal/service gives"},
+	"server/inventories_wire.go os.Lstat":           {1, "whether a managed inventory's folder in the home is there to resume"},
+	"storage/bucket_location_lookup.go os.Getenv":   {1, "the GCS emulator's host, for ProviderLocations"},
+	"storage/bucket_location_lookup.go source.Open": {2, "the provider's lookup from this process, ProviderLocations"},
+	"storage/service.go readBucketLocation":         {1, "ProviderLocations, the lookup internal/service gives"},
 
 	"listingread/bucket_children.go swathsource.Open":                    {1, "a Bucket's live lister when Options.OpenLive is nil"},
 	"listingread/live_read.go swathsource.Open":                          {2, "a Bucket's live lister when Options.OpenLive is nil, and the walk of a Filesystem root handed in"},
@@ -141,8 +138,9 @@ func TestNoNewLocalReads(t *testing.T) {
 		case "github.com/varveio/swath/source", "github.com/varveio/varve/internal/swathremote":
 			return strings.HasPrefix(name, "Open")
 		case "github.com/varveio/varve/internal/swathsource":
-			// OpenInventory reads a dataset already opened.
-			return (strings.HasPrefix(name, "Open") && name != "OpenInventory") || name == "CheckHost" || name == "CheckListingHost"
+			// OpenInventory and OpenBoundedInventory read a dataset
+			// already opened.
+			return (strings.HasPrefix(name, "Open") && name != "OpenInventory" && name != "OpenBoundedInventory") || name == "CheckHost" || name == "CheckListingHost"
 		case "github.com/varveio/varve/internal/localfs":
 			return strings.HasPrefix(name, "Open") || name == "NewSource"
 		case "github.com/varveio/varve/internal/listingread":

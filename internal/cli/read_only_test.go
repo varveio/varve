@@ -85,19 +85,21 @@ func TestNullLocationsAsAReadOnlyServerSendsThem(t *testing.T) {
 		t.Errorf("status -o json: %+v, want home_path null", run)
 	}
 
-	runAgainst(t, server, "inventory", "show", standInInventoryID).check(t, commandRun{stdout: "ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
-		"Storage:    work\n" +
-		"Ownership:  managed\n" +
-		"Status:     completed\n" +
-		"In use:     yes\n" +
-		"Attempt:    1\n" +
-		"Created:    2026-11-24 02:58 UTC\n" +
-		"Ended:      2026-11-24 03:10 UTC\n" +
-		"Coverage:   full\n" +
-		"Files:      48,210\n" +
-		"On disk:    —\n" +
-		"Size:       1.2 TiB\n" +
-		"Listed:     2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n"})
+	runAgainst(t, server, "inventory", "show", standInInventoryID).check(t, commandRun{stdout: "ID:           inv_d6jf8q0fctc5g3p2m7k0\n" +
+		"Storage:      work\n" +
+		"Origin:       server\n" +
+		"Files kept:   in record\n" +
+		"Refreshable:  yes\n" +
+		"Status:       completed\n" +
+		"In use:       yes\n" +
+		"Attempt:      1\n" +
+		"Created:      2026-11-24 02:58 UTC\n" +
+		"Ended:        2026-11-24 03:10 UTC\n" +
+		"Coverage:     full\n" +
+		"Files:        48,210\n" +
+		"On disk:      —\n" +
+		"Size:         1.2 TiB\n" +
+		"Listed:       2026-11-24 02:58 UTC to 2026-11-24 03:10 UTC\n"})
 	run := runAgainst(t, server, "inventory", "list", "-o", "tsv", "--no-header")
 	if fields := strings.Split(strings.TrimSuffix(run.stdout, "\n"), "\t"); run.exit != 0 || len(fields) != 14 || fields[11] != `\N` {
 		t.Errorf("inventory list -o tsv: %+v, want location \\N", run)

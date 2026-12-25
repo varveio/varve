@@ -50,14 +50,18 @@ type RootOpener interface {
 
 // Readers are what an explore service reads of local Filesystems, Buckets
 // and inventories. A nil member leaves what it serves unavailable, each
-// with its own answer; a member that is not nil serves every method of its
-// interface. Varve's own compositions give Buckets and Usages one reader,
-// the read-only server's included.
+// with its own answer, except Placement, which New requires; a member that
+// is not nil serves every method of its interface. Varve's own compositions
+// give Buckets and Usages one reader, the read-only server's included.
 type Readers struct {
 	Children storage.FilesystemChildrenSource
 	Roots    RootOpener
 	Buckets  InventoryReader
 	Usages   StorageUsageSource
+
+	// Placement is where the server stands to the commands it answers
+	// (storage.Service.Placement), asked at each live read of a Bucket.
+	Placement func() storage.Placement
 }
 
 // Service owns read-only browsing, path resolution, usage reports, path
@@ -76,6 +80,7 @@ type Service struct {
 	roots        RootOpener
 	bucketSource InventoryReader
 	usages       StorageUsageSource
+	placement    func() storage.Placement
 	now          func() time.Time
 
 	inventoryFolder struct {
@@ -95,11 +100,15 @@ const (
 // The keys that authenticate listing cursors are derived from cursorSecret,
 // at least storage.MinCursorSecret random bytes, and it is used for nothing
 // else: services that must take each other's cursors are given one secret.
-// A nil now reads the system clock. New refuses a nil store and a short
-// cursor secret; each nil member of readers is optional (Readers).
+// A nil now reads the system clock. New refuses a nil store, readers without
+// Placement and a short cursor secret; each other member of readers is
+// optional (Readers).
 func New(store Store, readers Readers, cursorSecret []byte, now func() time.Time) (*Service, error) {
 	if store == nil {
 		return nil, errors.New("explore: a store is required")
+	}
+	if readers.Placement == nil {
+		return nil, errors.New("explore: Readers.Placement is required: the Placement of the storage.Service beside it")
 	}
 	if len(cursorSecret) < storage.MinCursorSecret {
 		return nil, fmt.Errorf("explore: the cursor secret has %d bytes, fewer than %d", len(cursorSecret), storage.MinCursorSecret)
@@ -117,6 +126,7 @@ func New(store Store, readers Readers, cursorSecret []byte, now func() time.Time
 		roots:           readers.Roots,
 		bucketSource:    readers.Buckets,
 		usages:          readers.Usages,
+		placement:       readers.Placement,
 		now:             now,
 	}, nil
 }

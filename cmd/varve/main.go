@@ -28,6 +28,7 @@ import (
 	"github.com/varveio/varve/internal/loopback"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	browserui "github.com/varveio/varve/internal/ui"
 )
@@ -101,6 +102,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 		_ = listener.Close()
 		return err
 	}
+	record.ServeOwner()
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
@@ -172,6 +174,7 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 			return newLocalStartupError("open local database", err)
 		}
 	}
+	record.ServeClients(storage.BucketReader(options.DefaultBucketReader), options.AllowImportFrom)
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}

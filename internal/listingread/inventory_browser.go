@@ -211,11 +211,10 @@ func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.Inve
 }
 
 // recordedReads are the browser's limits' reads of a recorded dataset
-// opened again (settings.recordedReads); a nil browser reads with the
-// defaults.
+// opened again (settings.recordedReads). A nil browser has no limits.
 func (browser *inventoryBrowser) recordedReads() DatasetReads {
 	if browser == nil {
-		return DatasetReads{}
+		return (*settings)(nil).recordedReads()
 	}
 	return browser.limits.recordedReads()
 }
@@ -224,11 +223,12 @@ func (browser *inventoryBrowser) recordedReads() DatasetReads {
 // the one id has in use, or nil: a browser that reads only local
 // inventories (localOnly) refuses one kept in an object store with
 // READ_ONLY, since each read of it can bill the account that hosts it.
+// Options.CheckRemote can refuse one too.
 // Every acquisition and recheck asks it before the store is asked
 // anything (acquireWith, recheck), a retry at a later version included.
-func (browser *inventoryBrowser) refusal(id extid.StorageID, handle storage.InventoryHandleRecord) error {
+func (browser *inventoryBrowser) refusal(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
 	if !browser.localOnly() || !RemoteLocation(handle.Location) {
-		return nil
+		return browser.recordedReads().check(ctx, handle.Location)
 	}
 
 	details := map[string]any{"storage_id": id.String()}
@@ -252,7 +252,7 @@ func laterVersion(read, current storage.InventoryHandleRecord) bool {
 }
 
 func (browser *inventoryBrowser) acquireWith(ctx context.Context, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, reopen func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error)) (*inventoryLease, error) {
-	if err := browser.refusal(id, handle); err != nil {
+	if err := browser.refusal(ctx, id, handle); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -466,7 +466,7 @@ func (listing *swathListing) recheck(ctx context.Context, handle storage.Invento
 // recheckManifest does. An inventory the browser does not read (refusal)
 // is refused first.
 func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
-	if err := browser.refusal(id, handle); err != nil {
+	if err := browser.refusal(ctx, id, handle); err != nil {
 		return err
 	}
 	var lease *inventoryLease

@@ -98,10 +98,15 @@ func (resource Resource) InventoryRetention() InventoryRetention {
 // CheckStorageIdentity refuses a change of what says which storage this is:
 // its ID and kind, a Bucket's provider, namespace, name and endpoint, and a
 // Filesystem's machine. A Filesystem that requires its marker keeps
-// requiring it.
+// requiring it, and a storage that has a slug is never left without one.
 func CheckStorageIdentity(current, changed Resource) error {
 	if (changed.Filesystem == nil) != (current.Filesystem == nil) || changed.ID() != current.ID() {
 		return errors.New("update storage: a storage's ID and kind do not change")
+	}
+	if _, had := current.Slug(); had {
+		if slug, _ := changed.Slug(); slug == "" {
+			return errors.New("update storage: a storage's slug is changed, never removed")
+		}
 	}
 	if current.Bucket != nil {
 		left, right := *current.Bucket, *changed.Bucket

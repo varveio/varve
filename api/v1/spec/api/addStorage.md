@@ -41,7 +41,7 @@ Nothing else is part of the identity: `path_style`, a region inside its partitio
 
 Hold a listing made elsewhere to the identity as far as the listing records it.
 Match an S3 listing made elsewhere that records no partition and no endpoint by protocol and name alone.
-The inventory says so ([`importInventory`, *A listing of an S3 bucket*](importInventory-checks.md#a-listing-of-an-s3-bucket)).
+The inventory says so ([`commitInventory`, *A listing of an S3 bucket*](commitInventory.md#a-listing-of-an-s3-bucket)).
 
 ## A new storage
 
@@ -69,7 +69,7 @@ Compare the keys of `tags` in ascending byte order, so `tags.site` precedes `tag
 
 - Skip an absent member, except that an absent `anonymous` is compared as false for S3 with `lookup_location: true`.
   Derive no slug and substitute no default for it. A repeat with no `slug` or with no `path_style` for a Bucket recorded with `path_style: true` is no conflict.
-- Compare `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, and each member of the Bucket's `settings` object for equality with the recorded value.
+- Compare `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, and each member of the Bucket's `settings` object for equality with the recorded value.
   Compare `endpoint_url` by the [endpoint rule](#which-storage-it-is).
 - Compare `tags` key by key. Each key given must be recorded with that value. Skip a recorded tag the request does not name.
 - `lookup_location`, `refresh` and the members of a Filesystem's `settings` are instructions and are never a conflict.

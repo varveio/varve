@@ -5,4 +5,7 @@
       - 'For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](spec/cli/errors.md#the-folder-selection-step).'
       - 'For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](spec/cli/errors.md#the-cloud-account-selection-step).'
       - 'For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](spec/cli/errors.md#the-batch-size-step).'
+      - 'For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](spec/cli/sending-a-listing.md#refusals).'
+      - 'For `location_not_allowed`, show how to let the server read there, or to import a copy. [Rules](spec/cli/commands/inventory-import.md#refusals).'
+      - 'For the reason `client_reader`, show the command that reads the Bucket on the client. [Rules](spec/cli/errors.md#the-client-reader-step).'
     made_by_the_command_line: 'For such a URI, with empty details. Also, when `storage edit` settings flags select different kinds or protocols, the CLI returns this code with exit 1 and sends no patch. A mistake of the command line printed with -o json has this code too, but for top-level `add` or a word for data (`NOT_A_DATA_TOOL`, *Words for data*), and exit 2.'

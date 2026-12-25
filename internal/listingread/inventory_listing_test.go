@@ -64,6 +64,7 @@ func newBrowseHarness(t *testing.T) browseHarness {
 		t.Fatalf("open store = (%t, %v)", found, err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	store.SetListingHome(string(home))
 	live := new(swathtest.OpenLive)
 	source := New(store, Options{OpenLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
 		if open := *live; open != nil {

@@ -56,10 +56,11 @@ func testFilesystemReadsOfNone(t *testing.T, s *suite) {
 	wantNone(t, "ListFilesystemLocators", locators, err)
 }
 
-// testFilesystemReadsAgree adds a Filesystem and reads it back by every
-// read: as it was written, its volume's ID among it, on the record's own
-// machine, its instants to the microsecond, with the addition's description
-// and tags on its root; a listing of it is bound to its current locator.
+// testFilesystemReadsAgree adds a Filesystem and reads it back by every read:
+// as written, on host, its instants to the microsecond, with the addition's
+// description and tags on its root. A listing of it is bound to its current
+// locator. In a store with NoOwnMachine it is not on the record's own machine,
+// and a listing of it is a *storage.OtherMachineError.
 func testFilesystemReadsAgree(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	addition := r.filesystemAddition("file:///mnt/a", new("disk"))
@@ -76,8 +77,8 @@ func testFilesystemReadsAgree(t *testing.T, s *suite) {
 		t.Fatalf("AddFilesystem = %v", err)
 	}
 	want := addition.Record
-	want.Machine = storage.MachineRef{ID: ownMachine.ID, Name: ownMachine.Name}
-	want.OnRecordMachine = true
+	want.Machine = storage.MachineRef{ID: host.ID, Name: host.Name}
+	want.OnRecordMachine = !s.lacking(NoOwnMachine)
 	if !added.Created || added.Resource.Filesystem == nil {
 		t.Fatalf("AddFilesystem = %s, want a new Filesystem", format(added))
 	}
@@ -95,22 +96,31 @@ func testFilesystemReadsAgree(t *testing.T, s *suite) {
 		t.Fatalf("GetFilesystemBySlug = %v", err)
 	}
 	wantSame(t, "GetFilesystemBySlug", bySlug, want)
-	byLocator, err := r.store.GetFilesystemByLocator(r.ctx(), "file:///mnt/a")
-	if err != nil {
-		t.Fatalf("GetFilesystemByLocator = %v", err)
-	}
-	wantSame(t, "GetFilesystemByLocator", byLocator, want)
 	listed, err := r.store.ListFilesystems(r.ctx())
 	if err != nil {
 		t.Fatalf("ListFilesystems = %v", err)
 	}
 	wantSame(t, "ListFilesystems", listed, []storage.FilesystemRecord{want})
 
-	locators, err := r.store.ListFilesystemLocators(r.ctx())
-	if err != nil || !same(locators, []string{"file:///mnt/a"}) {
-		t.Errorf("ListFilesystemLocators = (%q, %v), want the current locator", locators, err)
+	if !s.skipPart(t, "Locators", NoOwnMachine) {
+		byLocator, err := r.store.GetFilesystemByLocator(r.ctx(), "file:///mnt/a")
+		if err != nil {
+			t.Fatalf("GetFilesystemByLocator = %v", err)
+		}
+		wantSame(t, "GetFilesystemByLocator", byLocator, want)
+		locators, err := r.store.ListFilesystemLocators(r.ctx())
+		if err != nil || !same(locators, []string{"file:///mnt/a"}) {
+			t.Errorf("ListFilesystemLocators = (%q, %v), want the current locator", locators, err)
+		}
 	}
 	binding, err := r.store.InventoryListingBinding(r.ctx(), added.Resource.ID())
+	if s.lacking(NoOwnMachine) {
+		var other *storage.OtherMachineError
+		if !errors.As(err, &other) || other.FilesystemID != want.ID || other.MachineID != host.ID {
+			t.Errorf("InventoryListingBinding = (%s, %v), want the Filesystem on another machine, %s", format(binding), err, extid.NewMachineID(host.ID))
+		}
+		return
+	}
 	if locator, ok := binding.FilesystemLocator(); err != nil || !ok || locator != "file:///mnt/a" || binding.Kind() != storage.RefreshBindingFilesystem {
 		t.Errorf("InventoryListingBinding = (%s, %v), want the Filesystem's current locator", format(binding), err)
 	}
@@ -184,9 +194,8 @@ func testFilesystemAddAtARecordedPlace(t *testing.T, s *suite) {
 }
 
 // testFilesystemAddRefused refuses an add, by its judge, its recheck of the
-// mount or a slug another storage holds (*storage.SlugConflictError), and
-// finds nothing written: no Filesystem, and no machine when the record had
-// none.
+// mount or a slug another storage holds (*storage.SlugConflictError). Nothing
+// is written: no Filesystem, and no machine of the record's own.
 func testFilesystemAddRefused(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
@@ -326,6 +335,9 @@ func testFilesystemOrder(t *testing.T, s *suite) {
 	}
 	wantSame(t, "ListFilesystems", listed, []string{"file:///mnt/b", "file:///mnt/e", "file:///mnt/c", "file:///mnt/d", "file:///mnt/a"})
 
+	if s.skipPart(t, "Locators", NoOwnMachine) {
+		return
+	}
 	locators, err := r.store.ListFilesystemLocators(r.ctx())
 	if err != nil {
 		t.Fatalf("ListFilesystemLocators = %v", err)
@@ -336,10 +348,10 @@ func testFilesystemOrder(t *testing.T, s *suite) {
 // testFilesystemBootVolumeGroup adds a Filesystem with a boot volume group
 // (storage.BootVolumeGroup) and reads the group back as it was written.
 // The placement check of a second Filesystem is shown the first, its place
-// and its group, and its refusal writes nothing. A repeat at the first's
-// place with the same group writes nothing; one with no group, whose judge
-// reports the marker its own, clears the group, expects the marker and
-// takes now as the update time.
+// and its group (storage.PlacementCheck), and its refusal writes nothing. A
+// repeat at the first's place with the same group writes nothing. One with no
+// group, whose judge reports the marker its own, expects the marker and clears
+// the group, which a store with NoOwnMachine keeps (storage.FilesystemAddition).
 func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{
@@ -370,7 +382,8 @@ func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
 	_, err = r.store.AddFilesystem(r.ctx(), other)
 	wantIs(t, "AddFilesystem refused by its placement check", err, errRefused)
 	wantHeld(t, "after the refusal", r.everything(), held)
-	wantSame(t, "placement check shown", seen, []storage.FilesystemPlace{{ID: first.Payload, Locator: "file:///System/Volumes/Data", BootVolumeGroup: group}})
+	places := []storage.FilesystemPlace{{ID: first.Payload, Locator: "file:///System/Volumes/Data", BootVolumeGroup: group}}
+	wantSame(t, "placement check shown", seen, places)
 	_, err = r.store.GetFilesystemByID(r.ctx(), other.Record.ID)
 	wantIs(t, "GetFilesystemByID of the refused Filesystem", err, storage.ErrFilesystemNotFound)
 
@@ -382,9 +395,12 @@ func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
 	}{
 		{"SameGroup", group, false, read},
 		{"NoGroupAndItsMarker", nil, true, func() storage.FilesystemRecord {
-			cleared := read
-			cleared.BootVolumeGroup, cleared.MarkerExpected, cleared.UpdatedAt = nil, true, at(2)
-			return cleared
+			repeated := read
+			repeated.MarkerExpected, repeated.UpdatedAt = true, at(2)
+			if !s.lacking(NoOwnMachine) {
+				repeated.BootVolumeGroup = nil
+			}
+			return repeated
 		}()},
 	} {
 		repeat := r.filesystemAddition("file:///System/Volumes/Data", new("data"))
@@ -459,8 +475,8 @@ func testFilesystemAddAfterAMove(t *testing.T, s *suite) {
 }
 
 // testFilesystemRepeatOnAnotherMachine adds a Filesystem on lab, another
-// machine, at the path of one on ownMachine: it is a new one. A repeat that
-// names no slug, description or tags answers lab's and leaves both as they were
+// machine, at the path of one on host: it is a new one. A repeat that names no
+// slug, description or tags answers lab's and leaves both as they were
 // (addStorage in the HTTP contract).
 func testFilesystemRepeatOnAnotherMachine(t *testing.T, s *suite) {
 	r := newRecord(t, s)
@@ -639,8 +655,8 @@ func testFilesystemBootVolumeGroupElsewhere(t *testing.T, s *suite) {
 
 // testFilesystemPlacementCheckElsewhere runs the placement check of an add on
 // lab, another machine: it is shown lab's other Filesystems with their groups,
-// and none of ownMachine's. Its refusal writes nothing. A repeat that gives no
-// group runs no check (storage.FilesystemAddition).
+// and none of host's. Its refusal writes nothing. A repeat that gives no group
+// runs no check (storage.FilesystemAddition).
 func testFilesystemPlacementCheckElsewhere(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", new("disk"))
@@ -704,13 +720,14 @@ func testFilesystemPlacementCheckElsewhere(t *testing.T, s *suite) {
 	}
 }
 
-// testFilesystemDriveNamedPlaceOfTheHost records a Filesystem of ownMachine at
-// a locator named as a drive. It is a folder of that name on a POSIX system,
-// and a Windows drive on Windows. Only a drive is read in either case.
+// testFilesystemDriveNamedPlaceOfTheHost records a Filesystem of host at a
+// locator named as a drive. It is a folder of that name where host is the
+// record's own machine and runs a POSIX system, and otherwise a Windows drive.
+// Only a drive is read in either case.
 func testFilesystemDriveNamedPlaceOfTheHost(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	id := r.addFilesystem("file:///C:/x", nil)
-	windows := storagepath.NativeWindows
+	windows := storagepath.NativeWindows || s.lacking(NoOwnMachine)
 
 	path, address := "/C:/x", "host:/C:/x/run"
 	var lower *storage.StatusPlace
@@ -733,7 +750,7 @@ func testFilesystemDriveNamedPlaceOfTheHost(t *testing.T, s *suite) {
 		{"/C:/x/run", &storage.StatusPlace{StorageID: id, Path: "run"}},
 		{"/c:/x/run", lower},
 	} {
-		scope := &storage.MachineScope{ID: extid.NewMachineID(ownMachine.ID), Path: test.scope}
+		scope := &storage.MachineScope{ID: extid.NewMachineID(host.ID), Path: test.scope}
 		status, err := r.store.ReadStatus(r.ctx(), storage.StatusRequest{Machine: scope})
 		if err != nil {
 			t.Fatalf("ReadStatus(%s) = %v", test.scope, err)

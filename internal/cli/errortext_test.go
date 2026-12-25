@@ -62,12 +62,20 @@ func describedText(t *testing.T, s *session, failure *apierr.Error) string {
 }
 
 // TestContractSteps prints each sentence and step of the errors table that
-// needs only the error and the command that was typed.
+// needs only the error, the command that was typed and the slug of a cloud
+// account the error names.
 func TestContractSteps(t *testing.T) {
 	const notListable = "Varve cannot list this level of media: Azure does not give it in order"
 	myDisk := `'/mnt/my disk'`
 	if runtime.GOOS == "windows" {
 		myDisk = `"/mnt/my disk"`
+	}
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/cloud-accounts/ca_d6jc2u0fctc5g3p2m7k0": {ok(`{"id": "ca_d6jc2u0fctc5g3p2m7k0", "slug": "lab-aws", "provider": "aws"}`)},
+	})
+	client, err := apiclient.Remote(server.URL+"/api/v1", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	cases := []struct {
 		name     string
@@ -76,6 +84,13 @@ func TestContractSteps(t *testing.T) {
 		failure  *apierr.Error
 		want     string
 	}{
+		{
+			name:    "a cloud account in use by an unknown number of Buckets",
+			command: commandAt(t, "cloud-account remove", nil),
+			failure: apierr.New(apierr.CodeCloudAccountInUse, "in use", map[string]any{"cloud_account_id": "ca_d6jc2u0fctc5g3p2m7k0", "bucket_count": nil}),
+			want: "error: Buckets belong to lab-aws\n" +
+				"  to unlink one: varve storage edit BUCKET --remove-cloud-account\n",
+		},
 		{
 			name:    "a folder that cannot be added",
 			command: commandAt(t, "storage add", nil),
@@ -89,6 +104,12 @@ func TestContractSteps(t *testing.T) {
 			command:  commandAt(t, "storage add", map[string]string{"s3-region": "us-east-1"}),
 			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.region" is in another AWS partition, where the name is another bucket`, map[string]any{"field": "settings.region"}),
 			want:     "error: --s3-region is in another AWS partition, where the name is another bucket\n",
+		},
+		{
+			name:    "a member storage add for another machine gives by a flag",
+			command: commandAt(t, "storage add", map[string]string{"no-refresh": "true"}),
+			failure: apierr.New(apierr.CodeInvalidRequest, `"refresh" is not taken by a Filesystem of another machine, which registers nothing when it is added`, map[string]any{"field": "refresh"}),
+			want:    "error: --no-refresh is not taken by a Filesystem of another machine, which registers nothing when it is added\n",
 		},
 		{
 			name:     "a GCS location without its type",
@@ -181,7 +202,7 @@ func TestContractSteps(t *testing.T) {
 			if err := c.command.ParseFlags([]string{"fxlink"}); err != nil {
 				t.Fatal(err)
 			}
-			s := session{app: &app{host: thisHost()}, command: c.command, storageProvider: c.provider}
+			s := session{app: &app{host: thisHost()}, command: c.command, client: client, storageProvider: c.provider}
 			if got := describedText(t, &s, c.failure); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
@@ -279,13 +300,13 @@ func TestHostNotFound(t *testing.T) {
 	}{
 		{
 			name:   "region",
-			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "protocol":"s3", "settings": {"bucket": "archive", "region": "us-east1", "endpoint_url": null, "path_style": false, "profile": null}}`,
+			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "settings": {"bucket": "archive", "region": "us-east1", "endpoint_url": null, "path_style": false, "profile": null}}`,
 			host:   "s3.us-east1.amazonaws.com",
 			want:   "error: archive cannot be reached: the host s3.us-east1.amazonaws.com was not found; its region or endpoint is likely wrong\n  to change its region: varve storage edit archive --s3-region REGION\n",
 		},
 		{
 			name:   "endpoint",
-			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "protocol":"s3", "settings": {"bucket": "archive", "region": "lab", "endpoint_url": "https://minio.nonexistent.invalid:9000", "path_style": true, "profile": null}}`,
+			bucket: `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol":"s3", "settings": {"bucket": "archive", "region": "lab", "endpoint_url": "https://minio.nonexistent.invalid:9000", "path_style": true, "profile": null}}`,
 			host:   "minio.nonexistent.invalid",
 			want:   "error: archive cannot be reached: the host minio.nonexistent.invalid was not found; its endpoint is likely wrong\n  to use another endpoint: add the Bucket again with --endpoint-url\n",
 		},
@@ -413,7 +434,7 @@ func TestCloudAccountOfAnotherProvider(t *testing.T) {
 	const (
 		awsAccount = `{"id": "ca_d6jc2u0fctc5g3p2m7k0", "slug": "lab-aws", "provider": "aws", "account_id": "123456789012"}`
 		gcpAccount = `{"id": "ca_d6jc2u0fctc5g3p2m7kg", "slug": "lab-gcp", "provider": "gcp", "account_id": "lab-project"}`
-		results    = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "results", "kind": "bucket", "protocol": "gcs"}`
+		results    = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "results", "kind": "bucket", "reader": "server", "protocol": "gcs"}`
 		mismatch   = `{"error": {"code": "INVALID_REQUEST", "message": "\"cloud_account_id\" a gcs bucket takes a gcp cloud account, and this one is aws", "details": {"field": "cloud_account_id"}, "request_id": null}}`
 		want       = "error: this Google Cloud Storage bucket needs a Google Cloud account\n" +
 			"  to link it: choose an account for the same provider\n"
@@ -572,12 +593,10 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	record := newTestRecord(t)
 	home, connect := record.home, record.connect
 	readRecord, writeRecord := connect(service.OpenReadBackend), connect(service.OpenBackend)
-	runOn := func(h host, args ...string) (int, string, string) {
+	h := thisHost()
+	run := func(args ...string) (int, string, string) {
 		got := runConnectedOn(t, h, "", readRecord, writeRecord, args...)
 		return got.exit, got.stdout, got.stderr
-	}
-	run := func(args ...string) (int, string, string) {
-		return runOn(thisHost(), args...)
 	}
 	must := func(args ...string) string {
 		t.Helper()
@@ -741,16 +760,16 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	server := readOnly()
 	readFolders := func(state string, terminal bool, reads [][]string, check func(args []string, status int, stderr string)) {
 		t.Helper()
-		h := thisHost()
 		if terminal {
 			// A step is pasted on the terminal it was printed on.
 			h = terminalHost(100, 40)
+			defer func() { h = thisHost() }()
 		}
 		for _, args := range reads {
-			status, _, stderr := runOn(h, append(slices.Clone(server), args...)...)
+			status, _, stderr := run(append(slices.Clone(server), args...)...)
 			check(args, status, stderr)
 			for _, hint := range hintLine.FindAllStringSubmatch(stderr, -1) {
-				if status, _, out := runOn(h, strings.Fields(hint[1])[1:]...); status != 0 {
+				if status, _, out := run(strings.Fields(hint[1])[1:]...); status != 0 {
 					t.Errorf("%s: %v prints %q, which exits %d: %s", state, args, hint[1], status, out)
 				}
 			}
@@ -758,7 +777,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 				if !strings.Contains(stderr, words) {
 					continue
 				}
-				if status, _, out := runOn(h, append(slices.Clone(server), read(args)...)...); status != 0 {
+				if status, _, out := run(append(slices.Clone(server), read(args)...)...); status != 0 {
 					t.Errorf("%s: %v advises %q, and %v exits %d: %s", state, args, words, read(args), status, out)
 				}
 			}

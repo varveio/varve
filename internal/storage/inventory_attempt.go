@@ -219,7 +219,7 @@ func (lister *InventoryLister) resumeHeld(ctx context.Context, record InventoryR
 		return InventoryRecord{}, ListingTarget{}, err
 	}
 	if found {
-		return InventoryRecord{}, ListingTarget{}, storageBeingListed(active)
+		return InventoryRecord{}, ListingTarget{}, StorageBeingListed(active)
 	}
 	place, err := lister.readPlace(ctx, record.StorageID, record.Anonymous)
 	if err != nil {
@@ -241,7 +241,7 @@ func (lister *InventoryLister) resumeHeld(ctx context.Context, record InventoryR
 	case err != nil:
 		return InventoryRecord{}, ListingTarget{}, err
 	case !changed && resumed.Status.Active():
-		return InventoryRecord{}, ListingTarget{}, storageBeingListed(resumed)
+		return InventoryRecord{}, ListingTarget{}, StorageBeingListed(resumed)
 	case !changed:
 		return InventoryRecord{}, ListingTarget{}, errResumeStale
 	}
@@ -258,13 +258,24 @@ type listingPlace struct {
 
 // readPlace reads what a listing of the storage id lists, with
 // createInventory's check 4: a Filesystem of another machine is
-// ON_OTHER_MACHINE. A Bucket is listed without credentials when it is
+// ON_OTHER_MACHINE, and a Bucket only the server's clients read is
+// INVALID_REQUEST (Placement.CheckServerRead). A Bucket is listed without credentials when it is
 // recorded anonymous or anonymous asks for it.
 func (lister *InventoryLister) readPlace(ctx context.Context, id extid.StorageID, anonymous bool) (listingPlace, error) {
 	if id.Type == extid.Filesystem {
 		return lister.filesystemPlace(ctx, id)
 	}
 
+	record, err := lister.store.GetBucketByID(ctx, id.Payload)
+	if errors.Is(err, ErrBucketNotFound) {
+		return listingPlace{}, ErrStorageNotFound
+	}
+	if err != nil {
+		return listingPlace{}, err
+	}
+	if err := lister.support.Placement().CheckServerRead(record); err != nil {
+		return listingPlace{}, err
+	}
 	binding, err := lister.store.InventoryListingBinding(ctx, id)
 	if err != nil {
 		return listingPlace{}, err
@@ -309,7 +320,7 @@ func (lister *InventoryLister) checkReachable(ctx context.Context, place listing
 
 	checked := *place.filesystem
 	checked.MarkerExpected = current.MarkerExpected
-	_, err = lister.reachability.CheckReachableRecord(ctx, checked)
+	_, err = lister.support.CheckReachableRecord(ctx, checked)
 	return err
 }
 
@@ -362,9 +373,9 @@ func inventoryNotResumable(record InventoryRecord, reason string) error {
 	})
 }
 
-// storageBeingListed refuses a request that needs the storage of active,
-// its active inventory, not being listed.
-func storageBeingListed(active InventoryRecord) error {
+// StorageBeingListed is INVENTORY_ACTIVE: it refuses a request that needs
+// the storage of active, its active inventory, not being listed.
+func StorageBeingListed(active InventoryRecord) error {
 	id := extid.NewInventoryID(active.ID).String()
 	message := fmt.Sprintf("%s is being listed by %s, which is %s; cancel it first", active.StorageID, id, active.Status)
 	return apierr.New(apierr.CodeInventoryActive, message, map[string]any{

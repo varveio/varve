@@ -391,13 +391,13 @@ func testQueryPages(t *testing.T, s *suite) {
 	}
 }
 
-// testQueryFilters reads the rows each filter keeps; the pages test owns
-// their order. A bound on a figure or time keeps the rows that have it at
-// or above GTE and below LT, and none that lack it, as storage.PathFilter
-// states; each bound has a row at it. A bound on a time is the instant it
-// names to the nanosecond (TimestampInput in the HTTP contract). Terms are
-// literal and fold ASCII case (PathFilter in the HTTP contract). A
-// PathCondition keeps the rows the other members select that it matches.
+// testQueryFilters reads the rows each filter keeps; the pages test owns their
+// order. A bound on a figure or time keeps the rows that have it at or above
+// GTE and below LT, and none that lack it, as storage.PathFilter states; each
+// bound has a row at it. A bound on a time is the instant it names to the
+// nanosecond (TimestampInput in the HTTP contract). Terms are literal and fold
+// ASCII case (PathFilter in the HTTP contract). A PathCondition keeps the rows
+// the other members select that it matches.
 func testQueryFilters(t *testing.T, s *suite) {
 	q := newQueryRecord(t, s)
 	disk := []extid.StorageID{q.disk}

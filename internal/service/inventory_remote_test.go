@@ -102,7 +102,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 		}
 		_, err = freshBackend.Explore.ListEntries(ctx, id, prefix, explore.EntriesRequest{Limit: 1000})
 		_ = closeFresh()
-		swathtest.AssertRefusedHandle(t, err)
+		swathtest.AssertUnusableInventory(t, err)
 		kept, _, err := store.GetInventoryHandle(ctx, id)
 		if err != nil || string(kept.Snapshot) != string(original.Snapshot) {
 			t.Fatalf("refusal of a replaced %s changed the pins = (%s, %v)", name, kept.Snapshot, err)
@@ -183,7 +183,7 @@ func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 	// The open inventory is refused once its manifest is replaced.
 	remote.Replace("manifest.json", nil, `"manifest-v1b"`)
 	_, err = selected.ListEntries(ctx, id, "a/", explore.EntriesRequest{Limit: 50})
-	swathtest.AssertRefusedHandle(t, err)
+	swathtest.AssertUnusableInventory(t, err)
 
 	remote.Replace("manifest.json", nil, `"manifest-v2"`)
 	if _, err := attachBucketHandle(ctx, database, id, location); err != nil {

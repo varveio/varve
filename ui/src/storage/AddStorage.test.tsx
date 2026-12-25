@@ -50,11 +50,11 @@ describe("bucketRequest", () => {
 
 describe("compatibleCommands", () => {
   it("gives the add the slug its second command names, so a Bucket recorded under another slug stops the line", () => {
-    const draft = { name: "logs", region: "auto", pathStyle: false, slug: "", contents: "none" as const, inventoryLocation: "/data/run", anonymous: false };
+    const draft = { name: "logs", region: "auto", pathStyle: false, slug: "", contents: "none" as const, inventoryLocation: "s3://listings/run/", anonymous: false };
     expect([compatibleCommands(draft, "none", "posix"), compatibleCommands(draft, "list", "posix"), compatibleCommands(draft, "existing", "posix")]).toEqual([
       "varve storage add s3://logs --s3-region auto --endpoint-url URL",
       "varve storage add s3://logs --s3-region auto --endpoint-url URL --slug logs && varve inventory create logs",
-      "varve storage add s3://logs --s3-region auto --endpoint-url URL --slug logs && varve inventory import logs /data/run",
+      "varve storage add s3://logs --s3-region auto --endpoint-url URL --slug logs && varve inventory import logs s3://listings/run/",
     ]);
   });
 });
@@ -169,14 +169,14 @@ describe("AddStoragePage", () => {
     await userEvent.click(screen.getByLabelText(/List it now/));
     expect(note().querySelector("pre code")?.textContent).toBe("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory create lab");
     await userEvent.click(screen.getByLabelText(/Use an existing inventory/));
-    await userEvent.type(screen.getByLabelText("Inventory location"), "/data/listings/run");
-    expect(note().querySelector("pre code")?.textContent).toBe("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab /data/listings/run");
+    await userEvent.type(screen.getByLabelText("Inventory location"), "s3://listings/run/");
+    expect(note().querySelector("pre code")?.textContent).toBe("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab s3://listings/run/");
 
     // Copy takes exactly that line; once the region changes, "Copied." no longer stands beside it.
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await userEvent.click(within(note()).getByRole("button", { name: "Copy command" }));
-    expect(writeText).toHaveBeenCalledWith("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab /data/listings/run");
+    expect(writeText).toHaveBeenCalledWith("varve storage add 's3://lab data' --s3-region auto --endpoint-url URL --s3-path-style --slug lab && varve inventory import lab s3://listings/run/");
     expect(within(note()).getByText("Copied.")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Region"), "-2");
     expect(note().querySelector("pre code")?.textContent).toMatch(/--s3-region auto-2 /);
@@ -507,7 +507,7 @@ describe("AddStoragePage", () => {
   it("imports an existing inventory, and says the bucket was added when the import is refused", async () => {
     const posts = stubAPI({
       "/api/buckets": { body: { bucket: bucket({}), created: true } },
-      [`/api/storage/id/${bucketID}/inventories/import`]: { status: 400, body: refusal("INVALID_REQUEST", "Swath inventory is invalid") },
+      [`/api/storage/id/${bucketID}/inventories/commit`]: { status: 400, body: refusal("INVALID_REQUEST", "Swath inventory is invalid") },
     });
     const router = renderPage();
 
@@ -518,11 +518,11 @@ describe("AddStoragePage", () => {
     expect(screen.getByText("Enter where the inventory is.")).toBeTruthy();
     expect(posts).toEqual([]);
 
-    await userEvent.type(screen.getByLabelText("Inventory location"), "/data/listings/run");
+    await userEvent.type(screen.getByLabelText("Inventory location"), "s3://listings/run/");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() => expect(posts.map((post) => post.path)).toEqual(["/api/buckets", `/api/storage/id/${bucketID}/inventories/import`]));
-    expect(posts[1].body).toEqual({ location: "/data/listings/run" });
+    await waitFor(() => expect(posts.map((post) => post.path)).toEqual(["/api/buckets", `/api/storage/id/${bucketID}/inventories/commit`]));
+    expect(posts[1].body).toEqual({ location: "s3://listings/run/" });
     expect(await screen.findByText(/logs was added, but the inventory was not imported/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open logs" }).getAttribute("href")).toBe("/s/logs");
     expect(router.state.location.pathname).toBe("/add-storage");

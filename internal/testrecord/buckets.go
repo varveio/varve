@@ -4,8 +4,10 @@
 package testrecord
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -15,6 +17,8 @@ import (
 var bucketRules = []rule{
 	{"ReadsOfNone", testBucketReadsOfNone, core},
 	{"ReadsAgree", testBucketReadsAgree, core},
+	{"Reader", testBucketReader, core},
+	{"ReaderWhileListed", testBucketReaderWhileListed, core},
 	{"AddAtARecordedIdentity", testBucketAddAtARecordedIdentity, core},
 	{"AddRefused", testBucketAddRefused, core},
 }
@@ -95,6 +99,104 @@ func testBucketReadsAgree(t *testing.T, s *suite) {
 			root, err := r.store.GetRegisteredPath(r.ctx(), added.ID().Owner(), "")
 			if err != nil || root.Path != "" || !same(root.Description, addition.Description) {
 				t.Errorf("GetRegisteredPath of the root = (%s, %v), want it registered with the description", format(root), err)
+			}
+		})
+	}
+}
+
+// testBucketReader reads back a Bucket's reader as it was added, the server
+// where none was given, and as it was changed.
+func testBucketReader(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	client, unstated := r.gcsBucket("client", "client"), r.gcsBucket("unstated", "unstated")
+	client.Reader, unstated.Reader = storage.ReaderClient, ""
+	r.addBucket(client)
+	changed := r.addBucket(unstated)
+
+	wantReaders := func(when string, want ...storage.BucketReader) {
+		t.Helper()
+		var got []storage.BucketReader
+		for _, id := range []extid.Payload{client.ID, unstated.ID} {
+			bucket, err := r.store.GetBucketByID(r.ctx(), id)
+			if err != nil {
+				t.Fatalf("GetBucketByID = %v", err)
+			}
+			got = append(got, bucket.Reader)
+		}
+		wantSame(t, "readers "+when, got, want)
+	}
+	wantReaders("as added", storage.ReaderClient, storage.ReaderServer)
+
+	_, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &changed}, at(1), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		bucket := *current.Bucket
+		bucket.Reader = storage.ReaderClient
+		return storage.Resource{Bucket: &bucket}, nil
+	}, storage.UpdateStorageOptions{})
+	if err != nil {
+		t.Fatalf("UpdateStorage = %v", err)
+	}
+	wantReaders("after the change", storage.ReaderClient, storage.ReaderClient)
+}
+
+// testBucketReaderWhileListed makes the client the reader of a Bucket with an
+// active inventory. The update is refused with INVENTORY_ACTIVE, naming the
+// Bucket and that inventory, and nothing is written. Once the inventory has
+// ended, the same update is made.
+func testBucketReaderWhileListed(t *testing.T, s *suite) {
+	for _, test := range []struct {
+		name string
+		// status is that of the active inventory.
+		status storage.InventoryStatus
+	}{
+		{"Pending", storage.InventoryPending},
+		{"Running", storage.InventoryRunning},
+		{"Canceling", storage.InventoryCanceling},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake := r.addBucket(r.gcsBucket("lake", "lake"))
+			ending := storage.ListingSettlement{StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(4), Result: listingResult(1, 4)}
+			switch test.status {
+			case storage.InventoryPending:
+				ending.ID = r.pending(lake, 1).ID
+			case storage.InventoryRunning:
+				ending.ID = r.running(lake, 1).ID
+			case storage.InventoryCanceling:
+				ending.ID = r.running(lake, 1).ID
+				if _, asked, err := r.store.RequestListingCancel(r.ctx(), ending.ID, at(2)); err != nil || !asked {
+					t.Fatalf("RequestListingCancel = (%t, %v)", asked, err)
+				}
+				ending.CancelSeen, ending.Status, ending.Result = true, storage.InventoryCanceled, nil
+			}
+			if active := r.readInventory(ending.ID); active.Status != test.status {
+				t.Fatalf("the inventory is %s, want %s", active.Status, test.status)
+			}
+
+			change := func() (storage.Resource, error) {
+				return r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &lake}, at(3), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+					bucket := *current.Bucket
+					bucket.Reader = storage.ReaderClient
+					return storage.Resource{Bucket: &bucket, Description: new("read by its client")}, nil
+				}, storage.UpdateStorageOptions{})
+			}
+			held := r.everything()
+			_, err := change()
+			wantCode(t, "UpdateStorage while the Bucket is listed", err, apierr.CodeInventoryActive)
+			var refusal *apierr.Error
+			if errors.As(err, &refusal) {
+				wantSame(t, "the refusal's details", refusal.Details(), map[string]any{"storage_id": lake.String(), "inventory_id": extid.NewInventoryID(ending.ID).String()})
+			}
+			if bucket, err := r.store.GetBucketByID(r.ctx(), lake.Payload); err != nil || bucket.Reader != storage.ReaderServer {
+				t.Errorf("GetBucketByID after the refusal = (%s, %v), want the reader server", format(bucket), err)
+			}
+			wantHeld(t, "after the refusal", r.everything(), held)
+
+			if settled, _, err := r.settle(ending); err != nil || !settled {
+				t.Fatalf("SettleListing = (%t, %v)", settled, err)
+			}
+			changed, err := change()
+			if err != nil || changed.Bucket == nil || changed.Bucket.Reader != storage.ReaderClient {
+				t.Errorf("UpdateStorage after the listing = (%s, %v), want the reader client", format(changed), err)
 			}
 		})
 	}

@@ -288,7 +288,7 @@ func TestEntryCursorIsAuthenticated(t *testing.T) {
 	p := &pageInventory{inventory: &extid.Payload{7}, manifest: "first"}
 	given := func(secret []byte) *Service {
 		t.Helper()
-		s, err := New(p, Readers{Buckets: p}, secret, nil)
+		s, err := New(p, Readers{Buckets: p, Placement: readsEveryBucket}, secret, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

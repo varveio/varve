@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
@@ -68,6 +70,7 @@ type composition struct {
 	resolver  *refreshObserverResolver
 	refresher *storage.Refresher
 	lister    *storage.InventoryLister
+	dropOffs  *dropoff.DropOffs
 }
 
 // compose is composeOver of store, reading its storages through store, on
@@ -85,6 +88,7 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 	store.SetListingHome(string(home))
 	reads := New(store, options)
 	service := teststorage.New(repository, machine, storage.Readers{Figures: reads, ListingFiles: swathlist.ListingFiles{InventoriesDirectory: home.InventoriesDirectory()}}, nil, nil)
+	service.SetPlacement(storage.Placement{OwnClient: true})
 	explorer := teststorage.NewExplore(repository, explore.Readers{Children: children, Roots: machine.Markers, Buckets: reads, Usages: reads}, nil)
 	resolver := reads.Resolver(version).(*refreshObserverResolver)
 	refresher := storage.NewRefresher(store, resolver, service, nil)
@@ -97,6 +101,15 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 		resolver:  resolver,
 		refresher: refresher,
 		lister:    newLister(store, service, refresher, home, reads.settings()),
+		dropOffs: dropoff.New(dropoff.Options{
+			Folder: filepath.Join(string(home), "drop-offs"),
+			Offers: []dropoff.Offer{{Kind: dropoff.ServerFolder, MaxBytes: 64 << 30}},
+			Now:    time.Now,
+			Over: func(ctx context.Context, id extid.StorageID, commitKey string) (bool, error) {
+				_, recorded, err := store.FindCommittedInventory(ctx, id, commitKey)
+				return recorded, err
+			},
+		}),
 	}
 }
 
@@ -120,6 +133,8 @@ func newLister(store storage.InventoryListStore, service *storage.Service, refre
 // backend is the v1 server's backend over the composition, which imports
 // inventories and lists storages in this process.
 func (record composition) backend() server.Backend {
+	importer := storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, nil, nil)
+	files := swathlist.ListingFiles{InventoriesDirectory: record.home.InventoriesDirectory()}
 	return server.Backend{
 		Service:     record.service,
 		Explore:     record.explore,
@@ -144,12 +159,15 @@ func (record composition) backend() server.Backend {
 			}
 			_, _ = record.service.WriteOwnFolders(ctx, own, added)
 		},
-		Inventories: storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, record.home.InventoriesDirectory(), nil, nil),
+		InventoryDeleter: storage.NewInventoryDeleter(record.store, record.lister, files, string(record.home)),
+		DropOffs:         record.dropOffs,
+		Receiver:         storage.NewInventoryReceiver(importer, record.store, record.reads.Inbox(string(record.home), "inventories"), files, string(record.home), string(record.home)),
 	}
 }
 
-// close closes the lister, the reads and then the store.
+// close closes the drop-offs, the lister, the reads and then the store.
 func (record composition) close() error {
+	record.dropOffs.Close()
 	return errors.Join(record.lister.Close(context.Background()), record.reads.Close(), record.store.Close())
 }
 

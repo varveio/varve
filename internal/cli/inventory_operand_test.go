@@ -12,11 +12,11 @@ import (
 func TestInventoryAcceptsBucketURI(t *testing.T) {
 	const (
 		bucketID      = "bk_d6jc2u0fctc5g3p2m7hg"
-		bucket        = `{"id":"` + bucketID + `","slug":"archive","kind":"bucket","protocol":"s3","uri":"s3://example-results","settings":{"bucket":"example-results","region":"us-east-1"}}`
+		bucket        = `{"id":"` + bucketID + `","slug":"archive","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://example-results","settings":{"bucket":"example-results","region":"us-east-1"}}`
 		storageList   = "GET /api/v1/storage"
 		inventoryList = "GET /api/v1/inventories"
 		create        = "POST /api/v1/storage/" + bucketID + "/inventories"
-		importListing = create + "/import"
+		importListing = create + "/commit"
 	)
 	for _, tc := range []struct {
 		name  string
@@ -25,7 +25,7 @@ func TestInventoryAcceptsBucketURI(t *testing.T) {
 		query string
 	}{
 		{"create", []string{"create", "s3://example-results", "--no-wait"}, create + " {}", ""},
-		{"import", []string{"import", "s3://example-results/", nativeFixturePath("/runs/a")}, importListing + ` {"location":` + nativeFixtureQuote(nativeFixturePath("/runs/a")) + `}`, ""},
+		{"import", []string{"import", "s3://example-results/", "s3://example-listings/a"}, importListing + ` {"location":"s3://example-listings/a"}`, ""},
 		{"list", []string{"list", "s3://example-results"}, "", "storage=" + bucketID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

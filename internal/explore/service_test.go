@@ -49,23 +49,26 @@ func wantAPIError(t *testing.T, err error, code apierr.Code, message string) {
 	}
 }
 
-// TestNewRequiresAStoreAndACursorSecret verifies that explore.New refuses
-// a nil store and a cursor secret shorter than storage.MinCursorSecret
-// bytes, and takes no reader.
-func TestNewRequiresAStoreAndACursorSecret(t *testing.T) {
+// TestNewRequiresWhatHasNoDefault verifies that explore.New refuses a nil
+// store, a cursor secret shorter than storage.MinCursorSecret bytes and
+// readers that do not say who reads a Bucket, and takes no other reader.
+func TestNewRequiresWhatHasNoDefault(t *testing.T) {
 	secret := make([]byte, storage.MinCursorSecret)
 	store := struct{ explore.Store }{}
+	placed := explore.Readers{Placement: func() storage.Placement { return storage.Placement{} }}
 	for _, test := range []struct {
-		name   string
-		store  explore.Store
-		secret []byte
-		ok     bool
+		name    string
+		store   explore.Store
+		readers explore.Readers
+		secret  []byte
+		ok      bool
 	}{
-		{"a store and a whole secret", store, secret, true},
-		{"no store", nil, secret, false},
-		{"a short secret", store, secret[:storage.MinCursorSecret-1], false},
+		{"a store, a placement and a whole secret", store, placed, secret, true},
+		{"no store", nil, placed, secret, false},
+		{"no placement", store, explore.Readers{}, secret, false},
+		{"a short secret", store, placed, secret[:storage.MinCursorSecret-1], false},
 	} {
-		svc, err := explore.New(test.store, explore.Readers{}, test.secret, nil)
+		svc, err := explore.New(test.store, test.readers, test.secret, nil)
 		if got := err == nil && svc != nil; got != test.ok {
 			t.Errorf("New with %s = (%v, %v), want accepted %t", test.name, svc, err, test.ok)
 		}

@@ -168,6 +168,7 @@ func (l *Listener) Run(ctx context.Context, api http.Handler) error {
 
 	handler := newHandler(assets, api, answered, basePath, bootstrap, session, dependencies.now().Add(bootstrapLifetime), dependencies.now, !options.NoAuth)
 	handler.site = options.Site
+	handler.clientsRead = options.ClientsRead
 	handler.readOnly = readOnlyAPI(api)
 
 	server := &http.Server{

@@ -480,7 +480,7 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 				t.Fatalf("register bulk/ = %d %v", status, body)
 			}
 			if status, body := record.Importing(t, bucket, map[string]any{"location": swathtest.GCSListing(t)}); status != http.StatusCreated {
-				t.Fatalf("importInventory = %d %v", status, body)
+				t.Fatalf("commitInventory = %d %v", status, body)
 			}
 			observed := func(path string) any {
 				_, answer := record.Call(t, http.MethodGet, "/api/v1/storage/"+bucket+"/path?path="+path, "")

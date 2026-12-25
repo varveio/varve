@@ -29,7 +29,7 @@ capture FIRST stdout '\A(inv_[0-9a-v]{19}[0g]) '
 
 varve inventory show $FIRST -o json
 cp stdout first.json
-exec jq -e --arg id $FIRST '.id == $id and .ownership == "managed" and .status == "completed" and .in_use == true and (.result | type) == "object" and .error == null and .use_error == null' first.json
+exec jq -e --arg id $FIRST '.id == $id and .origin == "server" and .status == "completed" and .in_use == true and (.result | type) == "object" and .error == null and .use_error == null' first.json
 exec jq -r .location first.json
 capture FIRSTDIR stdout
 exists $FIRSTDIR
@@ -75,8 +75,8 @@ varve inventory use $FIRST -o json
 stdin stdout
 exec jq -e --arg id $FIRST '.slug == "work" and .kind == "filesystem" and .inventory_id == $id'
 varve inventory use $FIRST -o tsv
-stdout '^slug\t.*\tinventory_use\.manifest_digest\tinventory_use\.published_at\tinventory_use\.put_in_use_at$'
-stdout '^work\t.*\tsha256:[0-9a-f]{64}\t[0-9T:.Z-]+\t[0-9T:.Z-]+$'
+stdout '^slug\t.*\tinventory_use\.manifest_digest\tinventory_use\.published_at\tinventory_use\.put_in_use_at\treader$'
+stdout '^work\t.*\tsha256:[0-9a-f]{64}\t[0-9T:.Z-]+\t[0-9T:.Z-]+\t\\N$'
 
 varve inventory show $FIRST -o json
 stdin stdout
@@ -127,22 +127,24 @@ alpha
 -- lab/data/sub/c.txt --
 gamma
 -- want/show.txt --
-ID:         @FIRST@
-Storage:    work
-Ownership:  managed
-Status:     completed
-In use:     yes
-Location:   @WORK@@SEP@.varve-home@SEP@inventories@SEP@@FS@@SEP@@FIRST@
-Attempt:    1
-Created:    @CREATED@
-Ended:      @ENDED@
-Coverage:   @COVERAGE@
-Files:      @FILES@
-On disk:    @ONDISK@
-Size:       @SIZE@
-Listed:     @LISTED@
-Artifact:   available
-Stored:     @STORED@
+ID:           @FIRST@
+Storage:      work
+Origin:       server
+Files kept:   in record
+Refreshable:  yes
+Status:       completed
+In use:       yes
+Location:     @WORK@@SEP@.varve-home@SEP@inventories@SEP@@FS@@SEP@@FIRST@
+Attempt:      1
+Created:      @CREATED@
+Ended:        @ENDED@
+Coverage:     @COVERAGE@
+Files:        @FILES@
+On disk:      @ONDISK@
+Size:         @SIZE@
+Listed:       @LISTED@
+Artifact:     available
+Stored:       @STORED@
 -- want/use.txt --
 Using @FIRST@ for work
 Inventory location:   @WORK@@SEP@.varve-home@SEP@inventories@SEP@@FS@@SEP@@FIRST@

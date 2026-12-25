@@ -29,6 +29,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -383,7 +384,11 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
+			importer, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := (&swathtest.Record{Client: importer}).ImportInUse(ctx, added.ID().String(), location); err != nil {
 				t.Fatal(err)
 			}
 			// The Service is given the cursor secret of the Explore beside it.

@@ -11,6 +11,14 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/varveio/varve/internal/storage"
+)
+
+// The readers a Bucket can have, as the command line spells them.
+const (
+	readerClient = string(storage.ReaderClient)
+	readerServer = string(storage.ReaderServer)
 )
 
 // ServeOptions are the settings of one `varve serve`.
@@ -23,6 +31,12 @@ type ServeOptions struct {
 	Authorities []string
 	// ReadOnly serves the record read-only (server.Backend.ReadOnly).
 	ReadOnly bool
+	// DefaultBucketReader is the reader of a Bucket added without one: client or
+	// server.
+	DefaultBucketReader string
+	// AllowImportFrom is the prefix under which clients may name a listing by
+	// its address, or empty for none.
+	AllowImportFrom string
 	// Stderr receives the listener's address and token file path.
 	Stderr io.Writer
 	// Logger receives bounded diagnostics under --verbose and is nil otherwise.
@@ -36,6 +50,20 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 		Short: "Serve this machine's record to other programs",
 		Args:  operands(nil, 0, false),
 		RunE: func(command *cobra.Command, _ []string) error {
+			if reader := serveOptions.DefaultBucketReader; reader != readerClient && reader != readerServer {
+				return mistakef("--default-bucket-reader needs client or server, got %q", displayWord(reader))
+			}
+			if command.Flags().Changed("allow-import-from") {
+				if serveOptions.ReadOnly {
+					return mistake("--allow-import-from cannot be used with --read-only")
+				}
+				if err := a.grammar().refuseSignature(serveOptions.AllowImportFrom); err != nil {
+					return err
+				}
+				if _, err := storage.ListingLocation(serveOptions.AllowImportFrom); err != nil {
+					return mistakef("--allow-import-from needs s3://BUCKET, gs://BUCKET or az://ACCOUNT/CONTAINER, with or without a key prefix, got %q", displayWord(serveOptions.AllowImportFrom))
+				}
+			}
 			serveOptions.Stderr = command.ErrOrStderr()
 			if a.flags.verbose {
 				serveOptions.Logger = slog.New(slog.NewTextHandler(serveOptions.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -59,6 +87,8 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 	command.Flags().StringVar(&serveOptions.Listen, "listen", "", "also listen on this loopback HOST:PORT, guarded by the token")
 	command.Flags().StringArrayVar(&serveOptions.Authorities, "allowed-host", nil, "extra HOST[:PORT] the TCP listener answers for, such as host.docker.internal (repeatable)")
 	command.Flags().BoolVar(&serveOptions.ReadOnly, "read-only", false, "serve the record read-only")
+	command.Flags().StringVar(&serveOptions.DefaultBucketReader, "default-bucket-reader", string(storage.DefaultBucketReader), "who reads a Bucket added without --reader: client or server")
+	command.Flags().StringVar(&serveOptions.AllowImportFrom, "allow-import-from", "", "let clients import a listing by its address under this prefix")
 
 	return command
 }

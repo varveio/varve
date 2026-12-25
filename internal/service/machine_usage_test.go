@@ -6,9 +6,12 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -212,6 +215,56 @@ func TestMachineUsageIncludesPartialInventoryWithNoRows(t *testing.T) {
 	if got.Subtree.FileCount == nil || *got.Subtree.FileCount != 0 || got.Kind != nil || got.Coverage != apiv1.CoverageTruncated || got.UnreadEntries != 2 ||
 		len(got.Inputs) != 1 || !got.ObservedAt.Equal(finish) || got.ObservedFrom.InventoryID != got.Inputs[0].InventoryID {
 		t.Fatalf("partial usage report = %s", response.Body)
+	}
+}
+
+// TestMachineUsageTakesTheMachinesOwnPaths reads a folder of another machine
+// by each spelling that machine has for it, on whatever system the server
+// runs (api/v1/spec/api/schemas/FilesystemSettings.md, Placing a machine's
+// path). The storagepath tests hold the forms.
+func TestMachineUsageTakesTheMachinesOwnPaths(t *testing.T) {
+	fixture := newCommitFixture(t)
+	handler := fixture.record.Handler
+	for _, disk := range []struct{ machine, slug, path string }{
+		{"pc", "drive", `D:\data`},
+		{"laptop", "share", `\\nas\lab`},
+		{"rig", "work", "/mnt/work"},
+	} {
+		added := mustCall(t, handler, http.MethodPost, "/api/v1/machines", `{"slug": "`+disk.machine+`"}`, http.StatusCreated)
+		id := added["machine"].(map[string]any)["id"].(string)
+		mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "`+disk.slug+`", "settings": {"path": `+strconv.Quote(disk.path)+`, "machine_id": "`+id+`"}}`, http.StatusCreated)
+		// The disk's listing, as its own machine writes it: a/f and b.
+		listing := fixture.list(t)
+		swathtest.EditManifest(t, listing, func(manifest map[string]any) {
+			swathtest.Extension(manifest)["source"].(map[string]any)["uri"] = disk.path
+		})
+		committed(t, handler, fixture.drop(t, disk.slug, "upload", "client", listing), nil, true)
+	}
+
+	for _, test := range []struct {
+		machine, path string
+		files         float64 // 0 for a path refused
+	}{
+		{"pc", `D:\data`, 2},
+		{"pc", `d:/data/a`, 1},
+		{"pc", "/D:/data/a", 1},
+		{"pc", "D:data", 0},
+		{"laptop", `\\NAS\Lab\a`, 1},
+		{"rig", "/mnt/work/a", 1},
+		{"rig", `D:\data`, 0},
+	} {
+		t.Run(test.machine+" "+test.path, func(t *testing.T) {
+			target := "/api/v1/machines/" + test.machine + "/usage?path=" + url.QueryEscape(test.path)
+			status, answer := call(t.Context(), t, handler, http.MethodGet, target, "", "")
+			if test.files == 0 {
+				wantRefusal(t, status, answer, http.StatusBadRequest, "INVALID_PATH", map[string]any{"path": test.path})
+				return
+			}
+			subtree, _ := answer["subtree"].(map[string]any)
+			if status != http.StatusOK || subtree["file_count"] != test.files {
+				t.Errorf("getMachineUsage = %d %v, want %v files", status, answer, test.files)
+			}
+		})
 	}
 }
 

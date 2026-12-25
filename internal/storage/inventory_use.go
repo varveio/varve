@@ -54,9 +54,10 @@ type InventoryUse struct {
 
 // InventorySelection is a patch's inventory_id. Use puts that inventory
 // in use. Kept is the inventory the patch found in use, read for nothing:
-// the write transaction checks again that it is there, the storage's and
-// still in use, or refuses with ErrSelectionChanged. With neither, the
-// one in use is taken out of use.
+// the write transaction checks it again. One no longer in use is
+// ErrSelectionChanged, one that is gone ErrInventoryNotFound, and another
+// storage's INVENTORY_NOT_USABLE with the reason other_storage. With neither,
+// the one in use is taken out of use.
 type InventorySelection struct {
 	Use  *InventoryUse
 	Kept *extid.Payload
@@ -65,11 +66,13 @@ type InventorySelection struct {
 // ErrSelectionChanged is a patch's Kept inventory found out of use by its
 // write transaction: another request changed the inventory in use since
 // the patch was prepared. The caller prepares the patch again, reading
-// the inventory's listing.
+// the inventory's listing. A use prepared at an older manifest of an inventory
+// that is not in use is refused with it too, and writes nothing.
 var ErrSelectionChanged = errors.New("the inventory in use changed since the patch was prepared")
 
 // InventoryUseResult is what putting an inventory in use wrote. Changed is
-// false when the inventory was in use already, and nothing was written.
+// false when the inventory was in use already or was passed over
+// (InventoryImportStore.PutInventoryInUse), and nothing was written.
 // Previous is the inventory the transaction took out of use, nil for
 // none. Refusal is set, and nothing but the refusal written, when an
 // automatic use was refused.
@@ -96,17 +99,32 @@ const (
 	// UseRefusedSettledByList is recorded, never answered: listInventories
 	// settled the listing and put nothing in use.
 	UseRefusedSettledByList = "settled_by_list"
+
+	// UseRefusedNotFinished is recorded, never answered: the call that
+	// recorded the inventory ended before it put it in use.
+	UseRefusedNotFinished = "use_not_finished"
 )
+
+// useNotFinished is the use_error an inventory to be put in use is
+// recorded with, until it is or is refused.
+func useNotFinished() *InventoryError {
+	return &InventoryError{Code: string(codeInventoryNotUsable), Details: map[string]any{"reason": UseRefusedNotFinished}}
+}
+
+// UseNotFinished reports whether e, nil for none, is use_not_finished.
+func (e *InventoryError) UseNotFinished() bool {
+	return e != nil && e.Details["reason"] == UseRefusedNotFinished
+}
 
 // CheckUsable refuses putting inventory in use for the storage id, by the
 // contract's checks after the inventory is found, in its order: of this
-// storage, eligible by scope and ownership, and completed.
+// storage, eligible by scope and origin, and completed.
 // PrepareInventoryUse checks whether its listing can be read.
 func CheckUsable(id extid.StorageID, inventory InventoryRecord) error {
 	switch {
 	case inventory.StorageID != id:
 		return InventoryNotUsable(id, inventory.ID, UseRefusedOtherStorage, nil)
-	case inventory.ScopePrefix != nil && inventory.Ownership != InventoryExternal:
+	case inventory.ScopePrefix != nil && inventory.Origin != OriginImported:
 		return InventoryNotUsable(id, inventory.ID, UseRefusedScoped, map[string]any{"scope_prefix": *inventory.ScopePrefix})
 	case inventory.Status != InventoryCompleted || inventory.Result == nil:
 		return InventoryNotUsable(id, inventory.ID, UseRefusedNotCompleted, nil)
@@ -128,16 +146,20 @@ func InventoryNotUsable(id extid.StorageID, inventory extid.Payload, reason stri
 
 // UseRefusal is the use_error an automatic use records for err, and false
 // when err is not a refusal of putting an inventory in use but a failure.
-// Only the reason is kept: the wire writes the rest from the row.
+// Only the reason, and the cause of an unreadable listing with its Bucket, is
+// kept: the wire writes the rest from the row.
 func UseRefusal(err error) (InventoryError, bool) {
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != codeInventoryNotUsable {
 		return InventoryError{}, false
 	}
-	return InventoryError{
-		Code:    string(codeInventoryNotUsable),
-		Details: map[string]any{"reason": refusal.Details()["reason"]},
-	}, true
+	kept := map[string]any{}
+	for _, name := range []string{"reason", "cause", "bucket_storage_id"} {
+		if value, given := refusal.Details()[name]; given {
+			kept[name] = value
+		}
+	}
+	return InventoryError{Code: string(codeInventoryNotUsable), Details: kept}, true
 }
 
 // PrepareInventoryUse reads, from the listing of inventory at location,
@@ -176,6 +198,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		UnreadEntriesOnly: result.UnreadEntriesOnly,
 		Snapshot:          append([]byte(nil), inventory.Snapshot...),
 		Managed:           record.Ownership == InventoryManaged,
+		Received:          record.Ownership == InventoryReceived,
 	}
 	inUse := InventoryInUse{
 		ID:                inventoryID,
@@ -334,12 +357,9 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 }
 
 // unreadable is the context's error when it is done, a storage that is
-// gone, and an internal failure of the server (INTERNAL, such as a read of
-// the listing that could not be admitted) as they are, which say nothing of
-// the listing and are recorded as no refusal of it; and otherwise the
-// refusal of a listing that cannot be read: index_too_large when its key
-// indexes need more memory than a read keeps (ErrIndexLimit), else
-// unreadable.
+// gone, and an internal failure as they are, which say nothing of the listing
+// and are recorded as no refusal of it. Any other err is the refusal of a
+// listing that cannot be read (readRefusal).
 func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -347,7 +367,8 @@ func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload
 	if errors.Is(err, ErrStorageNotFound) || internalFailure(err) {
 		return err
 	}
-	return InventoryNotUsable(id, inventory, readRefusal(err), nil)
+	reason, more := readRefusal(err)
+	return InventoryNotUsable(id, inventory, reason, more)
 }
 
 // internalFailure reports whether err is an internal failure of the server
@@ -361,36 +382,34 @@ func internalFailure(err error) bool {
 }
 
 // readRefusal is the reason of INVENTORY_NOT_USABLE for a listing that
-// could not be opened or read for err.
-func readRefusal(err error) string {
+// could not be opened or read for err, with any further details: the cause, for
+// one inside a Bucket that only clients read (ClientBucketError).
+func readRefusal(err error) (reason string, more map[string]any) {
 	if errors.Is(err, ErrIndexLimit) {
-		return UseRefusedIndexLimit
+		return UseRefusedIndexLimit, nil
 	}
-	return UseRefusedUnreadable
+	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
+		return UseRefusedUnreadable, map[string]any{"cause": ReasonClientReader, "bucket_storage_id": inside.bucketID()}
+	}
+	return UseRefusedUnreadable, nil
 }
 
 // WithPaths is read with paths, which it was not asked about before, as
-// paths it captured, and with all that more, a read of those paths alone
-// from the same listing, says of them: what it found at each, and where it
-// cannot say that nothing is there.
+// paths it captured, and with all that more, a read of them from the same
+// listing, says of each.
 func (read PathRead) WithPaths(paths []string, more PathRead) PathRead {
-	captured := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		captured[path] = true
+	read.Captured, read.Found = maps.Clone(read.Captured), maps.Clone(read.Found)
+	read.Blocked, read.Unwalked, read.LeftOutByDesign = maps.Clone(read.Blocked), maps.Clone(read.Unwalked), maps.Clone(read.LeftOutByDesign)
+	if read.Captured == nil {
+		read.Captured = make(map[string]bool, len(paths))
 	}
-
-	read.Captured = joined(read.Captured, captured)
-	read.Found = joined(read.Found, more.Found)
-	read.Blocked = joined(read.Blocked, more.Blocked)
-	read.Unwalked = joined(read.Unwalked, more.Unwalked)
-	read.LeftOutByDesign = joined(read.LeftOutByDesign, more.LeftOutByDesign)
+	for _, path := range paths {
+		read.Captured[path] = true
+		var found *ObservationRecord
+		if record, ok := more.Found[path]; ok {
+			found = &record
+		}
+		read.note(path, found, more.Blocked[path], more.LeftOutByDesign[path], more.Unwalked[path])
+	}
 	return read
-}
-
-// joined is a new map of what base and added hold.
-func joined[V any](base, added map[string]V) map[string]V {
-	all := make(map[string]V, len(base)+len(added))
-	maps.Copy(all, base)
-	maps.Copy(all, added)
-	return all
 }

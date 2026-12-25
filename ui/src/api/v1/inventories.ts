@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { components } from "../v1.gen";
 import { every, get, post, route } from "./request";
 
-/** Inventory is one listing of a whole storage: made by Varve (`managed`) or imported (`external`). */
+/** Inventory is one listing of a whole storage: made by the server, sent by a client, or imported (`origin`). */
 export type Inventory = components["schemas"]["Inventory"];
 
 export type InventoryStatus = components["schemas"]["InventoryStatus"];
@@ -59,11 +59,11 @@ export async function createInventory(storage: string, anonymous: boolean) {
 }
 
 /**
- * importInventory records a listing made elsewhere as an inventory of the storage, at the location
- * as typed, and puts it in use as the contract's default says.
+ * importListing records a listing that sits in an object store as an inventory of the storage, by
+ * its address as typed, and puts it in use as the contract's default says (`commitInventory`).
  */
-export async function importInventory(storage: string, location: string) {
-  return post<CreateInventoryResult>(route`/storage/${storage}/inventories/import`, { location });
+export async function importListing(storage: string, location: string) {
+  return post<CreateInventoryResult>(route`/storage/${storage}/inventories/commit`, { location });
 }
 
 /** cancelInventory asks a listing to stop. The operation takes no body, so none is sent. */

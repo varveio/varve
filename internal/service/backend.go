@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/listingrun"
@@ -36,10 +37,14 @@ func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, 
 }
 
 // OpenBackend opens the record of home, creating it when it has none, and
-// composes the v1 server's backend over it. The caller calls the function
-// returned once, on every path out; it closes the record.
+// composes the v1 server's backend over it, for a command that is its own
+// server (ownClient). The caller calls the function returned once, on every
+// path out; it closes the record.
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	_, backend, closeRecord, err := openComposition(ctx, home, version, newCursorSecret())
+	record, backend, closeRecord, err := openComposition(ctx, home, version, newCursorSecret())
+	if err == nil {
+		record.service.SetPlacement(ownClient)
+	}
 	return backend, closeRecord, err
 }
 
@@ -70,6 +75,7 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 	}
 	if exists {
 		record := compose(store, home, version, newCursorSecret(), nil)
+		record.service.SetPlacement(ownClient)
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
 		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
@@ -136,6 +142,7 @@ type composition struct {
 	explore     *explore.Service
 	resolver    storage.RefreshResolver
 	refresher   *storage.Refresher
+	dropOffs    *dropoff.DropOffs
 }
 
 // compose builds the domain over store, the record of home: this
@@ -153,6 +160,14 @@ func compose(store *sqlite.Store, home Home, version string, cursorSecret []byte
 	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger})
 }
 
+// dropOffOffers are the kinds of drop-off that varve serve, varve ui and a
+// command with no server offer
+// (api/v1/spec/api/schemas/Server.md#drop_offs).
+var dropOffOffers = []dropoff.Offer{
+	{Kind: dropoff.Upload, MaxBytes: dropoff.UploadMaxBytes},
+	{Kind: dropoff.ServerFolder, MaxBytes: 64 << 30},
+}
+
 // newCursorSecret is a cursor secret of this process, drawn once for a
 // composition: the cursors its services issue hold while the process
 // serves the record.
@@ -167,14 +182,18 @@ func newCursorSecret() []byte {
 // exploration listing a Filesystem's folders live through children, nil
 // for none, and the listing reads built with options, whose record home is
 // home's. The storage and explore services are both given cursorSecret, so
-// that the server takes the cursors of each.
+// that the server takes the cursors of each. Drop-offs are kept under the
+// home the lister writes to (listingRoot).
 func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options) composition {
 	root := listingRoot(home)
 	store.SetListingHome(string(root))
 	options.RecordHome = string(home)
+	var service *storage.Service // Set below, before anything is read.
+	options.CheckRemote = func(ctx context.Context, location string) error { return service.CheckListingRead(ctx, location) }
 	reads := listingread.New(store, options)
 	runner := newListingRunner(root, store, reads)
-	service, err := storage.New(repository, machine, storage.Readers{
+	var err error
+	service, err = storage.New(repository, machine, storage.Readers{
 		Figures:      reads,
 		ListingFiles: runner.Files(),
 		Locations:    storage.ProviderLocations,
@@ -183,13 +202,14 @@ func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.
 		panic(err) // a composition of this package states all New requires
 	}
 	explorer, err := explore.New(repository, explore.Readers{
-		Children: children,
-		Roots:    machine.Markers,
-		Buckets:  reads,
-		Usages:   reads,
+		Children:  children,
+		Roots:     machine.Markers,
+		Buckets:   reads,
+		Usages:    reads,
+		Placement: service.Placement,
 	}, cursorSecret, nil)
 	if err != nil {
-		panic(err) // a composition of this package gives a whole cursor secret
+		panic(err) // a composition of this package states all New requires
 	}
 
 	resolver := reads.Resolver(version)
@@ -205,6 +225,12 @@ func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.
 		explore:     explorer,
 		resolver:    resolver,
 		refresher:   refresher,
+		dropOffs: dropoff.New(dropoff.Options{
+			Folder: filepath.Join(string(root), dropoff.FolderName),
+			Offers: dropOffOffers,
+			Now:    time.Now,
+			Over:   dropoff.OverByRecord(store),
+		}),
 	}
 }
 
@@ -215,17 +241,17 @@ type serviceRecord interface {
 	storage.RefreshRepository
 }
 
-// backend is the v1 server's backend over the composition: its store,
-// service and refresher, which also takes a path's first observation;
-// its home, as the record's home; this machine's mount table, read only
-// when asked for; Varve's own folders, registered when a Filesystem added
-// holds the home; and the removal of what the lister wrote for an
-// inventory deleted or a storage removed, by the composition's one
-// remover.
+// backend is the v1 server's backend over the composition. Its refresher
+// also takes a path's first observation, and its mount table is read only
+// when asked for. Varve's own folders are registered when a Filesystem
+// added holds the home. A received listing is kept below the lister's root.
+// One remover removes what Varve wrote for an inventory deleted or a
+// storage removed.
 func (record composition) backend() server.Backend {
 	home := record.home
 	root := record.listingHome
 	lister := newInventoryLister(record.store, record.service, record.refresher, home, root, record.runner)
+	importer := storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, nil, nil)
 
 	return server.Backend{
 		Service:     record.service,
@@ -238,22 +264,22 @@ func (record composition) backend() server.Backend {
 		Mounts:      mounts.Read,
 
 		FilesystemAdded:  newOwnFolders(home, record.service, nil).FilesystemAdded,
-		Inventories:      storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, home.InventoriesDirectory(), nil, nil),
+		Receiver:         storage.NewInventoryReceiver(importer, record.store, record.reads.Inbox(string(root), inventoriesDirectoryName), record.runner.Files(), string(root), string(home)),
+		DropOffs:         record.dropOffs,
 		Lister:           lister,
 		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.runner.Files(), string(home)),
 	}
 }
 
-// newInventoryLister composes the lister of the record over store and
-// reachability, for the record's home home, with runner writing its files
-// from root, that home as it was resolved when the backend was composed
-// (listingRoot); refresher puts each listing of a whole storage that
-// completes in use, reading it from its folder under root, below which
-// the read follows no link. The root of each listing of a
+// newInventoryLister composes the lister of the record of home. runner
+// writes its files from root, that home as it was resolved when the backend
+// was composed (listingRoot). refresher puts each listing of a whole
+// storage that completes in use, reading it from its folder under root,
+// below which the read follows no link. The root of each listing of a
 // Filesystem it starts is checked first (rootCheck).
-func newInventoryLister(store storage.InventoryListStore, reachability storage.ReachabilityChecker, refresher *storage.Refresher, home, root Home, runner listingrun.Runner) *storage.InventoryLister {
+func newInventoryLister(store storage.InventoryListStore, support storage.ListingSupport, refresher *storage.Refresher, home, root Home, runner listingrun.Runner) *storage.InventoryLister {
 	own, valid := ownHome(home)
-	lister := storage.NewInventoryLister(store, reachability, runner.Files(), runner, own, valid)
+	lister := storage.NewInventoryLister(store, support, runner.Files(), runner, own, valid)
 
 	// A root check produces no observation, so its source has no producer
 	// version.
@@ -351,7 +377,8 @@ func closeWithin(ctx context.Context, closeRecord func() error) error {
 	}
 }
 
-// close closes the reads and then the store.
+// close ends the drop-offs' cleanup and closes the reads and then the store.
 func (record composition) close() error {
+	record.dropOffs.Close()
 	return errors.Join(record.reads.Close(), record.store.Close())
 }

@@ -5,7 +5,6 @@ package listingread
 
 import (
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
@@ -13,16 +12,12 @@ import (
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// seedGroupInventory imports the listing at location for selected and
+// seedGroupInventory records the listing at location for selected and
 // puts it in use, and for a Bucket counts its stored totals.
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
 	store := swathtest.RecordStore(t, backend)
-	recorded, _, err := backend.Inventories.Import(ctx, selected, storage.InventoryImportRequest{Location: location})
-	if err != nil {
-		t.Fatal(err)
-	}
 	binding, err := store.InventoryAttachmentBinding(ctx, selected)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +26,16 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := swathtest.PutInventoryInUse(ctx, store, selected, recorded.ID, handle, time.Now()); err != nil {
+	var listing storage.ImportedListing
+	if RemoteLocation(location) {
+		listing, err = importListings{}.ReadListing(ctx, location, binding, anyManifest)
+	} else {
+		listing, err = importListings{}.readReceived(ctx, folderAt(location), binding, anyManifest)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := swathtest.RecordResultInUse(ctx, store, selected, handle, swathtest.ResultOf(listing)); err != nil {
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {

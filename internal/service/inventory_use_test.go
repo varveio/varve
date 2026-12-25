@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func inventoryInUseRecord(t *testing.T, paths ...string) (wiredRecord, string, s
 
 	status, imported := record.Importing(t, "work", map[string]any{"location": swathtest.OneFilesystemListing(t, root), "use": false})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	return record, imported["inventory"].(map[string]any)["id"].(string), root
 }
@@ -108,11 +109,10 @@ func TestUpdateStorageRefusesAnInventoryItCannotUse(t *testing.T) {
 	}
 }
 
-// importInventory puts what it imports in use unless use is false, on a
-// repeat as on a first import; a refusal leaves the import standing, not
+// An import puts what it records in use unless use is false; a refusal leaves the import standing, not
 // in use, with its use_error, and the storage keeps the one it had. The
 // importer is the one the production constructor composes.
-func TestImportInventoryPutsItInUse(t *testing.T) {
+func TestImportPutsItInUse(t *testing.T) {
 	record := newWiredRecord(t)
 	root := t.TempDir()
 	if status, body := record.Call(t, "POST", "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "kind": "filesystem", "settings": {"path": %q}}`, root)); status != 201 {
@@ -123,20 +123,11 @@ func TestImportInventoryPutsItInUse(t *testing.T) {
 	status, imported := record.Importing(t, "work", map[string]any{"location": listing})
 	inventory, _ := imported["inventory"].(map[string]any)
 	if status != http.StatusCreated || inventory["in_use"] != true || inventory["use_error"] != nil {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	id := inventory["id"].(string)
 	if observation := record.observation(t, ""); observation["inventory_id"] != id {
 		t.Fatalf("root observation = %v", observation)
-	}
-
-	// Out of use, then the same listing imported again: in use again.
-	if status, answer := record.PatchStorage(t, "work", `{"inventory_id": null}`); status != http.StatusOK {
-		t.Fatalf("updateStorage null = %d %v", status, answer)
-	}
-	status, again := record.Importing(t, "work", map[string]any{"location": listing, "use": true})
-	if status != http.StatusOK || again["created"] != false || again["inventory"].(map[string]any)["in_use"] != true {
-		t.Fatalf("repeat = %d %v", status, again)
 	}
 
 	// A listing that cannot feed a refresh is imported, not in use.
@@ -168,7 +159,7 @@ func TestUpdateStorageReadsAPathRegisteredAfterItsReadWasPrepared(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	use, err := record.backend.Refresher.PrepareInventoryUse(ctx, usable, *usable.Record.Location)
+	use, err := record.backend.Refresher.PrepareInventoryUse(ctx, usable, storage.InventoryFolder(record.backend.ListingHome, usable.Record.StorageID, id.Payload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +206,7 @@ func TestUpdateStorageNamingTheInventoryInUseChecksItAgain(t *testing.T) {
 	record, first, root := inventoryInUseRecord(t, "dir")
 	status, imported := record.Importing(t, "work", map[string]any{"location": swathtest.OneFilesystemListing(t, root), "use": false})
 	if status != http.StatusCreated {
-		t.Fatalf("importInventory = %d %v", status, imported)
+		t.Fatalf("commitInventory = %d %v", status, imported)
 	}
 	second := imported["inventory"].(map[string]any)["id"].(string)
 	if status, answer := record.PatchStorage(t, "work", `{"inventory_id": "`+first+`"}`); status != http.StatusOK {
@@ -241,5 +232,29 @@ func TestUpdateStorageNamingTheInventoryInUseChecksItAgain(t *testing.T) {
 	status, answer := interleaved.PatchStorage(t, "work", `{"inventory_id": "`+first+`", "description": "updated"}`)
 	if !between || status != http.StatusOK || answer["inventory_id"] != first || answer["description"] != "updated" {
 		t.Fatalf("updateStorage = %d %v", status, answer)
+	}
+}
+
+// TestAnInventoryKeptInAFolderStaysReadable reads an inventory that an earlier
+// release kept in place in a folder of this machine, and removes its storage.
+func TestAnInventoryKeptInAFolderStaysReadable(t *testing.T) {
+	record, _, root := inventoryInUseRecord(t, "dir")
+	folder := swathtest.OneFilesystemListing(t, root)
+	before := folderBytes(t, folder)
+	kept := record.KeptInFolder(t, record.store, "work", folder, true)
+	if kept["origin"] != "imported" || kept["files_kept"] != "in_place" || kept["location"] != folder || kept["refreshable"] != false || kept["in_use"] != true {
+		t.Fatalf("inventory = %v, want it in use in place in %s", kept, folder)
+	}
+	for _, target := range []string{"entries", "usage"} {
+		if status, answer := record.Call(t, http.MethodGet, "/api/v1/storage/work/"+target, ""); status != http.StatusOK {
+			t.Errorf("%s = %d %v", target, status, answer)
+		}
+	}
+	status, removed := record.Call(t, http.MethodDelete, "/api/v1/storage/work?force=true", "")
+	if status != http.StatusOK || !reflect.DeepEqual(removed["in_place_inventory_locations"], []any{folder}) {
+		t.Errorf("removeStorage = %d %v, want %s left in place", status, removed, folder)
+	}
+	if after := folderBytes(t, folder); !reflect.DeepEqual(after, before) {
+		t.Error("the folder's files changed")
 	}
 }

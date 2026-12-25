@@ -1,0 +1,20 @@
+type: object
+description: One file the server keeps at a drop-off, as it received it.
+required: [name, size_bytes, sha256]
+properties:
+  name:
+    type: string
+    description: The file's path in the drop-off, as the request gave it.
+  size_bytes:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The bytes received.
+  sha256:
+    type: string
+    pattern: '^[0-9a-f]{64}$'
+    description: The SHA-256 of the bytes received.
+example:
+  name: data/part-00000.parquet
+  size_bytes: 482113
+  sha256: 5b1e0c7d8a92f3466b7c1d20e9f8a35b4c6d7e8f901a2b3c4d5e6f708192a3b4

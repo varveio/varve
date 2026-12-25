@@ -28,7 +28,7 @@ func TestScopedBucketEmptyAncestor(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	const scope = "a/b/"
 	dataset := swathtest.BucketPrefixDataset(t, scope, "gs://fixture-gcs/"+scope, true)
-	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportListing(t.Context(), disk.ID, swathtest.Import{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("folder import in use = %t, err = %v", imported.Inventory.InUse, err)
 	}

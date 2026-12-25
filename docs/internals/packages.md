@@ -64,8 +64,10 @@ re-exports its names.
 
 [Service](../../internal/service) wires those components into the in-process backend,
 and composes the inventory lister with its runner. [listingread](../../internal/listingread) adapts
-live and saved listings for browsing, usage, grouping, imports and range updates; service
-builds its reads once (`listingread.New`) over the record's inventory in use.
+live and saved listings for browsing, usage, grouping, imports, received listings
+(`Reads.ReadReceived`) and range updates; service builds its reads once (`listingread.New`) over the record's inventory in use.
+`Reads.Inbox` gives the inbox of a receiver, which copies a client's listing below the lister's
+root.
 
 listingread reads the record only through storage's interfaces:
 [a test](../../internal/listingread/deps_test.go) fails if it depends on the SQLite adapter,
@@ -78,20 +80,24 @@ the reads open, and a runner measures its inventories with them (`Reads.DatasetL
 [admission](#reads-that-wait-for-admission). The tests of service and listingread share the
 Swath listings under test and their fixtures in [swathtest](../../internal/swathtest).
 
-Four reads of a saved listing are outside `Options.Datasets`, and the three made outside
-listingread are not admitted. Swath's range writer (`refresh.Prepare`), admitted with its
-capture, its move of `CURRENT` (`refresh.SetCurrent`) and its removal of an inventory's
-versions (`refresh.PruneIn`, `refresh.ClearCurrentIn`) take no limits. A runner's `ReachedEnd`
-reads only the manifest's JSON, at most 64 MiB, and takes no context.
+Four reads of a saved listing are outside `Options.Datasets`:
+[the list](#reads-that-wait-for-admission) is with the reads that wait for admission.
 
 [listingrun](../../internal/listingrun) runs each listing of the inventory lister in a Swath
 child under the home it is given (`listingrun.New`), started as the program `Options.Program`
 resolves for each attempt, in the environment `Options.Environment` returns and nothing else
 of the process's; service composes it with the record's resolved home, this executable as
 `os.Executable` finds it at each attempt, and its whole environment.
-Service leaves `Options.OwnProcessGroup` off, so a child shares Varve's process group.
 [listingrun's test](../../internal/listingrun/deps_test.go) refuses the same
 dependencies.
+
+[dropoff](../../internal/dropoff) keeps the drop-offs of one folder: it reserves them, receives
+the files of an `upload`, holds one for its commit, and removes what is over. Its state is the
+folder and its file locks alone, so it needs no store. It asks the composition one question of the
+record, whether a drop-off is over (`Options.Over`). The composition also gives it the folder, the
+kinds it offers with their bounds (`Options.Offers`) and the clock. Storage commits through its own
+interface `storage.DropOffs`, which dropoff implements, so storage does not import it.
+[The files of a drop-off](inventories.md#the-drop-off-folder)
 
 The server reads the record through `Store`, the type of `Backend.Store`, which it
 declares in [store.go](../../internal/server/store.go). Its methods are grouped by kind
@@ -103,13 +109,15 @@ exploration goes through the explore service (`Backend.Explore`). A `Backend` wi
 `NewBoundHandler` builds the routes once and serves each request over the `Backend` its
 bind function returns, for a server that holds many records. It refuses a read-only
 `Backend`, one without a `Service`, whose cursor secret seals the anchors of its path
-cursors, and one with a `Service` and no `Explore`. Its forwarding methods are generated
-from `apiv1.StrictServerInterface` by [boundgen](../../internal/server/boundgen).
+cursors, and one with a `Service` and no `Explore`. `NewLimitedBoundHandler` takes the host's
+`HandlerLimits`: a lower send allowance. Its forwarding methods are generated from
+`apiv1.StrictServerInterface` by [boundgen](../../internal/server/boundgen).
 
 `storage.New` takes no default for what a service would otherwise take from the process
 that runs it. A composition must give the host name, the lookup of a new Bucket's location
-and a cursor secret, or `New` refuses it. `explore.New` requires a store and a cursor
-secret, from which it derives its entry and public-bucket cursor keys. The server seals
+and a cursor secret, or `New` refuses it. `explore.New` requires a store, who reads a
+Bucket (`Readers.Placement`) and a cursor secret, from which it derives its entry and
+public-bucket cursor keys. The server seals
 path-cursor anchors with the key `Service` derives from its own secret. Service gives this
 machine's name, the provider lookup and one secret of the process to both services.
 The server reports the build its composer settled (`Backend.Build`); the `varve` command
@@ -139,7 +147,10 @@ disk, with [apierr.RecordFailure](../../internal/apierr/record_failure.go), and 
 server logs it. A read-only server keeps its answers only when the backend supplies
 `RecordVersion`. `varve serve --read-only` supplies SQLite's data version.
 
-OS operations on a local disk belong in [localfs](../../internal/localfs). Mount tables
+OS operations on a local disk belong in [localfs](../../internal/localfs). Its `Folder` is a folder
+held open, whose methods take one name and follow no link. A rename or removal of a folder
+checks first that the name is still the folder held; `TryLock` and `Unlock` lock a file between processes. The files of drop-offs and the copies of
+listings go through it. Mount tables
 and APFS firmlinks live in [mounts](../../internal/mounts); how a machine's mount table is
 reported lives in [mountreport](../../internal/mountreport). Windows handle operations
 and file URI parsing have their own packages. [winhandle](../../internal/winhandle) ·
@@ -160,7 +171,7 @@ Each of these calls asks once:
   groups, and metadata;
 - the `Resolver`'s reads: a refresh, a first measurement and putting an inventory in use;
 - a range version's capture;
-- an import and the folder read of a settlement;
+- an import, a received listing (`Reads.ReadReceived`) and the folder read of a settlement;
 - a runner's measure of the bytes its inventories store (`Reads.Admit`).
 
 Live listings are not admitted: a Bucket's children, a key looked up or a level scanned live, and
@@ -205,7 +216,7 @@ Swath supplies listing, sorted listing files, rooted reads and the per-prefix di
 tally. Varve defines which roots and paths a read may serve, how to interpret missing
 facts and when a result becomes visible in the record.
 
-- [swathlist](../../internal/swathlist) manages the child lister and its workspace. Varve decides which attempt owns the files and which ended listings to retain.
+- [swathlist](../../internal/swathlist) manages the child lister and its workspace, copies the listing at a drop-off into a staging folder (`CopyListing`) and sweeps what stopped commits left. Varve decides which attempt owns the files and which ended listings to retain.
 - [swathsource](../../internal/swathsource) adapts live and inventory readers. [swathremote](../../internal/swathremote) opens remote listing stores. Its anonymous reader supplies unsigned clients to Swath’s pinned object readers for first measurements from remote inventories.
 - [usage](../../internal/usage) builds storage and machine reports, and counts a Bucket listing into stored totals. [pathshape](https://github.com/varveio/pathshape) discovers path patterns, and [stored_patterns.go](../../internal/storage/stored_patterns.go) encodes stored Bucket summaries. [objprice](../../internal/objprice) prices measured Bucket objects.
 

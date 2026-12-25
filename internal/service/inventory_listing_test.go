@@ -308,14 +308,14 @@ func TestAReadOfAnInventoryWhoseListingIsGoneIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := swathtest.StorageIDOf(t, created.Storage)
-	location := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
-	imported, err := record.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location})
+	imported, err := record.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.Dataset(t, swathtest.GCSObjects)})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import = (%+v, %v), want an inventory in use", imported.Inventory, err)
 	}
 	if _, err := record.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100}); err != nil {
 		t.Fatalf("listEntries before the move = %v", err)
 	}
+	location := *imported.Inventory.Location
 	if err := os.Rename(location, location+".moved"); err != nil {
 		testtemp.SkipOpenFolderRename(t, err)
 		t.Fatal(err)

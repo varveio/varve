@@ -242,7 +242,7 @@ func TestRefreshFromAFilteredImportNamed(t *testing.T) {
 		coverage := extension["coverage"].(map[string]any)
 		coverage["filters"] = append(coverage["filters"].([]any), map[string]any{"filter": "min_size", "value": "1"})
 	})
-	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", `{"location": "`+filtered+`", "use": false}`)
+	status, imported := record.lister.Importing(t, map[string]any{"location": filtered, "use": false})
 	if status != http.StatusCreated || swathtest.At(imported, "inventory.result.coverage") != "truncated" {
 		t.Fatalf("import the filtered listing = %d %v", status, imported)
 	}

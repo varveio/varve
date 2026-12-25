@@ -735,7 +735,7 @@ func (record *testRecord) readBy(reader stubReader) {
 }
 
 // useInventory puts an imported inventory of id that lists everything in
-// use, as importInventory does, and answers its ID.
+// use, as commitInventory does, and answers its ID.
 func (record *testRecord) useInventory(t *testing.T, id extid.StorageID) extid.Payload {
 	t.Helper()
 	inventoryID := extid.Payload{9}
@@ -744,7 +744,7 @@ func (record *testRecord) useInventory(t *testing.T, id extid.StorageID) extid.P
 }
 
 // putInUse puts an imported inventory of id, of its own listing, which
-// ended at listed, in use as importInventory does.
+// ended at listed, in use as commitInventory does.
 func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID extid.Payload, listed time.Time) {
 	t.Helper()
 	manifest := strings.Repeat(fmt.Sprintf("%02x", inventoryID[0]), 32)

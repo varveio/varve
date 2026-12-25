@@ -1,0 +1,8 @@
+type: string
+description: >-
+  Who reads a Bucket. `client`: the client that runs a command reads
+  the Bucket, with its own credentials, and sends the server what it
+  read; the server refuses to read it. `server`: only the server reads it.
+  `Storage.reader` says what each value reads and refuses.
+enum: [client, server]
+example: client
