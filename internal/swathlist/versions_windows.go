@@ -4,18 +4,28 @@
 package swathlist
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
 
+const versionLockRetry = 5 * time.Millisecond
+
 // LockVersions takes the completed inventory's shared owner lock until the
-// refresh finishes writing its version. A removed owner is fs.ErrNotExist.
-func LockVersions(folder string) (*Lock, error) {
+// refresh finishes writing its version. A removed owner is fs.ErrNotExist,
+// waiting ends when ctx ends, and any other failure wraps ErrVersionLock.
+func LockVersions(ctx context.Context, folder string) (*Lock, error) {
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	default:
+	}
 	files := InventoryFiles{dir: filepath.Dir(folder), id: filepath.Base(folder)}
 	root, err := os.OpenRoot(files.dir)
 	if err != nil {
@@ -26,8 +36,8 @@ func LockVersions(folder string) (*Lock, error) {
 	}
 	defer root.Close()
 
-	lock, err := lockVersionOwner(root, files.ownerName(), false)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	lock, err := lockVersionOwner(ctx, root, files.ownerName(), false)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !(ctx.Err() != nil && errors.Is(err, context.Cause(ctx))) {
 		return nil, fmt.Errorf("%w: %w", ErrVersionLock, err)
 	}
 	return lock, err
@@ -35,7 +45,7 @@ func LockVersions(folder string) (*Lock, error) {
 
 // lockOwner excludes refreshes while removal prunes the inventory's versions.
 func lockOwner(root *os.Root, files InventoryFiles) (*Lock, error) {
-	lock, err := lockVersionOwner(root, files.ownerName(), true)
+	lock, err := lockVersionOwner(nil, root, files.ownerName(), true)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -45,7 +55,7 @@ func lockOwner(root *os.Root, files InventoryFiles) (*Lock, error) {
 // lockVersionOwner waits on the owner byte used by the listing and removal.
 // A rooted Windows open shares deletion, so removal can unlink the owner
 // before releasing the lock. A waiter must then reject its stale handle.
-func lockVersionOwner(root *os.Root, name string, exclusive bool) (*Lock, error) {
+func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive bool) (*Lock, error) {
 	named, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -71,8 +81,8 @@ func lockVersionOwner(root *os.Root, name string, exclusive bool) (*Lock, error)
 		flags = windows.LOCKFILE_EXCLUSIVE_LOCK
 	}
 	beforeLockWait(int(flags))
-	if err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, &windows.Overlapped{}); err != nil {
-		return nil, errors.Join(&fs.PathError{Op: "lock", Path: name, Err: err}, file.Close())
+	if err := lockWindowsOwner(ctx, file, name, flags); err != nil {
+		return nil, errors.Join(err, file.Close())
 	}
 	lock := &Lock{file: file}
 
@@ -87,4 +97,46 @@ func lockVersionOwner(root *os.Root, name string, exclusive bool) (*Lock, error)
 		return nil, errors.Join(err, lock.Close())
 	}
 	return lock, nil
+}
+
+func lockWindowsOwner(ctx context.Context, file *os.File, name string, flags uint32) error {
+	if ctx == nil {
+		if err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, &windows.Overlapped{}); err != nil {
+			return &fs.PathError{Op: "lock", Path: name, Err: err}
+		}
+		return nil
+	}
+	var retry *time.Ticker
+	for {
+		select {
+		case <-ctx.Done():
+			if retry != nil {
+				retry.Stop()
+			}
+			return context.Cause(ctx)
+		default:
+		}
+		err := windows.LockFileEx(windows.Handle(file.Fd()), flags|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
+		if err == nil {
+			if retry != nil {
+				retry.Stop()
+			}
+			return nil
+		}
+		if !errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			if retry != nil {
+				retry.Stop()
+			}
+			return &fs.PathError{Op: "lock", Path: name, Err: err}
+		}
+		if retry == nil {
+			retry = time.NewTicker(versionLockRetry)
+		}
+		select {
+		case <-ctx.Done():
+			retry.Stop()
+			return context.Cause(ctx)
+		case <-retry.C:
+		}
+	}
 }

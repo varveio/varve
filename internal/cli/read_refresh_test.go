@@ -490,6 +490,7 @@ func runAged(t *testing.T, h host, read Connect, endpoint string, now time.Time,
 		read:       read,
 		screen:     screen{sameTerminal: sameTerminal},
 		openBucket: clientRunners.OpenBucket,
+		armPatch:   clientRunners.ArmPatch,
 	}
 	root := &cobra.Command{Use: "varve", SilenceErrors: true, SilenceUsage: true,
 		PersistentPreRunE: func(command *cobra.Command, _ []string) error { return a.prepare(command) }}

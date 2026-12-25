@@ -7,14 +7,38 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
+
+const patchPartsFolder = "patches"
+
+// IsPatchPartPath reports whether name has the Swath refresh patch part form
+// under the patch parts folder with a 64-digit lowercase hex digest and
+// .parquet suffix.
+func IsPatchPartPath(name string) bool {
+	part, found := strings.CutPrefix(name, patchPartsFolder+"/")
+	digest, parquet := strings.CutSuffix(part, ".parquet")
+	if !found || !parquet || len(digest) != 64 {
+		return false
+	}
+	for _, c := range digest {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
 
 // ErrLockHeld reports a lock another open file holds, in this process or another.
 var ErrLockHeld = errors.New("lock held")
 
 // ErrVersionLock reports an operational failure acquiring a version lock:
-// on Windows, LockVersions reports so any failure but a missing lock file.
+// LockVersions reports so any failure other than a missing lock file or context end.
 var ErrVersionLock = errors.New("cannot lock the inventory for a version")
+
+// ErrNoVersions reports a platform where swath refresh does not write
+// inventory versions.
+var ErrNoVersions = errors.New("an inventory takes versions on Linux, macOS and Windows only")
 
 // Lock holds a shared or exclusive lock on one inventory lock file. On Unix, an
 // inherited descriptor keeps the lock held until the last descriptor closes.

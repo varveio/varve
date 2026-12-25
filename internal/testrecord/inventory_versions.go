@@ -215,6 +215,26 @@ func testVersionPublished(t *testing.T, s *suite) {
 		wantSame(t, "the root after the version", v.observation(v.lake, ""), &root)
 		expected = published
 	}
+
+	// Rule 2: a new version of the inventory replaces observations naming that
+	// same inventory even when dated later (under and above the refreshed path),
+	// whereas a later plain live observation (inventory_id nil) stays superseded.
+	r := v.record
+	r.observe(v.lake, "runs/a/", subtree(observation.KindPrefix, 25, 9, 90, nil, 1)) // plain live at 25
+	update := v.update(expected, manifest(4), 11, 15)                                // dated 15 < 20 (root/runs/) and < 25 (runs/a/)
+	result, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update)
+	if err != nil {
+		t.Fatalf("PublishInventoryVersion rule 2 = %v", err)
+	}
+	if result.UpdatedCount != 1 || result.UnchangedCount != 1 || len(result.Unchanged) != 1 || result.Unchanged[0] != (storage.UnchangedPath{Path: "runs/a/", Reason: storage.UnchangedSuperseded}) {
+		t.Errorf("rule 2 result = %s, want runs/ updated and runs/a/ superseded", format(result))
+	}
+	published := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(4)}
+	wantRuns := update.Read.Found["runs/"]
+	wantRuns.WrittenInto = &published
+	wantSame(t, "runs/ replaced by rule 2", v.observation(v.lake, "runs/"), &wantRuns)
+	wantRoot := fromInventory(update.Ancestors[0].Record, published)
+	wantSame(t, "root replaced by rule 2", v.observation(v.lake, ""), &wantRoot)
 }
 
 // testVersionAncestorBetween publishes a read of a folder in runs/,

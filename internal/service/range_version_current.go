@@ -57,7 +57,7 @@ func (store currentKeeping) moveCurrent(ctx context.Context, id extid.StorageID,
 	if err != nil || location == "" {
 		return err
 	}
-	versions, err := swathlist.LockVersions(location)
+	versions, err := swathlist.LockVersions(context.WithoutCancel(ctx), location)
 	if err != nil {
 		return err
 	}

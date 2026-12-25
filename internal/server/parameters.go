@@ -29,7 +29,7 @@ var queryParameters = map[string][]string{
 	"GET /api/v1/storage/{storage}/path":                   {"path", "exact", "include_automatic"},
 	"PATCH /api/v1/storage/{storage}/path":                 {"refresh", "path", "anonymous"},
 	"POST /api/v1/storage/{storage}/path/refresh":          {"path"},
-	"POST /api/v1/storage/{storage}/path/refresh/begin":    {"path"},
+	"POST /api/v1/storage/{storage}/path/refresh/begin":    {"path", "include_inventory_base"},
 	"POST /api/v1/storage/{storage}/path/refresh/complete": {"path"},
 	"POST /api/v1/storage/{storage}/path/relink":           {"path"},
 	"GET /api/v1/storage/{storage}/paths":                  {"under_path", "nearest_descendants", "include_automatic", "sort", "direction", "limit", "cursor"},

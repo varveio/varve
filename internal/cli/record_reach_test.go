@@ -32,7 +32,7 @@ var recordReaching = []string{
 	"client_machine_requests_test.go",    // client machine: half its runs call the record in this process; the rest are one session whose later requests carry IDs earlier ones made
 	"client_machine_spell_linux_test.go", // client machine: the path registered is the one the disk checked spells
 	"client_machine_steps_test.go",       // client machine: each step printed is followed, and the record holds only what it says
-	"client_refresh_inventory_test.go",   // client reads: client path refreshes publish observations only and note when the inventory in use was not updated
+	"client_refresh_inventory_test.go",   // client reads: client path refreshes upload refresh patches through drop-offs to update the inventory in use
 	"client_refresh_test.go",             // client reads: a refresh begun on a record, measured by the client and completed
 	"disk_spelling_test.go",              // local client: the disk's spelling is read only with no server
 	"du_linux_test.go",                   // belongs in internal/service: largest times after a prefix refresh, anonymous and live Bucket classes

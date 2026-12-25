@@ -129,8 +129,8 @@ func TestBoundHandlerScopesPlansToTheirBackend(t *testing.T) {
 		if err == nil {
 			t.Fatalf("completePathRefresh under another Backend %s = %d, want it refused", when, published.StatusCode())
 		}
-		if code, details := failure(t, err); code != "INVALID_REQUEST" || details["field"] != "plan_token" {
-			t.Errorf("completePathRefresh under another Backend %s = %s %v, want INVALID_REQUEST plan_token", when, code, details)
+		if code, details := failure(t, err); code != "PATH_REFRESH_CONFLICT" || details["reason"] != "plan_unknown" {
+			t.Errorf("completePathRefresh under another Backend %s = %s %v, want PATH_REFRESH_CONFLICT plan_unknown", when, code, details)
 		}
 	}
 	notAPlan("before it is published")

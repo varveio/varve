@@ -128,9 +128,12 @@ export interface paths {
          *     machine, or of a Bucket whose `reader` is `client`. Varve notes when
          *     the refresh began and the registered paths it serves: the path named
          *     and every registered path under it, and answers them in a refresh
-         *     plan. The client reads them and completes the refresh with its
-         *     observations (`completePathRefresh`). The full rules are in
-         *     spec/api/beginPathRefresh.md, beside this file.
+         *     plan. When the inventory in use can take the read as a new version,
+         *     the plan gives the inventory base for a patch, and an unregistered
+         *     folder or prefix may be refreshed too. The client reads them and
+         *     completes the refresh (`completePathRefresh`), optionally after
+         *     uploading a patch to a drop-off reserved with `plan_token`. The full
+         *     rules are in spec/api/beginPathRefresh.md, beside this file.
          */
         post: operations["beginPathRefresh"];
         delete?: never;
@@ -161,14 +164,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Complete a client's refresh of a path with its observations
+         * Complete a client's refresh of a path with its observations and optional patch
          * @description Complete a refresh of a path that the client reads with what it
          *     found at each path of the refresh plan (`beginPathRefresh`), as
-         *     JSON. Varve publishes the observations by the rules of a live
-         *     `refreshPath`. The read ended when Varve receives it. A path
-         *     registered under the path named while the client read refuses the
-         *     completion with `PATH_REFRESH_CONFLICT`, so that the client
-         *     refreshes again. The full rules are in
+         *     JSON. When the client also uploaded a refresh patch to a drop-off
+         *     reserved with `plan_token`, `handle` and `patch_manifest_digest`
+         *     name that drop-off and Varve writes the patch as a new version of
+         *     the inventory in use in the same transaction. The read ended when
+         *     Varve receives it. A path registered under the path named while the
+         *     client read refuses the completion with `PATH_REFRESH_CONFLICT`, so
+         *     that the client refreshes again. The full rules are in
          *     spec/api/completePathRefresh.md, beside this file.
          */
         post: operations["completePathRefresh"];
@@ -972,13 +977,16 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reserve a place to put a listing's files
-         * @description A drop-off is a temporary place for the files of one listing. Varve
-         *     answers its handle, and says where and how to put the files. The
-         *     client puts them there, then calls `commitInventory` with the handle.
+         * Reserve a place to put a listing's or refresh patch's files
+         * @description A drop-off is a temporary place for the files of one listing (with
+         *     `origin`) or one refresh patch (with `plan_token`). Varve answers
+         *     its handle, and says where and how to put the files. The client puts
+         *     them there, then calls `commitInventory` (for a listing) or
+         *     `completePathRefresh` (for a patch) with the handle.
          *
          *     Reserving writes nothing in the record. A drop-off that is never
-         *     committed expires after 24 hours.
+         *     used expires after 24 hours, or at the refresh plan's `expires_at`
+         *     for a patch.
          *
          *     The full rules are in spec/api/reserveDropOff.md, beside this file.
          */
@@ -1336,7 +1344,7 @@ export interface components {
          *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
-         *     | `PATH_REFRESH_CONFLICT` | 409 | `completePathRefresh` cannot publish the observations of its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), or a completion used the plan already (`plan_used`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path`, `reason`: `path_registered`, `expired` or `plan_used` |
+         *     | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
@@ -1348,22 +1356,22 @@ export interface components {
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
          *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
-         *     | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile` and `commitInventory`, a limit of drop-offs or concurrent requests is reached, or the drop-off is busy with another request (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). *The order of the checks* in spec/api/uploadDropOffFile.md and spec/api/commitInventory.md says when. | |
+         *     | `UNAVAILABLE` | 503 | The server cannot answer now. For `reserveDropOff`, `uploadDropOffFile`, `commitInventory` and `completePathRefresh`, a limit of drop-offs or concurrent requests is reached, the drop-off is busy with another request, the inventory lock cannot be taken, or the disk has no room (*Limits of drop-offs and commits* in spec/api/schemas/Server.md). | |
          *
          *     ### `INVALID_REQUEST` cases and details
          *
          *     **HTTP status.** 400 by default, and:
          *
          *     - **405** for a method the route does not take (*A method a route does not take* in spec/api/request-checks.md).
-         *     - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), or when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md).
+         *     - **408** when an `uploadDropOffFile` body does not arrive in time (*The body* in spec/api/uploadDropOffFile.md), when `commitInventory` exceeds its read and copy time limit before recording (*Record it, then put it in use* in spec/api/commitInventory.md), or when `completePathRefresh` with a `handle` exceeds its 30-minute limit before asking the record to publish (*The order of the checks* in spec/api/completePathRefresh.md).
          *     - **413** when a request body exceeds its size budget (1 MiB generally, 32 MiB for `completePathRefresh`, or the drop-off's `max_bytes` for `uploadDropOffFile`).
          *
          *     **When returned:**
          *
          *     - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
          *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
-         *     - `completePathRefresh` sends a plan token not issued by this server for that path, or results that break its rules (*The results* in spec/api/completePathRefresh.md).
-         *     - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind; `uploadDropOffFile` or `commitInventory` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
+         *     - `completePathRefresh` sends a malformed `plan_token` or one for another path, results that break its rules (*The results* in spec/api/completePathRefresh.md), or an invalid patch at its `handle` (spec/api/completePathRefresh-patch.md).
+         *     - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind or a plan without an inventory base; `uploadDropOffFile`, `commitInventory` or `completePathRefresh` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
          *     - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
          *
          *     **Details:**
@@ -1372,7 +1380,7 @@ export interface components {
          *     - `limit_bytes`: `1048576` (1 MiB), `33554432` (32 MiB for `completePathRefresh`), or the drop-off's `max_bytes` (for `uploadDropOffFile`) on 413 responses, with no `field`.
          *     - `reason` (only in these cases):
          *       - `client_reader`: server-side read/listing of a `client`-reader Bucket (`field: storage`, `storage_id`), or `commitInventory` `location` inside one (`field: location`, `storage_id`).
-         *       - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`).
+         *       - `kind_not_offered` (`field: kind`), `handle_not_valid` (`field: handle`), `file_exists` (`field: name`), `too_many_files` (`field: name`), `location_not_allowed` (`field: location`), `no_inventory_base` (`field: plan_token`), and for a patch at `handle` (`field: handle`): `not_a_patch`, `digest_mismatch`, `other_read`, `part_missing` (with `part`), `part_mismatch` (with `part`).
          *     - `start` and `end`: for `filter.query`, Unicode code-point offsets `[start, end)` of the offending slice.
          * @example PATH_NOT_REGISTERED
          * @enum {string}
@@ -6479,21 +6487,23 @@ export interface components {
          */
         DropOffHandle: string;
         /**
-         * @description The kind of drop-off a client asks for, and what it puts there.
+         * @description The kind of drop-off a client asks for, and what it puts there: give `origin` for a listing, or `plan_token` for a refresh patch, never both or neither.
          * @example {
          *       "kind": "upload",
          *       "origin": "client"
          *     }
          */
         ReserveDropOffRequest: {
-            /** @description One of the kinds the server lists in `Server.drop_offs`. */
+            /** @description One of the kinds the server lists in `Server.drop_offs`. A refresh patch takes `upload` alone. */
             kind: components["schemas"]["DropOffKind"];
-            origin: components["schemas"]["DropOffOrigin"];
+            origin?: components["schemas"]["DropOffOrigin"];
+            /** @description The `plan_token` that `beginPathRefresh` answered, for a drop-off holding the files of a refresh patch. */
+            plan_token?: string;
         };
         /**
-         * @description A temporary place where a client puts the files of one listing, for the
-         *     server to record: its handle, and where and how to put
-         *     the files.
+         * @description A temporary place where a client puts the files of one listing or one
+         *     refresh patch, for the server to copy and record: its handle, and
+         *     where and how to put the files.
          *
          *     The full rules are in spec/api/reserveDropOff.md, beside this file.
          * @example {
@@ -6508,11 +6518,11 @@ export interface components {
          */
         DropOff: {
             handle: components["schemas"]["DropOffHandle"];
-            /** @description The one storage whose listing this drop-off takes. */
+            /** @description The one storage whose listing or refresh patch this drop-off takes. */
             storage_id: components["schemas"]["StorageID"];
             kind: components["schemas"]["DropOffKind"];
-            /** @description Who made the listing, as the request gave it. */
-            origin: components["schemas"]["DropOffOrigin"];
+            /** @description Who made the listing, as the request gave it; null for a refresh patch. */
+            origin: (components["schemas"]["DropOffOrigin"] | components["schemas"]["NullValue"]) | null;
             /** @description Where to put the files: an absolute path on the server's machine. Null for `upload`, whose files are sent with `uploadDropOffFile`. */
             put_at: string | null;
             /**
@@ -6520,7 +6530,7 @@ export interface components {
              * @description The most bytes that all the files put there may hold together. The server holds an `upload` to it as files arrive, and a `server_folder` at the commit.
              */
             max_bytes: number;
-            /** @description When the handle ends, 24 hours after the reservation by the server's clock. What was not committed by then has to be put at another drop-off. */
+            /** @description When the handle ends, by the server's clock: 24 hours after the reservation for a listing, or the refresh plan's `expires_at` for a patch. What was not committed or completed by then has to be put at another drop-off. */
             expires_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -6794,9 +6804,9 @@ export interface components {
         };
         /**
          * @description A refresh of a path that the client reads, as the server began it
-         *     (`beginPathRefresh`): when it began, the paths it reads, and the plan
-         *     token that the client sends back with what it found
-         *     (`completePathRefresh`).
+         *     (`beginPathRefresh`): when it began, the paths it reads, the inventory
+         *     base for a patch if any, and the plan token that the client sends back
+         *     with what it found (`completePathRefresh`).
          *
          *     The full rules are in spec/api/beginPathRefresh.md, beside this file.
          * @example {
@@ -6811,6 +6821,7 @@ export interface components {
          *         "atlas/runs/42/checkpoints"
          *       ],
          *       "registered": true,
+         *       "inventory_base": null,
          *       "plan_token": "eyJ2IjoxfQ.c2lnbmF0dXJl"
          *     }
          */
@@ -6819,14 +6830,39 @@ export interface components {
             target: components["schemas"]["StoragePath"];
             /** @description When the read began, by the server's clock, taken before the paths were read from the record. A path registered at or after this time is never published `absent` by the read. */
             began_at: components["schemas"]["Timestamp"];
-            /** @description After this time, 24 hours after `began_at`, `completePathRefresh` refuses the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`. */
+            /** @description After this time, 24 hours after `began_at`, `reserveDropOff` and `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT` and the reason `expired`. A plan that a completion used already is refused with the reason `plan_used`. */
             expires_at: components["schemas"]["Timestamp"];
             /** @description The paths the read serves, in byte order: the path named first, then every registered path under it. The client reads each and sends one result for each, in this order. */
             paths: string[];
-            /** @description Whether the path named is registered. Always true for a registered-path refresh plan. */
+            /** @description Whether the path named is registered. A path that is not is a folder or prefix read only to be written into the inventory in use, as `refreshPath` reads one, and `inventory_base` is then not null unless `include_inventory_base` is false. */
             registered: boolean;
-            /** @description Opaque. Send it back unchanged with the results. It holds no secret. Only the server process that made it accepts it, so a server that restarted refuses it. */
+            /** @description The version of the inventory in use the read may be written into, or null when the inventory in use takes none or `include_inventory_base` is false. */
+            inventory_base: (components["schemas"]["PathRefreshInventoryBase"] | components["schemas"]["NullValue"]) | null;
+            /** @description Opaque. Send it back unchanged to `reserveDropOff` and `completePathRefresh`. It holds no secret. Only the server handler that made it accepts it; another handler, or the server after a restart, refuses it with `PATH_REFRESH_CONFLICT` (`plan_unknown`). */
             plan_token: string;
+        };
+        /**
+         * @description The version of the storage's inventory in use that a client's read
+         *     may be written into, as a live `refreshPath` writes the server's own
+         *     read of a folder or prefix into it: the client writes what its walk
+         *     of the folder or prefix read as an inventory patch of this version,
+         *     uploads it to a drop-off reserved with `plan_token`, and names that
+         *     drop-off in `completePathRefresh`.
+         *
+         *     The full rules are in spec/api/beginPathRefresh.md#the-inventory-base, beside this file.
+         */
+        PathRefreshInventoryBase: {
+            /** @description The inventory in use. */
+            inventory_id: components["schemas"]["InventoryID"];
+            /** @description The SHA-256 of `manifest`, which names the version. */
+            manifest_sha256: string;
+            /**
+             * Format: byte
+             * @description The version's Swath manifest, as its file holds it, in base64. The client's patch is made against it, and the server checks the patch against the version this names.
+             */
+            manifest: string;
+            /** @description For a Filesystem, whether this version lists a folder at the path named, whatever is there now. When it does and the path is no longer a folder, the read walks the folder that holds the path, as the server's own read does. Always false for a Bucket. */
+            base_lists_folder: boolean;
         };
         /**
          * @description What a client found at the paths of a refresh plan
@@ -6885,6 +6921,10 @@ export interface components {
              * @default false
              */
             allow_new_registrations?: boolean;
+            /** @description The handle of the drop-off reserved with `plan_token` where the client uploaded the refresh patch (`patch.json` and its parts). Given together with `patch_manifest_digest`, or both omitted. */
+            handle?: components["schemas"]["DropOffHandle"];
+            /** @description The SHA-256 of the bytes of `patch.json` at the drop-off: `sha256:` and 64 lowercase hexadecimal digits. Given together with `handle`, or both omitted. */
+            patch_manifest_digest?: components["schemas"]["ManifestDigest"];
         };
         /**
          * @description What a client's read found at one path of a refresh plan.
@@ -7082,7 +7122,7 @@ export interface components {
             reason: components["schemas"]["UnchangedReason"];
         };
         /**
-         * @description Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path has an observation from a read that ended later. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
+         * @description Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path has an observation dated after this read's end, or after its plan's `began_at` for a client's read, unless this read's new inventory version replaces that observation's inventory. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
          * @example registered_later
          * @enum {string}
          */
@@ -7243,6 +7283,11 @@ export interface components {
          */
         ForceParam: boolean;
         /**
+         * @description Whether the refresh plan gives the inventory base: the version of the inventory in use the read may be written into. False gives none, for a read that a limit may stop and that is written into no version: the server opens none of the inventory's files for it. spec/api/beginPathRefresh.md has the rules.
+         * @example true
+         */
+        IncludeInventoryBaseParam: boolean;
+        /**
          * @description Whether a path this call registers gets a first observation, as `CreatePathRequest.refresh` says. False takes no observation; the look at the path that registering makes (`registerPath`) is not skipped.
          * @example true
          */
@@ -7377,7 +7422,7 @@ export interface components {
          */
         DropOffHandleParam: string;
         /**
-         * @description The file's path in the drop-off: `manifest.json`, or the path the manifest gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+         * @description The file's path in the drop-off: `manifest.json` or `patch.json`, or the path the manifest or patch gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
          * @example data/part-00000.parquet
          */
         DropOffFileNameParam: string;
@@ -7650,6 +7695,11 @@ export interface operations {
                  * @example atlas/runs/42
                  */
                 path: components["parameters"]["PathParam"];
+                /**
+                 * @description Whether the refresh plan gives the inventory base: the version of the inventory in use the read may be written into. False gives none, for a read that a limit may stop and that is written into no version: the server opens none of the inventory's files for it. spec/api/beginPathRefresh.md has the rules.
+                 * @example true
+                 */
+                include_inventory_base?: components["parameters"]["IncludeInventoryBaseParam"];
             };
             header?: never;
             path: {
@@ -9257,7 +9307,7 @@ export interface operations {
                  */
                 handle: components["parameters"]["DropOffHandleParam"];
                 /**
-                 * @description The file's path in the drop-off: `manifest.json`, or the path the manifest gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
+                 * @description The file's path in the drop-off: `manifest.json` or `patch.json`, or the path the manifest or patch gives a part. Components are joined by `/`, and none is empty, `.` or `..` (*The name* in spec/api/uploadDropOffFile.md).
                  * @example data/part-00000.parquet
                  */
                 name: components["parameters"]["DropOffFileNameParam"];

@@ -46,11 +46,19 @@ type Runners struct {
 	// The caller closes an observer that is an io.Closer. Without it such a
 	// command fails.
 	OpenBucket OpenBucket
+
+	// ArmPatch arms a live observer to write a client refresh patch into dir.
+	// When nil, client path refreshes publish observations alone.
+	ArmPatch ArmPatch
 }
 
 // OpenBucket opens the live observer of the Bucket id that binding names. Its
 // observations name version.
 type OpenBucket func(ctx context.Context, id extid.StorageID, binding storage.BucketRefreshBinding, version string) (observation.MultiSource, error)
+
+// ArmPatch arms observer to write its next walk of path as a refresh patch
+// against base into dir.
+type ArmPatch func(observer observation.MultiSource, path string, base []byte, baseListsFolder bool, mode storage.CaptureMode, dir string) (written func() ([]byte, error), err error)
 
 // app is what every command of one run shares: the machine it runs on, how
 // to open the record, the global flags and the root's --version, and the
@@ -76,6 +84,7 @@ type app struct {
 	userAgent string
 
 	openBucket OpenBucket
+	armPatch   ArmPatch
 
 	// machineVariable is parseMachineVariable, read once a run.
 	machineVariable func() (string, error)
@@ -106,7 +115,7 @@ func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners
 // newRoot is New on the machine h.
 func newRoot(h host, read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
 	shown := shownVersion(h, build)
-	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket}
+	a := &app{host: h, read: read, write: write, format: formatTable, screen: h.readScreen(stdout, stderr), userAgent: userAgent(shown), openBucket: runners.OpenBucket, armPatch: runners.ArmPatch}
 	version := versionLines(shown)
 
 	root := &cobra.Command{

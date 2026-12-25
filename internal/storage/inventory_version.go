@@ -197,14 +197,18 @@ func (update InventoryVersionUpdate) SettleAncestors(rows []AncestorState) ([]Pa
 		prepared[ancestor.Path] = ancestor
 	}
 
-	read := update.Read
+	read := update.VersionRead()
 	publications := make([]PathPublication, 0, len(rows))
 	for _, row := range rows {
 		ancestor, ok := prepared[row.Path]
 		if !ok {
 			return nil, errPathRegisteredDuringRead
 		}
-		if ancestor.Unchanged || row.ObservedAt != nil && row.ObservedAt.After(read.EndedAt) {
+		var inventoryID *extid.Payload
+		if row.Version != nil {
+			inventoryID = &row.Version.InventoryID
+		}
+		if ancestor.Unchanged || read.superseded(row.ObservedAt, inventoryID) {
 			continue
 		}
 		if ancestor.FromSaved && (row.Version == nil || *row.Version != update.Expected) {

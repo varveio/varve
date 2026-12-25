@@ -272,7 +272,7 @@ var inventoryAgeInTable = regexp.MustCompile(`\AInventory as of [^\n]+ UTC · ([
 
 // clientRunners are the runners the tests give the command line for reads on
 // the client.
-var clientRunners = Runners{OpenBucket: listingread.OpenLiveBucket}
+var clientRunners = Runners{OpenBucket: listingread.OpenLiveBucket, ArmPatch: listingread.ArmPatch}
 
 // runCommand runs the command line with args and returns what it printed
 // on each stream and its exit code.

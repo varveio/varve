@@ -24,9 +24,10 @@ func (e *factFieldError) Error() string {
 }
 
 // UnmarshalJSON requires non-null plan_token, paths and results, and
-// refuses a null require_full or allow_new_registrations. It rejects
-// unknown members of the body, of each result and of its observation,
-// and validates required subtree and exclusions fields in a single pass.
+// refuses a null require_full, allow_new_registrations, handle or
+// patch_manifest_digest. It rejects unknown members of the body, of each
+// result and of its observation, and validates required subtree and
+// exclusions fields in a single pass.
 func (request *CompletePathRefreshRequest) UnmarshalJSON(data []byte) error {
 	type closed CompletePathRefreshRequest
 	body := struct {
@@ -36,10 +37,14 @@ func (request *CompletePathRefreshRequest) UnmarshalJSON(data []byte) error {
 		Results               wire.Field[[]json.RawMessage] `json:"results"`
 		RequireFull           optionalMember                `json:"require_full"`
 		AllowNewRegistrations optionalMember                `json:"allow_new_registrations"`
+		Handle                optionalMember                `json:"handle"`
+		PatchManifestDigest   optionalMember                `json:"patch_manifest_digest"`
 	}{
 		closed:                (*closed)(request),
 		RequireFull:           optionalMember{"require_full", &request.RequireFull},
 		AllowNewRegistrations: optionalMember{"allow_new_registrations", &request.AllowNewRegistrations},
+		Handle:                optionalMember{"handle", &request.Handle},
+		PatchManifestDigest:   optionalMember{"patch_manifest_digest", &request.PatchManifestDigest},
 	}
 	if err := refuseNullRoot(data, "plan_token"); err != nil {
 		return err

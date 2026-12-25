@@ -23,7 +23,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 
 - [`refreshPath`](refreshPath.md)
 - [`beginPathRefresh`](beginPathRefresh.md)
-- [`completePathRefresh`](completePathRefresh.md)
+- [`completePathRefresh`](completePathRefresh.md) ([refresh patches](completePathRefresh-patch.md))
 - [`relinkPath`](relinkPath.md)
 - [`registerPath`](registerPath.md)
 - [`updatePath`](updatePath.md)

@@ -17,6 +17,13 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
+// errInventoryDeleted wraps invalidBucketChildrenCursor when a local inventory
+// was deleted while being opened, so client patch refreshes decline it cleanly.
+type errInventoryDeleted struct{ err error }
+
+func (e errInventoryDeleted) Error() string { return e.err.Error() }
+func (e errInventoryDeleted) Unwrap() error { return e.err }
+
 var errBrowserClosed = errors.New("inventory browser is closed")
 
 // inventoryBrowser serves Bucket contents and inventory refreshes from attached
@@ -365,7 +372,7 @@ func (browser *inventoryBrowser) admissionError(ctx context.Context, handle stor
 	}
 
 	if _, lookupErr := browser.handles.GetInventoryRecord(ctx, *handle.InventoryID); errors.Is(lookupErr, storage.ErrInventoryNotFound) {
-		return invalidBucketChildrenCursor()
+		return errInventoryDeleted{err: invalidBucketChildrenCursor()}
 	}
 	return err
 }

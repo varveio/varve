@@ -1,0 +1,35 @@
+type: object
+description: |
+  The version of the storage's inventory in use that a client's read
+  may be written into, as a live `refreshPath` writes the server's own
+  read of a folder or prefix into it: the client writes what its walk
+  of the folder or prefix read as an inventory patch of this version,
+  uploads it to a drop-off reserved with `plan_token`, and names that
+  drop-off in `completePathRefresh`.
+
+  The full rules are in spec/api/beginPathRefresh.md#the-inventory-base, beside this file.
+additionalProperties: false
+required: [inventory_id, manifest_sha256, manifest, base_lists_folder]
+properties:
+  inventory_id:
+    allOf:
+      - $ref: 'InventoryID.yaml'
+    description: The inventory in use.
+  manifest_sha256:
+    type: string
+    pattern: '^[0-9a-f]{64}$'
+    description: The SHA-256 of `manifest`, which names the version.
+  manifest:
+    type: string
+    format: byte
+    description: >-
+      The version's Swath manifest, as its file holds it, in base64.
+      The client's patch is made against it, and the server checks the
+      patch against the version this names.
+  base_lists_folder:
+    type: boolean
+    description: >-
+      For a Filesystem, whether this version lists a folder at the path
+      named, whatever is there now. When it does and the path is no
+      longer a folder, the read walks the folder that holds the path,
+      as the server's own read does. Always false for a Bucket.
