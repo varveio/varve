@@ -28,10 +28,8 @@ type refreshFlags struct {
 	exact       bool
 }
 
-// newRefresh is refresh over refreshPath. A path that is not a root is
-// read and answered 200 with what the read published; a root is listed
-// anew, answered 202, and the command waits for that listing unless
-// --no-wait is given.
+// newRefresh is refresh over refreshPath, and over createInventory for a
+// root, whose listing the command waits for unless --no-wait is given.
 func (a *app) newRefresh() *cobra.Command {
 	var flags refreshFlags
 	command := &cobra.Command{
@@ -71,12 +69,20 @@ func (a *app) newRefresh() *cobra.Command {
 				return err
 			}
 			at = s.writeTarget(ctx, at, flags.exact)
+			if at.path == "" {
+				if err := refuseRootFlags(command); err != nil {
+					return err
+				}
+			}
 			reader, err := s.refreshesOnClient(ctx, at, body)
 			if err != nil {
 				return err
 			}
 			if reader != nil {
 				return s.refreshReadOnClient(ctx, command, at, reader, body, flags.noWait)
+			}
+			if at.path == "" {
+				return s.listRootOnServer(ctx, command, at, body.Anonymous, flags.noWait)
 			}
 			return s.refreshReadOnServer(ctx, command, at, body, flags)
 		})
@@ -107,8 +113,38 @@ func (s *session) refreshReadOnClient(ctx context.Context, command *cobra.Comman
 	return nil
 }
 
-// refreshReadOnServer refreshes at with refreshPath. It waits for the listing
-// of a root unless --no-wait was given.
+// refuseRootFlags refuses the flags that a listing of a whole storage does not
+// take.
+func refuseRootFlags(command *cobra.Command) error {
+	for _, name := range []string{"inventory", "max-entries", "max-duration", "require-full"} {
+		if command.Flags().Changed(name) {
+			return mistakef("--%s is not taken for a whole storage, which refresh lists anew", name)
+		}
+	}
+	return nil
+}
+
+// listRootOnServer starts or joins a listing of the whole storage at is the
+// root of, and waits for it unless noWait.
+func (s *session) listRootOnServer(ctx context.Context, command *cobra.Command, at resolved, anonymous *bool, noWait bool) error {
+	started, answer, err := s.createInventory(ctx, string(at.storage.ID), apiv1.CreateInventoryRequest{Anonymous: anonymous})
+	if err != nil {
+		return err
+	}
+	if !started.Inventory.Anonymous {
+		s.noteCredentialedUse(at.storage)
+	}
+	switch {
+	case noWait && s.app.format == formatTSV:
+		return s.writeInventoryListRow(ctx, command.OutOrStdout(), started.Inventory)
+	case noWait:
+		return s.writeStarted(command.OutOrStdout(), answer, *started)
+	default:
+		return s.waitRefreshedRoot(ctx, command.OutOrStdout(), at, answer, *started)
+	}
+}
+
+// refreshReadOnServer refreshes at, which is not a root, with refreshPath.
 func (s *session) refreshReadOnServer(ctx context.Context, command *cobra.Command, at resolved, body apiv1.RefreshRequest, flags refreshFlags) error {
 	params := &apiv1.RefreshPathParams{Path: at.path}
 	response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
@@ -119,29 +155,16 @@ func (s *session) refreshReadOnServer(ctx context.Context, command *cobra.Comman
 		return err
 	}
 
-	switch {
-	case response.JSON200 != nil:
-		return s.writeRefreshAnswer(ctx, at, *response.JSON200, response.Body)
-	case response.JSON202 != nil && flags.noWait && s.app.format == formatTSV:
-		return s.writeInventoryListRow(ctx, command.OutOrStdout(), response.JSON202.Inventory)
-	case response.JSON202 != nil && flags.noWait:
-		return s.writeStarted(command.OutOrStdout(), response.Body, *response.JSON202)
-	case response.JSON202 != nil:
-		return s.waitRefreshedRoot(ctx, command.OutOrStdout(), at, response.Body, *response.JSON202)
-	default:
-		return unexpected(response.Status())
+	if _, err := answered(response.JSON200, response.Status()); err != nil {
+		return err
 	}
+	return s.writeRefreshAnswer(ctx, at, *response.JSON200, response.Body)
 }
 
 // refreshesOnClient returns the reader when refresh reads at itself, nil when
-// the server does. The server reads a listing named from its own store. A
-// refresh it refuses is left to it, such as one of a root with limits.
+// the server does. The server reads a listing named from its own store.
 func (s *session) refreshesOnClient(ctx context.Context, at resolved, body apiv1.RefreshRequest) (clientReader, error) {
-	limited := body.RequireFull != nil || body.MaxDurationSeconds != nil || body.MaxEntryCount != nil
-	switch {
-	case at.public != nil || body.InventoryID != nil:
-		return nil, nil
-	case at.path == "" && limited, at.path != "" && !at.storage.LiveListing:
+	if at.public != nil || body.InventoryID != nil || at.path != "" && !at.storage.LiveListing {
 		return nil, nil
 	}
 	return s.hereReaderFor(ctx, at.storage, body.Anonymous != nil && *body.Anonymous)
@@ -192,8 +215,7 @@ func (s *session) writeRefreshAnswer(ctx context.Context, at resolved, result ap
 
 // sentCredentials reports whether the refresh that got this answer sent,
 // or tried to send, a request to the storage: a read answered 200 whose
-// source is live, the listing of the whole storage a root starts or joins
-// (202), or a live read that failed (liveReadFailed) or, with
+// source is live, or a live read that failed (liveReadFailed) or, with
 // --require-full, as INCOMPLETE_COVERAGE. Those errors do not say the
 // source, so it is the one refreshPath chooses for body: live when the
 // request names no inventory and the storage's live listing is on. A read
@@ -203,10 +225,6 @@ func sentCredentials(at resolved, body apiv1.RefreshRequest, response *apiv1.Ref
 		readLive := body.InventoryID == nil && at.storage.LiveListing
 		return readLive && (liveReadFailed(err) || isCode(err, apierr.CodeIncompleteCoverage) || isCode(err, apierr.CodeInventoryConflict))
 	}
-	if response.JSON202 != nil {
-		return !response.JSON202.Inventory.Anonymous
-	}
-
 	return response.JSON200 != nil && response.JSON200.Source == apiv1.SourceLive
 }
 
@@ -221,7 +239,6 @@ func liveReadFailed(err error) bool {
 
 // request is the body the flags send: a member for each flag given, and
 // none for a flag left out.
-// The operation validates which options a root takes.
 func (f refreshFlags) request(command *cobra.Command) (apiv1.RefreshRequest, error) {
 	var body apiv1.RefreshRequest
 	if command.Flags().Changed("inventory") {
@@ -372,7 +389,7 @@ func (s *session) writeRefreshedSubtreeTSV(writer io.Writer, at resolved, result
 
 // waitRefreshedRoot waits for the listing a refresh of a root started or
 // joined, then writes the inventory's line and, when it was put in use,
-// "Refreshed slug:". With -o json it writes body, the 202 answer, with
+// "Refreshed slug:". With -o json it writes body, the answer as it came, with
 // its inventory replaced by the last getInventory answer.
 func (s *session) waitRefreshedRoot(ctx context.Context, writer io.Writer, at resolved, body []byte, started apiv1.CreateInventoryResult) error {
 	label := at.label()

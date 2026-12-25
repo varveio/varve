@@ -4,15 +4,14 @@ The path determines which keys a Bucket observation describes.
 
 ## A Bucket's path
 
-An empty path or one ending in `/` is a key prefix. The read lists every key that begins with it.
+A path ending in `/` is a key prefix. The read lists every key that begins with it.
 
 | Bucket path and keys present | Path kind |
 |---|---|
-| The root, always | `prefix` |
-| Non-root prefix, keys beginning with the prefix but none equal to it | `prefix` |
-| Non-root prefix, both an exact key and longer keys beginning with the prefix | `object_and_prefix` |
-| Non-root prefix, the only matching key is the prefix itself | `object` |
-| Non-root prefix, no key begins with it | `absent` |
+| Prefix, keys beginning with the prefix but none equal to it | `prefix` |
+| Prefix, both an exact key and longer keys beginning with the prefix | `object_and_prefix` |
+| Prefix, the only matching key is the prefix itself | `object` |
+| Prefix, no key begins with it | `absent` |
 
 Any other path names one key, whatever longer keys begin with it: `refreshPath` takes its path exactly as given ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)).
 It is an `object` when an object has exactly that key, otherwise `absent`.
@@ -50,21 +49,21 @@ Credentials that are not found on the server's machine, or that cannot be loaded
 An Azure container is read as an S3 or GCS Bucket is, with one limit, which is the lister's.
 A storage account with a hierarchical namespace (Data Lake Storage Gen2) lists its keys in an order of its own and each directory twice, and the lister does not walk one.
 
-So a live refresh of a key prefix that is not the root (a path that ends in `/`) of a container in such an account, or in an account whose namespace the lister cannot tell (as when an anonymous caller is refused that answer), returns `STORAGE_NOT_LISTABLE`, and nothing is published: no figure that might be wrong is written.
+So a live refresh of a key prefix (a path that ends in `/`) of a container in such an account, or in an account whose namespace the lister cannot tell (as when an anonymous caller is refused that answer), returns `STORAGE_NOT_LISTABLE`, and nothing is published: no figure that might be wrong is written.
 
-The root follows `createInventory`: its refresh is no live read ([The root is the whole storage](refreshPath-source.md#the-root-is-the-whole-storage)), so it is not refused here and answers 202.
+[`createInventory`](createInventory.md) says how a listing of the whole container ends.
 The lister asks which namespace the account has before it lists anything, with the credentials of the read.
 
 A path that is one key is looked up and not listed, so it is read there as in any Bucket; a directory of a hierarchical namespace is no object.
 A container of an account with a flat namespace, which every storage account has unless the hierarchical one was turned on, is read like any Bucket.
-[`listEntries`](listEntries.md) has a limit of its own for one level, and [`createInventory`](createInventory.md) says how a listing of such a container ends.
+[`listEntries`](listEntries.md) has a limit of its own for one level.
 
 ### S3 directory buckets
 
 S3 lists a directory bucket's keys in an order other than byte order. The lister does not read these buckets (S3 Express One Zone, names ending in `--x-s3`).
-A live refresh of any non-root path of an S3 directory bucket returns `STORAGE_NOT_LISTABLE` before asking the provider anything, for a key prefix or one key alike.
+A live refresh of any path of an S3 directory bucket returns `STORAGE_NOT_LISTABLE` before asking the provider anything, for a key prefix or one key alike.
 So does a live `listEntries` of any level of that bucket.
-The root follows `createInventory`, as an Azure container's does, and that operation says how its listing ends.
+`createInventory` says how a listing of the whole Bucket ends.
 Such a Bucket may be added and registered in, and is read from an inventory that was imported.
 
 ### Buckets with an unknown protocol or stored setting

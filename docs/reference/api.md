@@ -72,7 +72,6 @@ Body: `RefreshRequest`
 | Status | Answer |
 |---|---|
 | 200 | `RefreshResult` |
-| 202 | `CreateInventoryResult` |
 | default | `Error` |
 
 ### beginPathRefresh

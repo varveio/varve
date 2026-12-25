@@ -73,10 +73,9 @@ export interface paths {
         put?: never;
         /**
          * Update observations for a path and its registered descendants
-         * @description For the root, Varve starts or joins a whole-storage inventory and
-         *     returns without waiting for the listing. For other paths, Varve reads
-         *     live storage or an inventory and updates observations before returning.
-         *     Eligible live reads also update the inventory in use.
+         * @description Varve reads live storage or an inventory and updates observations
+         *     before returning. Eligible live reads also update the inventory in use.
+         *     The root is refused: `createInventory` lists a whole storage.
          *
          *     Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
          *     remote inventory can bill the account that hosts it. Limited or
@@ -1442,7 +1441,7 @@ export interface components {
          *     **When returned:**
          *
          *     - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-         *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+         *     - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
          *     - `completePathRefresh` sends a malformed `plan_token` or one for another path, results that break its rules (*The results* in spec/api/completePathRefresh.md), or an invalid patch at its `handle` (spec/api/completePathRefresh-patch.md).
          *     - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind or a plan without an inventory base; `uploadDropOffFile`, `commitInventory` or `completePathRefresh` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
          *     - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
@@ -6883,14 +6882,14 @@ export interface components {
             pattern_counts: "sampled" | "known" | "fresh";
         };
         /**
-         * @description How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does, and which of them a refresh of a root takes.
+         * @description How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does.
          * @example {
          *       "source": "live",
          *       "max_duration_seconds": 60
          *     }
          */
         RefreshRequest: {
-            /** @description Override of where to read from. Without it `refreshPath` chooses. For the root of a storage `inventory` is refused, with `INVALID_REQUEST` and the field `source`: a root is always listed anew. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it. */
+            /** @description Override of where to read from. Without it `refreshPath` chooses. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it. */
             source?: components["schemas"]["Source"];
             /**
              * @description The inventory to read, in place of the one in use: a
@@ -6915,7 +6914,7 @@ export interface components {
              */
             max_entry_count?: number;
             /**
-             * @description Read a Bucket without credentials: a live read, or the listing a refresh of the root starts. A Bucket whose `Storage.anonymous` is true is read so without it. Refused for a Filesystem and with the source `inventory`, whichever value it has. With `source: live`, it is all a refresh of a root takes.
+             * @description Read a Bucket live without credentials. A Bucket whose `Storage.anonymous` is true is read so without it. Refused for a Filesystem and with the source `inventory`, whichever value it has.
              * @default false
              */
             anonymous?: boolean;
@@ -7793,15 +7792,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefreshResult"];
-                };
-            };
-            /** @description The root is being listed anew, by a listing this call started or by one it joined. The inventory given completes later, and is then put in use. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateInventoryResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -35,7 +35,7 @@ func init() {
 	os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
 }
 
-func TestRefreshRootStartsAndJoinsListing(t *testing.T) {
+func TestCreateInventoryJoinsAListingUnderway(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "release")
 	t.Setenv(refreshListingGate, gate)
 	serve := openRefreshHandler(t)
@@ -45,37 +45,37 @@ func TestRefreshRootStartsAndJoinsListing(t *testing.T) {
 		}
 	})
 	addRefreshFilesystem(t, serve, "work", t.TempDir(), false)
-	target := "/api/v1/storage/work/path/refresh?path="
+	const target = "/api/v1/storage/work/inventories"
 
 	var first apiv1.CreateInventoryResult
-	refreshRequestJSON(t, serve, http.MethodPost, target, "", http.StatusAccepted, &first)
+	refreshRequestJSON(t, serve, http.MethodPost, target, "", http.StatusCreated, &first)
 	if !first.Created || first.Inventory.ID == "" || first.Inventory.Status != apiv1.InventoryStatusPending {
-		t.Fatalf("first refresh = %+v", first)
+		t.Fatalf("first listing = %+v", first)
 	}
 
 	waitForRefreshListing(t, serve, first.Inventory.ID)
 
 	var second apiv1.CreateInventoryResult
-	refreshRequestJSON(t, serve, http.MethodPost, target, `{"source":"live"}`, http.StatusAccepted, &second)
+	refreshRequestJSON(t, serve, http.MethodPost, target, "", http.StatusOK, &second)
 	if second.Created || second.Inventory.ID != first.Inventory.ID || second.Inventory.Status != apiv1.InventoryStatusRunning {
-		t.Fatalf("second refresh = %+v, want join of %s", second, first.Inventory.ID)
+		t.Fatalf("second listing = %+v, want join of %s", second, first.Inventory.ID)
 	}
+}
 
-	var sourceOnly apiv1.Error
-	refreshRequestJSON(t, serve, http.MethodPost, target, `{"source":"inventory"}`, http.StatusBadRequest, &sourceOnly)
-	if sourceOnly.Error.Code != apiv1.ErrorCodeINVALIDREQUEST || sourceOnly.Error.Details["field"] != "source" {
-		t.Fatalf("root with source inventory = %+v", sourceOnly.Error)
+// TestRefreshPathRefusesTheRoot refuses it after the body and the storage, and
+// before any member that a path below the root could be refused for.
+func TestRefreshPathRefusesTheRoot(t *testing.T) {
+	serve := openRefreshHandler(t)
+	addRefreshFilesystem(t, serve, "work", t.TempDir(), false)
+	for _, body := range []string{"", `{"source":"live"}`, `{"source":"inventory"}`, `{"max_entry_count":5}`, `{"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`} {
+		var failure apiv1.Error
+		refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/work/path/refresh?path=", body, http.StatusBadRequest, &failure)
+		if failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST || failure.Error.Details["field"] != "path" {
+			t.Errorf("refresh of the root with %q = %+v, want INVALID_REQUEST of path", body, failure.Error)
+		}
 	}
-
 	var failure apiv1.Error
-	refreshRequestJSON(t, serve, http.MethodPost, target, `{"source":"inventory","inventory_id":"`+first.Inventory.ID+`"}`, http.StatusBadRequest, &failure)
-	if failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST || failure.Error.Details["field"] != "source" {
-		t.Fatalf("root with source inventory and inventory_id = %+v", failure.Error)
-	}
-	refreshRequestJSON(t, serve, http.MethodPost, target, `{"inventory_id":"`+first.Inventory.ID+`"}`, http.StatusBadRequest, &failure)
-	if failure.Error.Code != apiv1.ErrorCodeINVALIDREQUEST || failure.Error.Details["field"] != "inventory_id" {
-		t.Fatalf("root with inventory_id = %+v", failure.Error)
-	}
+	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/absent/path/refresh?path=", "", http.StatusNotFound, &failure)
 }
 
 func waitForRefreshListing(t *testing.T, serve http.Handler, id string) {

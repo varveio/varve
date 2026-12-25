@@ -113,7 +113,7 @@ It applies [the settlement transaction](#one-transaction-settles-it), with [the 
 
 Every operation that returns an inventory or a list of inventories settles a stopped listing it would otherwise meet as active.
 Every operation that asks whether a storage is being listed or whether an inventory is `completed` settles such a listing before it asks.
-Apply this rule here at check 5, on a refresh of a root and on a refresh that names its listing (`refreshPath`).
+Apply this rule here at check 5, and on a refresh that names its listing (`refreshPath`).
 It also applies to `refreshMachine`, `resumeInventory`, `cancelInventory`, `deleteInventory`, `removeStorage` and `updateStorage` with `inventory_id`.
 
 No reader sees as active an inventory that nothing is listing any more.

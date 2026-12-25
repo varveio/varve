@@ -71,6 +71,7 @@ varve refresh TARGET
 ## Operation
 
 - read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, [`beginPathRefresh`](../api.md#beginpathrefresh), a read on the client, optionally [`reserveDropOff`](../api.md#reservedropoff) and [`uploadDropOffFile`](../api.md#uploaddropofffile) for a refresh patch, then [`completePathRefresh`](../api.md#completepathrefresh); at the root, [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)
+- otherwise, at the root: [`createInventory`](../api.md#createinventory)
 - otherwise: [`refreshPath`](../api.md#refreshpath)
 
 ## Output

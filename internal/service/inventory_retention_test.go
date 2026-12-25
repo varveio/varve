@@ -133,19 +133,19 @@ func TestColdAdmissionMissingPartHidesStorageError(t *testing.T) {
 	}
 }
 
-// TestARootRefreshDropsTheOlderManagedListings refreshes the root of work
+// TestANewListingDropsTheOlderManagedListings lists work
 // a third time through the production backend: the listing it starts is
 // put in use, and the first listing goes, with every file the lister
 // wrote for it.
-func TestARootRefreshDropsTheOlderManagedListings(t *testing.T) {
+func TestANewListingDropsTheOlderManagedListings(t *testing.T) {
 	record := newListerRecord(t)
 	first, _ := record.CompletedListing(t)
 	second, _ := record.CompletedListing(t)
 	storageID := record.Inventory(t, first)["storage_id"].(string)
 
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path=", "")
-	if status != http.StatusAccepted || answer["created"] != true {
-		t.Fatalf("refreshPath of the root = %d %v", status, answer)
+	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories", "")
+	if status != http.StatusCreated || answer["created"] != true {
+		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	third := answer["inventory"].(map[string]any)["id"].(string)
 	if ended := record.WaitFor(t, third, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" || ended["in_use"] != true {

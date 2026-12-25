@@ -445,11 +445,6 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
 
-	for _, request := range []storage.PathRefreshRequest{{}, swathtest.From(storage.EntrySourceLive)} {
-		if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", request); !swathtest.HasCode(err, apierr.CodeOnOtherMachine) {
-			t.Fatalf("refresh without an inventory = %v", err)
-		}
-	}
 	imported, err := selected.ImportListing(ctx, id.String(), swathtest.Import{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
 	if err != nil || !imported.Inventory.InUse || imported.Inventory.Result == nil {
 		t.Fatalf("import = (%+v, %v)", imported, err)

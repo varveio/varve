@@ -1,6 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { components, operations } from "../v1.gen";
-import type { CreateInventoryResult } from "./inventories";
 import { APIFailure, every, get, type Page, patch, post, route } from "./request";
 
 export type Path = components["schemas"]["Path"];
@@ -118,18 +117,7 @@ export type RefreshResult = components["schemas"]["RefreshResult"];
 
 export type Source = components["schemas"]["Source"];
 
-/**
- * RefreshAnswer is a refresh's answer: the read of a path, or, for the root of a storage, the
- * listing of the whole storage it started or joined.
- */
-export type RefreshAnswer = RefreshResult | CreateInventoryResult;
-
-/** listedAnew reports whether a refresh's answer is a listing of the whole storage, not a read. */
-export function listedAnew(answer: RefreshAnswer): answer is CreateInventoryResult {
-  return "inventory" in answer;
-}
-
-/** refreshPath reads storage again for a registered path, from `source` when one is named. */
+/** refreshPath reads storage again for a registered path below the root, from `source` when one is named. */
 export async function refreshPath(storage: string, path: string, source?: Source) {
-  return post<RefreshAnswer>(route`/storage/${storage}/path/refresh`, source ? { source } : {}, undefined, { path });
+  return post<RefreshResult>(route`/storage/${storage}/path/refresh`, source ? { source } : {}, undefined, { path });
 }

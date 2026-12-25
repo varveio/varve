@@ -13,7 +13,7 @@ This applies even to a folder made after the inventory was listed or one with no
 
 For this unregistered folder or prefix, use a live read whatever [the source selection rules](refreshPath-source.md#which-source) would choose.
 
-Before reading, check the four members below after the four mistakes of [*A listing named*](refreshPath-named-listing.md#a-listing-named).
+Before reading, check the four members below after the three mistakes of [*A listing named*](refreshPath-named-listing.md#a-listing-named).
 For this unregistered path, refuse the first that applies with `INVALID_REQUEST` and its own field.
 
 1. The request gives `inventory_id`. That member selects a listing to read. This live read must write into the inventory in use.

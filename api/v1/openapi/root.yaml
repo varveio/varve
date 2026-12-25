@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Varve API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     The HTTP contract of Varve: its operations, wire shapes and errors,
     beside `cli.yaml`. Varve lists a storage whole. An imported listing

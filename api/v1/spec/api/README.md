@@ -13,6 +13,7 @@ These pages are part of the HTTP contract in [`api/v1/openapi/`](../../openapi/)
 Varve is at 0.x. We try not to break existing commands, flags, fields and output, but anything may change in a minor release, and the release notes name what changed. A patch release fixes bugs and keeps them as they are.
 
 The `v1` of `/api/v1` and of this folder, and `info.version`, number the wire contract and not the release.
+The first number of `info.version` rises with a minor version that breaks a client: 2.0.0 is the first since 1.0.0.
 Every 0.x release serves these routes under `/api/v1`.
 A *minor version* is 0.1 or 0.2. Its releases, for 0.1, are 0.1.0, 0.1.1 and every later 0.1.z.
 All but the first are *patch releases*.

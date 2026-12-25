@@ -42,27 +42,6 @@ func TestRefusedMemberNamedAsFlag(t *testing.T) {
 			`{"error": {"code": "INVALID_REQUEST", "message": "anonymous access is disabled", "details": {"field": "anonymous"}, "request_id": null}}`,
 			"error: anonymous access is disabled\n",
 		},
-		{
-			"the entry limit of a refresh of a root",
-			[]string{"refresh", "archive:", "--max-entries", "5"},
-			"POST " + tsvPathBase + "/path/refresh",
-			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "max_entry_count"}, "message": "\"max_entry_count\" is not taken for the root", "request_id": null}}`,
-			"error: --max-entries is not taken for the root\n",
-		},
-		{
-			"the time limit of a refresh of a root",
-			[]string{"refresh", "archive:", "--max-duration", "5s"},
-			"POST " + tsvPathBase + "/path/refresh",
-			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "max_duration_seconds"}, "message": "\"max_duration_seconds\" is not taken for the root", "request_id": null}}`,
-			"error: --max-duration is not taken for the root\n",
-		},
-		{
-			"a full read asked of a refresh of a root",
-			[]string{"refresh", "archive:", "--require-full"},
-			"POST " + tsvPathBase + "/path/refresh",
-			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "require_full"}, "message": "\"require_full\" is not taken for the root", "request_id": null}}`,
-			"error: --require-full is not taken for the root\n",
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, _ := serveRoutes(t, map[string][]standInAnswer{

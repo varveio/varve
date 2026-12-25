@@ -1,6 +1,6 @@
 # Refresh read limits
 
-A non-root refresh is complete when it answers 200.
+A refresh is complete when it answers 200.
 
 ## Read the requested path
 

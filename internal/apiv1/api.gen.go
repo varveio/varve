@@ -2787,7 +2787,7 @@ type ErrorBody struct {
 	// **When returned:**
 	//
 	// - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-	// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+	// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
 	// - `completePathRefresh` sends a malformed `plan_token` or one for another path, results that break its rules (*The results* in spec/api/completePathRefresh.md), or an invalid patch at its `handle` (spec/api/completePathRefresh-patch.md).
 	// - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind or a plan without an inventory base; `uploadDropOffFile`, `commitInventory` or `completePathRefresh` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
 	// - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
@@ -2880,7 +2880,7 @@ type ErrorBody struct {
 // **When returned:**
 //
 // - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+// - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
 // - `completePathRefresh` sends a malformed `plan_token` or one for another path, results that break its rules (*The results* in spec/api/completePathRefresh.md), or an invalid patch at its `handle` (spec/api/completePathRefresh-patch.md).
 // - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind or a plan without an inventory base; `uploadDropOffFile`, `commitInventory` or `completePathRefresh` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
 // - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
@@ -5715,11 +5715,11 @@ type RecordStatusHereState string
 // Example: status
 type RecordView string
 
-// RefreshRequest How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does, and which of them a refresh of a root takes.
+// RefreshRequest How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does.
 //
 // Example: {"max_duration_seconds":60,"source":"live"}
 type RefreshRequest struct {
-	// Anonymous Read a Bucket without credentials: a live read, or the listing a refresh of the root starts. A Bucket whose `Storage.anonymous` is true is read so without it. Refused for a Filesystem and with the source `inventory`, whichever value it has. With `source: live`, it is all a refresh of a root takes.
+	// Anonymous Read a Bucket live without credentials. A Bucket whose `Storage.anonymous` is true is read so without it. Refused for a Filesystem and with the source `inventory`, whichever value it has.
 	Anonymous *bool `json:"anonymous,omitempty"`
 
 	// ExpectedInventoryID With the source `inventory`: the inventory that must be the one in use, or the request is refused with `INVENTORY_CONFLICT`. It selects nothing; `inventory_id` selects, and the two are not given together: a request with both is refused with `INVALID_REQUEST`. This description fixes no `details.field`: the field such a request names is settled by the one order `refreshPath` gives (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md).
@@ -5741,7 +5741,7 @@ type RefreshRequest struct {
 	// RequireFull Publish nothing, and fail with `INCOMPLETE_COVERAGE`, when any path the read serves would get a `truncated` observation or be kept as `not_reached`, or when the read of a folder that is not registered left anything out at or under it. A path kept as `superseded` or `registered_later` does not refuse the request, and a read after which no path gets a new observation for those two reasons alone is answered 200.
 	RequireFull *bool `json:"require_full,omitempty"`
 
-	// Source Override of where to read from. Without it `refreshPath` chooses. For the root of a storage `inventory` is refused, with `INVALID_REQUEST` and the field `source`: a root is always listed anew. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it.
+	// Source Override of where to read from. Without it `refreshPath` chooses. Which field a request names that is refused for more than one member, `inventory_id` among them, is settled by `refreshPath` alone, in its one order of these checks (check 4 of *The order of the checks*, and *A listing named* in spec/api/refreshPath-named-listing.md); this description defers to it.
 	Source *Source `json:"source,omitempty"`
 }
 
@@ -8693,10 +8693,9 @@ type ClientInterface interface {
 
 	// RefreshPathWithBody Update observations for a path and its registered descendants
 	//
-	// For the root, Varve starts or joins a whole-storage inventory and
-	// returns without waiting for the listing. For other paths, Varve reads
-	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the inventory in use.
+	// Varve reads live storage or an inventory and updates observations
+	// before returning. Eligible live reads also update the inventory in use.
+	// The root is refused: `createInventory` lists a whole storage.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
@@ -8720,10 +8719,9 @@ type ClientInterface interface {
 
 	// RefreshPath Update observations for a path and its registered descendants
 	//
-	// For the root, Varve starts or joins a whole-storage inventory and
-	// returns without waiting for the listing. For other paths, Varve reads
-	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the inventory in use.
+	// Varve reads live storage or an inventory and updates observations
+	// before returning. Eligible live reads also update the inventory in use.
+	// The root is refused: `createInventory` lists a whole storage.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
@@ -10277,10 +10275,9 @@ func (c *Client) GetPathPatterns(ctx context.Context, storage StorageParam, para
 
 // RefreshPathWithBody Update observations for a path and its registered descendants
 //
-// For the root, Varve starts or joins a whole-storage inventory and
-// returns without waiting for the listing. For other paths, Varve reads
-// live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the inventory in use.
+// Varve reads live storage or an inventory and updates observations
+// before returning. Eligible live reads also update the inventory in use.
+// The root is refused: `createInventory` lists a whole storage.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
@@ -10314,10 +10311,9 @@ func (c *Client) RefreshPathWithBody(ctx context.Context, storage StorageParam, 
 
 // RefreshPath Update observations for a path and its registered descendants
 //
-// For the root, Varve starts or joins a whole-storage inventory and
-// returns without waiting for the listing. For other paths, Varve reads
-// live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the inventory in use.
+// Varve reads live storage or an inventory and updates observations
+// before returning. Eligible live reads also update the inventory in use.
+// The root is refused: `createInventory` lists a whole storage.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
@@ -15292,10 +15288,9 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshPathWithBodyWithResponse Update observations for a path and its registered descendants
 	//
-	// For the root, Varve starts or joins a whole-storage inventory and
-	// returns without waiting for the listing. For other paths, Varve reads
-	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the inventory in use.
+	// Varve reads live storage or an inventory and updates observations
+	// before returning. Eligible live reads also update the inventory in use.
+	// The root is refused: `createInventory` lists a whole storage.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
@@ -15319,10 +15314,9 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshPathWithResponse Update observations for a path and its registered descendants
 	//
-	// For the root, Varve starts or joins a whole-storage inventory and
-	// returns without waiting for the listing. For other paths, Varve reads
-	// live storage or an inventory and updates observations before returning.
-	// Eligible live reads also update the inventory in use.
+	// Varve reads live storage or an inventory and updates observations
+	// before returning. Eligible live reads also update the inventory in use.
+	// The root is refused: `createInventory` lists a whole storage.
 	//
 	// Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 	// remote inventory can bill the account that hosts it. Limited or
@@ -17692,8 +17686,6 @@ type RefreshPathResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *RefreshResult
-	// JSON202 the response for an HTTP 202 `application/json` response
-	JSON202 *CreateInventoryResult
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 }
@@ -17701,11 +17693,6 @@ type RefreshPathResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r RefreshPathResponse) GetJSON200() *RefreshResult {
 	return r.JSON200
-}
-
-// GetJSON202 returns the response for an HTTP 202 `application/json` response
-func (r RefreshPathResponse) GetJSON202() *CreateInventoryResult {
-	return r.JSON202
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -19347,10 +19334,9 @@ func (c *ClientWithResponses) GetPathPatternsWithResponse(ctx context.Context, s
 
 // RefreshPathWithBodyWithResponse Update observations for a path and its registered descendants
 //
-// For the root, Varve starts or joins a whole-storage inventory and
-// returns without waiting for the listing. For other paths, Varve reads
-// live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the inventory in use.
+// Varve reads live storage or an inventory and updates observations
+// before returning. Eligible live reads also update the inventory in use.
+// The root is refused: `createInventory` lists a whole storage.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
@@ -19380,10 +19366,9 @@ func (c *ClientWithResponses) RefreshPathWithBodyWithResponse(ctx context.Contex
 
 // RefreshPathWithResponse Update observations for a path and its registered descendants
 //
-// For the root, Varve starts or joins a whole-storage inventory and
-// returns without waiting for the listing. For other paths, Varve reads
-// live storage or an inventory and updates observations before returning.
-// Eligible live reads also update the inventory in use.
+// Varve reads live storage or an inventory and updates observations
+// before returning. Eligible live reads also update the inventory in use.
+// The root is refused: `createInventory` lists a whole storage.
 //
 // Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
 // remote inventory can bill the account that hosts it. Limited or
@@ -21191,13 +21176,6 @@ func ParseRefreshPathResponse(rsp *http.Response) (*RefreshPathResponse, error) 
 			return nil, err
 		}
 		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
-		var dest CreateInventoryResult
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON202 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -26570,20 +26548,6 @@ func (response RefreshPath200JSONResponse) VisitRefreshPathResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RefreshPath202JSONResponse CreateInventoryResult
-
-func (response RefreshPath202JSONResponse) VisitRefreshPathResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }

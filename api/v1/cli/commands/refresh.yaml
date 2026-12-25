@@ -5,6 +5,7 @@
     operation: refreshPath
     operation_when:
       - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, optionally `reserveDropOff` and `uploadDropOffFile` for a refresh patch, then `completePathRefresh`; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
+      - 'otherwise, at the root: `createInventory`'
       - 'otherwise: `refreshPath`'
     formats: [table, tsv, json]
     columns:

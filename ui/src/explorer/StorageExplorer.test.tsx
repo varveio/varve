@@ -124,6 +124,10 @@ function stubRefresh(path: string) {
       bodies.push(JSON.parse(String(init?.body)));
       return new Response(JSON.stringify({ scope: pathRow({ path, coverage: "full" }), updated_prefix_count: 1, unchanged_prefix_count: 0, unchanged_samples: [] }), { status: 200 });
     }
+    if (url.endsWith("/inventories") && init?.method === "POST") {
+      bodies.push(JSON.parse(String(init.body)));
+      return Response.json({ inventory: archiveInUse, created: true }, { status: 201 });
+    }
     if (url.includes("/children")) return new Response(JSON.stringify(children()), { status: 200 });
     return new Response(JSON.stringify(pathRow({ path })), { status: 200 });
   }));
@@ -1637,20 +1641,20 @@ it("reads a Bucket path live on Refresh when an inventory is in use, and recalcu
   const rootBodies = stubRefresh("");
   renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
   const root = await screen.findByRole("button", { name: "Refresh" });
-  // A root's refresh lists the whole storage anew (`refreshPath`), so it names no source.
+  // A root's refresh lists the whole storage anew (`createInventory`), so it names no source.
   expect(root.getAttribute("title")).toBe("Lists the whole bucket again. Provider requests may be charged. It never runs on page load.");
   // The weight of a root's Refresh is in its tooltip, not in words beside it.
   expect(within(root.parentElement!).queryByText("Lists the whole bucket again. Provider requests may be charged.")).toBeNull();
   fireEvent.click(root);
-  await waitFor(() => expect(rootBodies).toEqual([{ path: "", coverage_requirement: "allow_truncated" }]));
+  await waitFor(() => expect(rootBodies).toEqual([{}]));
 });
 
-it("says a root's refresh started a listing of the whole storage when the server answers 202 with its inventory", async () => {
+it("says a root's refresh started a listing of the whole storage with its inventory", async () => {
   const run = { publishedAt: "2026-11-09T20:00:00Z" };
   stubRefresh("");
   const served = globalThis.fetch;
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => String(input).includes("/path/refresh")
-    ? Response.json({ inventory: archiveInUse, created: true }, { status: 202 })
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => String(input) === `/api/v1/storage/${bucketID}/inventories` && init?.method === "POST"
+    ? Response.json({ inventory: archiveInUse, created: true }, { status: 201 })
     : served(input, init)));
 
   renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
@@ -1711,7 +1715,7 @@ it("reads a Filesystem path live on Refresh when an inventory is in use, and lis
   // A root with an inventory in use was listed: the stated exception to "Not refreshed yet".
   expect(screen.getByLabelText("Path facts").textContent).toMatch(/^Listed .+ ago · no total yet · See sizes in Overview$/);
   fireEvent.click(root);
-  await waitFor(() => expect(rootBodies).toEqual([{ path: "", coverage_requirement: "allow_truncated" }]));
+  await waitFor(() => expect(rootBodies).toEqual([{}]));
 });
 
 it("says at a Bucket's root with a newer inventory in use that Refresh lists the whole bucket again", async () => {
@@ -1737,7 +1741,7 @@ it.each([
   const served = v1Wire(async (input) => Response.json(String(input).includes("/children") ? children() : pathRow()));
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     requests.push([input, init]);
-    if (input.includes("/path/refresh")) return Response.json({ inventory: pending, created: true }, { status: 202 });
+    if (input === `/api/v1/storage/${filesystemID}/inventories` && init?.method === "POST") return Response.json({ inventory: pending, created: true }, { status: 201 });
     if (input === `/api/v1/inventories/${inventoryID}`) return Response.json(refreshed);
     return served(input, init);
   });
@@ -1749,7 +1753,7 @@ it.each([
   expect(await screen.findByText(/Inventory started. Inventory figures update/)).toBeTruthy();
   expect(await screen.findByText(receipt, {}, { timeout: 3000 })).toBeTruthy();
   expect(requests.filter(([, init]) => init?.method === "POST").map(([url, init]) => [url, init?.body])).toEqual([
-    [`/api/v1/storage/${filesystemID}/path/refresh?path=`, "{}"],
+    [`/api/v1/storage/${filesystemID}/inventories`, "{}"],
   ]);
 });
 

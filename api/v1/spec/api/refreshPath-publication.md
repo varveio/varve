@@ -4,7 +4,7 @@ When a read publishes, it settles observations for the paths it serves. The [pub
 
 ## What a read publishes.
 
-A non-root refresh changes observations. When its live read updates the inventory in use, the refresh changes that inventory too.
+A refresh changes observations. When its live read updates the inventory in use, the refresh changes that inventory too.
 It preserves direct metadata and path `updated_at` timestamps. Names and keys encountered during the read are kept only in the inventory it updates.
 
 One read serves the path named and every registered path below it. Use the paths registered when the read publishes, each as its row is then.

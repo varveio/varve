@@ -410,28 +410,6 @@ func TestRefreshPathReplacesAnObservationTheWireCannotCarry(t *testing.T) {
 	}
 }
 
-// TestRefreshPathOfTheRootRefusesBeforeAnyListing refreshes the root of a
-// Filesystem of another machine: it gets the refusal createInventory gives
-// before it would list, not NOT_IMPLEMENTED.
-func TestRefreshPathOfTheRootRefusesBeforeAnyListing(t *testing.T) {
-	harness := newRefreshHarness(t)
-	db, err := sql.Open("sqlite", harness.home.DatabasePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (?, 'elsewhere', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, make([]byte, 12)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE storage_resources SET machine_pk = (SELECT machine_pk FROM machines WHERE name = 'elsewhere') WHERE storage_id = ?`, harness.id.Payload[:]); err != nil {
-		t.Fatal(err)
-	}
-	status, body := harness.refresh(t, t.Context(), harness.id.String(), "", `{}`)
-	if status != http.StatusConflict || swathtest.At(body, "error.code") != "ON_OTHER_MACHINE" || swathtest.At(body, "error.details.storage_id") != harness.id.String() {
-		t.Fatalf("root of a Filesystem of another machine = %d %v", status, body)
-	}
-}
-
 // hookedResolver binds the production readers, and runs before ahead of
 // the first read and after once the first read has its results, before
 // anything is published.

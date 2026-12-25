@@ -331,6 +331,7 @@ func TestRefusedServerReadGivesTheClientStep(t *testing.T) {
 		"GET " + bucket + "/path-patterns":                           refused,
 		"POST " + bucket + "/path/refresh":                           refused,
 		"POST /api/v1/storage/archive/inventories":                   refused,
+		"POST " + bucket + "/inventories":                            refused,
 		"POST /api/v1/inventories/" + standInInventoryID + "/resume": refused,
 	})
 	for _, test := range []struct {

@@ -6,7 +6,7 @@
 # Where this file and openapi.yaml seem to disagree about what an operation
 # does, openapi.yaml is right: the command line owns no second semantics.
 cli: varve
-version: 1.0.0
+version: 2.0.0
 
 description: |
   This contract defines what programs read and what the binary prints.
@@ -1145,6 +1145,7 @@ commands:
     operation: refreshPath
     operation_when:
       - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, optionally `reserveDropOff` and `uploadDropOffFile` for a refresh patch, then `completePathRefresh`; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
+      - 'otherwise, at the root: `createInventory`'
       - 'otherwise: `refreshPath`'
     formats: [table, tsv, json]
     columns:

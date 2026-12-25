@@ -24,12 +24,12 @@ import (
 // getInventory first answers it in heldRefresh.
 const standInListing = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "running", "in_use": false, "attempt_started_at": "2026-11-20T10:00:00.000000000Z", "progress": {"entry_count": 31200, "size_bytes": 844102266880, "allocated_bytes": null, "updated_at": "2026-11-20T10:00:10.000000000Z"}}`
 
-// refreshRootRoutes answer a refresh of the root of work: refreshPath
+// refreshRootRoutes answer a refresh of the root of work: createInventory
 // starts standInPending, and getInventory gives inventory in turn.
 func refreshRootRoutes(inventory ...standInAnswer) map[string][]standInAnswer {
 	return map[string][]standInAnswer{
 		"GET /api/v1/storage/work": {ok(standInStorage)},
-		refreshWork:                {{http.StatusAccepted, standInPending}},
+		listWork:                   {{http.StatusCreated, standInPending}},
 		inventoryRoute:             inventory,
 	}
 }

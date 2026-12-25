@@ -40,6 +40,9 @@ func (ops *operations) refreshNamed(ctx context.Context, request apiv1.RefreshPa
 	if !storagepath.Valid(id, path) {
 		return nil, invalidPath(path)
 	}
+	if path == "" {
+		return nil, invalidMember("path", "is the root, which is listed whole (createInventory)")
+	}
 	inUse, err := ops.backend.Refresher.UnregisteredRefreshInventory(ctx, id, path)
 	if errors.Is(err, storage.ErrPathRecordNotFound) {
 		return nil, ops.notRegistered(ctx, request.Storage, id, path)

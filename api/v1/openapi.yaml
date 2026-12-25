@@ -2,7 +2,7 @@
 openapi: 3.0.3
 info:
   title: Varve API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     The HTTP contract of Varve: its operations, wire shapes and errors,
     beside `cli.yaml`. Varve lists a storage whole. An imported listing
@@ -169,10 +169,9 @@ paths:
       tags: [refresh]
       summary: Update observations for a path and its registered descendants
       description: |
-        For the root, Varve starts or joins a whole-storage inventory and
-        returns without waiting for the listing. For other paths, Varve reads
-        live storage or an inventory and updates observations before returning.
-        Eligible live reads also update the inventory in use.
+        Varve reads live storage or an inventory and updates observations
+        before returning. Eligible live reads also update the inventory in use.
+        The root is refused: `createInventory` lists a whole storage.
 
         Live Bucket reads can bill the Bucket owner for LIST requests. Reading a
         remote inventory can bill the account that hosts it. Limited or
@@ -215,18 +214,6 @@ paths:
                   $ref: '#/components/examples/RefreshResultFolderNotRegistered'
                 a_folder_read_in_part:
                   $ref: '#/components/examples/RefreshResultFolderPartial'
-        '202':
-          description: >-
-            The root is being listed anew, by a listing this call started
-            or by one it joined. The inventory given completes later, and
-            is then put in use.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreateInventoryResult'
-              examples:
-                listing_started:
-                  $ref: '#/components/examples/CreateInventoryResultStarted'
         default:
           $ref: '#/components/responses/Error'
 
@@ -2877,7 +2864,7 @@ components:
         **When returned:**
 
         - A body or parameter is malformed, breaks a schema rule, contains an unknown member or query parameter (*Unknown members and parameters*), repeats an object member name (*A member given twice*), or exceeds its size budget (*The size of a body*).
-        - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, root `refreshPath`, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
+        - Client-read and server-read routing mismatches: `reserveDropOff` or `commitInventory` with `origin: client`, `beginPathRefresh`, or `completePathRefresh` names a server-read storage; or a server-side live read, `createInventory`, or `resumeInventory` names a Bucket whose `reader` is `client` (*reader* in spec/api/schemas/Storage.md).
         - `completePathRefresh` sends a malformed `plan_token` or one for another path, results that break its rules (*The results* in spec/api/completePathRefresh.md), or an invalid patch at its `handle` (spec/api/completePathRefresh-patch.md).
         - Drop-offs and commits: `reserveDropOff` asks for an unoffered kind or a plan without an inventory base; `uploadDropOffFile`, `commitInventory` or `completePathRefresh` sends an invalid handle (*The handle* in spec/api/reserveDropOff.md); `uploadDropOffFile` sends conflicting bytes, a clashing name, or too many files (*The order of the checks* in spec/api/uploadDropOffFile.md); or `commitInventory` names a disallowed `location` or one inside a `client`-reader Bucket (*What a client may name* in spec/api/commitInventory.md).
         - Patching a Bucket or cloud account whose protocol, provider, or stored settings this server does not know (`updateStorage`, `updateCloudAccount`).
@@ -11832,18 +11819,15 @@ components:
       type: object
       description: >-
         How to refresh a path. Every member is optional, and so is the
-        body; `refreshPath` says what each does, and which of them a
-        refresh of a root takes.
+        body; `refreshPath` says what each does.
       additionalProperties: false
       properties:
         source:
           allOf:
             - $ref: '#/components/schemas/Source'
           description: >-
-            Override of where to read from. Without it `refreshPath` chooses. For
-            the root of a storage `inventory` is refused, with
-            `INVALID_REQUEST` and the field `source`: a root is always
-            listed anew. Which field a request names that is refused
+            Override of where to read from. Without it `refreshPath` chooses.
+            Which field a request names that is refused
             for more than one member, `inventory_id` among them, is
             settled by `refreshPath` alone, in its one order of these
             checks (check 4 of *The order of the checks*, and *A
@@ -11918,12 +11902,10 @@ components:
           type: boolean
           default: false
           description: >-
-            Read a Bucket without credentials: a live read, or the
-            listing a refresh of the root starts. A Bucket whose
+            Read a Bucket live without credentials. A Bucket whose
             `Storage.anonymous` is true is read so without it. Refused
             for a Filesystem and with the source `inventory`, whichever
-            value it has. With `source: live`, it is all a refresh of a
-            root takes.
+            value it has.
       example:
         source: live
         max_duration_seconds: 60

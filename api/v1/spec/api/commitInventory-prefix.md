@@ -59,7 +59,7 @@ Any path neither above nor at/under `scope_prefix` returns `INVENTORY_NOT_USABLE
 
 ### Refresh a path or summarize its files
 
-- Unnamed inventory `refreshPath` reads paths at or under `scope_prefix` and refuses other non-root paths (including ancestors) with `outside_prefix` (root refresh from `inventory` is refused earlier by the source check).
+- Unnamed inventory `refreshPath` reads paths at or under `scope_prefix` and refuses other paths (including ancestors) with `outside_prefix`, but the root, which its path check refuses.
 - `getPathPatterns` summarizes paths at or under `scope_prefix` and refuses other paths (including ancestors) with `outside_prefix`, after its earlier checks (such as refusing a names-only Filesystem listing with `NOT_IMPLEMENTED`).
 
 ### Observe registered paths

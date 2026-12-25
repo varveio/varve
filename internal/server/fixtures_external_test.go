@@ -115,7 +115,7 @@ func filesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings
 func refreshAndWaitInUse(t *testing.T, serve http.Handler, slug string) apiv1.CreateInventoryResult {
 	t.Helper()
 	var started apiv1.CreateInventoryResult
-	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/"+slug+"/path/refresh?path=", "", http.StatusAccepted, &started)
+	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/"+slug+"/inventories", "", http.StatusCreated, &started)
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {

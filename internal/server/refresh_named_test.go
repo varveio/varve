@@ -26,7 +26,7 @@ func TestInventoryIDEitherCase(t *testing.T) {
 
 	addRefreshFilesystem(t, serve, "work", t.TempDir(), false)
 	var started apiv1.CreateInventoryResult
-	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/work/path/refresh?path=", "", http.StatusAccepted, &started)
+	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/work/inventories", "", http.StatusCreated, &started)
 	var inventory apiv1.Inventory
 	refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/inventories/"+strings.ToUpper(started.Inventory.ID), "", http.StatusOK, &inventory)
 	if inventory.ID != started.Inventory.ID || inventory.ID != strings.ToLower(inventory.ID) || !strings.HasPrefix(inventory.ID, "inv_") {

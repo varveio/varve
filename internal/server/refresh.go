@@ -18,14 +18,11 @@ import (
 // RefreshPath reads storage again for a path and the registered
 // paths under it, and answers the path as it is stored after the refresh
 // with what the read published. The body, the storage and the path are
-// checked here, in that order; the domain checks the rest. A refresh of
-// the root starts or joins a listing of the whole storage.
+// checked here, in that order; the domain checks the rest. The root is
+// refused: a reading of a whole storage is a listing (CreateInventory).
 func (ops *operations) RefreshPath(ctx context.Context, request apiv1.RefreshPathRequestObject) (apiv1.RefreshPathResponseObject, error) {
 	if !ops.servesPaths() || ops.backend.Refresher == nil {
 		return nil, errNotImplemented
-	}
-	if request.Params.Path == "" {
-		return ops.refreshRoot(ctx, request)
 	}
 	if request.Body != nil && request.Body.InventoryID != nil {
 		return ops.refreshNamed(ctx, request)
@@ -48,6 +45,9 @@ func (ops *operations) refreshPath(ctx context.Context, request apiv1.RefreshPat
 	path := request.Params.Path
 	if !storagepath.Valid(id, path) {
 		return nil, invalidPath(path)
+	}
+	if path == "" {
+		return nil, invalidMember("path", "is the root, which is listed whole (createInventory)")
 	}
 
 	result, err := ops.backend.Refresher.RefreshPath(ctx, id, path, refresh)

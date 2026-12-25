@@ -69,15 +69,8 @@ func (a *app) newInventoryCreate() *cobra.Command {
 				}
 				return s.waitListingReceipt(ctx, command.OutOrStdout(), body, inventory, "")
 			}
-			response, err := s.client.CreateInventoryWithResponse(ctx, storage, body)
+			started, answer, err := s.createInventory(ctx, storage, body)
 			if err != nil {
-				return err
-			}
-			started := response.JSON201
-			if started == nil {
-				started = response.JSON200
-			}
-			if _, err := answered(started, response.Status()); err != nil {
 				return err
 			}
 			s.noteListingUse(ctx, started.Inventory)
@@ -86,9 +79,9 @@ func (a *app) newInventoryCreate() *cobra.Command {
 				if a.format == formatTSV {
 					return s.writeInventoryListRow(ctx, command.OutOrStdout(), started.Inventory)
 				}
-				return s.writeListingReceipt(command.OutOrStdout(), response.Body, started.Inventory)
+				return s.writeListingReceipt(command.OutOrStdout(), answer, started.Inventory)
 			}
-			if err := s.waitListingReceipt(ctx, command.OutOrStdout(), response.Body, started.Inventory, ""); err != nil {
+			if err := s.waitListingReceipt(ctx, command.OutOrStdout(), answer, started.Inventory, ""); err != nil {
 				return err
 			}
 			s.noteInventoryRetention(ctx, started.Inventory)
@@ -97,6 +90,23 @@ func (a *app) newInventoryCreate() *cobra.Command {
 	}
 
 	return command
+}
+
+// createInventory has the server start or join a listing of the storage name,
+// and returns its answer, decoded and as it came.
+func (s *session) createInventory(ctx context.Context, name string, request apiv1.CreateInventoryRequest) (*apiv1.CreateInventoryResult, []byte, error) {
+	response, err := s.client.CreateInventoryWithResponse(ctx, name, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	started := response.JSON201
+	if started == nil {
+		started = response.JSON200
+	}
+	if _, err := answered(started, response.Status()); err != nil {
+		return nil, nil, err
+	}
+	return started, response.Body, nil
 }
 
 // listsOnClient returns the reader when inventory create lists the storage

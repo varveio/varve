@@ -55,8 +55,7 @@ A read-only server refuses `live` that a request asks for with
    with `STORAGE_UNREACHABLE`.
 
 The setting does not govern a listing that is asked for by
-name, which is `createInventory`, `refreshMachine` and a
-refresh of the root (`refreshPath`): a Bucket whose
+name, which is `createInventory` and `refreshMachine`: a Bucket whose
 `live_listing` is off is listed by them all the same. And
 a refresh that names its listing reads that listing and
 not the one in use, so none of the four checks is made

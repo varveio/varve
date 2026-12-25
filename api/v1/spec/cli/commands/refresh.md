@@ -5,11 +5,11 @@ The command prints what the operation returns and replaces nothing itself.
 
 ## Refresh a root
 
-A refresh of a root starts a listing of the whole storage or joins the listing already on its way, whatever the storage is.
+A root is a whole storage, and its refresh calls [`createInventory`](../../api/createInventory.md) in place of `refreshPath`.
+It starts a listing of the whole storage or joins the listing already on its way, whatever the storage is.
 
-The operation refuses `--max-entries`, `--max-duration`, `--require-full` and `--inventory` on a root with `INVALID_REQUEST`, exit 1, each with its own field.
-The command sends what was typed.
-When `--inventory` is among those flags, the operation names `inventory_id` first ([*A listing named* in `refreshPath`](../../api/refreshPath-named-listing.md#a-listing-named)), and the command prints no step.
+`--inventory`, `--max-entries`, `--max-duration` and `--require-full` on a root are a mistake, exit 2, with nothing listed.
+The message names the first one given, in that order: `--max-entries is not taken for a whole storage, which refresh lists anew`.
 
 ## Refresh an unregistered path
 
@@ -37,12 +37,9 @@ The `--live` of `ls` only browses ([*The inventory first, and live by name*](../
 The operation reads the named inventory ([*A listing named* in `refreshPath`](../../api/refreshPath-named-listing.md#a-listing-named)).
 The command prints what any refresh of a path prints, by the [Refreshed](#the-refreshed-line), [Kept](#the-kept-line) and [unchanged descendants note](#the-unchanged-descendants-note) rules.
 
-When the request names an inventory, the operation checks the target in this order. Either refusal sets `details.field` to `inventory_id`.
+The operation refuses a path of a Bucket, with `details.field` `inventory_id`.
 
-1. Refuse a root.
-2. Refuse a path of a Bucket.
-
-The command checks none of these four refusals (a root, a path of a Bucket, [`INVENTORY_NOT_USABLE`](../../../cli/errors/INVENTORY_NOT_USABLE.yaml), [`INVENTORY_NOT_FOUND`](../../../cli/errors/INVENTORY_NOT_FOUND.yaml)), and each is exit 1.
+The command checks none of these three refusals (a path of a Bucket, [`INVENTORY_NOT_USABLE`](../../../cli/errors/INVENTORY_NOT_USABLE.yaml), [`INVENTORY_NOT_FOUND`](../../../cli/errors/INVENTORY_NOT_FOUND.yaml)), and each is exit 1.
 The operation uses the last two errors for an inventory that cannot serve the path and an ID that names none, respectively.
 
 ## Report credentials sent over HTTP
@@ -53,7 +50,7 @@ Print the note on standard error once for the endpoint in a run of varve, whethe
 
 For such a Bucket, the command sends credentials for a live read of a path when it makes or tries the read.
 That is, the answer's `source` is `live`, or the read failed, as with `STORAGE_UNREACHABLE`.
-It also sends credentials for the listing of the whole Bucket that a root refresh starts or joins (answered 202).
+It also sends credentials for the listing of the whole Bucket that a root refresh starts or joins.
 
 The command never prints the note when the Bucket is asked nothing.
 This includes an inventory read or a refusal before any read.
@@ -68,7 +65,7 @@ With `-o json` it omits the note.
 |---|---|
 | 200 with a registered path | Use the `registered` columns of `paths --nearest` with `-o tsv`. Read `registration` with the observation it has now. |
 | 200 with `registration` null, for an unregistered folder | Use `storage_id` and `path` from the request for TARGET, then `inventory_id`, `updated_count` and `unchanged_count` from the answer. |
-| 202, or a root the client listed | Use the row of `inventory list` for the inventory, as `inventory create` prints it. |
+| A root, listed by the server or by the client | Use the row of `inventory list` for the inventory, as `inventory create` prints it. |
 
 The registered row does not distinguish a new observation from a retained one. With `-o json`, consult `unchanged`.
 
@@ -156,5 +153,5 @@ Print `N registered path(s) under it kept what they had`. Use `unchanged_count` 
 ## The root receipt
 
 Print the same one line as `inventory create`: [the inventory line](inventory-create.md#the-inventory-line) alone.
-This is so for a 202 answer, and when [the client listed the storage](../one-command-one-operation.md#the-listing-of-a-storage-on-the-client).
+This is so when the server lists the storage, and when [the client listed the storage](../one-command-one-operation.md#the-listing-of-a-storage-on-the-client).
 For a Bucket whose inventory was put in use, print the [count note](inventory-create.md#analysis-note) on standard error.
