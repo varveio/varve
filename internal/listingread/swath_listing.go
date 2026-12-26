@@ -157,7 +157,11 @@ func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecor
 	err = source.acceptRecordedScope(metadata, handle.ScopePrefix)
 	switch {
 	case metadata.SchemaID != source.schema:
-		err = refuseInventory("schema %s, expected %s", metadata.SchemaID, source.schema)
+		if source.schema == "" {
+			err = refuseInventory("%w: schema %s", errUnknownProviderSchema, metadata.SchemaID)
+		} else {
+			err = refuseInventory("schema %s, expected %s", metadata.SchemaID, source.schema)
+		}
 	case err != nil:
 	case !storage.Instant(*metadata.PublishedAt).Equal(storage.Instant(handle.PublishedAt)):
 		err = refuseInventory("not the attached dataset: published_at %s, attached %s", metadata.PublishedAt.UTC().Format(time.RFC3339Nano), handle.PublishedAt.UTC().Format(time.RFC3339Nano))
@@ -499,6 +503,12 @@ func swathImportError(ctx context.Context, cause error) error {
 }
 
 var errManifestMismatch = errors.New("not the attached dataset")
+
+// errUnknownProviderSchema marks a refusal of a Bucket whose stored provider
+// this binary does not know (source.schema == ""), which listEntries and
+// getUsage answer as INVALID_REQUEST rather than INVENTORY_NOT_USABLE
+// (api/v1/spec/api/refreshPath-buckets.md#what-the-lister-does-not-read).
+var errUnknownProviderSchema = errors.New("unknown bucket provider")
 
 var errManifestPermission = errors.New("permission denied reading the listing manifest")
 

@@ -27,7 +27,7 @@ func ignoringCaseSpellTop(ctx context.Context, root string, accept func(storage.
 	}
 	defer dir.Close()
 
-	top, err := (localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()}).ReadTop(ctx, root)
+	top, err := markerDisk().ReadTop(ctx, root)
 	if err != nil || !accept(top) {
 		return path
 	}

@@ -433,8 +433,8 @@ func (s *session) pathByMarker(ctx context.Context, path string) (location, erro
 // markedPath is pathByMarker with the top of the mount whose marker placed the
 // path.
 func (s *session) markedPath(ctx context.Context, path string) (location, storage.TopMarker, error) {
-	locate := localfs.OpenedMountLocator()
-	place, err := localfs.LocatePath(ctx, path, locate)
+	disk := markerDisk()
+	place, err := localfs.LocatePath(ctx, path, disk.Locate)
 	if ctx.Err() != nil {
 		return location{}, storage.TopMarker{}, ctx.Err()
 	}
@@ -446,7 +446,7 @@ func (s *session) markedPath(ctx context.Context, path string) (location, storag
 		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 
-	top, err := (localfs.MarkerDisk{Locate: locate}).ReadTop(ctx, place.Point)
+	top, err := disk.ReadTop(ctx, place.Point)
 	if ctx.Err() != nil {
 		return location{}, storage.TopMarker{}, ctx.Err()
 	}
