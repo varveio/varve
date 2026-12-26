@@ -157,7 +157,7 @@ func openMemberFileRWAt(parent int, name string) (*os.File, error) {
 }
 
 func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
-	handle, err := openMemberHandle(parent, name, windows.FILE_TRAVERSE)
+	handle, err := openMemberHandleWith(parent, name, windows.FILE_TRAVERSE, windows.FILE_DIRECTORY_FILE)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,11 @@ func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
 // handle keeps its deletion pending. DOS error conversion loses this
 // distinction by turning STATUS_DELETE_PENDING into ERROR_ACCESS_DENIED.
 func openMemberHandle(parent int, name string, access uint32) (windows.Handle, error) {
-	handle, err := openRelativeStatus(parent, name, access, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT)
+	return openMemberHandleWith(parent, name, access, 0)
+}
+
+func openMemberHandleWith(parent int, name string, access, options uint32) (windows.Handle, error) {
+	handle, err := openRelativeStatus(parent, name, access, windows.FILE_OPEN, options|windows.FILE_OPEN_REPARSE_POINT)
 	if errors.Is(err, windows.STATUS_DELETE_PENDING) {
 		return 0, os.ErrNotExist
 	}

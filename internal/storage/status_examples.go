@@ -3,7 +3,14 @@
 
 package storage
 
-import "github.com/varveio/varve/internal/extid"
+import (
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+)
+
+// ErrStatusExamplesCondition reports a StatusRequest.Examples filter that
+// carries a Condition, which status examples do not support.
+var ErrStatusExamplesCondition error = apierr.New(apierr.CodeNotImplemented, "status examples do not support filter conditions", nil)
 
 // statusExampleLimit is how many examples a status reads at most: one more
 // than it shows, to tell whether there are more.
@@ -38,9 +45,14 @@ type StatusExampleRead struct {
 //
 // read answers one read in a store's own snapshot, storage by storage in the
 // filter's order. Where the filter names a path, the paths of a storage come
-// nearest first. An error of read ends the choice and is returned as it is.
+// nearest first. A filter carrying a Condition is refused with
+// ErrStatusExamplesCondition before read is called. An error of read ends the
+// choice and is returned as it is.
 func StatusExamples[T any](request StatusRequest, result *StatusSnapshot, read func(StatusExampleRead) ([]T, error)) ([]T, error) {
 	filter := *request.Examples
+	if filter.Condition != nil {
+		return nil, ErrStatusExamplesCondition
+	}
 	tagged := len(request.ExampleTags) > 0
 	described := []bool{true}
 	if tagged {

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -67,5 +68,32 @@ func TestImportOfAFolderTheSystemCannotRead(t *testing.T) {
 		if !ok || refused.Reason != "location_unreadable" {
 			t.Errorf("%v: %v, want location_unreadable", failure, unopenedPlace(t.Context(), err))
 		}
+	}
+}
+
+// TestCheckPartFilesTreatsRegularFileAsMissingPart tests the unexported
+// openFolderImport/checkParts boundary directly (below the composed import
+// flow in import_refusal_compose_test.go) so a regression in ImportFolder's
+// part classification is caught without service/HTTP error remapping.
+func TestCheckPartFilesTreatsRegularFileAsMissingPart(t *testing.T) {
+	location := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	dataPath := filepath.Join(location, "data")
+	if err := os.RemoveAll(dataPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, release, err := openFolderImport(t.Context(), location, importOptions(seekparquet.Limits{}).Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	err = opened.checkParts(t.Context(), false)
+	refused, ok := errors.AsType[*storage.ListingRefusal](err)
+	if !ok || refused.Reason != storage.InventoryPartMissing || refused.Part != "data/part-00000.parquet" {
+		t.Fatalf("checkParts = %v, want ListingRefusal{Reason: part_missing, Part: data/part-00000.parquet}", err)
 	}
 }
