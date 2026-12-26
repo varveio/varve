@@ -21,16 +21,18 @@ func TestMigrationNineTakesNothingForAReport(t *testing.T) {
 		`INSERT INTO inventories (inventory_pk, id, storage_pk, status, ownership, origin, imported_at, location, coverage, object_count, observed_from, observed_through, manifest_sha256)
 		 VALUES (1, randomblob(12), 1, 'completed', 'external', 'imported', '2026-12-01T12:00:00Z', 'gs://lists/logs/', 'full', 0, '2026-12-01T11:00:00Z', '2026-12-01T12:00:00Z', '`+olderManifest+`')`,
 		"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (1, '', '2026-12-01T12:00:00Z', '2026-12-01T12:00:00Z')",
+		`INSERT INTO paths (storage_pk, path, updated_at, registered_at, observation_source, observation_inventory_id, observation_run, kind, coverage, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count)
+		 SELECT 1, 'gone/', '2026-12-01T12:00:00Z', '2026-12-01T10:00:00Z', 'inventory', id, manifest_sha256, 'absent', 'full', '2026-12-01T12:00:00Z', 0, 0, 0, 0, 0 FROM inventories`,
 	)
 	migrateTo(t, db, 9)
 
-	if got := queryLines(t, db, "SELECT coalesce(report_format, 'none') || ' ' || observation_from_report FROM inventories JOIN paths USING (storage_pk)"); !slices.Equal(got, []string{"none 0"}) {
-		t.Errorf("report_format and observation_from_report = %q, want none 0", got)
+	if got := queryLines(t, db, "SELECT path || ' ' || coalesce(report_format, 'none') || ' ' || observation_from_report || ' ' || coalesce(observation_inventory_id = inventories.id, 'unread') || ' ' || coalesce(observed_at, 'never') FROM inventories JOIN paths USING (storage_pk) ORDER BY path"); !slices.Equal(got, []string{" none 0 unread never", "gone/ none 0 1 2026-12-01T12:00:00Z"}) {
+		t.Errorf("the upgraded paths = %q, want both as they were, of no report", got)
 	}
 	for _, refused := range []string{
 		"UPDATE inventories SET report_format = 's3-inventory'", // it began before it ended
 		"UPDATE inventories SET report_format = '', observed_from = observed_through",
-		"UPDATE paths SET observation_from_report = 1", // it has no observation
+		"UPDATE paths SET observation_from_report = 1 WHERE path = ''", // it has no observation
 	} {
 		if _, err := db.Exec(refused); err == nil {
 			t.Errorf("%s was taken, want it refused", refused)

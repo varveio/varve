@@ -39,6 +39,7 @@ deep
 -- want/plain-observation.json --
 {
   "coverage": "full",
+  "current_through": "@OBSERVED@",
   "entry": {
     "allocated_bytes": @ALLOCATED@,
     "last_modified_at": "@MODIFIED@",

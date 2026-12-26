@@ -30,7 +30,7 @@ properties:
   observed_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When the listing ended.
+    description: When the listing ended, or the time of a store's report.
   current_through:
     allOf:
       - $ref: 'Timestamp.yaml'

@@ -236,7 +236,7 @@ func repeatOf(id extid.StorageID, recorded InventoryRecord, request InventoryCom
 // error is the caller's to discard, and nil when there is none.
 func (receiver *InventoryReceiver) copy(ctx context.Context, id extid.StorageID, drop DropOff, binding RefreshBinding, request InventoryCommitRequest) (CopiedListing, ImportedListing, error) {
 	checked := droppedListing(id)
-	terms := listingTerms{manifestSHA256: request.ManifestSHA256, scoped: drop.Origin() == OriginImported, maxBytes: drop.MaxBytes()}
+	terms := listingTerms{manifestSHA256: request.ManifestSHA256, imported: drop.Origin() == OriginImported, maxBytes: drop.MaxBytes()}
 	check := func(listing ImportedListing) error {
 		return receiver.importer.refusal(checked, listing, terms)
 	}

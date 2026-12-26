@@ -133,6 +133,14 @@ it("says what the button does when a newer inventory is in use, by the button's 
   expect(newer()).toMatch(/ ago\.$/);
 });
 
+it("tells a newer inventory by the digits a Date drops", () => {
+  const at = (digits: string) => `2026-11-24T03:10:00.${digits}Z`;
+  const observed = { ...unrefreshed, kind: "prefix", observed_at: at("000000000"), current_through: at("000000000"), observation_source: "live" } as unknown as PathRow;
+
+  render(<HeaderLine row={observed} run={{ publishedAt: at("000001000"), currentThrough: at("000001000") }} />);
+  expect(screen.getByText(/A newer inventory is in use/)).toBeTruthy();
+});
+
 it("says in its details what show says of a stored observation whose only shortfall is unread entries", () => {
   const path = {
     storage_id: "fs_d6jc2s8fctc5g3p2m7g0",

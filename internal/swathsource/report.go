@@ -55,13 +55,7 @@ type reportInventory struct {
 // openReport is inventory, or for a converted report that holds all of its
 // source's rows its reportInventory.
 func openReport(inventory Inventory, metadata reader.Metadata) Inventory {
-	coverage := metadata.Coverage
-	if ReportFormat(metadata) == "" || coverage == nil ||
-		coverage.Complete == nil || !*coverage.Complete ||
-		coverage.StopReason == nil || *coverage.StopReason != "end_of_scope" ||
-		coverage.Unreadable == nil || *coverage.Unreadable != 0 ||
-		coverage.Filters == nil || len(coverage.Filters) != 0 ||
-		coverage.Exclusions == nil || len(coverage.Exclusions) != 0 {
+	if ReportFormat(metadata) == "" || !ReadEverything(metadata.Coverage) {
 		return inventory
 	}
 	_, at := ReadTimes(metadata)

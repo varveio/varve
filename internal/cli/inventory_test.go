@@ -391,7 +391,7 @@ func TestInventoryShow(t *testing.T) {
 				"Files:               at least 310\n" +
 				"On disk:             —\n" +
 				"Size:                —\n" +
-				"Listed:              0001-01-01 00:00 UTC to 0001-01-01 00:00 UTC\n" +
+				"Listed:              2026-11-20 14:00 UTC to 2026-11-20 15:00 UTC\n" +
 				"Not in use because:  another inventory was put in use first\n"},
 		},
 		{

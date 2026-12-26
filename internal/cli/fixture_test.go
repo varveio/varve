@@ -53,7 +53,7 @@ const (
 	standInArchive     = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	standInInventoryID = "inv_d6jf8q0fctc5g3p2m7k0"
 	standInRunning     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "running", "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
-	standInNotUsed     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": false, "result": {"coverage": "truncated", "file_count": 310, "size_bytes": 4096}, "error": null, "use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}}`
+	standInNotUsed     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "files_kept": "in_record", "refreshable": true, "status": "completed", "in_use": false, "result": {"coverage": "truncated", "file_count": 310, "size_bytes": 4096, "listing_started_at": "2026-11-20T14:00:00.000000000Z", "listing_finished_at": "2026-11-20T15:00:00.000000000Z", "current_through": "2026-11-20T15:00:00.000000000Z"}, "error": null, "use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}}`
 )
 
 // standInRoutes is a stand-in server that answers each "METHOD /path" of

@@ -54,7 +54,7 @@ Apply the [five rules](refreshPath-publication.md#publication-rules) in order to
 A path with an observation later than the listing’s end keeps it (`superseded`).
 
 When rule 3 applies, the listing found something at the path. The new observation's `source` is `inventory` and its `inventory_id` names this listing.
-Its `observed_at` is the listing's `result.listing_finished_at`, or a report's `result.report.stated_at`. Its `coverage` follows rule 3 whether or not the listing records where it left something out.
+Its `observed_at` is the listing's `result.listing_finished_at`, or a report's `result.report.reported_at`. Its `coverage` follows rule 3 whether or not the listing records where it left something out.
 
 If rule 1 did not keep a later observation and the listing found nothing at the served path, apply the following rows in order.
 

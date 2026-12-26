@@ -1313,6 +1313,18 @@ func testReportFreshness(t *testing.T, s *suite) {
 	if got := r.observation(lake, "live-same/"); got == nil || !got.ObservedAt.Equal(at(stated)) || !got.CurrentThrough().Equal(at(through)) {
 		t.Errorf("live-same/ after the report is deleted = %s, want observed at %v and current through %v", format(got), at(stated), at(through))
 	}
+	grouped, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{GroupKeys: []string{"team"}, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, member := range grouped.GroupMembers {
+		if member.Path == "live-same/" && !member.Observation.CurrentThrough().Equal(at(through)) {
+			t.Errorf("live-same/ in a group = %s, want it current through %v", format(member.Observation), at(through))
+		}
+	}
+	if len(grouped.GroupMembers) == 0 {
+		t.Error("the grouped query answered no members")
+	}
 }
 
 // testListingSettlement settles managed listings (SettleListing): a

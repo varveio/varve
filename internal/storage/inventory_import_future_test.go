@@ -89,7 +89,7 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 			report:   "s3-inventory",
 			whole:    true,
 			reason:   "ends_in_future",
-			message:  "the listing says it is of 2026-11-27T12:05:00.000001000Z, later than now",
+			message:  "the listing says it is dated 2026-11-27T12:05:00.000001000Z, later than now",
 		},
 		"a report published late": {
 			started:   now,

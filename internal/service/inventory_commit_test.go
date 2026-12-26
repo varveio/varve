@@ -226,6 +226,9 @@ var copyFaults = []copyFault{
 		coverage := extension["coverage"].(map[string]any)
 		coverage["listing_started_at"], coverage["listing_finished_at"] = "2026-01-01T00:05:01Z", "2026-01-01T00:00:00Z"
 	}), reason: "not_a_listing"},
+	{check: 5, name: "a store's own report", listed: func(t *testing.T, listing string) {
+		swathtest.MakeReport(t, listing, "s3-inventory", "2026-01-01T00:00:00Z")
+	}, reason: "not_a_listing"},
 	{check: 7, name: "over the drop-off's bound", listed: func(t *testing.T, listing string) {
 		editPart(t, listing, func(part map[string]any) { part["bytes"] = 68_719_476_736 })
 	}, reason: "too_large", more: map[string]any{"limit_bytes": 68_719_476_736.0}},
@@ -233,20 +236,20 @@ var copyFaults = []copyFault{
 		source := extension["source"].(map[string]any)
 		source["root"], source["uri"] = "/elsewhere", "file:///elsewhere"
 	}), reason: "other_storage"},
-	{check: 10, name: "published in the future", listed: extension(func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" }), reason: "ends_in_future"},
-	{check: 11, name: "a part that is missing", put: func(t *testing.T, at *namedListing) {
+	{check: 11, name: "published in the future", listed: extension(func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" }), reason: "ends_in_future"},
+	{check: 12, name: "a part that is missing", put: func(t *testing.T, at *namedListing) {
 		if err := os.Remove(filepath.Join(at.folder, filepath.FromSlash(onePart))); err != nil {
 			t.Fatal(err)
 		}
 	}, reason: "part_missing", more: map[string]any{"part": onePart}},
-	{check: 12, name: "a part that is a link", put: func(t *testing.T, at *namedListing) { linkTo(t, filepath.Join(at.folder, filepath.FromSlash(onePart))) }, reason: "not_a_regular_file", more: map[string]any{"part": onePart}},
-	{check: 12, name: "a folder of parts that is a link", put: func(t *testing.T, at *namedListing) { linkTo(t, filepath.Join(at.folder, "data")) }, reason: "not_a_regular_file", more: map[string]any{"part": onePart}},
-	{check: 13, name: "a part of another size", put: func(t *testing.T, at *namedListing) {
+	{check: 13, name: "a part that is a link", put: func(t *testing.T, at *namedListing) { linkTo(t, filepath.Join(at.folder, filepath.FromSlash(onePart))) }, reason: "not_a_regular_file", more: map[string]any{"part": onePart}},
+	{check: 13, name: "a folder of parts that is a link", put: func(t *testing.T, at *namedListing) { linkTo(t, filepath.Join(at.folder, "data")) }, reason: "not_a_regular_file", more: map[string]any{"part": onePart}},
+	{check: 14, name: "a part of another size", put: func(t *testing.T, at *namedListing) {
 		if err := os.Truncate(filepath.Join(at.folder, filepath.FromSlash(onePart)), 1); err != nil {
 			t.Fatal(err)
 		}
 	}, reason: "part_mismatch", more: map[string]any{"part": onePart}},
-	{check: 13, name: "a part of the same size with another byte", put: func(t *testing.T, at *namedListing) {
+	{check: 14, name: "a part of the same size with another byte", put: func(t *testing.T, at *namedListing) {
 		path := filepath.Join(at.folder, filepath.FromSlash(onePart))
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -255,7 +258,7 @@ var copyFaults = []copyFault{
 		content[len(content)/2] ^= 1
 		writeFile(t, path, string(content))
 	}, reason: "part_mismatch", more: map[string]any{"part": onePart}},
-	{check: 15, name: "a part that is no Parquet file", listed: func(t *testing.T, listing string) {
+	{check: 16, name: "a part that is no Parquet file", listed: func(t *testing.T, listing string) {
 		path := filepath.Join(listing, filepath.FromSlash(onePart))
 		writeFile(t, path, "not Parquet")
 		editPart(t, listing, func(part map[string]any) {

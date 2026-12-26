@@ -366,7 +366,7 @@ func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) erro
 // sum of the lengths leaves (storage.InventoryResult.SizesSummed), until
 // an inventory analysis sums them; the size of no object is 0. The
 // figures are whole, and as
-// complete as a walk would find them (statedComplete). ok is false when
+// complete as a walk would find them (swathsource.ReadEverything). ok is false when
 // the parts commit no count of rows (committedRows).
 func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
 	files := committedRows(metadata)
@@ -378,18 +378,8 @@ func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
 		files:    files,
 		size:     observation.Known(0, 0, files),
 		whole:    true,
-		complete: statedComplete(metadata.Coverage),
+		complete: swathsource.ReadEverything(metadata.Coverage),
 	}, true
-}
-
-// statedComplete is the walk's account (listing.WalkSummary.Complete) of a
-// listing that holds no refreshed range, read from its coverage alone: it
-// reached the end of its scope, read every entry, filtered and excluded
-// nothing, and records no place it did not read. Where the walk would
-// find otherwise, listingCoverage does not ask.
-func statedComplete(coverage *reader.Coverage) bool {
-	return coverage != nil && reachedScopeEnd(*coverage) && len(coverage.Filters) == 0 &&
-		*coverage.Complete && *coverage.Unreadable == 0 && len(coverage.Unread) == 0 && !coverage.UnreadTruncated
 }
 
 // listingCoverage qualifies a completed listing only when both its manifest
@@ -401,7 +391,7 @@ func listingCoverage(ctx context.Context, coverage reader.Coverage, figures list
 }
 
 func listingCoverageWith(ctx context.Context, coverage reader.Coverage, figures listingFigures, source inventorySource, ownBoundary bool, scopedFilesystem bool, volumeID *storage.VolumeID, probe rootVolumeReader) (bool, *int64, error) {
-	if !figures.whole || !reachedScopeEnd(coverage) {
+	if !figures.whole || !swathsource.ReachedScopeEnd(coverage) {
 		return false, nil, nil
 	}
 	filtered := len(coverage.Filters) != 0
@@ -567,14 +557,6 @@ func listsStorage(source inventorySource, metadata reader.Metadata) (bool, stora
 // wholeScope reports whether a listing is of its whole source.
 func wholeScope(scope *reader.Scope) bool {
 	return scope != nil && scope.Kind != nil && *scope.Kind == "whole" && (scope.Prefix == nil || *scope.Prefix == "")
-}
-
-// reachedScopeEnd requires explicit end-of-scope and exclusion evidence.
-func reachedScopeEnd(coverage reader.Coverage) bool {
-	return coverage.Complete != nil &&
-		coverage.StopReason != nil && *coverage.StopReason == "end_of_scope" &&
-		coverage.Unreadable != nil && *coverage.Unreadable >= 0 &&
-		coverage.Filters != nil && swathlist.ExcludesNothing(coverage.Exclusions)
 }
 
 // recordableTime is a manifest's time as an Instant, or nil when the record

@@ -294,8 +294,10 @@ func TestPublicBucketCommandParity(t *testing.T) {
 				}
 			}
 			delete(body, "observed_at")
+			delete(body, "current_through")
 			if cmd == "ls" {
 				delete(body["listing"].(map[string]any), "observed_at")
+				delete(body["listing"].(map[string]any), "current_through")
 				items := body["items"].([]any)
 				if len(items) != 1 || items[0].(map[string]any)["estimated_storage_cost"].(map[string]any)["billable_bytes"] != float64(131072) {
 					t.Fatalf("unexpected entry cost: %s", &out)

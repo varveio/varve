@@ -84,7 +84,7 @@ The observation's `coverage` says so. Where sizes are added up, `truncated_count
 
 Use the end of the storage read for `observed_at`. Writing its figures later does not change that time.
 For a live read, use the end of the walk, one time for every path of the request.
-For an inventory, use `result.listing_finished_at`, however long ago that was, and for a report its `result.report.stated_at`.
+For an inventory, use `result.listing_finished_at`, however long ago that was, and for a report its `result.report.reported_at`.
 
 The answer counts paths that got a new observation and paths that kept theirs.
 It names up to twenty paths that kept theirs, with the rule that kept each.

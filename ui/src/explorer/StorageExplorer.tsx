@@ -39,7 +39,7 @@ import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStr
 import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
 import type { PathStorage } from "../paths/PathRecord";
-import { RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
+import { isAfter, RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
 import { applyPathWrite, invalidatePathReads } from "../paths/pathMetadataCache";
 import { type ListColumn, ListColumnsMenu, useListDisplay } from "../components/ListDisplay";
 import { CopySelector, locationName, pathSelector, PathText, SizeText } from "../components/PathRowParts";
@@ -235,11 +235,7 @@ function measuredAfter(child: Child, listedThrough: string, listed: string | nul
   if (!child.current_through) return false;
   if (listed !== null && child.observation_inventory_id === listed) return false;
 
-  const measured = Date.parse(child.current_through);
-  const readTime = Date.parse(listedThrough);
-  // The v1 UTC timestamps have nine fractional digits. Date only compares three.
-  return measured > readTime || (measured === readTime
-    && child.current_through.length === listedThrough.length && child.current_through > listedThrough);
+  return isAfter(child.current_through, listedThrough);
 }
 
 /**

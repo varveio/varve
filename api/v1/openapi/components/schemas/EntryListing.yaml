@@ -21,7 +21,7 @@ properties:
       - $ref: 'Timestamp.yaml'
     description: >-
       When the read ended. For a live listing that is now; for an
-      inventory, the end of its listing.
+      inventory, the end of its listing, or the time of a store's report.
   current_through:
     allOf:
       - $ref: 'Timestamp.yaml'

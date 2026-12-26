@@ -2809,7 +2809,7 @@ components:
         | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
         | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
         | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-        | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `source_time_unknown` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+        | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
         | `UNAUTHORIZED` | 401 | No valid credential | |
         | `FORBIDDEN` | 403 | The credential does not allow this | |
         | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -3876,7 +3876,7 @@ components:
             already registered and the request did not explicitly say
             `refresh: true`, the path is the storage's root, the inventory
             in use has something at the already registered path and its
-            stored `observed_at` is later than that listing's end, or the
+            stored `current_through` is later than that inventory's, or the
             inventory supplied no observation and a live read was not
             allowed. `failed`: a read was
             tried and gave no observation, so `registration.observation`
@@ -4772,8 +4772,8 @@ components:
             Paths with this value that were never refreshed and so add
             nothing to the sizes, and of which nothing says what they hold.
             In a storage on the `subtree` rule, that is each such path. On
-            `partition`, it is one registered after the end of the
-            inventory's listing of which the inventory lists nothing, at the
+            `partition`, it is one registered after the inventory's
+            `current_through` of which the inventory lists nothing, at the
             path or below it (`PathGroup`). A relink registers the
             path anew. Such a path does not itself keep the paths
             below it from adding: each adds unless a path with a
@@ -4792,11 +4792,10 @@ components:
             none, where the registered path above it that holds its files
             adds nothing here. Each adds nothing. An inventory analysis of a
             listing of the whole Bucket gives each its stored totals (`analyzeInventory`),
-            with two exceptions. It counts one registered after the end of
-            the listing, never refreshed, of which the listing holds nothing,
+            with two exceptions. It counts one registered after the inventory's
+            `current_through`, never refreshed, of which the listing holds nothing,
             in `unobserved_count`. It keeps the newer observation of one whose
-            refresh after the end of the listing was not written into that
-            listing, and counts it in `truncated_count`. No analysis reads a
+            refresh was not written into that listing, and counts it in `truncated_count`. No analysis reads a
             listing of one prefix (reason `outside_prefix`).
         totals_in_ancestor_count:
           type: integer
@@ -4819,7 +4818,7 @@ components:
             lower bounds: under `subtree`, the path's observation is
             truncated; under `partition`, the inventory could not read
             everything the path holds, or the path's stored observation is
-            newer than the end of the inventory's listing and does not
+            newer than the inventory, by `current_through`, and does not
             name that inventory, which has no figure for it then (`PathGroup`).
 
             The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
@@ -5514,7 +5513,7 @@ components:
             - $ref: '#/components/schemas/Timestamp'
           description: >-
             When the read ended. For a live listing that is now; for an
-            inventory, the end of its listing.
+            inventory, the end of its listing, or the time of a store's report.
         current_through:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -5625,7 +5624,7 @@ components:
         observed_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: When the listing ended.
+          description: When the listing ended, or the time of a store's report.
         current_through:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -7111,7 +7110,7 @@ components:
         observed_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: When the inventory's listing ended.
+          description: When the inventory's listing ended, or the time of a store's report.
         current_through:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -9726,9 +9725,8 @@ components:
               description: >-
                 The storages that have an inventory in use and at least
                 one path, of those `counts.registered_path_count` counts,
-                whose observation is newer than it: its `observed_at` is after
-                the end of that inventory's listing
-                (`InventoryResult.listing_finished_at`), the inventory in
+                whose observation is newer than it: its `current_through` is after
+                that inventory's (`InventoryResult.current_through`), the inventory in
                 use of the same storage and no other, and it does not name
                 that inventory (`Observation.inventory_id`).
             example_storage_id:
@@ -10759,7 +10757,7 @@ components:
             Whether a live refresh of a folder or prefix may write what it read
             into this inventory, as a new version. True for a `completed`
             listing of the whole storage whose files are `in_record`,
-            whatever its `origin`, and false otherwise.
+            whatever its `origin`, except a store's report, and false otherwise.
 
             The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
         files_kept:
@@ -11168,7 +11166,7 @@ components:
       description: >-
         A store's own report of what it holds, such as an S3 Inventory
         report, that an inventory was converted from.
-      required: [format, stated_at]
+      required: [format, reported_at]
       properties:
         format:
           type: string
@@ -11176,15 +11174,15 @@ components:
             What the report is, as the program that converted it names it,
             such as `s3-inventory` or `gcs-inventory`; `unknown` when it does
             not say. A client accepts one it does not know.
-        stated_at:
+        reported_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: >-
-            The time the report says it is of. It is the `observed_at` of
+            The time the report gives for itself. It is the `observed_at` of
             every observation read from this inventory.
       example:
         format: s3-inventory
-        stated_at: '2026-11-24T00:00:00.000000000Z'
+        reported_at: '2026-11-24T00:00:00.000000000Z'
     InventoryResult:
       # Measure rules: spec/api/schemas/Measure.md
       type: object
@@ -11317,7 +11315,7 @@ components:
             - $ref: '#/components/schemas/Timestamp'
           description: |
             The time this inventory is current through: `listing_finished_at`,
-            or 48 hours before a report's `stated_at`.
+            or 48 hours before a report's `reported_at`.
 
             The full rules are in spec/api/schemas/InventoryResult.md#current_through, beside this file.
         manifest_digest:
@@ -12377,8 +12375,8 @@ components:
           description: >-
             When this read of storage ended, which is the `observed_at`
             of every observation it published: the end of the walk for a
-            live read, the inventory's `result.listing_finished_at`
-            otherwise.
+            live read, otherwise the inventory's
+            `result.listing_finished_at`, or its `result.report.reported_at`.
         updated_count:
           type: integer
           format: int64

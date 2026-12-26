@@ -427,7 +427,7 @@ function InventoryFacts({ inventory, location }: { inventory: Inventory; locatio
     {attempt !== null && attempt > 1 && <> · attempt {attempt}</>}
     {!committed && finished && <> · ended <RelativeTime value={finished} /></>}
     {listingEnded && <> · listing ended <RelativeTime value={listingEnded} /></>}
-    {report && <> · {report.format} report of <RelativeTime value={report.stated_at} /></>}
+    {report && <> · {report.format} report from <RelativeTime value={report.reported_at} /></>}
   </p>;
 }
 

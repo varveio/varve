@@ -12,7 +12,7 @@ import type { components } from "../api/v1.gen";
 import { readGaps } from "./coverage";
 import { sizeLabel } from "../overview/cost";
 import { formatBytes, lengthLabel, ON_DISK, savedSizeBound, swathRunSuffix } from "./metrics";
-import { ExactTime, RelativeTime, utcDate, utcTime } from "./RelativeTime";
+import { ExactTime, isAfter, RelativeTime, utcDate, utcTime } from "./RelativeTime";
 
 function label(value: string) {
   return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
@@ -76,9 +76,9 @@ type InventoryResult = components["schemas"]["InventoryResult"];
 /** AttachedRun is what the header needs to know about a storage's attached Swath run. */
 export type AttachedRun = { publishedAt: string; currentThrough: string };
 
-/** attachedRun is the run of an inventory with this result: a report is dated by the time it states. */
+/** attachedRun is the run of an inventory with this result: a report is dated by its own time. */
 export function attachedRun(result: InventoryResult | null | undefined): AttachedRun | undefined {
-  const publishedAt = result && (result.report?.stated_at ?? result.listing_finished_at);
+  const publishedAt = result && (result.report?.reported_at ?? result.listing_finished_at);
   return publishedAt ? { publishedAt, currentThrough: result.current_through } : undefined;
 }
 
@@ -138,7 +138,7 @@ type HeaderLineProps = {
  * the refresh, a second line says so. It reads the same on every view.
  */
 export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
-  const newerRun = run && row?.current_through && Date.parse(run.currentThrough) > Date.parse(row.current_through) ? run : undefined;
+  const newerRun = run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
   const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
   // What another read says arrives later, so it ends the line and moves nothing already shown: the
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.

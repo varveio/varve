@@ -63,8 +63,8 @@ Steps in order (first failure returns `INVALID_INVENTORY` with that `reason`):
 7. `too_large` — Combined manifest and part sizes exceed `max_bytes` or the location limit (`details.limit_bytes`).
 8. `other_storage` — Manifest does not match this [Bucket](#match-the-storage) or [Filesystem](commitInventory-prefix.md#place-the-filesystem-folder).
 9. `scoped` — Manifest covers only part of the storage: refused for `origin: client`, and refused for `origin: imported` unless it is [one recordable folder or key prefix](commitInventory-prefix.md#a-listing-of-one-prefix-imported) (`cause: not_one_filesystem` when a Filesystem folder lacks only the single-filesystem filter).
-10. `source_time_unknown` — A converted [store report](schemas/InventoryResult.md#report) does not say what time it is of.
-11. `ends_in_future` — Listing start, end, or publication time is >5 minutes ahead of the server's clock (microsecond-truncated; message names the offending time, precedence: end, start, publication). For a report, the time it states stands for its start and end.
+10. `report_time_missing` — A converted [store report](schemas/InventoryResult.md#report) gives no time.
+11. `ends_in_future` — Listing start, end, or publication time is >5 minutes ahead of the server's clock (microsecond-truncated; message names the offending time, precedence: end, start, publication). For a report, its `reported_at` stands for its start and end.
 12. `part_missing` — A named part is absent (`details.part`).
 13. `not_a_regular_file` — A part or ancestor is a link or special file (`details.part`).
 14. `part_mismatch` — Part size differs, object changed mid-read, or (for copies) SHA-256 differs (`details.part`).
@@ -82,7 +82,7 @@ Steps in order (first failure returns `INVALID_INVENTORY` with that `reason`):
 
 A valid Swath manifest within the server's part-count and manifest-size limits.
 Each part has a non-negative size and a relative path inside the listing; start time is at most 5 minutes after end time.
-A listing `swath import` converted from a store's own report is taken as well. It records no start and end, and the time it states takes their place.
+A listing `swath import` converted from a store's own report is taken with `origin: imported` and refused with `origin: client`, which is for a listing the client made. A report records no start and end; its own time takes their place.
 For copied listings, each part also has a SHA-256, each path passes [`uploadDropOffFile`](uploadDropOffFile.md#the-name) naming rules, and no two paths differ only by ASCII letter case.
 A Filesystem listing's root must be the Filesystem's `path` or a folder placed inside it (for another machine's Filesystem, its `path` itself).
 

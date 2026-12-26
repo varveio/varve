@@ -194,7 +194,7 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		ManifestDigest:    digest,
 	}
 	if result.FromReport() {
-		shown.Report = &apiv1.InventoryReport{Format: result.ReportFormat, StatedAt: timestamp(result.ListingFinishedAt)}
+		shown.Report = &apiv1.InventoryReport{Format: result.ReportFormat, ReportedAt: timestamp(result.ListingFinishedAt)}
 	} else {
 		shown.ListingStartedAt = optionalTimestamp(result.ListingStartedAt)
 		shown.ListingFinishedAt = optionalTimestamp(&result.ListingFinishedAt)

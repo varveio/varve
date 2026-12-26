@@ -113,7 +113,7 @@ describe("the inventory details", () => {
     await waitFor(() => expect(factTime(details, "Published")).toBe(receipt.published_at));
     expect(factTime(details, "In use since")).toBe(receipt.put_in_use_at);
     // Neither is the inventory's own clock: its listing's end and when it was completed differ from both.
-    expect(factTime(details, "Observed through")).toBe(archiveInUse.result.listing_finished_at);
+    expect(factTime(details, "Current through")).toBe(archiveInUse.result.listing_finished_at);
   });
 
   it("leaves out the publication time a receipt does not record, and both times without a receipt", async () => {

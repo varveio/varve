@@ -736,7 +736,7 @@ it("shows a path registered after the inventory, which lists nothing there, as e
   });
 
   const cost = await screen.findByRole("note", { name: "Cost" });
-  expect(within(cost).getByText("Cost not known: the inventory as of 24 Nov 2026, 03:10 UTC lists nothing here, and the path was registered after it.")).toBeTruthy();
+  expect(within(cost).getByText("Cost not known: the inventory current through 24 Nov 2026, 03:10 UTC lists nothing here, and the path was registered after it.")).toBeTruthy();
   expect(screen.getByLabelText("Path facts").textContent).not.toMatch(/\$/);
 
   expect(await screen.findByRole("heading", { name: "No files at this level" })).toBeTruthy();

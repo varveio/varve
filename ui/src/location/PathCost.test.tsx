@@ -30,7 +30,7 @@ it("says why the cost is not known, with no command, and reads nothing", () => {
   vi.stubGlobal("fetch", fetcher);
   render(<UnlistedCostNote reason="registered" usage={nothing} />);
   const note = screen.getByRole("note", { name: "Cost" });
-  expect(note.textContent).toBe("Cost not known: the inventory as of 24 Nov 2026, 03:10 UTC lists nothing here, and the path was registered after it.");
+  expect(note.textContent).toBe("Cost not known: the inventory current through 24 Nov 2026, 03:10 UTC lists nothing here, and the path was registered after it.");
   expect(within(note).queryByRole("button")).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
 });

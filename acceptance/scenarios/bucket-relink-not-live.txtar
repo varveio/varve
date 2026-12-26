@@ -33,7 +33,7 @@ stdout '^owner +nina +1 +— +— +— *$'
 stderr '^note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n'
 ! stderr '  to '
 varve show lake:moved/
-stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it$'
+stdout '^Cost: +not known: the inventory current through .* lists nothing here, and the path was registered after it$'
 
 # A refresh reads the inventory in use again and changes nothing.
 varve refresh lake:moved/

@@ -339,7 +339,7 @@ func TestShowCost(t *testing.T) {
 				"Coverage:       full\n" +
 				"Files:          1\n" +
 				"Size:           3.0 MiB\n" +
-				"Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was measured after it\n",
+				"Cost:           not known: the inventory current through 2026-11-29 09:06 UTC lists nothing here, and the path was measured after it\n",
 		}},
 		{"measured absent after the inventory", measured("2026-11-29T09:07:00.000000000Z", "absent"), nothing, "", nil, commandRun{
 			stdout: "Path:           archive:mix/\n" +
@@ -366,7 +366,7 @@ func TestShowCost(t *testing.T) {
 			stdout: "Path:           archive:mix/\n" +
 				"Registered:     2026-11-29 09:07 UTC\n" +
 				"Path measured:  never\n" +
-				"Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n",
+				"Cost:           not known: the inventory current through 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n",
 		}},
 		{"registered before the inventory, never refreshed", registered("2026-11-29T09:05:00.000000000Z", ""), nothing, "", nil, commandRun{
 			stdout: "Path:           archive:mix/\n" +

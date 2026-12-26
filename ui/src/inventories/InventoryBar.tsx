@@ -78,9 +78,8 @@ export function InventoryChipDetails({ kind, resource }: BarProps) {
       {inventory && <Fact label="Files kept">{filesKeptFacts[inventory.files_kept]}</Fact>}
       {inventory?.location && canWrite && <Fact label="Location"><code className="inventory-id">{inventory.location}</code></Fact>}
       {published && <Fact label={vocabulary["published"].term}><RelativeTime value={published} /></Fact>}
-      {result && !result.report && <Fact label="Observed through"><RelativeTime value={result.current_through} /></Fact>}
-      {result?.report && <Fact label="Report">{result.report.format} of <RelativeTime value={result.report.stated_at} /></Fact>}
-      {result?.report && <Fact label="Current through"><RelativeTime value={result.current_through} /></Fact>}
+      {result?.report && <Fact label="Report">{result.report.format} from <RelativeTime value={result.report.reported_at} /></Fact>}
+      {result && <Fact label="Current through"><RelativeTime value={result.current_through} /></Fact>}
       {result && <Fact label={kind === "filesystem" ? "Files" : "Objects"}>{result.file_count.toLocaleString()}</Fact>}
       {result && kind === "bucket" && <Fact label="Size">{formatBytes(result.size_bytes)}</Fact>}
       {result && kind === "filesystem" && <Fact label={ON_DISK}><span title={filesystemSize(result.size_bytes, result.allocated_bytes).title}>{formatBytes(result.allocated_bytes ?? null)}</span></Fact>}

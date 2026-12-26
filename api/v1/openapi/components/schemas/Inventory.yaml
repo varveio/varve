@@ -55,7 +55,7 @@ properties:
       Whether a live refresh of a folder or prefix may write what it read
       into this inventory, as a new version. True for a `completed`
       listing of the whole storage whose files are `in_record`,
-      whatever its `origin`, and false otherwise.
+      whatever its `origin`, except a store's report, and false otherwise.
 
       The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
   files_kept:

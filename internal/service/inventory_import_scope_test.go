@@ -254,7 +254,7 @@ func TestImportedReportIsCurrentThroughAnEarlierTime(t *testing.T) {
 		if result.Coverage != apiv1.CoverageFull || result.ListingStartedAt != nil || result.ListingFinishedAt != nil || result.Report == nil {
 			t.Fatalf("%s: result = %+v, want a report, full, with no listing times", location, result)
 		}
-		if got := swathtest.AsJSON(t, result.Report); got != `{"format":"gcs-inventory","stated_at":"`+stated+`"}` {
+		if got := swathtest.AsJSON(t, result.Report); got != `{"format":"gcs-inventory","reported_at":"`+stated+`"}` {
 			t.Errorf("%s: report = %s", location, got)
 		}
 		wantTimes := func(what string, observed, current wire.Time) {
@@ -263,7 +263,7 @@ func TestImportedReportIsCurrentThroughAnEarlierTime(t *testing.T) {
 				t.Errorf("%s: %s observed_at and current_through = %s, want %s and %s", location, what, got, stated, through)
 			}
 		}
-		wantTimes("result", result.Report.StatedAt, result.CurrentThrough)
+		wantTimes("result", result.Report.ReportedAt, result.CurrentThrough)
 		path, err := record.Path(t.Context(), id, "a/")
 		if err != nil || path.Observation == nil || path.Observation.Coverage != apiv1.CoverageFull {
 			t.Fatalf("%s: a/ = (%+v, %v), want a full observation", location, path, err)
@@ -279,6 +279,25 @@ func TestImportedReportIsCurrentThroughAnEarlierTime(t *testing.T) {
 			t.Fatalf("%s: usage = (%+v, %v), want full", location, usage.Coverage, err)
 		}
 		wantTimes("usage", usage.ObservedAt, usage.CurrentThrough)
+	}
+}
+
+// TestImportedReportWithUnreadPlacesIsTruncated imports, copied and left in
+// place, a report whose list of the places it did not read was cut short.
+func TestImportedReportWithUnreadPlacesIsTruncated(t *testing.T) {
+	report := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.MakeReport(t, report, "gcs-inventory", "2026-11-24T00:00:00Z")
+	swathtest.EditManifest(t, report, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["unread_truncated"] = true
+	})
+	swathtest.ServeS3(t, report)
+
+	for _, location := range []string{report, "s3://datasets/run/"} {
+		record, id := scopedImportBucket(t)
+		imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: location})
+		if err != nil || imported.Inventory.Result.Coverage != apiv1.CoverageTruncated {
+			t.Errorf("import of %s = (%+v, %v), want it truncated", location, imported.Inventory.Result, err)
+		}
 	}
 }
 

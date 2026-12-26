@@ -66,6 +66,7 @@ deep
 -- want/data-observation.json --
 {
   "coverage": "full",
+  "current_through": "@OBSERVED@",
   "entry": null,
   "exclusions": {
     "io_error": 0,

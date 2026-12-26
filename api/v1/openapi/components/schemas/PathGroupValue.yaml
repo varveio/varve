@@ -126,8 +126,8 @@ properties:
       Paths with this value that were never refreshed and so add
       nothing to the sizes, and of which nothing says what they hold.
       In a storage on the `subtree` rule, that is each such path. On
-      `partition`, it is one registered after the end of the
-      inventory's listing of which the inventory lists nothing, at the
+      `partition`, it is one registered after the inventory's
+      `current_through` of which the inventory lists nothing, at the
       path or below it (`PathGroup`). A relink registers the
       path anew. Such a path does not itself keep the paths
       below it from adding: each adds unless a path with a
@@ -146,11 +146,10 @@ properties:
       none, where the registered path above it that holds its files
       adds nothing here. Each adds nothing. An inventory analysis of a
       listing of the whole Bucket gives each its stored totals (`analyzeInventory`),
-      with two exceptions. It counts one registered after the end of
-      the listing, never refreshed, of which the listing holds nothing,
+      with two exceptions. It counts one registered after the inventory's
+      `current_through`, never refreshed, of which the listing holds nothing,
       in `unobserved_count`. It keeps the newer observation of one whose
-      refresh after the end of the listing was not written into that
-      listing, and counts it in `truncated_count`. No analysis reads a
+      refresh was not written into that listing, and counts it in `truncated_count`. No analysis reads a
       listing of one prefix (reason `outside_prefix`).
   totals_in_ancestor_count:
     type: integer
@@ -173,7 +172,7 @@ properties:
       lower bounds: under `subtree`, the path's observation is
       truncated; under `partition`, the inventory could not read
       everything the path holds, or the path's stored observation is
-      newer than the end of the inventory's listing and does not
+      newer than the inventory, by `current_through`, and does not
       name that inventory, which has no figure for it then (`PathGroup`).
 
       The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.

@@ -106,7 +106,7 @@ var listingFaults = []listingFault{
 	}, "scoped", nil},
 	{10, "a store's report of no stated time", func(t *testing.T, listing *faultyListing) {
 		swathtest.MakeReport(t, listing.directory, "s3-inventory", "")
-	}, "source_time_unknown", nil},
+	}, "report_time_missing", nil},
 	{11, "published in the future", func(t *testing.T, listing *faultyListing) {
 		listing.extension(t, func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" })
 	}, "ends_in_future", nil},
@@ -218,7 +218,7 @@ func TestImportGivesTheReasonOfEachCheck(t *testing.T) {
 func TestImportRefusesForTheEarlierCheck(t *testing.T) {
 	for i, earlier := range listingFaults {
 		for _, later := range listingFaults[i+1:] {
-			if earlier.name == "began after it ended" && later.reason == "source_time_unknown" {
+			if earlier.name == "began after it ended" && later.reason == "report_time_missing" {
 				continue // a report has one time, and no listing's
 			}
 			t.Run(earlier.name+" and "+later.name, func(t *testing.T) { wantFaultRefused(t, earlier, later, earlier) })

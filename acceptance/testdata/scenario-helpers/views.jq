@@ -144,8 +144,9 @@ def an_entry:
   | .last_modified_at |= or_null(a_time);
 
 def an_observation:
-  need(["observed_at", "source", "inventory_id", "kind", "coverage", "entry", "subtree", "exclusions"])
+  need(["observed_at", "current_through", "source", "inventory_id", "kind", "coverage", "entry", "subtree", "exclusions"])
   | .observed_at |= a_time
+  | .current_through |= a_time
   | .inventory_id |= an_id("inv"; "INV")
   | .entry |= or_null(an_entry)
   | .subtree |= or_null(a_subtree);
@@ -168,13 +169,14 @@ def a_failure:
 # sizes of the right form are written by a word. The scenario compares the
 # figures of its own folders, which it knows.
 def a_result:
-  need(["coverage", "file_count", "size_bytes", "allocated_bytes", "listing_started_at", "listing_finished_at", "manifest_digest"])
+  need(["coverage", "file_count", "size_bytes", "allocated_bytes", "listing_started_at", "listing_finished_at", "report", "current_through", "manifest_digest"])
   | .coverage |= (never("COVERAGE") | if . == "full" or . == "truncated" then "COVERAGE" else . end)
   | .file_count |= (never("COUNT") | if type == "number" and . == floor and . >= 1 then "COUNT" else . end)
   | .size_bytes |= (never("SIZE") | if type == "number" and . == floor and . >= 1 then "SIZE" else . end)
   | .allocated_bytes |= (never("ALLOCATED") | if type == "number" and . == floor and . >= 0 then "ALLOCATED" else . end)
   | .listing_started_at |= a_time
   | .listing_finished_at |= a_time
+  | .current_through |= a_time
   | .manifest_digest |= (never("DIGEST") | if type == "string" and test("^sha256:[0-9a-f]{64}$") then "DIGEST" else . end);
 
 # An inventory. A managed one's location is written MANAGED only when it

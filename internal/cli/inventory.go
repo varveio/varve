@@ -487,7 +487,7 @@ func resultFields(result *apiv1.InventoryResult, disk bool) []field {
 
 	if report := result.Report; report != nil {
 		return append(lines,
-			field{"Report", printable(report.Format) + " of " + lineTime(report.StatedAt)},
+			field{"Report", printable(report.Format) + " from " + lineTime(report.ReportedAt)},
 			field{"Current through", lineTime(result.CurrentThrough)})
 	}
 	if result.ListingStartedAt != nil && result.ListingFinishedAt != nil {

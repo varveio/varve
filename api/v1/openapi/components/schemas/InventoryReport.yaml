@@ -2,7 +2,7 @@ type: object
 description: >-
   A store's own report of what it holds, such as an S3 Inventory
   report, that an inventory was converted from.
-required: [format, stated_at]
+required: [format, reported_at]
 properties:
   format:
     type: string
@@ -10,12 +10,12 @@ properties:
       What the report is, as the program that converted it names it,
       such as `s3-inventory` or `gcs-inventory`; `unknown` when it does
       not say. A client accepts one it does not know.
-  stated_at:
+  reported_at:
     allOf:
       - $ref: 'Timestamp.yaml'
     description: >-
-      The time the report says it is of. It is the `observed_at` of
+      The time the report gives for itself. It is the `observed_at` of
       every observation read from this inventory.
 example:
   format: s3-inventory
-  stated_at: '2026-11-24T00:00:00.000000000Z'
+  reported_at: '2026-11-24T00:00:00.000000000Z'

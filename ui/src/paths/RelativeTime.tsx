@@ -22,6 +22,18 @@ export function utcTime(value: string | Date) {
   return Number.isNaN(date.valueOf()) ? undefined : `${utcDate(date)}, ${clock(date.getUTCHours())}:${clock(date.getUTCMinutes())} UTC`;
 }
 
+/** nanos reads an RFC 3339 instant as nanoseconds since the epoch, keeping the digits Date drops. */
+function nanos(value: string) {
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? "";
+  const seconds = Math.floor(Date.parse(value.replace(/\.\d+/, "")) / 1000);
+  return BigInt(seconds) * 1_000_000_000n + BigInt(fraction.padEnd(9, "0").slice(0, 9) || "0");
+}
+
+/** isAfter says the instant `left` is later than `right`. */
+export function isAfter(left: string, right: string) {
+  return nanos(left) > nanos(right);
+}
+
 /** relativeTime renders a timestamp as its compact age, such as "3d ago", or the raw value when it does not parse. */
 export function relativeTime(value: string) {
   const date = new Date(value);

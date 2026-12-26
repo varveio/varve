@@ -143,7 +143,7 @@ var omittedCount = regexp.MustCompile(`"(omitted|hidden)_automatic_count":[0-9]+
 
 // stamped are the members of a write's answer that differ between two
 // records alike: the times the record stamps, and its inventory's ID.
-var stamped = regexp.MustCompile(`"(observed_at|registered_at|updated_at|inventory_id)":"[^"]*"`)
+var stamped = regexp.MustCompile(`"(observed_at|current_through|registered_at|updated_at|inventory_id)":"[^"]*"`)
 
 // TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered makes every
 // operation that takes or answers a path of a Bucket, without

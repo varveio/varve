@@ -102,6 +102,7 @@ beta
     "effective_tags": {},
     "observation": {
       "coverage": "full",
+      "current_through": "TIME",
       "entry": null,
       "exclusions": {
         "io_error": 0,

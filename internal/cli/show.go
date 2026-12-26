@@ -237,10 +237,10 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 
 	usage := response.JSON200
 	if measuredAfterUnlisted(usage, path.Observation) {
-		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
+		return pathCost{line: "not known: the inventory current through " + lineTime(usage.CurrentThrough) + " lists nothing here, and the path was measured after it"}
 	}
 	if registeredAfterUnlisted(usage, path) {
-		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was registered after it"}
+		return pathCost{line: "not known: the inventory current through " + lineTime(usage.CurrentThrough) + " lists nothing here, and the path was registered after it"}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {

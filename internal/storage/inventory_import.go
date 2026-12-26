@@ -243,7 +243,7 @@ const (
 	InventoryTooLarge           InvalidInventoryReason = "too_large"
 	InventoryOtherStorage       InvalidInventoryReason = "other_storage"
 	InventoryScoped             InvalidInventoryReason = "scoped"
-	InventorySourceTimeUnknown  InvalidInventoryReason = "source_time_unknown"
+	InventoryReportTimeMissing  InvalidInventoryReason = "report_time_missing"
 	InventoryEndsInFuture       InvalidInventoryReason = "ends_in_future"
 	InventoryPartMissing        InvalidInventoryReason = "part_missing"
 	InventoryPartMismatch       InvalidInventoryReason = "part_mismatch"
@@ -272,7 +272,7 @@ var invalidInventoryMessages = map[InvalidInventoryReason]string{
 	InventoryDigestMismatch:     "the manifest of %s does not have the expected digest",
 	InventoryVersions:           "%s is of the versions of a bucket's objects, not of the current ones alone",
 	InventoryOtherStorage:       "%s is not of this storage",
-	InventorySourceTimeUnknown:  "%s is a converted report that does not say what time it is of",
+	InventoryReportTimeMissing:  "%s is a converted report that gives no time",
 	InventoryScoped:             "%s is of part of the storage, not of the whole of it",
 }
 
@@ -404,7 +404,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	checked := importedListing(id, location)
 
 	check := func(listing ImportedListing) error {
-		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, scoped: true, maxBytes: maxListingBytes})
+		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, imported: true, maxBytes: maxListingBytes})
 	}
 	listing, err := importer.listings.ReadListing(ctx, location, binding, check)
 	if err != nil {
@@ -420,8 +420,9 @@ type listingTerms struct {
 	// manifestSHA256 is the hex digest the manifest must have, empty for any.
 	manifestSHA256 string
 
-	// scoped takes a listing of one folder or key prefix.
-	scoped bool
+	// imported takes a listing of one folder or key prefix, and a store's
+	// own report: both come of an import, and not of a client's listing.
+	imported bool
 
 	// maxBytes is the most bytes the listing's files hold together.
 	maxBytes int64
@@ -440,6 +441,8 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 		return checked.refuse(InventoryNotAListing)
 	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
+	case listing.ReportFormat != "" && !terms.imported:
+		return checked.refuseWith(InventoryNotAListing, checked.name+" is a converted report, which only an import takes", nil)
 	case listing.Versions:
 		return checked.refuse(InventoryVersions)
 	case listing.StatedBytes > terms.maxBytes:
@@ -447,14 +450,14 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 		return checked.refuseWith(InventoryTooLarge, message, map[string]any{"limit_bytes": terms.maxBytes})
 	case !listing.OfStorage:
 		return checked.refuse(InventoryOtherStorage)
-	case !listing.Whole && (listing.ScopePrefix == "" || !terms.scoped):
+	case !listing.Whole && (listing.ScopePrefix == "" || !terms.imported):
 		var more map[string]any
-		if terms.scoped && listing.NotOneFilesystem {
+		if terms.imported && listing.NotOneFilesystem {
 			more = map[string]any{"cause": UseRefusedNotOneFilesystem}
 		}
 		return checked.refuseMore(InventoryScoped, more)
 	case untimed:
-		return checked.refuse(InventorySourceTimeUnknown)
+		return checked.refuse(InventoryReportTimeMissing)
 	}
 
 	if said := importer.inFuture(listing); said != "" {
@@ -472,7 +475,7 @@ func (importer *InventoryImporter) inFuture(listing ImportedListing) string {
 	var said string
 	switch {
 	case listing.ReportFormat != "" && listing.ListingFinishedAt.After(latest):
-		said = "is of " + listing.ListingFinishedAt.UTC().Format(contractTime)
+		said = "is dated " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingFinishedAt.After(latest):
 		said = "ended at " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingStartedAt.After(latest):

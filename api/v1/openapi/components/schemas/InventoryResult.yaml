@@ -129,7 +129,7 @@ properties:
       - $ref: 'Timestamp.yaml'
     description: |
       The time this inventory is current through: `listing_finished_at`,
-      or 48 hours before a report's `stated_at`.
+      or 48 hours before a report's `reported_at`.
 
       The full rules are in spec/api/schemas/InventoryResult.md#current_through, beside this file.
   manifest_digest:

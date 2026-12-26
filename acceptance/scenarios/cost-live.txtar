@@ -176,7 +176,7 @@ if sys.argv[1] == "json":
     inventory, live = json.loads(inventory), json.loads(live)
     assert inventory.pop("inventory_id").startswith("inv_") and live.pop("inventory_id") is None
     for report in (inventory, live):
-        assert report.pop("observed_at")
+        assert report.pop("observed_at") == report.pop("current_through")
 elif sys.argv[1] != "tsv":
     inventory_source, inventory = inventory.split("\n", 1)
     live_source, live = live.split("\n", 1)

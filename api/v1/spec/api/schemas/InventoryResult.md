@@ -63,7 +63,7 @@ is `truncated` (rule 3).
 ## report
 
 An inventory can come from a report the store made of itself, such as an S3 Inventory report, converted to a Swath listing (`swath import`).
-Its `report` then says which kind of report and the time the report says it is of.
+Its `report` then gives the format of the report and its time, `reported_at`.
 No lister read the storage, so `listing_started_at` and `listing_finished_at` are null.
 A live refresh never writes into it ([`refreshable`](Inventory.md#refreshable)).
 
@@ -71,16 +71,16 @@ A live refresh never writes into it ([`refreshable`](Inventory.md#refreshable)).
 
 A store's report can lack changes made shortly before its own time.
 S3 Inventory, for example, does not promise that a report holds every recent write or delete.
-Varve therefore takes a report to be current through 48 hours before its `stated_at`, and any other inventory through its `listing_finished_at`.
+Varve therefore takes a report to be current through 48 hours before its `reported_at`, and any other inventory through its `listing_finished_at`.
 
-Every answer read from an inventory carries this time beside `observed_at`, as its own `current_through`.
+An observation, a list of entries, a usage report and a pattern report each carry this time as `current_through`, beside `observed_at`.
 For a live read the two are the same.
 
 - Which of two figures is newer is always decided by `current_through`.
 - A path registered at or after a report's `current_through` is never reported `absent` from it.
 - Dates shown, sorted and filtered by are `observed_at`.
 
-For example, a report stated on 24 November is current through 22 November. It does not replace a live measurement of 23 November, and a path registered on 23 November that it does not list keeps what it has.
+For example, a report dated 24 November is current through 22 November. It does not replace a live measurement of 23 November, and a path registered on 23 November that it does not list keeps what it has.
 
 ## Related rules
 

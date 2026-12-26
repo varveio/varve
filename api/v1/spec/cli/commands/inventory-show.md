@@ -42,7 +42,7 @@ Print `result.listing_started_at`, then ` to `, then `result.listing_finished_at
 
 ## The Report and Current through lines
 
-For an inventory converted from a store's own report, print `result.report.format`, then ` of `, then `result.report.stated_at`, as in `Report: s3-inventory of 2026-11-24 00:00 UTC`.
+For an inventory converted from a store's own report, print `result.report.format`, then ` from `, then `result.report.reported_at`, as in `Report: s3-inventory from 2026-11-24 00:00 UTC`.
 Then print `result.current_through` on the `Current through:` line. Otherwise omit both lines.
 
 ## The Artifact line
