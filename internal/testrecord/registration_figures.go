@@ -105,6 +105,19 @@ func testRegistrationFigures(t *testing.T, s *suite) {
 				if patterns, err := f.store.StoredPatterns(f.ctx(), f.lake, "a/b/"); err != nil || patterns.Complete {
 					t.Errorf("StoredPatterns(a/b/) of figures not complete = (%s, %v), want them not complete", format(patterns), err)
 				}
+				if patterns, err := f.store.StoredPatterns(f.ctx(), f.lake, "a/b/c/d/"); err != nil || patterns.Complete || patterns.Summary != nil {
+					t.Errorf("StoredPatterns(a/b/c/d/) = (%s, %v), want not complete and no summary", format(patterns), err)
+				}
+				profiles := f.stored("a/b/c/d/", false).Profiles
+				if _, wrote := profiles["a/b/c/d/"]; wrote {
+					t.Errorf("StoredFigures(a/b/c/d/) wrote a profile: %s", format(profiles["a/b/c/d/"]))
+				}
+				if got := profiles["a/b/c/"]; !same(got, profile(4)) {
+					t.Errorf("StoredFigures(a/b/c/d/) holder profile = %s, want profile(4)", format(got))
+				}
+				if rules, err := f.store.PatternRules(f.ctx(), f.lake); err != nil || len(rules) != 0 {
+					t.Errorf("PatternRules = (%s, %v), want none", format(rules), err)
+				}
 				return
 			}
 			wantSame(t, "own totals", stored.Own, test.own)

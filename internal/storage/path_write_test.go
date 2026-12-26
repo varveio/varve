@@ -250,3 +250,25 @@ func TestAPatchThatOnlyRemovesAnswersWhatItsTransactionSaw(t *testing.T) {
 		t.Fatalf("stored = (%+v, %v), want the other call's registration", stored.Registration, err)
 	}
 }
+
+// TestCreatePathKeepsUTF8Description validates through CreatePath and
+// cleanDescription that non-ASCII UTF-8 and literal U+FFFD are accepted and
+// stored intact.
+func TestCreatePathKeepsUTF8Description(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	service, store, id := lookingService(t, &lookDisk{t: t}, &now)
+	const description = "café 茶\uFFFD"
+
+	write, err := service.CreatePath(ctx, id, "a", storage.PathPatch{Description: new(description)})
+	if err != nil {
+		t.Fatalf("CreatePath = %v", err)
+	}
+	if write.State.Registration == nil || write.State.Registration.Description == nil || *write.State.Registration.Description != description {
+		t.Errorf("write registration = %+v, want description %q", write.State.Registration, description)
+	}
+	stored, err := store.GetRegisteredPath(ctx, id.Owner(), "a")
+	if err != nil || stored.Description == nil || *stored.Description != description {
+		t.Errorf("stored = (%+v, %v), want description %q", stored, err, description)
+	}
+}

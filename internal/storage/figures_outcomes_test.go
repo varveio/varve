@@ -38,7 +38,7 @@ func (record lakeRecord) observed(t *testing.T, paths ...string) map[string]*sto
 // An inventory analysis stores the totals of a path whose own object has no
 // length and leaves the path's observation as it is, none or an older one:
 // the other paths, that object's folder among them, are observed from the
-// listing.
+// listing (api/v1/spec/api/analyzeInventory.md, "What it stores").
 func TestAnalyzeInventoryKeepsTheObservationOfAnObjectOfNoLength(t *testing.T) {
 	const path = "a/d/e/f"
 	for _, seen := range []bool{false, true} {

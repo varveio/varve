@@ -41,8 +41,6 @@ var cliRecordImports = []string{
 	"internal/cli/inventory_unix_test.go",
 	"internal/cli/s3_vendor_test.go",
 	"internal/cli/send_listing_test.go",
-	"internal/cli/status_test.go",
-	"internal/cli/summary_test.go",
 }
 
 // TestCLITestsDoNotGrowRecordImports checks the imports of every test file
