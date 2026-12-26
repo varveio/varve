@@ -60,6 +60,15 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
   ) AS listing_finished_at,
+  EXISTS (
+    SELECT 1
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+      AND inventories.report_format IS NOT NULL
+  ) AS from_report,
   (
     SELECT inventories.unread_entries_only
     FROM storage_resources AS s

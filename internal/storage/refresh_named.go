@@ -199,6 +199,7 @@ func (service *Refresher) readNamed(ctx context.Context, id extid.StorageID, pat
 		Run:         handle.ManifestSHA256,
 		BeganAt:     result.ListingStartedAt.UTC(),
 		EndedAt:     result.ListingFinishedAt.UTC(),
+		FromReport:  result.FromReport(),
 		LeftOut:     result.Coverage != InventoryCoverageFull,
 	}
 	results, err := service.observe(ctx, &read, observer, observation.Limits{}, readUnder)

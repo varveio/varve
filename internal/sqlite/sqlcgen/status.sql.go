@@ -15,6 +15,7 @@ WITH counted_paths AS (
   SELECT
     p.storage_pk,
     p.observed_at,
+    p.observation_from_report,
     p.observation_source,
     p.observation_inventory_id,
     p.version_inventory_id
@@ -33,7 +34,9 @@ SELECT
   s.resource_kind,
   s.storage_id,
   max(p.observed_at) AS latest_observed_at,
-  i.observed_through
+  p.observation_from_report,
+  i.observed_through,
+  i.report_format
 FROM storage_resources AS s
 JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -49,23 +52,28 @@ GROUP BY
   s.storage_pk,
   s.resource_kind,
   s.storage_id,
-  i.observed_through
+  p.observation_from_report,
+  i.observed_through,
+  i.report_format
 ORDER BY
   s.resource_kind,
   s.storage_id
 `
 
 type ListStatusLatestOtherObservationsRow struct {
-	ResourceKind     string         `db:"resource_kind"`
-	StorageID        []byte         `db:"storage_id"`
-	LatestObservedAt interface{}    `db:"latest_observed_at"`
-	ObservedThrough  sql.NullString `db:"observed_through"`
+	ResourceKind          string         `db:"resource_kind"`
+	StorageID             []byte         `db:"storage_id"`
+	LatestObservedAt      interface{}    `db:"latest_observed_at"`
+	ObservationFromReport int64          `db:"observation_from_report"`
+	ObservedThrough       sql.NullString `db:"observed_through"`
+	ReportFormat          sql.NullString `db:"report_format"`
 }
 
 // Returns, for each storage with an inventory in use, the latest observation
 // time of a counted path that does not name that inventory beside the
-// inventory's listing end time, so Go compares the two times with
-// storage.CompareTimes.
+// inventory's own time, once for observations of reports and once for the
+// others, so that Go compares what each is current through
+// (storage.CurrentThrough).
 func (q *Queries) ListStatusLatestOtherObservations(ctx context.Context, ownFolders interface{}) ([]ListStatusLatestOtherObservationsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listStatusLatestOtherObservations, ownFolders)
 	if err != nil {
@@ -79,7 +87,9 @@ func (q *Queries) ListStatusLatestOtherObservations(ctx context.Context, ownFold
 			&i.ResourceKind,
 			&i.StorageID,
 			&i.LatestObservedAt,
+			&i.ObservationFromReport,
 			&i.ObservedThrough,
+			&i.ReportFormat,
 		); err != nil {
 			return nil, err
 		}

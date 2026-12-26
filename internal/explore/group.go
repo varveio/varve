@@ -735,7 +735,7 @@ func measuredAfterInventory(member storage.GroupMember) bool {
 		return false
 	}
 
-	return storage.CompareTimes(&observation.ObservedAt, own.Observed) == storage.TimeLater
+	return storage.CompareTimes(new(observation.CurrentThrough()), storage.CurrentThroughPtr(own.Observed, own.FromReport)) == storage.TimeLater
 }
 
 // unlistedSinceInventory reports whether a path on the partition rule was
@@ -754,7 +754,7 @@ func unlistedSinceInventory(member storage.GroupMember) bool {
 		return false
 	}
 
-	return storage.CompareTimes(&member.RegisteredAt, own.Observed) == storage.TimeLater
+	return storage.CompareTimes(&member.RegisteredAt, storage.CurrentThroughPtr(own.Observed, own.FromReport)) == storage.TimeLater
 }
 
 func (total *PathGroupValue) addFigure(member storage.GroupMember, figure subtreeFigure, observed *time.Time, cost *objprice.Estimate) error {

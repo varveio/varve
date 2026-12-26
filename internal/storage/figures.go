@@ -558,6 +558,7 @@ func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source Fi
 		Run:         source.Handle.ManifestSHA256,
 		BeganAt:     record.Result.ListingStartedAt.UTC(),
 		EndedAt:     record.Result.ListingFinishedAt.UTC(),
+		FromReport:  record.Result.FromReport(),
 		LeftOut:     source.Coverage != InventoryCoverageFull,
 		Captured:    make(map[string]bool, len(figures.Paths)),
 	}

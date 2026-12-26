@@ -101,6 +101,7 @@ func registrationRow(row childsqlc.ListRegistrationsForPathsRow) sqlcgen.GetRegi
 		SubtreeUnsizedFiles:      row.SubtreeUnsizedFiles,
 		SubtreeUnmeasuredEntries: row.SubtreeUnmeasuredEntries,
 		ObservedAt:               row.ObservedAt,
+		ObservationFromReport:    row.ObservationFromReport,
 		PermissionDeniedCount:    row.PermissionDeniedCount,
 		NestedMountCount:         row.NestedMountCount,
 		SymlinkCount:             row.SymlinkCount,

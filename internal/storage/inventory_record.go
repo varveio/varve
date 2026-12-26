@@ -205,9 +205,22 @@ type InventoryResult struct {
 	AllocatedBytes    *int64
 	ListingStartedAt  *time.Time
 	ListingFinishedAt time.Time
-	ManifestSHA256    string
-	ArtifactState     InventoryArtifactState
+	// ReportFormat is the kind of store's own report the inventory was
+	// converted from, and empty for a listing. The listing times of a report
+	// are both the time it states.
+	ReportFormat   string
+	ManifestSHA256 string
+	ArtifactState  InventoryArtifactState
 	LeftOut
+}
+
+// FromReport reports whether the inventory is a store's own report.
+// A nil result is none.
+func (result *InventoryResult) FromReport() bool { return result != nil && result.ReportFormat != "" }
+
+// CurrentThrough is the time up to which the inventory is taken to be current.
+func (result *InventoryResult) CurrentThrough() time.Time {
+	return CurrentThrough(result.ListingFinishedAt, result.FromReport())
 }
 
 // SizesSummed reports whether the result's lengths are summed. An import

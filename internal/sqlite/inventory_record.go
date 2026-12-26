@@ -194,6 +194,7 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		LeftOut:           storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
 		ListingStartedAt:  started,
 		ListingFinishedAt: *finished,
+		ReportFormat:      row.ReportFormat.String,
 		ManifestSHA256:    row.ManifestSha256.String,
 		VolumeID:          volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
 		ArtifactState:     storage.InventoryArtifactState(row.ArtifactState.String),

@@ -53,6 +53,7 @@ type AncestorObservation struct {
 type AncestorState struct {
 	Path       string
 	ObservedAt *time.Time
+	FromReport bool
 	Version    *InventoryVersion
 }
 
@@ -208,7 +209,7 @@ func (update InventoryVersionUpdate) SettleAncestors(rows []AncestorState) ([]Pa
 		if row.Version != nil {
 			inventoryID = &row.Version.InventoryID
 		}
-		if ancestor.Unchanged || read.superseded(row.ObservedAt, inventoryID) {
+		if ancestor.Unchanged || read.superseded(CurrentThroughPtr(row.ObservedAt, row.FromReport), inventoryID) {
 			continue
 		}
 		if ancestor.FromSaved && (row.Version == nil || *row.Version != update.Expected) {

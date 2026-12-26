@@ -23,12 +23,14 @@ SELECT
 -- name: ListStatusLatestOtherObservations :many
 -- Returns, for each storage with an inventory in use, the latest observation
 -- time of a counted path that does not name that inventory beside the
--- inventory's listing end time, so Go compares the two times with
--- storage.CompareTimes.
+-- inventory's own time, once for observations of reports and once for the
+-- others, so that Go compares what each is current through
+-- (storage.CurrentThrough).
 WITH counted_paths AS (
   SELECT
     p.storage_pk,
     p.observed_at,
+    p.observation_from_report,
     p.observation_source,
     p.observation_inventory_id,
     p.version_inventory_id
@@ -47,7 +49,9 @@ SELECT
   s.resource_kind,
   s.storage_id,
   max(p.observed_at) AS latest_observed_at,
-  i.observed_through
+  p.observation_from_report,
+  i.observed_through,
+  i.report_format
 FROM storage_resources AS s
 JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -63,7 +67,9 @@ GROUP BY
   s.storage_pk,
   s.resource_kind,
   s.storage_id,
-  i.observed_through
+  p.observation_from_report,
+  i.observed_through,
+  i.report_format
 ORDER BY
   s.resource_kind,
   s.storage_id;

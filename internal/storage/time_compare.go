@@ -56,9 +56,34 @@ func CompareTimes(a, b *time.Time) TimeComparison {
 	return TimeEqual
 }
 
+// reportLag is how long before the time it states a store's own report is
+// taken to be complete: it can lack writes and deletes of that time. No store
+// gives a bound, so this is Varve's choice.
+const reportLag = 48 * time.Hour
+
+// CurrentThrough is the time up to which figures dated at are taken to be
+// current: at itself for what was read from the storage, live or by a listing,
+// and an earlier time for what comes from a store's own report. Which of two
+// figures is newer, and whether a path was registered after one, is always
+// decided by it. The date shown, sorted and queried is at.
+func CurrentThrough(at time.Time, fromReport bool) time.Time {
+	if !fromReport || at.IsZero() {
+		return at
+	}
+	return at.Add(-reportLag)
+}
+
+// CurrentThroughPtr is CurrentThrough of a time that can be absent (nil).
+func CurrentThroughPtr(at *time.Time, fromReport bool) *time.Time {
+	if at == nil {
+		return nil
+	}
+	return new(CurrentThrough(*at, fromReport))
+}
+
 // FirstObservationReplaces reports whether a first-observation publication
-// ended at observedAt may write over a path whose stored observation ended
-// at stored (nil when unobserved). An unobserved path is written whether
+// current through observedAt may write over a path whose stored observation is
+// current through stored (nil when unobserved). An unobserved path is written whether
 // replace is true or false. A stored observation is never replaced when
 // replace is false; when replace is true, it is replaced when stored ended
 // at or before observedAt (equal is replaced).

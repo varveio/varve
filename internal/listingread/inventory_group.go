@@ -104,7 +104,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 	for _, path := range selection.Matches {
 		child, scopeErr := storage.InventoryScopeChild(id, selection.Handle, path)
 		figure := &storage.GroupOwn{
-			Observed: selection.Handle.ListingFinishedAt, Truncated: child != "", OutsideScope: scopeErr != nil,
+			Observed: selection.Handle.ListingFinishedAt, FromReport: selection.Handle.FromReport, Truncated: child != "", OutsideScope: scopeErr != nil,
 		}
 		if id.Type == extid.Filesystem {
 			figure.AllocatedBytes = new(int64)

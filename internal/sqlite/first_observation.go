@@ -115,7 +115,8 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 	if err != nil {
 		return false, fmt.Errorf("parse observation time: %w", err)
 	}
-	if !storage.FirstObservationReplaces(storedObservedAt, record.ObservedAt, replace) {
+	stored := storage.CurrentThroughPtr(storedObservedAt, row.ObservationFromReport != 0)
+	if !storage.FirstObservationReplaces(stored, record.CurrentThrough(), replace) {
 		return false, nil
 	}
 
@@ -186,6 +187,7 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 		Kind:                   string(record.Kind),
 		Coverage:               string(record.Coverage),
 		ObservedAt:             formatTime(record.ObservedAt),
+		ObservationFromReport:  boolColumn(record.FromReport),
 		PermissionDeniedCount:  record.PermissionDeniedCount,
 		NestedMountCount:       record.NestedMountCount,
 		SymlinkCount:           record.SymlinkCount,

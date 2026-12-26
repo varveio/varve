@@ -99,6 +99,8 @@ type ImportedListing struct {
 	// and ended, nil when the manifest does not say.
 	ListingStartedAt  *time.Time
 	ListingFinishedAt *time.Time
+	// ReportFormat is InventoryResult.ReportFormat.
+	ReportFormat string
 
 	// PublishedAt is when the listing was published, nil when the manifest does
 	// not say. A refresh gives what it observes that time.
@@ -372,8 +374,8 @@ func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.Stor
 		return false, err
 	}
 	return ImportKeepsInUse(
-		ListingExtent{Scoped: listing.ScopePrefix != "", FinishedAt: listing.ListingFinishedAt},
-		ListingExtent{Scoped: selected.Handle != nil && selected.Handle.ScopePrefix != "", FinishedAt: selected.ListingFinishedAt},
+		ListingExtent{Scoped: listing.ScopePrefix != "", CurrentThrough: CurrentThroughPtr(listing.ListingFinishedAt, listing.ReportFormat != "")},
+		ListingExtent{Scoped: selected.Handle != nil && selected.Handle.ScopePrefix != "", CurrentThrough: CurrentThroughPtr(selected.ListingFinishedAt, selected.FromReport)},
 	), nil
 }
 
@@ -513,6 +515,7 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 			LeftOut:           listing.LeftOut,
 			ListingStartedAt:  listing.ListingStartedAt,
 			ListingFinishedAt: *listing.ListingFinishedAt,
+			ReportFormat:      listing.ReportFormat,
 			ManifestSHA256:    listing.ManifestSHA256,
 		},
 	}, nil

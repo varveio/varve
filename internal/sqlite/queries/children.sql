@@ -17,6 +17,7 @@ SELECT
   subtree_unsized_files,
   subtree_unmeasured_entries,
   observed_at,
+  observation_from_report,
   permission_denied_count,
   nested_mount_count,
   symlink_count,

@@ -51,7 +51,12 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 	if err != nil {
 		return storage.StatusSnapshot{}, classify(err)
 	}
+	var counted []byte
 	for _, row := range observations {
+		// The rows of one storage, of reports and of the rest, follow each other.
+		if bytes.Equal(row.StorageID, counted) {
+			continue
+		}
 		latest, err := parseStoredTime(row.LatestObservedAt)
 		if err != nil {
 			return storage.StatusSnapshot{}, fmt.Errorf("parse status observation time: %w", err)
@@ -60,9 +65,12 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 		if err != nil {
 			return storage.StatusSnapshot{}, fmt.Errorf("parse status inventory time: %w", err)
 		}
+		latest = storage.CurrentThroughPtr(latest, row.ObservationFromReport != 0)
+		listed = storage.CurrentThroughPtr(listed, row.ReportFormat.Valid)
 		if storage.CompareTimes(latest, listed) != storage.TimeLater {
 			continue
 		}
+		counted = row.StorageID
 		result.Counts.NewerObservationStorageCount++
 		if result.ExampleStorage == nil {
 			id, err := storage.StorageIDOfKind(row.ResourceKind, row.StorageID)

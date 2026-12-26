@@ -63,9 +63,10 @@ func refreshInventory(row sqlcgen.GetRefreshInventoryRow) (storage.InventoryInUs
 	}
 
 	inUse := storage.InventoryInUse{
-		ID:        extid.Payload(row.ID),
-		Completed: row.Status == "completed",
-		Truncated: !row.Coverage.Valid || row.Coverage.String != "full",
+		ID:         extid.Payload(row.ID),
+		Completed:  row.Status == "completed",
+		Truncated:  !row.Coverage.Valid || row.Coverage.String != "full",
+		FromReport: row.ReportFormat.Valid,
 		Totals: storage.InventoryTotals{
 			ObjectCount:    int64Pointer(row.ObjectCount),
 			TotalBytes:     int64Pointer(row.TotalBytes),
@@ -225,6 +226,14 @@ func versionColumns(version *storage.InventoryVersion) (inventoryID, manifest an
 	return version.InventoryID[:], version.ManifestSHA256
 }
 
+// boolColumn is value as an INTEGER column of 0 and 1 holds it.
+func boolColumn(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 // pathObservationParams is one publication's columns.
 func pathObservationParams(storagePK int64, publication storage.PathPublication) sqlcgen.PublishPathObservationParams {
 	record := publication.Record
@@ -232,6 +241,7 @@ func pathObservationParams(storagePK int64, publication storage.PathPublication)
 		Kind:                   string(record.Kind),
 		Coverage:               string(record.Coverage),
 		ObservedAt:             formatTime(record.ObservedAt),
+		ObservationFromReport:  boolColumn(record.FromReport),
 		PermissionDeniedCount:  record.PermissionDeniedCount,
 		NestedMountCount:       record.NestedMountCount,
 		SymlinkCount:           record.SymlinkCount,

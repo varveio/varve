@@ -50,6 +50,10 @@ type InventoryHandleRecord struct {
 	// It is read with the handle and never written through it.
 	ListingFinishedAt *time.Time
 
+	// FromReport reports that the inventory in use is a store's own report. It is
+	// read with the handle and never written through it.
+	FromReport bool
+
 	// Coverage is the coverage of the inventory in use at the version
 	// ManifestSHA256 names, as its record holds it: a record reads both in
 	// one snapshot, since publishing another version replaces both. It is

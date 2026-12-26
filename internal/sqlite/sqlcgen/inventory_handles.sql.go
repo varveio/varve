@@ -30,6 +30,15 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
   ) AS listing_finished_at,
+  EXISTS (
+    SELECT 1
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+      AND inventories.report_format IS NOT NULL
+  ) AS from_report,
   (
     SELECT inventories.unread_entries_only
     FROM storage_resources AS s
@@ -80,6 +89,7 @@ type GetInventoryHandleRow struct {
 	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
 	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
 	ListingFinishedAt        sql.NullString `db:"listing_finished_at"`
+	FromReport               bool           `db:"from_report"`
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	Coverage                 sql.NullString `db:"coverage"`
 	Managed                  bool           `db:"managed"`
@@ -101,6 +111,7 @@ func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetI
 		&i.FilesystemAvailableBytes,
 		&i.FilesystemMeasuredAt,
 		&i.ListingFinishedAt,
+		&i.FromReport,
 		&i.UnreadEntriesOnly,
 		&i.Coverage,
 		&i.Managed,

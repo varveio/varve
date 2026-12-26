@@ -27,6 +27,7 @@ func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.Register
 	if state.RegisteredAt, err = time.Parse(time.RFC3339Nano, row.RegisteredAt); err != nil {
 		return storage.RegisteredPathState{}, fmt.Errorf("parse registration time: %w", err)
 	}
+	state.FromReport = row.ObservationFromReport != 0
 	if coverage, ok := row.Coverage.(string); ok {
 		state.Coverage = observation.Coverage(coverage)
 	}

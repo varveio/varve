@@ -176,11 +176,12 @@ func RangeCaptureMode(kind extid.Type, registered, requireFull bool) CaptureMode
 }
 
 // versionable reports whether inUse, the storage's inventory in use when ok,
-// can take a version written here (Inventory.refreshable).
+// can take a version written here (Inventory.refreshable). A report cannot: its
+// figures and those of a live read are not current through the same time.
 func versionable(inUse InventoryInUse, ok bool) bool {
 	handle := inUse.Handle
 	return ok && inUse.Completed && handle != nil && (handle.Managed || handle.Received) &&
-		handle.ScopePrefix == "" && handle.InventoryID != nil && *handle.InventoryID == inUse.ID
+		handle.ScopePrefix == "" && !inUse.FromReport && handle.InventoryID != nil && *handle.InventoryID == inUse.ID
 }
 
 // publishVersion publishes a prepared version. The answer is a live

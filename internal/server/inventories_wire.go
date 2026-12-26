@@ -47,7 +47,7 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 		StorageID:         record.StorageID.String(),
 		Origin:            apiv1.InventoryOrigin(record.Origin),
 		FilesKept:         inventoryFilesKept(record.Ownership),
-		Refreshable:       status == storage.InventoryCompleted && record.ScopePrefix == nil && record.Ownership.InRecord(),
+		Refreshable:       status == storage.InventoryCompleted && record.ScopePrefix == nil && record.Ownership.InRecord() && !record.Result.FromReport(),
 		Status:            apiv1.InventoryStatus(status),
 		InUse:             record.InUse,
 		ScopePrefix:       record.ScopePrefix,
