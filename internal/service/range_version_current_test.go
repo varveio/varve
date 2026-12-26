@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -106,15 +107,19 @@ func TestRefreshesPointCurrentAtTheRecordsVersion(t *testing.T) {
 // still succeeds, the record and Varve's reads have the new version, and
 // CURRENT stays one version behind.
 func TestAPointerThatDoesNotMoveLeavesTheRefresh(t *testing.T) {
-	record := newVersionedRecord(t)
+	var failMove atomic.Bool
+	options := testOptions()
+	options.setCurrent = func(ctx context.Context, location, manifest, expected string) error {
+		if failMove.Load() {
+			return fmt.Errorf("refresh: %w", &fs.PathError{Op: "openat", Path: ".swath/lock", Err: syscall.ENOENT})
+		}
+		return refresh.SetCurrent(ctx, location, manifest, expected)
+	}
+	record := newVersionedRecordWith(t, options)
 	location := record.Handle(t).Location
 	first := record.refreshVersion(t, "data/new.txt", 3)
 
-	moved := setCurrent
-	t.Cleanup(func() { setCurrent = moved })
-	setCurrent = func(context.Context, string, string, string) error {
-		return fmt.Errorf("refresh: %w", &fs.PathError{Op: "openat", Path: ".swath/lock", Err: syscall.ENOENT})
-	}
+	failMove.Store(true)
 	second := record.refreshVersion(t, "data/two.txt", 4)
 
 	if current := currentOf(t, location); current != first {

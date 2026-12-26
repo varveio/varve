@@ -87,19 +87,24 @@ func openV1Backend(ctx context.Context, home string) (server.Backend, func() err
 // openListerBackend opens a record at home with a fresh cursor secret for
 // swathtest lister harnesses.
 func openListerBackend(ctx context.Context, home string) (server.Backend, func() error, error) {
-	_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), testOptions())
-	return backend, closeRecord, err
+	return openListerBackendWith(testOptions())(ctx, home)
+}
+
+// openListerBackendWith opens a record at home with immutable options
+// configured at construction time.
+func openListerBackendWith(options Options) swathtest.OpenBackend {
+	return func(ctx context.Context, home string) (server.Backend, func() error, error) {
+		_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), options)
+		return backend, closeRecord, err
+	}
 }
 
 // openListerBackendWithLimits opens a record at home with immutable read
 // limits configured at construction time.
 func openListerBackendWithLimits(limits ReadLimits) swathtest.OpenBackend {
-	return func(ctx context.Context, home string) (server.Backend, func() error, error) {
-		options := testOptions()
-		options.Limits = limits
-		_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), options)
-		return backend, closeRecord, err
-	}
+	options := testOptions()
+	options.Limits = limits
+	return openListerBackendWith(options)
 }
 
 // scanLimits sets both ScanFileLimit and Usage.Rows to limit while keeping

@@ -42,7 +42,7 @@ func refreshInto(t *testing.T, lister *swathtest.ListerRecord, id extid.StorageI
 	if options.paths != nil {
 		paths = options.paths
 	}
-	return swathtest.RefreshInto(t, currentKeeping{lister.Store}, reads.Resolver("test"), paths, id, path, options.request, options.refuse, &log)
+	return swathtest.RefreshInto(t, currentKeeping{RefreshRepository: lister.Store}, reads.Resolver("test"), paths, id, path, options.request, options.refuse, &log)
 }
 
 // refreshInto is refreshInto of path in the record's Filesystem.

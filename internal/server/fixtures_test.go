@@ -622,6 +622,17 @@ func (store *pausedAdds) PublishRegistrationObservation(ctx context.Context, id 
 	return published, err
 }
 
+// PublishPassedOverObservation runs published after a passed-over first
+// observation writes, matching PublishRegistrationObservation.
+func (store *pausedAdds) PublishPassedOverObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
+	published, err := store.Store.PublishPassedOverObservation(ctx, id, path, claim, record, replace)
+	if err == nil && published && store.published != nil {
+		store.published()
+	}
+
+	return published, err
+}
+
 // filesystemAdded runs ownFolders, when the test set it.
 func (store *pausedAdds) filesystemAdded(ctx context.Context, id extid.StorageID) {
 	if store.ownFolders != nil {

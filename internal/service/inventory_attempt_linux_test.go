@@ -74,11 +74,11 @@ func TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive(t *testin
 // published: another record reads it running while this process still
 // holds it, and interrupted once it has let go.
 func TestClosingIsBoundedWhenASettlementHangs(t *testing.T) {
-	stop, settle := listingStopAllowance, listingSettleAllowance
-	listingStopAllowance, listingSettleAllowance = 200*time.Millisecond, 300*time.Millisecond
-	t.Cleanup(func() { listingStopAllowance, listingSettleAllowance = stop, settle })
 	t.Setenv(hangingListerVariable, "1")
-	record := newListerRecord(t)
+	options := testOptions()
+	options.stopAllowance = 200 * time.Millisecond
+	options.settleAllowance = 300 * time.Millisecond
+	record := newListerRecordWith(t, options)
 	id := record.startListing(t)
 	storageID := record.Inventory(t, id)["storage_id"].(string)
 	release := holdRecordWrites(t, record.home)

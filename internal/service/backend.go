@@ -51,6 +51,37 @@ func OpenStampedServerWith(ctx context.Context, home Home, build server.BuildSta
 type Options struct {
 	Limits       ReadLimits
 	MountLocator storage.MountLocator
+
+	// stopAllowance and settleAllowance override listingStopAllowance and
+	// listingSettleAllowance when positive.
+	stopAllowance   time.Duration
+	settleAllowance time.Duration
+
+	// openSettling overrides sqlite.OpenExisting when a read-only backend
+	// opens the existing record for writing to settle an orphaned listing.
+	openSettling func(context.Context, string) (*sqlite.Store, error)
+
+	// setCurrent overrides refresh.SetCurrent when currentKeeping advances
+	// swath's CURRENT pointer after publishing a range version.
+	setCurrent func(context.Context, string, string, string) error
+}
+
+func (options Options) listingStopAllowance() time.Duration {
+	if options.stopAllowance > 0 {
+		return options.stopAllowance
+	}
+	return listingStopAllowance
+}
+
+func (options Options) listingSettleAllowance() time.Duration {
+	if options.settleAllowance > 0 {
+		return options.settleAllowance
+	}
+	return listingSettleAllowance
+}
+
+func (options Options) listingCloseAllowance() time.Duration {
+	return options.listingStopAllowance() + options.listingSettleAllowance()
 }
 
 // ReadLimits overrides the operational read limits of a backend opened by
@@ -101,7 +132,7 @@ func openCompositionWith(ctx context.Context, home Home, version string, cursorS
 
 	record := composeRecordWith(store, home, version, cursorSecret, nil, options)
 	backend := record.backend()
-	return record, backend, closeAfterListings(backend, record.close), nil
+	return record, backend, closeAfterListingsWithin(backend, record.close, options.listingCloseAllowance()), nil
 }
 
 // OpenReadBackend is OpenBackend for a caller that only reads: it creates
@@ -132,7 +163,7 @@ func OpenReadBackendWith(ctx context.Context, home Home, version string, options
 	if exists {
 		record := composeRecordWith(store, home, version, newCursorSecret(), nil, options)
 		record.Service.SetPlacement(ownClient)
-		settling := newSettlingStore(store, home.DatabasePath())
+		settling := newSettlingStoreWith(store, home.DatabasePath(), options.openSettling)
 		backend := record.backend()
 		if backend.Lister != nil {
 			_ = backend.Lister.Close(context.Background())
@@ -142,7 +173,7 @@ func OpenReadBackendWith(ctx context.Context, home Home, version string, options
 		closeRecord := func() error {
 			return errors.Join(settling.closeWritable(), record.close())
 		}
-		return backend, closeAfterListings(backend, closeRecord), nil
+		return backend, closeAfterListingsWithin(backend, closeRecord, options.listingCloseAllowance()), nil
 	}
 
 	return openEmptyBackendWith(ctx, home, version, options)
@@ -209,7 +240,7 @@ type composition struct {
 // folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
 func composeRecordWith(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger, options Options) composition {
-	return composeOverWithLimits(store, store, machineWith(options.MountLocator), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger, Usage: options.Limits.Usage}, options.Limits.ScanFileLimit)
+	return composeOverOptions(store, store, machineWith(options.MountLocator), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger, Usage: options.Limits.Usage}, options)
 }
 
 // dropOffOffers are the kinds of drop-off that varve serve, varve ui and a
@@ -241,31 +272,37 @@ func composeOver(store *sqlite.Store, repository compose.Record, machine storage
 }
 
 func composeOverWithLimits(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options, scanFileLimit *int64) composition {
+	return composeOverOptions(store, repository, machine, children, home, version, cursorSecret, options, Options{Limits: ReadLimits{ScanFileLimit: scanFileLimit}})
+}
+
+func composeOverOptions(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options, serviceOptions Options) composition {
 	root := listingRoot(home)
 	store.SetListingHome(string(root))
 	own, valid := ownHome(home)
 
 	built, err := compose.Build(compose.Config{
-		Store:            store,
-		ServiceStore:     repository,
-		ExploreStore:     repository,
-		RefreshStore:     repository,
-		WrapRefreshStore: func(r storage.RefreshRepository) storage.RefreshRepository { return currentKeeping{r} },
-		Machine:          machine,
-		Locations:        storage.ProviderLocations,
-		Children:         children,
-		ScanFileLimit:    scanFileLimit,
-		RecordHome:       string(home),
-		ListingHome:      string(root),
-		InventoriesDir:   inventoriesDirectoryName,
-		Version:          version,
-		CursorSecret:     cursorSecret,
-		ListingReads:     options,
+		Store:        store,
+		ServiceStore: repository,
+		ExploreStore: repository,
+		RefreshStore: repository,
+		WrapRefreshStore: func(r storage.RefreshRepository) storage.RefreshRepository {
+			return currentKeeping{RefreshRepository: r, setCurrent: serviceOptions.setCurrent}
+		},
+		Machine:        machine,
+		Locations:      storage.ProviderLocations,
+		Children:       children,
+		ScanFileLimit:  serviceOptions.Limits.ScanFileLimit,
+		RecordHome:     string(home),
+		ListingHome:    string(root),
+		InventoriesDir: inventoriesDirectoryName,
+		Version:        version,
+		CursorSecret:   cursorSecret,
+		ListingReads:   options,
 		Runner: &listingrun.Options{
 			Program:       thisExecutable,
 			Arguments:     []string{swathlist.ChildArgument},
 			Environment:   os.Environ,
-			StopAllowance: listingStopAllowance,
+			StopAllowance: serviceOptions.listingStopAllowance(),
 		},
 		OwnHome:       own,
 		OwnHomeValid:  valid,
@@ -350,13 +387,12 @@ func thisExecutable() (string, error) {
 // bounds how long an inventory stays canceling in a process that lives:
 // the listing is then settled from what the lister left. A lister whose
 // carrier has died exits once it has passed too (swathlist.FollowCarrier).
-// A variable so that a test can shorten it.
-var listingStopAllowance = 10 * time.Second
+const listingStopAllowance = 10 * time.Second
 
 // listingSettleAllowance is how long closing the record waits, beyond
 // listingStopAllowance, for its stopped listings to be reaped and settled
-// (closeAfterListings). A variable so that a test can shorten it.
-var listingSettleAllowance = 5 * time.Second
+// (closeAfterListings).
+const listingSettleAllowance = 5 * time.Second
 
 // closeAfterListings closes the backend within one deadline,
 // listingStopAllowance and listingSettleAllowance from its call: first the
@@ -366,8 +402,17 @@ var listingSettleAllowance = 5 * time.Second
 // its lister has exited; a record still closing then is reported, and its
 // close goes on.
 func closeAfterListings(backend server.Backend, closeRecord func() error) func() error {
+	return closeAfterListingsWithin(backend, closeRecord, listingStopAllowance+listingSettleAllowance)
+}
+
+// closeAfterListingsWithin is closeAfterListings with an explicit deadline
+// allowance; a non-positive allowance uses the default.
+func closeAfterListingsWithin(backend server.Backend, closeRecord func() error, allowance time.Duration) func() error {
+	if allowance <= 0 {
+		allowance = listingStopAllowance + listingSettleAllowance
+	}
 	return func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), listingStopAllowance+listingSettleAllowance)
+		ctx, cancel := context.WithTimeout(context.Background(), allowance)
 		defer cancel()
 
 		listingsErr := backend.Lister.Close(ctx)
