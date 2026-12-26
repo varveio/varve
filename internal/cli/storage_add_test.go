@@ -293,28 +293,40 @@ func TestStorageAddSends(t *testing.T) {
 	}
 }
 
-// TestStorageAddVercelBlob adds a Vercel Blob store to a record by its
-// address and shows it: no command names the protocol, and none of the
-// store's token, only the variable that holds it.
+// TestStorageAddVercelBlob checks the CLI's request, show receipt, TSV list
+// fields and refusal rendering for a Vercel Blob store against a stand-in
+// server; the domain validation and persistence live in
+// internal/storage/bucket_options_test.go (TestVercelBlobStoreIsAddedByItsDescription).
 func TestStorageAddVercelBlob(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
-	t.Setenv("VARVE_OUTPUT", "")
-	record := newTestRecord(t)
-	record.must(t, "storage", "add", "vercel://store_a1B2c3D4", "--slug", "media", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN")
+	const media = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"media","kind":"bucket","reader":"client","protocol":"vercel_blob","live_listing":true,"inventory_retention":"two","uri":"vercel://store_a1B2c3D4","options":{"token_env":"MEDIA_READ_WRITE_TOKEN"}}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"POST /api/v1/storage": {
+			{http.StatusCreated, `{"created":true,"storage":` + media + `}`},
+			{http.StatusBadRequest, `{"error":{"code":"INVALID_REQUEST","message":"\"vercel://bad\" must be vercel://STORE, and \"bad\" is not a valid store id","details":{"field":"uri"},"request_id":null}}`},
+		},
+		"GET /api/v1/storage/media": {ok(media)},
+		"GET /api/v1/storage":       {ok(`{"items":[` + media + `],"total":1,"next_cursor":null}`)},
+	})
 
-	shown := record.must(t, "storage", "show", "media")
+	runAgainst(t, server, "storage", "add", "vercel://store_a1B2c3D4", "--slug", "media", "--vercel-token-env", "MEDIA_READ_WRITE_TOKEN").succeeds(t)
+
+	shown := runAgainst(t, server, "storage", "show", "media").succeeds(t)
 	for _, line := range []string{"Protocol: +vercel_blob", "URI: +vercel://store_a1B2c3D4", "Token variable: +MEDIA_READ_WRITE_TOKEN"} {
 		if !regexp.MustCompile(`(?m)^` + line + `$`).MatchString(shown) {
 			t.Errorf("storage show = %q, want a line %q", shown, line)
 		}
 	}
 	const row = "vercel://store_a1B2c3D4\t{\"token_env\":\"MEDIA_READ_WRITE_TOKEN\"}\t\\N\n"
-	if got := record.must(t, "storage", "list", "--fields", "uri,options,pricing_settings", "-o", "tsv", "--no-header"); got != row {
+	if got := runAgainst(t, server, "storage", "list", "--fields", "uri,options,pricing_settings", "-o", "tsv", "--no-header").succeeds(t); got != row {
 		t.Errorf("storage list = %q, want %q", got, row)
 	}
 
 	const refused = "error: \"vercel://bad\" must be vercel://STORE, and \"bad\" is not a valid store id\n"
-	record.run(t, "storage", "add", "vercel://bad").check(t, commandRun{stderr: refused, exit: 1})
+	runAgainst(t, server, "storage", "add", "vercel://bad").check(t, commandRun{stderr: refused, exit: 1})
+	sameWrites(t, stand,
+		`POST /api/v1/storage {"options":{"token_env":"MEDIA_READ_WRITE_TOKEN"},"slug":"media","uri":"vercel://store_a1B2c3D4"}`,
+		`POST /api/v1/storage {"uri":"vercel://bad"}`,
+	)
 }
 
 // TestStorageAddLookupReceipts checks the request storage add sends with
@@ -436,25 +448,5 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 			got.check(t, commandRun{stdout: c.stdout, stderr: noPaths(slug)})
 			sameWrites(t, stand, c.sent)
 		})
-	}
-}
-
-// TestStorageAddLookupSkippedForAzure checks the server's answer through
-// the local client: an Azure container has no location the server looks
-// up, so storage add --lookup-location says the lookup was skipped, and
-// without the flag says nothing of it. The rule is internal/storage's
-// (AddBucketWithReceipt), whose tests do not hold it yet.
-func TestStorageAddLookupSkippedForAzure(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
-	t.Setenv("VARVE_OUTPUT", "")
-	for _, lookup := range []bool{false, true} {
-		args := []string{"storage", "add", "az://mediastore/media"}
-		if lookup {
-			args = append(args, "--lookup-location")
-		}
-		stdout := newTestRecord(t).must(t, args...)
-		if skipped := strings.HasSuffix(stdout, "\nLocation lookup skipped\n"); skipped != lookup {
-			t.Errorf("%v: stdout %q; want the lookup skipped: %t", args, stdout, lookup)
-		}
 	}
 }

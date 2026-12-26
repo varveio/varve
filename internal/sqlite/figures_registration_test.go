@@ -14,13 +14,13 @@ import (
 
 // TestRegistrationPublishesItsFiguresOrNone registers a path of a Bucket
 // whose figures are complete, a/b/ owning 3 objects of 10 bytes, 2 of them
-// modified last, with the figures read for it, and checks what the write
-// keeps: the path's figures, with a/b/ giving up those objects; or none
-// for the path, where what a/b/ keeps cannot be told, or the paths under
-// it are not those the read counted; or figures no longer complete, where
-// the read and the record disagree on the same objects. The row exact takes
-// one of the two objects modified last, where the conformance suite's
-// registrations take older ones.
+// modified last, with the figures read for it, and checks SQLite-specific
+// cases not covered by internal/testrecord/registration_figures.go: exact
+// taking one of the two objects modified last (the suite's registrations take
+// older ones), taking every object modified last, a class counted at another
+// minimum, another unregistered path in Own, overdrawing the holder (which
+// checks the holder's stored own row in SQL once public readers suppress it),
+// and disagreeing figures of a path under it.
 func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 	standard := func(objects, minimum int64) []usage.OwnClass {
 		return []usage.OwnClass{{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "STANDARD", Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}}, Billable: 10 * objects}, Minimum: minimum}}
@@ -45,16 +45,6 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 			counted:  true,
 			complete: true,
 			holder:   "2 20 1",
-		},
-		{
-			name: "older objects",
-			path: "a/b/d/",
-			own: func(listed time.Time) map[string]usage.OwnFigures {
-				return map[string]usage.OwnFigures{"a/b/d/": own(1, 1, listed.Add(-time.Hour))}
-			},
-			counted:  true,
-			complete: true,
-			holder:   "2 20 2",
 		},
 		{
 			name: "every object modified last",
@@ -143,11 +133,11 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 
 // TestPublishRegistrationFiguresOrNone registers a/b/d/ with no figures
 // under a/b/, which owns 3 objects of 10 bytes, 2 of them modified last,
-// and then publishes figures read for it: they are written, with a/b/
-// giving up the object; or nothing is, where the figures are not complete,
-// the path was unregistered in between, or it has own totals already; or
-// the figures are no longer complete, where the read and the record
-// disagree on the same objects.
+// and then publishes figures read for it in SQLite-specific cases not
+// covered by internal/testrecord/registration_figures.go: where the
+// figures are not complete, the path was unregistered in between, or
+// overdrawing the holder leaves its SQL own row intact while clearing
+// completeness.
 func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 	own := func(objects, newest int64, at time.Time) usage.OwnFigures {
 		class := usage.OwnClass{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "STANDARD", Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}}, Billable: 10 * objects}}
@@ -155,30 +145,27 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 	}
 	tests := []struct {
 		name     string
-		before   func(t *testing.T, record figuresRecord, publish func())
+		before   func(t *testing.T, record figuresRecord)
 		objects  int64
-		counted  bool
 		complete bool
-		holder   string
 	}{
 		{
 			name: "figures not complete",
-			before: func(t *testing.T, record figuresRecord, _ func()) {
+			before: func(t *testing.T, record figuresRecord) {
 				execAll(t, record.store.db, "UPDATE inventory_handles SET figures_registration_generation = figures_registration_generation - 1")
 			},
-			objects: 1, holder: "3 30 2",
+			objects: 1,
 		},
 		{
-			name:    "unregistered in between",
-			before:  func(t *testing.T, record figuresRecord, _ func()) { unregister(t, record, "a/b/d/") },
-			objects: 1, complete: true, holder: "3 30 2",
+			name:     "unregistered in between",
+			before:   func(t *testing.T, record figuresRecord) { unregister(t, record, "a/b/d/") },
+			objects:  1,
+			complete: true,
 		},
 		{
-			name:    "own totals already",
-			before:  func(_ *testing.T, _ figuresRecord, publish func()) { publish() },
-			objects: 1, counted: true, complete: true, holder: "2 20 1",
+			name:    "more objects than the path above holds",
+			objects: 4,
 		},
-		{name: "more objects than the path above holds", objects: 4, holder: "3 30 2"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -196,23 +183,19 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 				Own:     map[string]usage.OwnFigures{"a/b/d/": own(test.objects, min(test.objects, 2), record.listed)},
 				Profile: usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}},
 			}
-			publish := func() {
-				t.Helper()
-				if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if test.before != nil {
-				test.before(t, record, publish)
+				test.before(t, record)
 			}
-			publish()
+			if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
+				t.Fatal(err)
+			}
 
 			ownPaths, _, _, complete := record.stored(t)
-			if complete != test.complete || slices.Contains(ownPaths, "a/b/d/") != test.counted {
-				t.Errorf("complete %t, own %q; want complete %t and a/b/d/ counted %t", complete, ownPaths, test.complete, test.counted)
+			if complete != test.complete || slices.Contains(ownPaths, "a/b/d/") {
+				t.Errorf("complete %t, own %q; want complete %t and a/b/d/ uncounted", complete, ownPaths, test.complete)
 			}
-			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{test.holder}) {
-				t.Errorf("own totals of a/b/ = %q, want %q", got, test.holder)
+			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{"3 30 2"}) {
+				t.Errorf("own totals of a/b/ = %q, want %q", got, "3 30 2")
 			}
 		})
 	}

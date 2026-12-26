@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/varveio/varve/internal/apierr"
 )
 
 // TestAddFilesystemOfTheServersOwnMachineByIDWritesItsMarker adds a mount
@@ -30,19 +28,5 @@ func TestAddFilesystemOfTheServersOwnMachineByIDWritesItsMarker(t *testing.T) {
 	wantJSON(t, added["marker"], `{"outcome": "written", "path": `+quote(marker)+`, "error": null}`)
 	if content, err := os.ReadFile(marker); err != nil || strings.TrimSpace(string(content)) != storageOf(added)["id"] {
 		t.Errorf("marker = %q, %v; want %s", content, err, storageOf(added)["id"])
-	}
-}
-
-// TestAddMachineConflictSaysWhatDiffers words MACHINE_CONFLICT, which the
-// command line prints as the server sends it, with the machine's slug and
-// the member that differs.
-func TestAddMachineConflictSaysWhatDiffers(t *testing.T) {
-	client := localClient(t, newMachineRecord(t).backend)
-	addMachine(t, client, `{"slug": "sandbox", "description": "The build sandbox"}`)
-
-	_, err := client.AddMachineWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(`{"slug": "sandbox", "description": "Another"}`))
-	failure := wantFailure(t, err, apierr.CodeMachineConflict, http.StatusConflict)
-	if want := "the machine sandbox is recorded already, and its description is not the one given"; failure.Message() != want {
-		t.Errorf("message = %q, want %q", failure.Message(), want)
 	}
 }

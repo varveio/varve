@@ -77,6 +77,12 @@ func testMetadataWrites(t *testing.T, s *suite) {
 			changed: true,
 		},
 		{
+			name:    "SetUTF8Description",
+			input:   storage.RegisterPathInput{Description: new("café 茶\uFFFD")},
+			want:    func(record *storage.PathRecord, _ *[]storage.TagRecord) { record.Description = new("café 茶\uFFFD") },
+			changed: true,
+		},
+		{
 			name:  "SetSameDescription",
 			input: storage.RegisterPathInput{Description: new("nightly")},
 			want:  func(*storage.PathRecord, *[]storage.TagRecord) {},
