@@ -164,8 +164,9 @@ On `varve serve`, an `in_place` listing inside a Bucket whose `reader` is now `c
 ## Its use
 
 Unless `use: false`, the commit attempts to put the inventory in use using [`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id) checks.
-Exception: an imported single-prefix listing is put in use by a commit only when the storage does not already have a whole-storage inventory in use; otherwise it is recorded without attempting activation or altering `use_error`.
-A `location` repeat retries activation when `use` is not false; a `handle` repeat never changes state.
+Exception: while the storage has a whole-storage inventory in use, a commit does not replace it with an imported listing that covers a single prefix, or whose `listing_finished_at` is before that inventory's.
+Such a listing is recorded without attempting activation or altering `use_error`, and [`updateStorage`](updateStorage.md) can put it in use.
+A `location` repeat follows the same rules as the first commit; a `handle` repeat never changes state.
 
 ## What is kept
 
@@ -180,5 +181,5 @@ In addition, after recording and activating a new `in_record` copy, a storage re
 | Same `handle` and `manifest_digest` | 200, `created: false`, the recorded inventory as it stands (even after handle expiry, while the inventory exists). Reads and changes nothing. |
 | Same `handle`, different `manifest_digest` | `INVALID_INVENTORY` (`digest_mismatch`). |
 | Different `handle`, same files | A new inventory (201). |
-| Same stored `location` and same manifest | Checks listing, then 200, `created: false` with the existing inventory (and attempts activation if `use` is not false). |
+| Same stored `location` and same manifest | Checks listing, then 200, `created: false` with the existing inventory (and follows [*Its use*](#its-use)). |
 | Same `location`, different manifest | A new inventory (201). |

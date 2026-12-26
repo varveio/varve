@@ -1,5 +1,6 @@
 # A listing made elsewhere is copied into the record, as an imported
-# inventory, and put in use. It takes no newer observation away. Importing it
+# inventory. An older one is not put in use until it is asked for by its ID,
+# and then takes no newer observation away. Importing it
 # again records another copy. The folder it came from is not needed any more. A
 # read is refused while the copy's own folder is away. A refresh of the machine
 # lists the Filesystem anew, and with the imported inventory in use before,
@@ -57,11 +58,20 @@ varve inventory import work ext -o json
 cp stdout import.json
 exec jq -S --slurpfile place place.json --arg view import -f views.jq import.json
 cmp stdout want/imported.json
+
+# It was listed before both of Varve's listings, so the newest stays in use.
+varve storage show work -o json
+stdin stdout
+exec jq -e --slurpfile list managed.json '.inventory_id == $list[0].items[0].id'
+stdin import.json
+exec jq -r .inventory.id
+capture OLDER stdout '\A(inv_[0-9a-v]{19}[0g])$'
+varve inventory use $OLDER
 varve storage show work -o json
 stdin stdout
 exec jq -e --slurpfile import import.json '.inventory_id == $import[0].inventory.id'
 
-# It was listed before both of Varve's listings, so lab/data keeps what the
+# In use, it is still the older one, so lab/data keeps what the
 # newer one gave it: its three files, not the two of the older listing.
 varve show lab/data -o json
 stdin stdout
@@ -150,7 +160,7 @@ gamma!
     "finished_at": "TIME",
     "id": "INV",
     "imported_from": "EXT",
-    "in_use": true,
+    "in_use": false,
     "location": "MANAGED",
     "origin": "imported",
     "progress": null,

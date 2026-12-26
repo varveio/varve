@@ -133,8 +133,9 @@ that are not in use, and deletes the older ones. The listing you
 name stays as it is.
 
 Varve tries to put the listing in use unless you pass --no-use.
-An import of one folder or key prefix keeps an existing whole-storage
-listing in use.
+A whole-storage listing stays in use when the import covers one
+folder or key prefix, or is older. varve inventory use puts the
+import in use anyway.
 
 Usage:
   varve inventory import STORAGE LOCATION

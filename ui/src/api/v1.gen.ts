@@ -6685,7 +6685,7 @@ export interface components {
             /** @description Where the listing was, for people to read: a path on the client's machine or a URI. It contains no U+0000. Only with a `handle` reserved for `origin` `imported`. The server records it as given and never opens it. */
             imported_from?: string;
             /**
-             * @description Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by a commit only into a storage that has no listing of the whole storage in use (`commitInventory`, *Its use* in spec/api/commitInventory.md).
+             * @description Whether to put the inventory in use once it is recorded. While the storage has a listing of the whole storage in use, a commit does not replace it with an imported listing of one prefix or with an older imported one (`commitInventory`, *Its use* in spec/api/commitInventory.md).
              * @default true
              */
             use?: boolean;

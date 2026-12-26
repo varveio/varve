@@ -111,20 +111,24 @@ func TestUseNotFinishedNeedsItsReason(t *testing.T) {
 	}
 }
 
-func TestKeepWholeInUse(t *testing.T) {
+func TestImportKeepsInUse(t *testing.T) {
+	monday := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	tuesday := monday.AddDate(0, 0, 1)
 	for _, test := range []struct {
-		name  string
-		scope storage.InventoryUseScope
-		want  bool
+		name            string
+		imported, inUse storage.ListingExtent
+		want            bool
 	}{
-		{"automatic prefix over whole", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: true, InUseScoped: false}, true},
-		{"manual prefix over whole", storage.InventoryUseScope{Automatic: false, CandidateScoped: true, HasInUse: true, InUseScoped: false}, false},
-		{"automatic whole over whole", storage.InventoryUseScope{Automatic: true, CandidateScoped: false, HasInUse: true, InUseScoped: false}, false},
-		{"automatic prefix with none in use", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: false, InUseScoped: false}, false},
-		{"automatic prefix over prefix", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: true, InUseScoped: true}, false},
+		{"older whole over whole", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{FinishedAt: &tuesday}, true},
+		{"newer whole over whole", storage.ListingExtent{FinishedAt: &tuesday}, storage.ListingExtent{FinishedAt: &monday}, false},
+		{"whole over whole of the same time", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{FinishedAt: &monday}, false},
+		{"whole over whole of no time", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{}, false},
+		{"older whole over prefix", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, false},
+		{"newer prefix over whole", storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, storage.ListingExtent{FinishedAt: &monday}, true},
+		{"older prefix over prefix", storage.ListingExtent{Scoped: true, FinishedAt: &monday}, storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, false},
 	} {
-		if got := storage.KeepWholeInUse(test.scope); got != test.want {
-			t.Errorf("%s: KeepWholeInUse(%+v) = %t, want %t", test.name, test.scope, got, test.want)
+		if got := storage.ImportKeepsInUse(test.imported, test.inUse); got != test.want {
+			t.Errorf("%s: ImportKeepsInUse = %t, want %t", test.name, got, test.want)
 		}
 	}
 }

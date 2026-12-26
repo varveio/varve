@@ -37,9 +37,10 @@ properties:
     type: boolean
     default: true
     description: >-
-      Whether to put the inventory in use once it is recorded. A
-      listing of one prefix is put in use by a commit only into
-      a storage that has no listing of the whole storage in use
+      Whether to put the inventory in use once it is recorded. While
+      the storage has a listing of the whole storage in use, a commit
+      does not replace it with an imported listing of one prefix or
+      with an older imported one
       (`commitInventory`, *Its use* in spec/api/commitInventory.md).
 example:
   location: s3://example-inventories/archive/2026-11-20/

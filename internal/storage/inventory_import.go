@@ -187,8 +187,8 @@ type InventoryImportStore interface {
 	UsableInventory(ctx context.Context, id extid.Payload) (UsableInventory, error)
 
 	// PutInventoryInUse puts a prepared inventory in use automatically, in
-	// one transaction that clears its use_error, or records a refusal as it. While
-	// a listing of the whole storage is in use, an inventory of one prefix is
+	// one transaction that clears its use_error, or records a refusal as it. An
+	// imported inventory that leaves the one in use as it is (ImportKeepsInUse) is
 	// passed over, with Changed false and no Refusal. Nothing is then written, but
 	// a use_error of use_not_finished is cleared. A use prepared at an older
 	// manifest of an inventory that is not in use is ErrSelectionChanged, and
@@ -339,8 +339,8 @@ func (listing checkedListing) refuseWith(reason InvalidInventoryReason, message 
 // putInUse puts the imported inventory recorded in use, as updateStorage
 // with its inventory_id would, and answers it as the record then holds
 // it. One in use already is answered as it is. A refusal is recorded as
-// its use_error and is no failure of the import. One of a prefix may be passed
-// over (PutInventoryInUse).
+// its use_error and is no failure of the import. It may be passed over
+// (PutInventoryInUse).
 func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.StorageID, recorded InventoryRecord) (InventoryRecord, error) {
 	if recorded.InUse || recorded.Location == nil {
 		return recorded, nil
@@ -364,19 +364,17 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 	return stored.Record, err
 }
 
-// keepsWhole reports whether the storage id has a listing of the whole of it in
-// use, which no listing of one prefix replaces.
-func (importer *InventoryImporter) keepsWhole(ctx context.Context, id extid.StorageID) (bool, error) {
+// keepsInUse reports whether the commit of listing leaves the inventory that
+// the storage id has in use as it is (ImportKeepsInUse).
+func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.StorageID, listing ImportedListing) (bool, error) {
 	selected, found, err := importer.refresher.repository.InventoryInUse(ctx, id)
-	if err != nil {
+	if err != nil || !found {
 		return false, err
 	}
-	return KeepWholeInUse(InventoryUseScope{
-		Automatic:       true,
-		CandidateScoped: true,
-		HasInUse:        found,
-		InUseScoped:     selected.Handle != nil && selected.Handle.ScopePrefix != "",
-	}), nil
+	return ImportKeepsInUse(
+		ListingExtent{Scoped: listing.ScopePrefix != "", FinishedAt: listing.ListingFinishedAt},
+		ListingExtent{Scoped: selected.Handle != nil && selected.Handle.ScopePrefix != "", FinishedAt: selected.ListingFinishedAt},
+	), nil
 }
 
 // use puts usable, whose files are at location, in use for the storage id by

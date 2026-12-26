@@ -13,7 +13,7 @@ The command changes and deletes nothing at LOCATION.
   imported as what it is (`commitInventory`, [*A listing of one prefix, imported*](../../api/commitInventory-prefix.md#a-listing-of-one-prefix-imported)):
   see the [`, of ` suffix](#the-inventory-line) in
   `inv_d6jg3b8fctc5g3p2m7m0 completed (1,204 files, 48.6 GiB on disk), of work:lab`
-  and the [`Prefix:` detail](#the-inventory-details), in this version as in any. Without `--no-use`, such a listing is put in use only when the storage has no listing of the whole storage in use; when it has one, the listing is recorded, the listing of the whole storage stays in use, the CLI prints [the note and step `to browse it: varve inventory use ID`](#the-whole-storage-listing-note), and the exit code is 0; that import tries nothing, so on a repeat of an import that was once tried and refused the inventory still has its `use_error`, and the error is printed with exit 1 in place of the note. `varve inventory use ID` puts it in use in either case, and `varve inventory use` of the listing of the whole storage switches back. Once it is in use, `ls`, `du` and the browser read it: inside its folder or key prefix the figures of the listing, above it lower bounds or unknowns, and outside it the failure `INVENTORY_NOT_USABLE` with the reason `outside_prefix` (`errors`), never an empty table or a 0
+  and the [`Prefix:` detail](#the-inventory-details), in this version as in any. A listing of the whole storage that is in use stays in use beside it ([the note on it](#the-note-on-the-listing-kept-in-use)), until `varve inventory use ID`. Once it is in use, `ls`, `du` and the browser read it: inside its folder or key prefix the figures of the listing, above it lower bounds or unknowns, and outside it the failure `INVENTORY_NOT_USABLE` with the reason `outside_prefix` (`errors`), never an empty table or a 0
 
 - Any storage can be imported into, whoever reads it.
 
@@ -86,15 +86,16 @@ Under the receipt, print only the following [`inventory show` lines](inventory-s
 3. Print `Ended:` when `finished_at` is present.
 4. For a `completed` listing, print `Coverage:`, `Files:`, for a Filesystem `On disk:`, then `Size:` and `Listed:`.
 
-## The whole-storage listing note
+## The note on the listing kept in use
 
-When a one-prefix import leaves the whole-storage listing in use, check the request and response.
-If `--no-use` was not given, `in_use` is false and `use_error` is null, print the note and step in order:
+An import of one prefix, or of a listing older than the one in use, can leave the whole-storage listing in use ([*Its use*](../../api/commitInventory.md#its-use)).
+If `--no-use` was not given, `in_use` is false and `use_error` is null, exit 0 and print the note and step in order:
 
-1. `ID was not put in use: SLUG has a listing of the whole storage in use`
+1. For a listing of one prefix, `ID was not put in use: SLUG has a listing of the whole storage in use`. For any other, `ID was not put in use: SLUG has a newer listing in use`.
 2. `to browse it: varve inventory use ID`, using the imported inventory's ID.
 
 With `-o json`, omit both.
+A repeat of an import that was refused before still has its `use_error`: print that error, with exit 1, in place of the note.
 
 ## The Bucket name match note
 

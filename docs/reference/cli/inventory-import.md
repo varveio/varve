@@ -16,8 +16,9 @@ that are not in use, and deletes the older ones. The listing you
 name stays as it is.
 
 Varve tries to put the listing in use unless you pass --no-use.
-An import of one folder or key prefix keeps an existing whole-storage
-listing in use.
+A whole-storage listing stays in use when the import covers one
+folder or key prefix, or is older. varve inventory use puts the
+import in use anyway.
 
 ## Usage
 
@@ -66,7 +67,7 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 
 - The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix.
 - The imported inventory’s details follow the receipt and precede any error putting the listing in use.
-- When a prefix import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the prefix.
+- When the import leaves a whole-storage listing in use without --no-use or a use error, explain why and how to browse the import.
 - For a Bucket matched by name alone, print the name-match note.
 - If the listing is refused, print the refusal alone.
 

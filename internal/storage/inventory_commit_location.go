@@ -72,8 +72,8 @@ func (receiver *InventoryReceiver) recordInPlace(ctx, settling context.Context, 
 	if err != nil {
 		return Received{}, err
 	}
-	if use && listing.ScopePrefix != "" {
-		kept, err := receiver.importer.keepsWhole(settling, id)
+	if use {
+		kept, err := receiver.importer.keepsInUse(settling, id, listing)
 		if err != nil {
 			return Received{}, err
 		}

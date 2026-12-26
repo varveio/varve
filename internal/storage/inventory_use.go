@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -144,23 +145,28 @@ func (use InventoryUse) CheckPreparedManifest(inventory InventoryRecord) error {
 	return nil
 }
 
-// InventoryUseScope is what decides whether putting an inventory in use passes
-// over to keep the listing already in use (KeepWholeInUse): whether the use is
-// automatic, whether the candidate inventory is scoped to a prefix, and
-// whether the storage already has an inventory in use and whether that
-// inventory is scoped to a prefix.
-type InventoryUseScope struct {
-	Automatic       bool
-	CandidateScoped bool
-	HasInUse        bool
-	InUseScoped     bool
+// ListingExtent is what a listing covers and when it ended, nil when the
+// record lacks the time. Scoped is a listing of one prefix.
+type ListingExtent struct {
+	Scoped     bool
+	FinishedAt *time.Time
 }
 
-// KeepWholeInUse reports whether scope passes over to keep the storage's
-// current inventory in use: an automatic use of a listing of one prefix never
-// replaces a listing of the whole storage.
-func KeepWholeInUse(scope InventoryUseScope) bool {
-	return scope.Automatic && scope.CandidateScoped && scope.HasInUse && !scope.InUseScoped
+// Extent is the extent of the inventory's listing.
+func (inventory InventoryRecord) Extent() ListingExtent {
+	extent := ListingExtent{Scoped: inventory.ScopePrefix != nil}
+	if inventory.Result != nil {
+		extent.FinishedAt = &inventory.Result.ListingFinishedAt
+	}
+	return extent
+}
+
+// ImportKeepsInUse reports whether the commit of an imported listing leaves
+// inUse, the storage's listing in use, as it is: a listing of the whole
+// storage gives way neither to one of a prefix nor to an older one. Putting an
+// inventory in use by its ID does not ask this.
+func ImportKeepsInUse(imported, inUse ListingExtent) bool {
+	return !inUse.Scoped && (imported.Scoped || CompareTimes(imported.FinishedAt, inUse.FinishedAt) == TimeEarlier)
 }
 
 // InventoryNotUsable is INVENTORY_NOT_USABLE for putting inventory in use

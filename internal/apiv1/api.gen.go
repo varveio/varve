@@ -2217,7 +2217,7 @@ type CommitInventoryRequest struct {
 	// ManifestDigest The digest the listing's `manifest.json` must have. Required with `handle`, and taken from the client's own copy. With `location` it is optional, and without it any manifest there is taken.
 	ManifestDigest *ManifestDigest `json:"manifest_digest,omitempty"`
 
-	// Use Whether to put the inventory in use once it is recorded. A listing of one prefix is put in use by a commit only into a storage that has no listing of the whole storage in use (`commitInventory`, *Its use* in spec/api/commitInventory.md).
+	// Use Whether to put the inventory in use once it is recorded. While the storage has a listing of the whole storage in use, a commit does not replace it with an imported listing of one prefix or with an older imported one (`commitInventory`, *Its use* in spec/api/commitInventory.md).
 	Use *bool `json:"use,omitempty"`
 }
 
