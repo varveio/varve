@@ -5,8 +5,6 @@ package sqlite
 
 import (
 	"context"
-	"maps"
-	"slices"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -20,12 +18,10 @@ import (
 // inside would, unless one of the filter's tag conditions fails on its
 // tags (inside). One rule reads one storage.
 type insideRule struct {
-	resource  selectedStorage
-	tags      *storageTags
-	filter    groupTagFilter
-	direct    []storage.TagCondition
-	condition storage.PathCondition
-	keys      []string
+	resource     selectedStorage
+	tags         *storageTags
+	insideFilter storage.GroupInsideFilter
+	keys         []string
 	// attributes are the attribute keys whose figures the groups give.
 	attributes []string
 	// members are the matching paths: the group each counts in alone
@@ -46,17 +42,15 @@ type insideMember struct {
 	row  storage.ConditionRow
 }
 
-func newInsideRule(resource selectedStorage, tags *storageTags, filter groupTagFilter, request storage.PathQuery) *insideRule {
+func newInsideRule(resource selectedStorage, tags *storageTags, request storage.PathQuery) *insideRule {
 	return &insideRule{
-		resource:   resource,
-		tags:       tags,
-		filter:     filter,
-		direct:     storage.TagConditions(request.Filter.DirectTags, nil),
-		condition:  storage.UnselectedCondition(request.Filter.Condition),
-		keys:       request.GroupKeys,
-		attributes: request.GroupAttributes,
-		members:    map[string]insideMember{},
-		request:    request.Filter,
+		resource:     resource,
+		tags:         tags,
+		insideFilter: storage.NewGroupInsideFilter(request),
+		keys:         request.GroupKeys,
+		attributes:   request.GroupAttributes,
+		members:      map[string]insideMember{},
+		request:      request.Filter,
 	}
 }
 
@@ -102,83 +96,35 @@ func (rule *insideRule) readAutomatic(ctx context.Context, queries *sqlcgen.Quer
 // query's place, counts them. It is then no match of the figures, unless
 // the filter matches it only for how it was registered (row is the one
 // the condition read, in the group of only), and is a path inside a match
-// like any other (insidePaths), or inside none.
+// like any other (storage.InsideCandidates), or inside none.
 func (rule *insideRule) deferred(path string, row storage.ConditionRow, only string) bool {
 	if !rule.automatic[path] {
 		return false
 	}
-	if automatic := rule.request.Automatic; automatic != nil && *automatic {
-		return false
-	}
-	if methods := rule.request.RegistrationMethods; len(methods) > 0 && !slices.Contains(methods, storage.RegisteredManually) {
-		return false
-	}
-	if rule.condition == nil || row.Facts == nil {
-		return true
-	}
-	facts := *row.Facts
-	facts.RegistrationMethod = storage.RegisteredManually
-	row.Facts = &facts
-	_, manual := rule.filter.admits(rule.condition, row, only)
-	return manual
+	return rule.insideFilter.Tags.DeferAutomatic(rule.request, rule.insideFilter.Condition, row, only)
 }
 
 // inside reports whether path, which the filter does not match, is inside
 // ancestor, the nearest path above it that it matches, and the group it
-// then counts in alone, "" for every one. The filter is read with path's
-// tags and ancestor's every other fact: its effective tags, and of a tag
-// the filter reads where it is set, the value set nearest it from it up to
-// ancestor. Its attributes, path, text, figures, times and registration
-// method are ancestor's, so no condition on them leaves it out, negated
-// or not: an attribute describes the path it is set on alone. A path
-// outside the query's scope, or in Varve's own folders, is in no match.
+// then counts in alone, "" for every one. A path outside the query's scope,
+// or in Varve's own folders, is in no match.
 func (rule *insideRule) inside(path, ancestor string) (string, bool) {
 	member, matched := rule.members[ancestor]
 	if !matched || !rule.inScope(path) {
 		return "", false
 	}
-
-	filter := storage.GroupTagFilter{Effective: rule.filter.Effective, Direct: rule.direct, Unfiltered: rule.filter.Unfiltered}
-	only, ok := filter.Match(member.only, rule.tags.effective(path), func(key string) (string, bool) {
-		return rule.set(path, ancestor, key)
-	})
-	if !ok {
-		return "", false
-	}
-	if rule.condition == nil {
-		return only, true
-	}
-
-	row := member.row
-	row.Tags = make(map[string]string, len(rule.condition.TagKeys()))
-	for _, key := range rule.condition.TagKeys() {
-		if value, found := rule.tags.value(path, key); found {
-			row.Tags[key] = value
-		}
-	}
-	row.DirectTags = make(map[string]string, len(rule.condition.DirectTagKeys()))
-	for _, key := range rule.condition.DirectTagKeys() {
-		if value, found := rule.set(path, ancestor, key); found {
-			row.DirectTags[key] = value
-		}
-	}
-	return rule.filter.admits(rule.condition, row, only)
-}
-
-// set is the value of key set nearest path, from path up to ancestor, as
-// the condition on a tag set on the path reads it for a path inside
-// ancestor.
-func (rule *insideRule) set(path, ancestor, key string) (string, bool) {
-	above := storage.AncestorsFor(rule.resource.ID.Type, path)
-	for at, ok := above.Next(); ok; at, ok = above.Next() {
-		if value, set := rule.tags.direct[at][key]; set {
-			return value, true
-		}
-		if at == ancestor {
-			break
-		}
-	}
-	return "", false
+	return rule.insideFilter.Inside(
+		rule.resource.ID.Type,
+		path,
+		ancestor,
+		member.only,
+		member.row,
+		rule.tags.effective(path),
+		func(at, key string) (string, bool) {
+			value, set := rule.tags.direct[at][key]
+			return value, set
+		},
+	)
 }
 
 // inScope reports whether path is in the resource's scope and outside
@@ -212,31 +158,4 @@ func (rule *insideRule) values(path string) []*string {
 		}
 	}
 	return values
-}
-
-// insidePaths are, of the registered paths of one storage, those that no
-// set of sets matches but that are inside a path it does (insideRule),
-// each with the sets it is inside: the summary's, "", and the set of each
-// unfiltered key whose group it counts in.
-func insidePaths(kind extid.Type, registered []string, sets map[string][]string, rule *insideRule) map[string][]string {
-	inside := map[string][]string{}
-	for _, key := range slices.Sorted(maps.Keys(sets)) {
-		matched := make(map[string]bool, len(sets[key]))
-		for _, path := range sets[key] {
-			matched[path] = true
-		}
-		for _, path := range registered {
-			if matched[path] {
-				continue
-			}
-			ancestor, ok := storage.NearestAbove(kind, path, func(above string) bool { return matched[above] })
-			if !ok {
-				continue
-			}
-			if only, ok := rule.inside(path, ancestor); ok && (only == "" || only == key) {
-				inside[path] = append(inside[path], key)
-			}
-		}
-	}
-	return inside
 }

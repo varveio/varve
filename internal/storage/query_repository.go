@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -101,6 +102,30 @@ func (filter PathFilter) InPlace(id extid.StorageID, path string) bool {
 	// A Bucket ancestor named without its trailing / names that prefix too.
 	prefix := storagepath.IsBucketObject(id.Type, *ancestor)
 	return path != *ancestor && (!prefix || path != *ancestor+"/")
+}
+
+// NeedsOwnMetadata reports whether every row filter matches carries a tag
+// or an attribute set on the path itself under a key outside
+// ReservedKeyPrefix. No automatic registration carries one, because
+// writing user metadata promotes the registration to manual; a store can
+// use this to skip counting omitted automatic registrations.
+func (filter PathFilter) NeedsOwnMetadata() bool {
+	for key := range filter.DirectTags {
+		if !strings.HasPrefix(key, ReservedKeyPrefix) {
+			return true
+		}
+	}
+	if filter.Condition == nil {
+		return false
+	}
+	terms, _ := filter.Condition.AttributeConjuncts()
+	for _, term := range terms {
+		if !strings.HasPrefix(term.Key, ReservedKeyPrefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // PathCondition is pathcond.PathCondition.
@@ -296,16 +321,8 @@ const (
 	PathQuerySortTag            = pathcond.PathQuerySortTag
 )
 
-// PathQuerySortKey is one row's primary ordering value for a value-sorted query.
-// Time and Number hold measured values.
-// A nil Time or Number for the corresponding sort means an unknown value.
-// Value is an attribute sort's float64 or string value, or a tag sort's
-// string value, nil for none.
-type PathQuerySortKey struct {
-	Time   *time.Time
-	Number *int64
-	Value  any
-}
+// PathQuerySortKey is pathcond.PathQuerySortKey.
+type PathQuerySortKey = pathcond.PathQuerySortKey
 
 // PathQueryResult is one stable-snapshot storage query result.
 type PathQueryResult struct {

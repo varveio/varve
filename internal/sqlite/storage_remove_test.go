@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -312,5 +313,67 @@ func TestRemoveTheHomeHolderCountsAFolderVarveDidNotRegister(t *testing.T) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotEmpty || failure.Details()["path_count"] != int64(1) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRemoveStorageCascadesPathMetadataOnPKReuse(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	first := testFilesystemAt(t, store, testtemp.NewDisk(t))
+	firstPK, err := getStoragePK(ctx, sqlcgen.New(store.db), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerTestPath(t, store, first, "runs/alpha", storage.RegisterPathInput{
+		Tags:       map[string]string{"team": "old"},
+		Attributes: map[string]storage.AttributeValue{"runs": json.Number("7")},
+	}, inventoryTestTime)
+
+	record := removalRecord{store: store, home: t.TempDir()}
+	if _, err := record.remove(first, true); err != nil {
+		t.Fatal(err)
+	}
+	if tags, attrs := record.count(t, "path_tags"), record.count(t, "path_attributes"); tags != 0 || attrs != 0 {
+		t.Fatalf("after removal: path_tags = %d, path_attributes = %d, want 0, 0", tags, attrs)
+	}
+
+	disk := testtemp.NewDisk(t)
+	locator := disk.Address.String()
+	second := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}}
+	addTestFilesystem(t, store, storage.FilesystemRecord{
+		ID:              second.Payload,
+		Slug:            new("work-next"),
+		DeclaredLocator: locator,
+		CurrentLocator:  locator,
+		CreatedAt:       inventoryTestTime,
+		UpdatedAt:       inventoryTestTime,
+	}, testOwnMachine)
+	secondPK, err := getStoragePK(ctx, sqlcgen.New(store.db), second)
+	if err != nil || secondPK != firstPK {
+		t.Fatalf("second storage_pk = (%d, %v), want reused %d", secondPK, err, firstPK)
+	}
+
+	registerTestPath(t, store, second, "runs/alpha", storage.RegisterPathInput{}, inventoryTestTime)
+	got, err := store.GetRegisteredPath(ctx, second.Owner(), "runs/alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Attributes) != 0 {
+		t.Fatalf("reused storage_pk carried over attributes: %v", got.Attributes)
+	}
+	queried, err := store.QueryPaths(ctx, storage.PathQuery{
+		Filter:      storage.PathFilter{StorageIDs: []extid.StorageID{second}},
+		SortField:   storage.PathQuerySortPath,
+		Limit:       10,
+		IncludeTags: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queried.Records) != 2 || queried.Records[1].Path != "runs/alpha" {
+		t.Fatalf("queried records = %+v, want root and runs/alpha", queried.Records)
+	}
+	if len(queried.Tags[second.String()]) != 0 {
+		t.Fatalf("reused storage_pk carried over tags: %v", queried.Tags)
 	}
 }
