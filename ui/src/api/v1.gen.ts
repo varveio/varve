@@ -1836,7 +1836,7 @@ export interface components {
          *     }
          */
         Observation: {
-            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing, or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`). */
+            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`). */
             observed_at: components["schemas"]["Timestamp"];
             /** @description The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
             current_through: components["schemas"]["Timestamp"];
@@ -2695,7 +2695,7 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
              */
             truncated_count: number;
-            /** @description The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing under `partition`. Null when nothing was read. */
+            /** @description The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing, or the time of a store's report, under `partition`. Null when nothing was read. */
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description The newest of the same reads. */
             newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;

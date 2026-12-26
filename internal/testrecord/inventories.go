@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1317,13 +1318,12 @@ func testReportFreshness(t *testing.T, s *suite) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, member := range grouped.GroupMembers {
-		if member.Path == "live-same/" && !member.Observation.CurrentThrough().Equal(at(through)) {
-			t.Errorf("live-same/ in a group = %s, want it current through %v", format(member.Observation), at(through))
-		}
+	index := slices.IndexFunc(grouped.GroupMembers, func(member storage.GroupMember) bool { return member.Path == "live-same/" })
+	if index < 0 {
+		t.Fatalf("the grouped query answered %s, want live-same/ among them", format(grouped.GroupMembers))
 	}
-	if len(grouped.GroupMembers) == 0 {
-		t.Error("the grouped query answered no members")
+	if got := grouped.GroupMembers[index].Observation; got == nil || !got.CurrentThrough().Equal(at(through)) {
+		t.Errorf("live-same/ in a group = %s, want it current through %v", format(got), at(through))
 	}
 }
 

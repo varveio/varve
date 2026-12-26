@@ -3916,7 +3916,7 @@ type Observation struct {
 	// Example: directory
 	Kind ObservedKind `json:"kind"`
 
-	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing, or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`).
+	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`).
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// Source Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
@@ -4209,7 +4209,7 @@ type PathGroupValue struct {
 	// NewestObservedAt The newest of the same reads.
 	NewestObservedAt *Timestamp `json:"newest_observed_at"`
 
-	// OldestObservedAt The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing under `partition`. Null when nothing was read.
+	// OldestObservedAt The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing, or the time of a store's report, under `partition`. Null when nothing was read.
 	OldestObservedAt *Timestamp `json:"oldest_observed_at"`
 
 	// PathCount The matching paths with this value that the list shows. Its figures also count the automatic registrations with it that the list leaves out, and on `partition` the registered paths with it inside a matching path that the filter does not match.

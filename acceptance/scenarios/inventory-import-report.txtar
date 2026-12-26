@@ -15,7 +15,7 @@ varve inventory import sample converted
 stdout '^inv_[0-9a-v]{19}[0g] completed \(3 files, 20 B\), in use$'
 stdout '^Refreshable: +no$'
 stdout '^Coverage: +full$'
-stdout '^Report: +s3-inventory of 2026-11-26 00:00 UTC$'
+stdout '^Report: +s3-inventory from 2026-11-26 00:00 UTC$'
 stdout '^Current through: +2026-11-24 00:00 UTC$'
 ! stdout '^Listed:'
 
@@ -42,7 +42,7 @@ exec python3 untimed.py converted/manifest.json
 ! varve inventory import sample converted
 status 1
 empty stdout
-stderr '^error: .* is a converted report that does not say what time it is of$'
+stderr '^error: .* is a converted report that gives no time$'
 
 -- report.py --
 """Writes an S3 Inventory report of fixture-bucket, stated at the time given."""

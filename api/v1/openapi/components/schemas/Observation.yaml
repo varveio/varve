@@ -20,7 +20,8 @@ properties:
     description: >-
       When the read of storage that produced these figures ended: the
       end of the walk for a live read; for a figure read from an
-      inventory, the end of its listing, or, for a registered path
+      inventory, the end of its listing or the time of a store's report
+      (`InventoryResult.report`), or, for a registered path
       above a folder or prefix a refresh wrote into it, the end of
       that refresh's read (`refreshPath`).
   current_through:

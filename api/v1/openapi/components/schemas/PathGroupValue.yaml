@@ -185,7 +185,7 @@ properties:
     description: >-
       The oldest of the reads the sizes come from: the observation of
       each path that adds under `subtree`, the end of the inventory's
-      listing under `partition`. Null when nothing was read.
+      listing, or the time of a store's report, under `partition`. Null when nothing was read.
   newest_observed_at:
     oneOf:
       - $ref: 'Timestamp.yaml'
