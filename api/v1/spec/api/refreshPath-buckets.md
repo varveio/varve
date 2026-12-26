@@ -54,10 +54,10 @@ In a hierarchical namespace a directory is an object of its own: its key ends in
 
 The lister asks which namespace the account has before it lists anything, with the credentials of the read.
 Where it cannot tell (as when an anonymous caller is refused that answer) and the container's option `assume_flat` is not set, a live refresh of a key prefix (a path that ends in `/`) returns `STORAGE_NOT_LISTABLE` and publishes nothing.
-A path that names one key is looked up and not listed. The lookup needs the namespace only where the key holds a blob marked as a directory.
+A path that names one key is looked up. The lookup needs the namespace only where the key holds a blob marked as a directory.
 
 An account can be upgraded from a flat to a hierarchical namespace.
-Where the inventory in use was listed before that, a live refresh observes the path and does not write it into the inventory ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)).
+Where the inventory in use was listed before that, a live refresh of a registered path observes it and does not write it into the inventory ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)).
 
 [`createInventory`](createInventory.md) says how a listing of the whole container ends.
 [`listEntries`](listEntries.md) has a limit of its own for one level.

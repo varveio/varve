@@ -29,4 +29,7 @@ func TestMigrationElevenKnowsNoNamespace(t *testing.T) {
 		t.Error("hierarchical_namespace 2 was taken, want it refused")
 	}
 	execAll(t, db, "UPDATE inventories SET hierarchical_namespace = 1")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
