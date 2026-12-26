@@ -72,6 +72,12 @@ type Config struct {
 	// before explore.Service is constructed.
 	Placement *storage.Placement
 
+	// ScanFileLimit, when non-nil, sets the maximum number of files at or
+	// under a Bucket path that a summary reads on request, a registration
+	// reads of a holder path, or putting an inventory in use measures
+	// directly (storage.Limits.ScanFileLimit).
+	ScanFileLimit *int64
+
 	// RecordHome is the record's home on the server's machine, reported by
 	// getRecord and passed to receiver and deleter. Leave empty when NoHome
 	// is true.
@@ -294,11 +300,11 @@ func Build(cfg Config) (*Composition, error) {
 		serviceStore = cfg.Store
 	}
 	var err error
-	svc, err = storage.New(serviceStore, cfg.Machine, storage.Readers{
+	svc, err = storage.NewWithLimits(serviceStore, cfg.Machine, storage.Readers{
 		Figures:      reads,
 		ListingFiles: listingFiles,
 		Locations:    cfg.Locations,
-	}, cfg.CursorSecret, cfg.Now, cfg.Random)
+	}, storage.Limits{ScanFileLimit: cfg.ScanFileLimit}, cfg.CursorSecret, cfg.Now, cfg.Random)
 	if err != nil {
 		return closeOnErr(fmt.Errorf("compose storage service: %w", err))
 	}
@@ -330,11 +336,12 @@ func Build(cfg Config) (*Composition, error) {
 		}
 	}
 	explorer, err := explore.New(exploreStore, explore.Readers{
-		Children:  cfg.Children,
-		Roots:     cfg.Machine.Markers,
-		Buckets:   reads,
-		Usages:    reads,
-		Placement: svc.Placement,
+		Children:      cfg.Children,
+		Roots:         cfg.Machine.Markers,
+		Buckets:       reads,
+		Usages:        reads,
+		Placement:     svc.Placement,
+		ScanFileLimit: cfg.ScanFileLimit,
 	}, cfg.CursorSecret, cfg.Now)
 	if err != nil {
 		return closeOnErr(fmt.Errorf("compose explore service: %w", err))

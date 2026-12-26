@@ -226,7 +226,7 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 		}
 		return nil
 	}
-	if !found || files > ScanFileLimit {
+	if !found || files > s.ScanFileLimit() {
 		return nil
 	}
 	if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {

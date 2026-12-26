@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
@@ -79,6 +80,40 @@ func openListerBackend(ctx context.Context, home string) (server.Backend, func()
 	return backend, closeRecord, err
 }
 
+// openListerBackendWithLimits opens a record at home with immutable read
+// limits configured at construction time.
+func openListerBackendWithLimits(limits ReadLimits) swathtest.OpenBackend {
+	return func(ctx context.Context, home string) (server.Backend, func() error, error) {
+		_, backend, closeRecord, err := openCompositionWithLimits(ctx, Home(home), "test", newCursorSecret(), limits)
+		return backend, closeRecord, err
+	}
+}
+
+// scanLimits sets both ScanFileLimit and Usage.Rows to limit while keeping
+// Usage.Folders at explore.UsageFolderLimit.
+func scanLimits(limit int64) ReadLimits {
+	return ReadLimits{
+		ScanFileLimit: new(limit),
+		Usage:         &explore.UsageLimits{Rows: limit, Folders: explore.UsageFolderLimit},
+	}
+}
+
+// serveWithLimits opens a fresh backend over home with immutable limits and
+// returns a handler helper for serving requests against it.
+func serveWithLimits(t *testing.T, home Home, limits ReadLimits) func(method, target, body string) (int, map[string]any) {
+	t.Helper()
+	_, backend, closeRecord, err := openCompositionWithLimits(t.Context(), home, "test", newCursorSecret(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+	return wiredServer(t, backend)
+}
+
 // v1Record is a record served through the handler the command line
 // builds (NewAPIHandler over OpenBackend), with the v1 client over it, the
 // backend behind it, the record's store, for writes the API does not make,
@@ -96,12 +131,24 @@ func openV1Record(t *testing.T) *v1Record {
 	return openV1RecordAt(t, Home(t.TempDir()))
 }
 
+// openV1RecordWithLimits opens a new record in a temporary home with
+// immutable read limits.
+func openV1RecordWithLimits(t *testing.T, limits ReadLimits) *v1Record {
+	t.Helper()
+	return openV1RecordAtWithLimits(t, Home(t.TempDir()), limits)
+}
+
 // openV1RecordAt opens the record of home, creating it when it has none,
 // with teststorage's cursor secret, so that a test may serve its Service
 // beside an Explore of teststorage's. The record closes when the test ends.
 func openV1RecordAt(t *testing.T, home Home) *v1Record {
 	t.Helper()
-	_, backend, closeRecord, err := openComposition(context.Background(), home, "test", teststorage.CursorSecret())
+	return openV1RecordAtWithLimits(t, home, ReadLimits{})
+}
+
+func openV1RecordAtWithLimits(t *testing.T, home Home, limits ReadLimits) *v1Record {
+	t.Helper()
+	_, backend, closeRecord, err := openCompositionWithLimits(context.Background(), home, "test", teststorage.CursorSecret(), limits)
 	if err != nil {
 		t.Fatal(err)
 	}

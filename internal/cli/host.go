@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"time"
@@ -36,6 +37,9 @@ type host struct {
 	readBuildInfo func() (*debug.BuildInfo, bool)
 	// lookupLocalhost resolves localhost for a plain-HTTP endpoint.
 	lookupLocalhost loopback.LookupFunc
+	// transport is the base HTTP transport cloned for http:// and https://
+	// endpoints; nil clones http.DefaultTransport.
+	transport *http.Transport
 
 	// readMounts reads the mount table.
 	readMounts func(context.Context) ([]mounts.Entry, error)

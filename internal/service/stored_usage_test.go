@@ -38,7 +38,12 @@ func useStoredListing(t *testing.T, store *sqlite.Store, bucket extid.StorageID,
 // its paths registered, the listing in use, and its figures counted.
 func storedRecord(t *testing.T) (*listerRecord, extid.StorageID) {
 	t.Helper()
-	base, bucket := swathtest.NewStoredRecord(t, openListerBackend, checkInventory)
+	return storedRecordWithLimits(t, ReadLimits{})
+}
+
+func storedRecordWithLimits(t *testing.T, limits ReadLimits) (*listerRecord, extid.StorageID) {
+	t.Helper()
+	base, bucket := swathtest.NewStoredRecord(t, openListerBackendWithLimits(limits), checkInventory)
 	return wrapListerRecord(base), bucket
 }
 
@@ -56,19 +61,9 @@ func usageOf(t *testing.T, record *listerRecord, path, query string) (int, map[s
 	return record.serve("GET", "/api/v1/storage/priced/usage?path="+path+"&"+query, "")
 }
 
-// withScanLimit runs with storage.ScanFileLimit and explore.UsageReadLimit
-// at limit.
-func withScanLimit(t *testing.T, limit int64) {
+func usageThrough(t *testing.T, serve func(method, target, body string) (int, map[string]any), path, query string) (int, map[string]any) {
 	t.Helper()
-	scan, read := storage.ScanFileLimit, explore.UsageReadLimit
-	storage.ScanFileLimit, explore.UsageReadLimit = limit, limit
-	t.Cleanup(func() { storage.ScanFileLimit, explore.UsageReadLimit = scan, read })
-}
-
-// defaultScanLimits puts storage.ScanFileLimit and explore.UsageReadLimit
-// back at what a server has.
-func defaultScanLimits() {
-	storage.ScanFileLimit, explore.UsageReadLimit = storage.DefaultScanFileLimit, explore.DefaultUsageReadLimit
+	return serve("GET", "/api/v1/storage/priced/usage?path="+path+"&"+query, "")
 }
 
 // leaveFiguresIncomplete clears the stamp of the stored totals of priced,
@@ -90,10 +85,10 @@ func TestStoredUsageMatchesTheListing(t *testing.T) {
 	paths := []string{"", "a/", "a/b/", "a/b/c/", "e/", "n/m/"}
 
 	// Above the limit, every answer is from the stored totals or none.
-	withScanLimit(t, 0)
+	limited := serveWithLimits(t, record.home, scanLimits(0))
 	stored := map[string]map[string]any{}
 	for _, path := range paths {
-		status, answer := usageOf(t, record, path, storedQuery)
+		status, answer := usageThrough(t, limited, path, storedQuery)
 		if status != http.StatusOK {
 			t.Fatalf("stored usage of %q: %d %v", path, status, answer)
 		}
@@ -113,12 +108,11 @@ func TestStoredUsageMatchesTheListing(t *testing.T) {
 	}
 
 	leaveFiguresIncomplete(t, record)
-	status, answer := usageOf(t, record, "a/", storedQuery)
+	status, answer := usageThrough(t, limited, "a/", storedQuery)
 	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_analyzed" {
 		t.Fatalf("usage with figures not complete above the limit = %d %v, want USAGE_READ_LIMIT not_analyzed", status, answer)
 	}
 
-	defaultScanLimits()
 	for _, path := range paths {
 		status, read := usageOf(t, record, path, storedQuery)
 		if status != http.StatusOK {
@@ -152,9 +146,9 @@ func errorReason(answer map[string]any) string {
 // or below the limit the same requests read the listing.
 func TestStoredUsageAboveTheLimit(t *testing.T) {
 	record, _ := storedRecord(t)
-	withScanLimit(t, 0)
+	limited := serveWithLimits(t, record.home, scanLimits(0))
 
-	status, answer := usageOf(t, record, "a/", "include=largest_files&include=median_bytes&include=size_bands&include=panel_path&include=inspection&include=hints&resolution=day&include=timeline")
+	status, answer := usageThrough(t, limited, "a/", "include=largest_files&include=median_bytes&include=size_bands&include=panel_path&include=inspection&include=hints&resolution=day&include=timeline")
 	if status != http.StatusOK {
 		t.Fatalf("usage = %d %v", status, answer)
 	}
@@ -171,7 +165,7 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 	}
 
 	for _, query := range []string{"query=ext:csv", "depth=2", "view=largest"} {
-		status, answer := usageOf(t, record, "a/", query)
+		status, answer := usageThrough(t, limited, "a/", query)
 		if status != http.StatusUnprocessableEntity || errorReason(answer) != "detail_not_stored" {
 			t.Errorf("%s = %d %v, want USAGE_READ_LIMIT detail_not_stored", query, status, answer)
 		}
@@ -179,7 +173,7 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 	// m/ holds only its own key, which the profile of the root counts
 	// among its direct objects and names no folder for: the inventory's
 	// key index counts it.
-	status, answer = usageOf(t, record, "m/", "")
+	status, answer = usageThrough(t, limited, "m/", "")
 	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_registered" {
 		t.Errorf("unregistered m/ = %d %v, want USAGE_READ_LIMIT not_registered", status, answer)
 	}
@@ -188,13 +182,12 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 	}
 	// a/y/z/ is no child of a registered path: the record knows only the
 	// count of the folder that holds it, and the key index its own.
-	status, answer = usageOf(t, record, "a/y/z/", "")
+	status, answer = usageThrough(t, limited, "a/y/z/", "")
 	if details, _ := answer["error"].(map[string]any)["details"].(map[string]any); status != http.StatusUnprocessableEntity ||
 		details["reason"] != "not_registered" || details["file_count"] != float64(1) || details["file_count_exact"] != true {
 		t.Errorf("unregistered a/y/z/ = %d %v, want not_registered by its own count", status, answer)
 	}
 
-	defaultScanLimits()
 	status, answer = usageOf(t, record, "a/", "include=largest_files&include=median_bytes&query=ext:csv")
 	if status != http.StatusOK || answer["unavailable_parts"] != nil || answer["largest_files"] == nil {
 		t.Errorf("usage at the limit = %d %v, want read from the listing", status, answer)
@@ -208,13 +201,12 @@ func TestStoredUsageAfterAnotherInventory(t *testing.T) {
 	record, bucket := storedRecord(t)
 	useStoredListing(t, record.store, bucket, swathtest.StoredListing(t, []swathtest.StoredObject{{Key: "z/1", Size: 7, Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"}}), 2, 1)
 
-	withScanLimit(t, 0)
-	status, answer := usageOf(t, record, "", "")
+	limited := serveWithLimits(t, record.home, scanLimits(0))
+	status, answer := usageThrough(t, limited, "", "")
 	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_analyzed" {
 		t.Fatalf("root usage = %d %v, want USAGE_READ_LIMIT not_analyzed", status, answer)
 	}
 
-	defaultScanLimits()
 	status, answer = usageOf(t, record, "", "")
 	subtree, _ := answer["subtree"].(map[string]any)
 	if status != http.StatusOK || subtree["file_count"] != float64(1) || subtree["size_bytes"] != float64(7) {
@@ -310,8 +302,7 @@ func TestGroupedTotalsFromStoredFigures(t *testing.T) {
 // a smaller one is: it gets its first observation, and its stored totals,
 // which answer a usage report of it.
 func TestRegisteringAboveTheLimitMeasuresThePath(t *testing.T) {
-	record, _ := storedRecord(t)
-	withScanLimit(t, 0)
+	record, _ := storedRecordWithLimits(t, scanLimits(0))
 
 	status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/b/c/d/"}`)
 	if status != http.StatusCreated {
@@ -334,8 +325,7 @@ func TestRegisteringAboveTheLimitMeasuresThePath(t *testing.T) {
 // it from the inventory in use, however many files the record counts
 // under it, as a new path is read.
 func TestRefreshingARegisteredPathAboveTheLimitReadsIt(t *testing.T) {
-	record, _ := storedRecord(t)
-	withScanLimit(t, 1)
+	record, _ := storedRecordWithLimits(t, scanLimits(1))
 
 	if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","refresh":false}`); status != http.StatusCreated {
 		t.Fatalf("register a/y/: %d %v", status, answer)
@@ -354,7 +344,7 @@ func TestRefreshingARegisteredPathAboveTheLimitReadsIt(t *testing.T) {
 // stored totals of the path, or of a registered path above it, leave a
 // path unmeasured.
 func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
-	record := newListerRecord(t)
+	record := newListerRecordWithLimits(t, scanLimits(1))
 	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
@@ -364,7 +354,6 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, swathtest.StoredObjects), 1, int64(len(swathtest.StoredObjects)))
-	withScanLimit(t, 1)
 
 	status, answer = record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"q/"}`)
 	if refresh, _ := answer["refresh"].(map[string]any); status != http.StatusCreated || refresh["outcome"] != "succeeded" || refresh["reason"] != nil {
@@ -376,7 +365,7 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 // that listing, however many files it lists: an inventory analysis, which
 // that listing refuses, cannot measure it.
 func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
-	record := openV1Record(t)
+	record := openV1RecordWithLimits(t, scanLimits(1))
 	bucket, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
 		Slug: new("archive"), URI: new("gs://fixture-gcs"), LiveListing: new(false),
 	})
@@ -403,7 +392,6 @@ func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	if err := record.ImportInUse(t.Context(), id, dataset); err != nil {
 		t.Fatal(err)
 	}
-	withScanLimit(t, 1)
 
 	result, err := record.Register(t.Context(), id, apiv1.CreatePathRequest{Path: "lab/small/"})
 	if err != nil || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded ||
@@ -418,8 +406,9 @@ func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 	for _, limit := range []int64{100, 1_000_000} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
-			withScanLimit(t, limit)
-			record := newWiredRecord(t)
+			record := newWiredRecordReadingWithLimits(t, listingread.Options{
+				Usage: &explore.UsageLimits{Rows: limit, Folders: explore.UsageFolderLimit},
+			}, new(limit))
 			bucket := record.AddGCSBucket(t, "fixture-gcs")
 			if status, body := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/paths", `{"path":"bulk/","refresh":false}`); status != http.StatusCreated {
 				t.Fatalf("register bulk/ = %d %v", status, body)
@@ -463,7 +452,9 @@ func (store *interleavedStore) StoredFigures(ctx context.Context, id extid.Stora
 	return store.Store.StoredFigures(ctx, id, path, every)
 }
 
-// interleavedRecord is storedRecord over an interleavedStore.
+// interleavedRecord is storedRecord over an interleavedStore, with its
+// scan and usage row limits set to 0 so usage reports answer from stored
+// totals.
 func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, body string) (int, map[string]any), extid.StorageID) {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
@@ -472,7 +463,9 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 		t.Fatal(err)
 	}
 	wrapped := &interleavedStore{Store: store}
-	record := composeOver(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{})
+	record := composeOverWithLimits(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{
+		Usage: &explore.UsageLimits{Rows: 0, Folders: explore.UsageFolderLimit},
+	}, new(int64(0)))
 	backend := record.backend()
 	t.Cleanup(func() { _ = closeAfterListings(backend, record.close)() })
 	serve := wiredServer(t, backend)
@@ -505,7 +498,6 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 // tags, and nothing is left out of them.
 func TestStoredUsageCountsByTheRegistrationsOfItsSnapshot(t *testing.T) {
 	store, serve, _ := interleavedRecord(t)
-	withScanLimit(t, 0)
 	store.between = func() {
 		if status, answer := serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","tags":{"tier":"new"},"refresh":false}`); status != http.StatusCreated {
 			t.Errorf("register a/y/: %d %v", status, answer)
@@ -530,7 +522,6 @@ func TestStoredUsageCountsByTheRegistrationsOfItsSnapshot(t *testing.T) {
 // the old one's handle beside the new one's figures.
 func TestStoredUsageIsOfOneInventory(t *testing.T) {
 	store, serve, bucket := interleavedRecord(t)
-	withScanLimit(t, 0)
 	store.between = func() {
 		useStoredListing(t, store.Store, bucket, swathtest.StoredListing(t, []swathtest.StoredObject{{Key: "z/1", Size: 7, Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"}}), 2, 1)
 		if status, answer := serve("POST", "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
@@ -568,19 +559,18 @@ func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, objects), 1, int64(len(objects)))
 	countFigures(t, record)
 
-	withScanLimit(t, 0)
-	status, answer := usageOf(t, record, "", "")
+	limited := serveWithLimits(t, record.home, scanLimits(0))
+	status, answer := usageThrough(t, limited, "", "")
 	left, _ := answer["children_left_out"].(map[string]any)
 	if status != http.StatusOK || len(answer["children"].([]any)) != 256 || left["folder_count"] != float64(44) ||
 		left["subtree"].(map[string]any)["file_count"] != float64(44) {
 		t.Fatalf("usage = %d, %d children, left out %v", status, len(answer["children"].([]any)), left)
 	}
-	if status, answer := usageOf(t, record, "", "sort=files"); status != http.StatusUnprocessableEntity || errorReason(answer) != "detail_not_stored" {
+	if status, answer := usageThrough(t, limited, "", "sort=files"); status != http.StatusUnprocessableEntity || errorReason(answer) != "detail_not_stored" {
 		t.Errorf("sort=files above the limit = %d %v, want USAGE_READ_LIMIT detail_not_stored", status, answer)
 	}
 
 	// At the limit the listing is read, and every folder listed by name.
-	defaultScanLimits()
 	status, answer = usageOf(t, record, "", "sort=name")
 	children := answer["children"].([]any)
 	if status != http.StatusOK || len(children) != 300 || children[0].(map[string]any)["path"] != "f000/" || answer["children_left_out"] != nil {
@@ -659,10 +649,10 @@ func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 	paths := []string{"a/y/", "n/", "q/"}
 	whole := []string{"subtree", "folder_markers", "estimated_storage_cost", "classes", "registered", "unregistered", "described", "tags", "unfiltered", "kinds"}
 
-	withScanLimit(t, 0)
+	limited := serveWithLimits(t, record.home, scanLimits(0))
 	stored := map[string]map[string]any{}
 	for _, path := range paths {
-		status, answer := usageOf(t, record, path, storedQuery)
+		status, answer := usageThrough(t, limited, path, storedQuery)
 		if status != http.StatusOK {
 			t.Fatalf("usage of %q above the limit = %d %v", path, status, answer)
 		}
@@ -681,13 +671,12 @@ func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 		t.Errorf("registered under n/ = %v, want n/m/", registered)
 	}
 	for _, query := range []string{"query=ext:json", "depth=2", "view=largest"} {
-		status, answer := usageOf(t, record, "a/y/", query)
+		status, answer := usageThrough(t, limited, "a/y/", query)
 		if status != http.StatusUnprocessableEntity || errorReason(answer) != "detail_not_stored" {
 			t.Errorf("a/y/ with %s = %d %v, want USAGE_READ_LIMIT detail_not_stored", query, status, answer)
 		}
 	}
 
-	defaultScanLimits()
 	for _, path := range paths {
 		status, read := usageOf(t, record, path, storedQuery)
 		if status != http.StatusOK || read["totals_only"] != nil {
@@ -732,9 +721,9 @@ func TestAUsageReportListsTheFirstChildFolders(t *testing.T) {
 	}
 
 	countFigures(t, record)
-	withScanLimit(t, 0)
+	limited := serveWithLimits(t, record.home, scanLimits(0))
 	for _, query := range []string{"depth=1&sort=size", "depth=1&sort=size&all_children=true", "depth=1&sort=file_size"} {
-		status, answer := usageOf(t, record, "", query)
+		status, answer := usageThrough(t, limited, "", query)
 		if status != http.StatusOK {
 			t.Fatalf("%s = %d %v", query, status, answer)
 		}
@@ -752,7 +741,6 @@ func TestAUsageReportListsTheFirstChildFolders(t *testing.T) {
 		}
 	}
 
-	defaultScanLimits()
 	if status, answer := usageOf(t, record, "", "depth=1"); answer["children_left_out"] == nil {
 		t.Fatalf("stored answer = %d %v, want 256 children and the rest left out", status, answer)
 	}

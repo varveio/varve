@@ -25,6 +25,7 @@ import (
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // countedReads is an inventory that counts its pages and the subtree
@@ -214,28 +215,23 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 		t.Fatalf("sort by size of the root, of more objects than a name page sums under a prefix = %+v, %v", page, err)
 	}
 
-	read := explore.UsageReadLimit
-	t.Cleanup(func() { explore.UsageReadLimit = read })
+	store := harness.Backend.Store.(*storesqlite.Store)
 	for _, limit := range []struct {
-		reason string
-		set    func(int64)
+		reason  string
+		options listingread.Options
 	}{
-		{"files", func(limit int64) {
-			explore.UsageReadLimit = limit
-			listingread.SetSortEntriesForTest(harness.Source, listingread.DefaultSortEntryLimit)
-		}},
-		{"entries", func(limit int64) {
-			explore.UsageReadLimit = read
-			listingread.SetSortEntriesForTest(harness.Source, limit)
-		}},
+		{"files", listingread.Options{Usage: &explore.UsageLimits{Rows: 3, Folders: explore.UsageFolderLimit}}},
+		{"entries", listingread.Options{SortEntries: 3}},
 	} {
-		limit.set(3)
+		reads := listingread.New(store, limit.options)
+		t.Cleanup(func() { _ = reads.Close() })
+		explorer := teststorage.NewExplore(store, explore.Readers{Buckets: reads, Usages: reads}, nil)
 		for _, request := range []explore.EntriesRequest{
 			{Sort: explore.EntrySortSize, Limit: 10},
 			{Sort: explore.EntrySortModified, Limit: 10, Descending: true},
 			{Sort: explore.EntrySortName, Limit: 10, Descending: true},
 		} {
-			_, err := harness.Inventories.ListEntries(t.Context(), id, "", request)
+			_, err := explorer.ListEntries(t.Context(), id, "", request)
 			var refusal *apierr.Error
 			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeSortReadLimit || refusal.HTTPStatus() != 422 ||
 				refusal.Details()["field"] != "sort" || refusal.Details()[map[string]string{"files": "limit_files", "entries": "limit_entries"}[limit.reason]] != int64(3) || refusal.Details()["reason"] != limit.reason {
@@ -243,11 +239,11 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 			}
 		}
 
-		page, err := harness.Inventories.ListEntries(t.Context(), id, "p002/", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
+		page, err := explorer.ListEntries(t.Context(), id, "p002/", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
 		if err != nil || len(page.Items) != 3 || string(page.Items[0].Name) != "o2" {
 			t.Fatalf("%s: sort by size of p002/, 3 objects = %+v, %v", limit.reason, page, err)
 		}
-		if _, err := harness.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 10}); err != nil {
+		if _, err := explorer.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 10}); err != nil {
 			t.Fatalf("%s: the root in name order = %v", limit.reason, err)
 		}
 	}

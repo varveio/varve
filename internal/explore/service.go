@@ -62,6 +62,11 @@ type Readers struct {
 	// Placement is where the server stands to the commands it answers
 	// (storage.Service.Placement), asked at each live read of a Bucket.
 	Placement func() storage.Placement
+
+	// ScanFileLimit, when non-nil, sets the maximum number of files at or
+	// under a Bucket path that PathPatterns reads on request. Nil uses
+	// storage.ScanFileLimit.
+	ScanFileLimit *int64
 }
 
 // Service owns read-only browsing, path resolution, usage reports, path
@@ -75,13 +80,14 @@ type Service struct {
 	// cursorSecretID identifies the cursor secret (CursorSecretID).
 	cursorSecretID [32]byte
 
-	store        Store
-	children     storage.FilesystemChildrenSource
-	roots        RootOpener
-	bucketSource InventoryReader
-	usages       StorageUsageSource
-	placement    func() storage.Placement
-	now          func() time.Time
+	store         Store
+	children      storage.FilesystemChildrenSource
+	roots         RootOpener
+	bucketSource  InventoryReader
+	usages        StorageUsageSource
+	placement     func() storage.Placement
+	scanFileLimit int64
+	now           func() time.Time
 
 	inventoryFolder struct {
 		mu   sync.Mutex
@@ -113,6 +119,13 @@ func New(store Store, readers Readers, cursorSecret []byte, now func() time.Time
 	if len(cursorSecret) < storage.MinCursorSecret {
 		return nil, fmt.Errorf("explore: the cursor secret has %d bytes, fewer than %d", len(cursorSecret), storage.MinCursorSecret)
 	}
+	scanFileLimit := storage.ScanFileLimit
+	if readers.ScanFileLimit != nil {
+		if *readers.ScanFileLimit < 0 {
+			return nil, fmt.Errorf("explore: ScanFileLimit %d must be non-negative", *readers.ScanFileLimit)
+		}
+		scanFileLimit = *readers.ScanFileLimit
+	}
 	if now == nil {
 		now = time.Now
 	}
@@ -127,8 +140,15 @@ func New(store Store, readers Readers, cursorSecret []byte, now func() time.Time
 		bucketSource:    readers.Buckets,
 		usages:          readers.Usages,
 		placement:       readers.Placement,
+		scanFileLimit:   scanFileLimit,
 		now:             now,
 	}, nil
+}
+
+// ScanFileLimit is the maximum number of files at or under a Bucket path that
+// PathPatterns reads on request.
+func (s *Service) ScanFileLimit() int64 {
+	return s.scanFileLimit
 }
 
 // CursorSecretID is storage.CursorSecretID of the service's cursor secret: a
