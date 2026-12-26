@@ -234,7 +234,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	if err := storage.ValidatePath(id, path); err != nil {
 		return EntryPage{}, invalidEntriesPath(path)
 	}
-	if bucketObjectPath(id, path) {
+	if storagepath.IsBucketObject(id.Type, path) {
 		// No page of a key is ever issued: a cursor given with one was
 		// issued for its key prefix, which the path no longer names
 		// (ResolvePath).
@@ -428,15 +428,11 @@ func validateEntriesPath(id extid.StorageID, path string) error {
 	if err := storage.ValidatePath(id, path); err != nil {
 		return invalidEntriesPath(path)
 	}
-	if bucketObjectPath(id, path) {
+	if storagepath.IsBucketObject(id.Type, path) {
 		return invalidEntriesPath(path)
 	}
 
 	return nil
-}
-
-func bucketObjectPath(id extid.StorageID, path string) bool {
-	return id.Type == extid.Bucket && path != "" && !strings.HasSuffix(path, "/")
 }
 
 // bucketObjectEntriesError preserves the path refusal even when the selected

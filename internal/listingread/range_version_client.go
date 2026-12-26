@@ -116,7 +116,7 @@ func checkPatchParts(patch refresh.Patch) error {
 		if !swathlist.IsPatchPartPath(part.Path) {
 			return &storage.PatchRefusal{Reason: storage.PatchReasonNotAPatch, Message: "patch.json lists an invalid part path"}
 		}
-		if !isHex64(part.SHA256) {
+		if !storage.ValidSHA256(part.SHA256) {
 			return &storage.PatchRefusal{Reason: storage.PatchReasonNotAPatch, Message: "patch.json lists a part with an invalid SHA-256"}
 		}
 		if _, dup := seen[part.Path]; dup {
@@ -125,18 +125,6 @@ func checkPatchParts(patch refresh.Patch) error {
 		seen[part.Path] = struct{}{}
 	}
 	return nil
-}
-
-func isHex64(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // arm checks C16 (base version, walked range, allowed places) and applies the
@@ -249,9 +237,6 @@ func (source *patchFilesSource) reserveAll(ctx context.Context) error {
 	for _, part := range source.parts {
 		file, err := source.open(part.Path)
 		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, localfs.ErrNotRegularFile) || isNotDirOrNameTooLong(err) {
-				return nil
-			}
 			return nil
 		}
 		info, statErr := file.Stat()

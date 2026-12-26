@@ -84,18 +84,19 @@ func (s *session) measuredAfterNote(ctx context.Context, storage apiv1.Storage, 
 // other storages are read and passed over. So are Varve's own folders
 // (ownFolder), which it registers itself: an inventory's own folder is
 // registered as the inventory ends, newer than its listing.
-func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filter apiv1.PathFilter, listed time.Time) (int, []string, error) {
-	id := storage.ID
+func (s *session) measuredAfter(ctx context.Context, target apiv1.Storage, filter apiv1.PathFilter, listed time.Time) (int, []string, error) {
+	id := target.ID
 	if filter.UnderPath != nil && filter.StorageIds == nil {
 		ids := []apiv1.StorageID{id}
 		filter.StorageIds = &ids
 	}
-	// A Timestamp has nine fractional digits, and a record kept before
-	// Varve cut instants to the microsecond holds all nine, so the first
-	// instant after listed is a nanosecond later. The query is of when a path
-	// was observed, which is never before what it is current through: each
-	// answer is then held to that.
-	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond))
+	// Stored instants are microsecond-truncated (storage.Instant), and any
+	// older nanosecond values compare identically against a microsecond-aligned
+	// lower bound (v >= B iff Instant(v) >= B), so the first instant after
+	// listed is one microsecond later. The query is of when a path was
+	// observed, which is never before what it is current through: each answer
+	// is then held to that.
+	refreshed := timeTerm("refreshed", ">=", storage.Instant(listed).Add(time.Microsecond))
 	text := refreshed
 	if filter.Query != nil {
 		text = pathquery.And(*filter.Query, refreshed)
@@ -113,7 +114,7 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 			return 0, nil, err
 		}
 		for _, item := range answer.Items {
-			if item.StorageID != id || item.Observation == nil || !item.Observation.CurrentThrough.After(listed) || ofInventory(item.Observation, storage.InventoryID) || ownFolder(item.Tags) {
+			if item.StorageID != id || item.Observation == nil || !item.Observation.CurrentThrough.After(listed) || ofInventory(item.Observation, target.InventoryID) || ownFolder(item.Tags) {
 				continue
 			}
 			count++

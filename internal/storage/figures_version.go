@@ -7,10 +7,10 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -199,7 +199,7 @@ func (count *versionCount) figures(ctx context.Context, counted *VersionCount, m
 			figures.Old[path] = counted.Own
 		}
 		figures.Profiles[path] = read.Profile
-		if path == "" || strings.HasSuffix(path, "/") {
+		if storagepath.IsKeyPrefix(path) {
 			folders = append(folders, path)
 		}
 	}

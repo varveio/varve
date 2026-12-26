@@ -6,6 +6,7 @@
 package service
 
 import (
+	"os"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -21,4 +22,23 @@ func spaceOnDisk(t *testing.T, path string) int64 {
 		t.Fatal(err)
 	}
 	return value.Blocks * 512
+}
+
+func recordForHomeSwap(t *testing.T) (*v1Record, Home, string) {
+	t.Helper()
+	return openRecordInside(t)
+}
+
+func holdRetentionFiles(t *testing.T, folder string) {
+	t.Helper()
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+}
+
+func substituteListingFolder(t *testing.T, record *v1Record, _ *func() error, folder string) *v1Record {
+	t.Helper()
+	linkListingFolder(t, folder)
+	return record
 }

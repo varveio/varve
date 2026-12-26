@@ -163,7 +163,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		if !ok {
 			continue
 		}
-		own.Classes = append(own.Classes, storedClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
+		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
 		owns[class.Path] = own
 	}
 	return owns, nil
@@ -176,18 +176,6 @@ func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.Nu
 	var err error
 	own.Newest, err = parseNullTime(newest)
 	return own, err
-}
-
-// storedClass is one class of own totals from the row that stores it.
-func storedClass(label string, objects, bytes, unsized, billable, atMinimum, minimum int64) usage.OwnClass {
-	return usage.OwnClass{
-		ClassGroup: usage.ClassGroup{
-			Group:     usage.Group{Label: label, Measure: usage.Measure{Objects: objects, Bytes: bytes, Unsized: unsized}},
-			Billable:  billable,
-			AtMinimum: atMinimum,
-		},
-		Minimum: minimum,
-	}
 }
 
 // LevelFigures reads, in one read snapshot, what the record holds to size

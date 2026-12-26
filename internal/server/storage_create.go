@@ -70,7 +70,7 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 	if body.URI == nil {
 		return storage.NewBucket{}, invalidMember("uri", "is required for a Bucket")
 	}
-	bucket, err := storage.ParseBucketURI(*body.URI)
+	bucket, err := parseBucketTarget(*body.URI, body.Options, body.CloudAccountID, body.Anonymous)
 	if err != nil {
 		return storage.NewBucket{}, err
 	}
@@ -78,15 +78,8 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 	bucket.Description = body.Description
 	bucket.LiveListing = body.LiveListing
 	bucket.InventoryRetention = (*storage.InventoryRetention)(body.InventoryRetention)
-	bucket.Anonymous = body.Anonymous
 	bucket.Reader = (*storage.BucketReader)(body.Reader)
 	bucket.LookupLocation = body.LookupLocation != nil && *body.LookupLocation
-	if body.Options != nil {
-		if err := checkOptionTypes(bucket.Provider, *body.Options); err != nil {
-			return storage.NewBucket{}, err
-		}
-		bucket.Options = optionsFromWire(*body.Options)
-	}
 	if stated := body.PricingSettings; stated != nil {
 		bucket.Pricing = storage.BucketPricing{
 			Location: stated.Location, LocationType: (*string)(stated.LocationType),
@@ -99,13 +92,30 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 	if body.Tags != nil {
 		bucket.Tags = *body.Tags
 	}
-	if body.CloudAccountID != nil {
-		account, err := extid.ParseAs(*body.CloudAccountID, extid.CloudAccount)
+
+	return bucket, nil
+}
+
+// parseBucketTarget parses the URI, options, cloud account ID and anonymous
+// flag shared by AddStorage and CheckNewStorage.
+func parseBucketTarget(uri string, options *apiv1.OptionValues, cloudAccountID *string, anonymous *bool) (storage.NewBucket, error) {
+	bucket, err := storage.ParseBucketURI(uri)
+	if err != nil {
+		return storage.NewBucket{}, err
+	}
+	bucket.Anonymous = anonymous
+	if options != nil {
+		if err := checkOptionTypes(bucket.Provider, *options); err != nil {
+			return storage.NewBucket{}, err
+		}
+		bucket.Options = optionsFromWire(*options)
+	}
+	if cloudAccountID != nil {
+		account, err := extid.ParseAs(*cloudAccountID, extid.CloudAccount)
 		if err != nil {
 			return storage.NewBucket{}, invalidMember("cloud_account_id", "is not a cloud account ID")
 		}
 		bucket.CloudAccount = &account.Payload
 	}
-
 	return bucket, nil
 }

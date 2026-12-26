@@ -23,7 +23,7 @@ func (row ExternalInventory) Check() error {
 // CheckManifestSHA256 refuses a manifest's SHA-256 that is not 64
 // lowercase hexadecimal digits, the form every store holds and looks up.
 func CheckManifestSHA256(value string) error {
-	if !validSHA256(value) {
+	if !ValidSHA256(value) {
 		return errors.New("inventory: the manifest's SHA-256 is not 64 lowercase hexadecimal digits")
 	}
 	return nil

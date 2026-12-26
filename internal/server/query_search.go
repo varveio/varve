@@ -50,7 +50,9 @@ func (result *pathFilter) readQuery(wire apiv1.PathFilter, now time.Time) error 
 	result.filter.ModifiedAt = query.Modified
 	result.filter.RegisteredAt = query.Registered
 	result.filter.ObservedAt = query.Refreshed
-	result.matchesNothing = query.MatchesNothing
+	normalized, emptyTime := result.filter.NormalizeTimeBounds()
+	result.filter = normalized
+	result.matchesNothing = query.MatchesNothing || emptyTime
 	result.readsNow = query.ReadsNow
 	// A nil *Condition in the interface would not be nil.
 	if query.Condition != nil {

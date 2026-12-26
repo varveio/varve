@@ -302,3 +302,54 @@ func queryPathsAcrossPages(t *testing.T, record queryRecord, base string) string
 	t.Fatalf("query did not finish paging: %v", listed)
 	return ""
 }
+
+// TestFilterFromWireNormalizesTimeBoundsToMicroseconds checks that the server
+// normalizes PathFilter time bounds (>, >=, <, <=, exact, and sub-microsecond
+// empty windows) to microsecond Instants before passing the filter to any
+// store adapter.
+func TestFilterFromWireNormalizesTimeBoundsToMicroseconds(t *testing.T) {
+	now := time.Date(2026, 11, 25, 12, 23, 40, 998079000, time.UTC)
+	t0 := now
+	t1 := t0.Add(time.Microsecond)
+
+	equalTimePtr := func(a, b *time.Time) bool {
+		if a == nil || b == nil {
+			return a == b
+		}
+		return a.Equal(*b)
+	}
+
+	for _, tc := range []struct {
+		query          string
+		wantGTE        *time.Time
+		wantLT         *time.Time
+		matchesNothing bool
+	}{
+		{"refreshed:>2026-11-25T12:23:40.998079Z", &t1, nil, false},
+		{"refreshed:>=2026-11-25T12:23:40.998079001Z", &t1, nil, false},
+		{"refreshed:>=2026-11-25T12:23:40.998079999Z", &t1, nil, false},
+		{"refreshed:>=2026-11-25T12:23:40.998079Z", &t0, nil, false},
+		{"refreshed:<=2026-11-25T12:23:40.998079Z", nil, &t1, false},
+		{"refreshed:<2026-11-25T12:23:40.998079001Z", nil, &t1, false},
+		{"refreshed:<2026-11-25T12:23:40.998079999Z", nil, &t1, false},
+		{"refreshed:<2026-11-25T12:23:40.998079Z", nil, &t0, false},
+		{"refreshed:2026-11-25T12:23:40.998079Z", &t0, &t1, false},
+		{"refreshed:>=2026-11-25T12:23:40.998079001Z refreshed:<2026-11-25T12:23:40.998079999Z", nil, nil, true},
+	} {
+		q := tc.query
+		got, err := filterFromWire(apiv1.PathFilter{Query: &q}, now)
+		if err != nil {
+			t.Fatalf("%s: filterFromWire = %v", tc.query, err)
+		}
+		if got.matchesNothing != tc.matchesNothing {
+			t.Errorf("%s: matchesNothing = %t, want %t", tc.query, got.matchesNothing, tc.matchesNothing)
+		}
+		if tc.matchesNothing {
+			continue
+		}
+		obs := got.filter.ObservedAt
+		if !obs.Given || !equalTimePtr(obs.GTE, tc.wantGTE) || !equalTimePtr(obs.LT, tc.wantLT) {
+			t.Errorf("%s: ObservedAt = %+v, want GTE=%v LT=%v Given=true", tc.query, obs, tc.wantGTE, tc.wantLT)
+		}
+	}
+}

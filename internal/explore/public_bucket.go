@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // PublicBucketRead is an unsigned read resolved against the record. A missing
@@ -154,7 +155,7 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(storage.BucketRecord)
 			message += " Check the bucket name and AWS region."
 		}
 	case "access_denied":
-		if r.Path != "" && !strings.HasSuffix(r.Path, "/") {
+		if !storagepath.IsKeyPrefix(r.Path) {
 			message = "anonymous access to " + uri + "/" + r.Path + " was denied. Check that the object allows public reads."
 		} else {
 			message = "anonymous listing of " + uri + " was denied. Check that the bucket allows public listing."

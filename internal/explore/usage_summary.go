@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -176,7 +177,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if err := storage.ValidatePath(id, path); err != nil {
 		return Summary{}, invalidEntriesPath(path)
 	}
-	object := bucketObjectPath(id, path)
+	object := storagepath.IsBucketObject(id.Type, path)
 	if object && (query.panels() || query.AnyPart) {
 		return Summary{}, invalidEntriesPath(path)
 	}

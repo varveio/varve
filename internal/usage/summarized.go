@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // Summarizer counts a Bucket inventory's objects by key prefix without
@@ -269,7 +270,7 @@ func registrationTarget(records *registry, slot int, scope []byte) (listing.Targ
 		// key the scan counts can name.
 		return listing.Target{}, false
 	}
-	subtree := path == "" || strings.HasSuffix(path, "/")
+	subtree := storagepath.IsKeyPrefix(path)
 	switch {
 	case bytes.HasPrefix([]byte(path), scope):
 		return listing.Target{Key: []byte(path), Subtree: subtree}, true

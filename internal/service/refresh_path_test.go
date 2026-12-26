@@ -430,3 +430,42 @@ func TestRefreshPathWritesEveryObservationOrNone(t *testing.T) {
 		t.Fatalf("data kept %v from a refresh that failed", swathtest.At(data, "observation"))
 	}
 }
+
+func TestRefreshBucketSourceRefusals(t *testing.T) {
+	for _, bucket := range []struct {
+		name, settings string
+	}{
+		{"s3", `{"uri": "s3://example-archive", "live_listing":false, "options": {"region":"eu-west-1"}}`},
+		{"azure", `{"uri": "az://mediastore/images", "live_listing":false}`},
+	} {
+		t.Run(bucket.name, func(t *testing.T) {
+			record := newWiredRecord(t)
+			status, created := record.Call(t, http.MethodPost, "/api/v1/storage", bucket.settings)
+			if status != http.StatusCreated {
+				t.Fatalf("add Bucket = %d %v", status, created)
+			}
+			id := swathtest.At(created, "storage.id").(string)
+			base := "/api/v1/storage/" + id
+			status, registered := record.Call(t, http.MethodPost, base+"/paths", `{"path":"data/","refresh":false}`)
+			if status != http.StatusCreated {
+				t.Fatalf("register path = %d %v", status, registered)
+			}
+
+			refresh := base + "/path/refresh?path="
+			status, failure := record.Call(t, http.MethodPost, refresh+"data/", `{"source":"live"}`)
+			swathtest.WantError(t, "forced live prefix", status, failure, http.StatusConflict, "INVENTORY_REQUIRED", map[string]any{"reason": "live_listing_off"})
+
+			if bucket.name == "azure" {
+				status, edited := record.PatchStorage(t, id, `{"live_listing":true}`)
+				if status != http.StatusOK {
+					t.Fatalf("enable live listing = %d %v", status, edited)
+				}
+			}
+			status, failure = record.Call(t, http.MethodPost, refresh, `{"source":"inventory"}`)
+			swathtest.WantError(t, "refresh of the root", status, failure, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "path"})
+			if page := record.Inventories(t, ""); len(page["items"].([]any)) != 0 {
+				t.Errorf("inventories after refused refresh = %v, want none", page)
+			}
+		})
+	}
+}

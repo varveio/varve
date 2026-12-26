@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -82,7 +83,7 @@ func appendFilterAncestor(statement *strings.Builder, arguments *[]any, resource
 	}
 	statement.WriteString(" AND path COLLATE BINARY <> ?")
 	*arguments = append(*arguments, ancestor)
-	if resourceType == extid.Bucket && ancestor != "" && !strings.HasSuffix(ancestor, "/") {
+	if storagepath.IsBucketObject(resourceType, ancestor) {
 		statement.WriteString(" AND path COLLATE BINARY <> ?")
 		*arguments = append(*arguments, ancestor+"/")
 	}
@@ -96,7 +97,7 @@ func appendAncestorCondition(statement *strings.Builder, arguments *[]any, resou
 	if ancestor == "" {
 		return
 	}
-	if resourceType == extid.Filesystem || !strings.HasSuffix(ancestor, "/") {
+	if !storagepath.IsBucketPrefix(resourceType, ancestor) {
 		statement.WriteString(" AND " + filesystemSubtreeCondition)
 		*arguments = append(*arguments, ancestor, ancestor, ancestor)
 		return
@@ -207,7 +208,7 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 		if err != nil {
 			return err
 		}
-		rule := newInsideRule(resource, tags, groupTags, request)
+		rule := newInsideRule(resource, tags, request)
 		rule.unlisted = unlist
 		rules[resource.ID] = rule
 		if resource.ID.Type == extid.Bucket {
@@ -220,7 +221,7 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 			return err
 		}
 		first := len(result.GroupMembers)
-		err = drainGroupMembers(rows, resource, groupTags, rule.condition, request.GroupKeys, tags, rule, result)
+		err = drainGroupMembers(rows, resource, groupTags, rule.insideFilter.Condition, request.GroupKeys, tags, rule, result)
 		if err != nil {
 			return err
 		}
@@ -267,18 +268,16 @@ func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStora
 	return nil
 }
 
-type groupTagFilter struct{ storage.GroupTagFilter }
-
 // groupCandidateFilters keeps conditions on grouped keys available for
 // counting even when SQL would otherwise discard the candidate. Effective
 // and missing tags are always matched in Go.
-func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, groupTagFilter) {
+func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, storage.GroupTagFilter) {
 	candidate := request.Filter
 	candidate.TagsMissing = nil
-	group := groupTagFilter{storage.GroupTagFilter{
+	group := storage.GroupTagFilter{
 		Effective:  storage.TagConditions(request.Tags, request.Filter.TagsMissing),
 		Unfiltered: request.GroupUnfilteredKeys,
-	}}
+	}
 	if len(request.GroupUnfilteredKeys) == 0 {
 		return candidate, group
 	}
@@ -299,7 +298,7 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, group
 // drainGroupMembers has no transaction handle by design: it must exhaust
 // and close the candidate cursor before the caller issues another
 // statement.
-func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter groupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
+func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter storage.GroupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)
@@ -322,7 +321,11 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 			}
 		} else {
 			var allowed bool
-			if only, allowed = filter.match(candidate.Path, tags); !allowed {
+			only, allowed = filter.Match("", tags.effective(candidate.Path), func(key string) (string, bool) {
+				value, found := tags.direct[candidate.Path][key]
+				return value, found
+			})
+			if !allowed {
 				continue
 			}
 		}
@@ -332,7 +335,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 				return err
 			}
 			var allowed bool
-			if only, allowed = filter.admits(condition, row, only); !allowed {
+			if only, allowed = filter.AdmitsCondition(condition, row, only); !allowed {
 				continue
 			}
 		}
@@ -371,35 +374,6 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 	}
 
 	return classify(rows.Err())
-}
-
-// match admits a row to every group if its filters all match, or
-// to just the group whose key owns every unsatisfied condition.
-func (filter groupTagFilter) match(path string, tags *storageTags) (string, bool) {
-	return filter.Match("", tags.effective(path), func(key string) (string, bool) {
-		value, found := tags.direct[path][key]
-		return value, found
-	})
-}
-
-// admits reports whether a row that match admitted, to every group or
-// to only's alone, meets condition, and the group it then counts in:
-// every group when it meets it whole, and otherwise the group of the one
-// unfiltered key whose own conditions are all it fails.
-func (filter groupTagFilter) admits(condition storage.PathCondition, row storage.ConditionRow, only string) (string, bool) {
-	switch {
-	case only != "":
-		return only, condition.MatchesWithout(row, only)
-	case condition.Matches(row):
-		return "", true
-	}
-	for _, key := range filter.Unfiltered {
-		if condition.MatchesWithout(row, key) {
-			return key, true
-		}
-	}
-
-	return "", false
 }
 
 // inventoryInUse reads, for each Bucket with a matching member and an
@@ -467,7 +441,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 				for key, set := range keyed {
 					sets[key] = set[id]
 				}
-				inside := insidePaths(extid.Filesystem, selection.Paths, sets, rules[id])
+				inside := storage.InsideCandidates(extid.Filesystem, selection.Paths, sets, rules[id].inside)
 				selection.Matches = readPaths(sets, inside)
 				if err := addInside(ctx, tx, result, id, inside, rules[id]); err != nil {
 					return nil, err
@@ -589,7 +563,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	}
 
 	counted := slices.Sorted(maps.Keys(owns))
-	inside = insidePaths(extid.Bucket, counted, sets, rule)
+	inside = storage.InsideCandidates(extid.Bucket, counted, sets, rule.inside)
 	paths := readPaths(sets, inside)
 	figures := make(map[string]*storage.GroupOwn, len(paths))
 	holders = map[string]string{}

@@ -39,6 +39,15 @@ const (
 	PatchReasonNoInventoryBase = "no_inventory_base"
 )
 
+// PlanNoInventoryBase returns the INVALID_REQUEST error for a refresh plan
+// that offered no inventory base (R4 and C5).
+func PlanNoInventoryBase() error {
+	return apierr.New(apierr.CodeInvalidRequest, "the refresh plan gave no inventory base", map[string]any{
+		"field":  "plan_token",
+		"reason": PatchReasonNoInventoryBase,
+	})
+}
+
 // PatchRefusal is a client-fault refusal of a refresh patch at a drop-off
 // (C14 to C18), carrying the contract's reason and, for part_missing and
 // part_mismatch, the part's path.

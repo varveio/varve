@@ -110,11 +110,7 @@ func (ops *operations) reservePatchDropOff(ctx context.Context, storageParam str
 	if err := ops.storageExists(ctx, storageParam, id); err != nil {
 		return nil, err
 	}
-	claim, mac, err := ops.plans.open(planToken)
-	if errors.Is(err, errPlanUnknown) {
-		return nil, storage.PathRefreshConflictAtStorage(id, nil, storage.ReasonPlanUnknown,
-			"this server does not know that refresh plan; refresh the path again")
-	}
+	claim, mac, err := ops.openPlan(id, nil, planToken)
 	if err != nil {
 		return nil, err
 	}
@@ -124,29 +120,14 @@ func (ops *operations) reservePatchDropOff(ctx context.Context, storageParam str
 
 	checkPlanAndStorage := func(checkCtx context.Context) error {
 		// R3: plan expiry, early retirement, or held/used state.
-		if !ops.backend.Refresher.Now().Before(claim.ExpiresAt) {
-			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanExpired,
-				"the refresh plan expired; refresh the path again")
-		}
-		err := ops.planUses.Check(checkCtx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
-		switch {
-		case errors.Is(err, ErrPlanUsed):
-			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanUsed,
-				"a completion used the refresh plan already; refresh the path again")
-		case errors.Is(err, ErrPlanEnded):
-			return storage.PathRefreshConflictAtStorage(id, &claim.Path, storage.ReasonPlanExpired,
-				"the server ended the refresh plan before its expires_at, as it holds as many used plans as it keeps; refresh the path again")
-		case err != nil && checkCtx.Err() == nil:
-			return detachedError(err, storageParam)
-		case err != nil:
-			return canceled(checkCtx.Err())
+		if err := ops.checkPlanUse(checkCtx, id, storageParam, claim, func() error {
+			return ops.planUses.Check(checkCtx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
+		}); err != nil {
+			return err
 		}
 		// R4: plan offered an inventory base, and storage is client-read & live.
 		if claim.InventoryBase == nil {
-			return apierr.New(apierr.CodeInvalidRequest, "the refresh plan gave no inventory base", map[string]any{
-				"field":  "plan_token",
-				"reason": storage.PatchReasonNoInventoryBase,
-			})
+			return storage.PlanNoInventoryBase()
 		}
 		return domainErrorWithContext(checkCtx, ops.backend.Refresher.CheckClientRefresh(checkCtx, id, claim.Path), storageParam)
 	}
@@ -234,6 +215,14 @@ func (ops *operations) UploadDropOffFile(ctx context.Context, request apiv1.Uplo
 // takes, in characters.
 const maxImportedFromLength = 4096
 
+func parseManifestDigest(field, digest string) (string, error) {
+	sha, valid := storage.ManifestSHA256(digest)
+	if !valid {
+		return "", invalidMember(field, "is not sha256: and 64 lowercase hexadecimal digits")
+	}
+	return sha, nil
+}
+
 // commitRequest is the listing that body names by its handle or its location,
 // with the checks of the body's form in the contract's order.
 func commitRequest(body *apiv1.CommitInventoryRequest) (storage.InventoryCommitRequest, error) {
@@ -250,9 +239,9 @@ func commitRequest(body *apiv1.CommitInventoryRequest) (storage.InventoryCommitR
 		return request, invalidMember("location", "is empty")
 	}
 	if body.ManifestDigest != nil {
-		var valid bool
-		if request.ManifestSHA256, valid = storage.ManifestSHA256(*body.ManifestDigest); !valid {
-			return request, invalidMember("manifest_digest", "is not sha256: and 64 lowercase hexadecimal digits")
+		var err error
+		if request.ManifestSHA256, err = parseManifestDigest("manifest_digest", *body.ManifestDigest); err != nil {
+			return request, err
 		}
 	}
 	if from := body.ImportedFrom; from != nil {

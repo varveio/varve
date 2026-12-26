@@ -3,6 +3,14 @@
 
 package pathcond
 
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+)
+
 // PathQuerySortField selects the primary storage-query ordering key.
 type PathQuerySortField string
 
@@ -45,3 +53,224 @@ const (
 	// as TagOrder.Compare does, null when no value of it applies.
 	PathQuerySortTag PathQuerySortField = "tag"
 )
+
+// IsInstant reports whether field orders rows by a timestamp
+// (registered_at, observed_at, or modified_at).
+func (field PathQuerySortField) IsInstant() bool {
+	switch field {
+	case PathQuerySortRegisteredAt, PathQuerySortObservedAt, PathQuerySortModifiedAt:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsNumber reports whether field orders rows by an integer figure.
+func (field PathQuerySortField) IsNumber() bool {
+	switch field {
+	case PathQuerySortSize,
+		PathQuerySortStatsCount,
+		PathQuerySortSizeBytes,
+		PathQuerySortAllocatedBytes,
+		PathQuerySortShownBytes,
+		PathQuerySortFileCount:
+		return true
+	default:
+		return false
+	}
+}
+
+// PathQuerySortKey is one row's primary ordering value for a value-sorted query.
+// Time and Number hold measured values.
+// A nil Time or Number for the corresponding sort means an unknown value.
+// Value is an attribute sort's float64 or string value, or a tag sort's
+// string value, nil for none.
+type PathQuerySortKey struct {
+	Time   *time.Time
+	Number *int64
+	Value  any
+}
+
+// SortKeyValue extracts the typed comparison value from key for field,
+// returning (nil, false) when the key is absent:
+//   - instant fields: time.Time
+//   - number fields: int64
+//   - PathQuerySortAttribute: float64, int64, or string
+//   - PathQuerySortTag: TagOrder
+func SortKeyValue(field PathQuerySortField, key PathQuerySortKey) (any, bool) {
+	switch {
+	case field == PathQuerySortAttribute:
+		if key.Value == nil {
+			return nil, false
+		}
+		return key.Value, true
+	case field == PathQuerySortTag:
+		text, ok := key.Value.(string)
+		if !ok {
+			return nil, false
+		}
+		return NewTagOrder(text), true
+	case field.IsNumber():
+		if key.Number == nil {
+			return nil, false
+		}
+		return *key.Number, true
+	case field.IsInstant():
+		if key.Time == nil {
+			return nil, false
+		}
+		return *key.Time, true
+	default:
+		return nil, false
+	}
+}
+
+// SortKeyFromValue converts a decoded sort value for field into a
+// PathQuerySortKey. A nil value produces the zero (null) key.
+//
+// Accepted non-nil types by field:
+//   - PathQuerySortAttribute: float64, int64 (converted to float64), string, or []byte
+//   - PathQuerySortTag: TagOrder, string, or []byte
+//   - number fields: int64
+//   - instant fields: time.Time
+func SortKeyFromValue(field PathQuerySortField, raw any) (PathQuerySortKey, error) {
+	if raw == nil {
+		return PathQuerySortKey{}, nil
+	}
+	switch {
+	case field == PathQuerySortAttribute:
+		switch value := raw.(type) {
+		case int64:
+			return PathQuerySortKey{Value: float64(value)}, nil
+		case float64:
+			return PathQuerySortKey{Value: value}, nil
+		case string:
+			return PathQuerySortKey{Value: value}, nil
+		case []byte:
+			return PathQuerySortKey{Value: string(value)}, nil
+		default:
+			return PathQuerySortKey{}, fmt.Errorf("invalid attribute sort value %T", raw)
+		}
+	case field == PathQuerySortTag:
+		switch value := raw.(type) {
+		case TagOrder:
+			return PathQuerySortKey{Value: value.Text}, nil
+		case string:
+			return PathQuerySortKey{Value: value}, nil
+		case []byte:
+			return PathQuerySortKey{Value: string(value)}, nil
+		default:
+			return PathQuerySortKey{}, fmt.Errorf("invalid tag sort value %T", raw)
+		}
+	case field.IsNumber():
+		value, ok := raw.(int64)
+		if !ok {
+			return PathQuerySortKey{}, fmt.Errorf("invalid numeric sort value %T", raw)
+		}
+		return PathQuerySortKey{Number: &value}, nil
+	case field.IsInstant():
+		value, ok := raw.(time.Time)
+		if !ok {
+			return PathQuerySortKey{}, fmt.Errorf("invalid instant sort value %T", raw)
+		}
+		return PathQuerySortKey{Time: &value}, nil
+	default:
+		return PathQuerySortKey{}, fmt.Errorf("unsupported sort field %q", field)
+	}
+}
+
+// CompareSortValues orders two sort values of the same query-field kind
+// ascending (callers must not mix incompatible kinds such as time.Time with
+// string, and float64 NaN is not supported since stored JSON attributes cannot
+// represent NaN):
+//   - TagOrder values by TagOrder.Compare
+//   - time.Time values by time.Time.Compare
+//   - numbers (int64 and float64, compared exactly without rounding int64)
+//     before strings (compared by bytes)
+//
+// Nil orders after any non-nil value. For descending sorts where nulls must
+// stay last, handle nil before negating or use CompareSortedRow.
+func CompareSortValues(left, right any) int {
+	switch {
+	case left == nil && right == nil:
+		return 0
+	case left == nil:
+		return 1
+	case right == nil:
+		return -1
+	}
+	if leftTag, ok := left.(TagOrder); ok {
+		rightTag, _ := right.(TagOrder)
+		return leftTag.Compare(rightTag)
+	}
+	if leftTime, ok := left.(time.Time); ok {
+		rightTime, _ := right.(time.Time)
+		return leftTime.Compare(rightTime)
+	}
+
+	leftText, leftIsText := left.(string)
+	rightText, rightIsText := right.(string)
+	switch {
+	case leftIsText && rightIsText:
+		return strings.Compare(leftText, rightText)
+	case leftIsText:
+		return 1
+	case rightIsText:
+		return -1
+	}
+
+	leftInteger, leftIsInteger := left.(int64)
+	rightInteger, rightIsInteger := right.(int64)
+	leftReal, _ := left.(float64)
+	rightReal, _ := right.(float64)
+	switch {
+	case leftIsInteger && rightIsInteger:
+		return cmp.Compare(leftInteger, rightInteger)
+	case leftIsInteger:
+		return -compareRealInteger(rightReal, leftInteger)
+	case rightIsInteger:
+		return compareRealInteger(leftReal, rightInteger)
+	}
+	return cmp.Compare(leftReal, rightReal)
+}
+
+// compareRealInteger compares a real and an integer exactly, where
+// converting the integer to a real could round it.
+func compareRealInteger(real float64, integer int64) int {
+	switch {
+	case real < math.MinInt64:
+		return -1
+	case real >= -math.MinInt64:
+		return 1
+	}
+	if comparison := cmp.Compare(int64(real), integer); comparison != 0 {
+		return comparison
+	}
+
+	return cmp.Compare(real, math.Trunc(real))
+}
+
+// CompareSortedRow orders two rows of a value or tag sort: by key
+// (CompareSortValues) in the requested direction with nil keys last in
+// either direction, then by storageOrder ascending, then by path in byte
+// order.
+func CompareSortedRow(leftKey, rightKey any, descending bool, storageOrder int, leftPath, rightPath string) int {
+	switch {
+	case leftKey == nil && rightKey != nil:
+		return 1
+	case leftKey != nil && rightKey == nil:
+		return -1
+	case leftKey != nil:
+		if order := CompareSortValues(leftKey, rightKey); order != 0 {
+			if descending {
+				return -order
+			}
+			return order
+		}
+	}
+	if storageOrder != 0 {
+		return storageOrder
+	}
+
+	return strings.Compare(leftPath, rightPath)
+}

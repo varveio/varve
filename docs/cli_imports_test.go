@@ -25,8 +25,6 @@ import (
 // internal/sqlite or internal/service imports unnoticed.
 var cliRecordImports = []string{
 	"internal/cli/client_bucket_test.go",
-	"internal/cli/client_machine_edit_test.go",
-	"internal/cli/client_machine_steps_test.go",
 	"internal/cli/client_refresh_inventory_test.go",
 	"internal/cli/client_refresh_test.go",
 	"internal/cli/disk_spelling_test.go",

@@ -5,15 +5,18 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -230,3 +233,86 @@ func (record *v1Record) gcsTestBucket(t *testing.T, live bool) apiv1.Storage {
 // anyManifest is a check that takes every manifest, for a test of what the
 // parts and their rows show.
 func anyManifest(storage.ImportedListing) error { return nil }
+
+// addTestBucket adds bucket through the v1 add, as createStorage does, and
+// returns its ID.
+func addTestBucket(t *testing.T, service *storage.Service, bucket storage.NewBucket) extid.StorageID {
+	t.Helper()
+	resource, _, err := service.AddBucket(t.Context(), bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resource.ID()
+}
+
+// openInventoryTestRecord opens a new record in a temporary home and
+// returns it with that home.
+func openInventoryTestRecord(t *testing.T) (*v1Record, Home) {
+	t.Helper()
+	record := openV1Record(t)
+	return record, record.home
+}
+
+// sameEstimate reports whether two estimates have one amount, as the wire
+// writes it, and the same counters.
+func sameEstimate(got, want objprice.Estimate) bool {
+	if (got.MonthlyUSD == nil) != (want.MonthlyUSD == nil) {
+		return false
+	}
+	if got.MonthlyUSD != nil && objprice.FormatUSD(got.MonthlyUSD) != objprice.FormatUSD(want.MonthlyUSD) {
+		return false
+	}
+
+	return got.BillableBytes == want.BillableBytes && got.UnpricedObjects == want.UnpricedObjects && got.UnpricedBytes == want.UnpricedBytes
+}
+
+// moveToMachine makes the machine named name, added when the
+// record has none, the parent of the Filesystem with the ID payload id, as an
+// importer records a Filesystem on another machine.
+func moveToMachine(t *testing.T, db *sql.DB, id extid.Payload, name string) {
+	t.Helper()
+	stamp := "2026-11-03T12:00:00.000000000Z"
+	if _, err := db.Exec(`INSERT INTO machines (
+  machine_id,
+  name,
+  created_at,
+  updated_at
+)
+SELECT
+  randomblob(12),
+  ?,
+  ?,
+  ?
+WHERE NOT EXISTS (SELECT 1 FROM machines WHERE name = ?)`, name, stamp, stamp, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE storage_resources
+SET machine_pk = (SELECT machine_pk FROM machines WHERE name = ?)
+WHERE resource_kind = 'filesystem' AND storage_id = ?`, name, id[:]); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// renameHeldFixture uses a rooted rename, which on Windows can replace
+// a file whose readers share delete access.
+func renameHeldFixture(from, to string) error {
+	for dir := filepath.Dir(from); ; dir = filepath.Dir(dir) {
+		target, err := filepath.Rel(dir, to)
+		if err == nil && filepath.IsLocal(target) {
+			source, err := filepath.Rel(dir, from)
+			if err != nil {
+				return err
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				return err
+			}
+			defer root.Close()
+			return root.Rename(source, target)
+		}
+		if filepath.Dir(dir) == dir {
+			return fmt.Errorf("no common parent for %q and %q", from, to)
+		}
+	}
+}
