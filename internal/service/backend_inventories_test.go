@@ -43,7 +43,7 @@ type wiredRecord struct {
 func newWiredRecord(t *testing.T) wiredRecord {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	_, backend, closeRecord, err := openComposition(t.Context(), home, "test", teststorage.CursorSecret())
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), home, "test", teststorage.CursorSecret(), testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func newWiredRecordReadingWithLimits(t *testing.T, options listingread.Options, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeOverWithLimits(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), options, scanFileLimit)
+	record := composeOverWithLimits(store, store, testMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), options, scanFileLimit)
 	backend := record.backend()
 	backend.Service.SetPlacement(ownClient)
 	return wireRecord(t, home, backend, closeAfterListings(backend, record.close))

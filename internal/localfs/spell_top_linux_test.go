@@ -62,9 +62,9 @@ func TestSpellTopWalksTheDiskItAccepted(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "lAb"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	disk := MarkerDisk{Locate: PathMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
 		return mounts.Location{Point: directory, Mount: "disk"}, nil
-	}))
+	})}
 
 	accept := func(top storage.TopMarker) bool {
 		if !top.Top() || top.State != storage.MarkerAbsent {
@@ -78,7 +78,7 @@ func TestSpellTopWalksTheDiskItAccepted(t *testing.T) {
 		}
 		return true
 	}
-	if got := spellTopWith(t.Context(), ignoringCaseLook{}, root, accept, "LAB"); got != "lAb" {
+	if got := disk.spellTopWith(t.Context(), ignoringCaseLook{}, root, accept, "LAB"); got != "lAb" {
 		t.Errorf("SpellTop(LAB) with another disk at its path after accept = %q, want lAb, as the disk accepted holds it", got)
 	}
 }

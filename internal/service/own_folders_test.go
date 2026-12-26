@@ -299,7 +299,7 @@ func TestServerStartRegistersOwnFolders(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "outer")
 	home := Home(filepath.Join(parent, homeName))
 
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +683,7 @@ func addFilesystemWithoutOwnFolders(t *testing.T, home Home, directory string) e
 	}
 	defer store.Close()
 
-	service := teststorage.New(store, thisMachine(), storage.Readers{}, nil, nil)
+	service := teststorage.New(store, testMachine(), storage.Readers{}, nil, nil)
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: directory})
 	if err != nil {
 		t.Fatal(err)
@@ -733,7 +733,7 @@ func TestARenameBeforeTheFolderWriteKeepsTheNewSlug(t *testing.T) {
 		renamed = true
 	}
 
-	service := teststorage.New(heldOwnFolderStore{Store: store, entry: rename}, thisMachine(), storage.Readers{}, nil, nil)
+	service := teststorage.New(heldOwnFolderStore{Store: store, entry: rename}, testMachine(), storage.Readers{}, nil, nil)
 	if _, ok := newOwnFolders(home, service, nil).write(ctx, &target); !ok || !renamed {
 		t.Fatalf("the held folder write = %v, renamed = %v", ok, renamed)
 	}

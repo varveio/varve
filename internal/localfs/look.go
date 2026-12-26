@@ -99,14 +99,29 @@ func (nativeLook) openSearch(parent directory, name string) (directory, error) {
 // not canonical, such as one with "..", and a root it cannot open or
 // identify, are returned as given.
 func SpellPath(ctx context.Context, root, filesystemID, path string) string {
+	return (MarkerDisk{Locate: mounts.Locate}).SpellPath(ctx, root, filesystemID, path)
+}
+
+// withDefaultLocate returns disk with a nil Locate replaced by mounts.Locate.
+func (disk MarkerDisk) withDefaultLocate() MarkerDisk {
+	if disk.Locate == nil {
+		disk.Locate = mounts.Locate
+	}
+	return disk
+}
+
+// SpellPath is SpellPath using disk's mount lookup to verify root when
+// filesystemID is set. A nil Locate defaults to mounts.Locate.
+func (disk MarkerDisk) SpellPath(ctx context.Context, root, filesystemID, path string) string {
 	if path == "" || validateCanonicalPath(path) != nil {
 		return path
 	}
+	disk = disk.withDefaultLocate()
 	ctx, cancel := context.WithTimeout(ctx, spellingBudget)
 	defer cancel()
 
 	return spellWithin(ctx, path, func(ctx context.Context) (string, error) {
-		top, err := openSpellingRoot(ctx, root, filesystemID)
+		top, err := disk.openSpellingRoot(ctx, root, filesystemID)
 		if err != nil {
 			return path, nil
 		}
@@ -121,14 +136,20 @@ func SpellPath(ctx context.Context, root, filesystemID, path string) string {
 // mount's top, read on the handle the walk starts from. A root whose mount
 // cannot be looked up, or that accept refuses, keeps path as given.
 func SpellTop(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
-	return spellTopWith(ctx, nativeLook{}, root, accept, path)
+	return (MarkerDisk{Locate: mounts.Locate}).SpellTop(ctx, root, accept, path)
 }
 
-func spellTopWith(ctx context.Context, look lookOperations, root string, accept func(storage.TopMarker) bool, path string) string {
+// SpellTop is SpellTop using disk's mount lookup. A nil Locate defaults to
+// mounts.Locate.
+func (disk MarkerDisk) SpellTop(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
+	return disk.spellTopWith(ctx, nativeLook{}, root, accept, path)
+}
+
+func (disk MarkerDisk) spellTopWith(ctx context.Context, look lookOperations, root string, accept func(storage.TopMarker) bool, path string) string {
 	if path == "" || validateCanonicalPath(path) != nil {
 		return path
 	}
-	disk := MarkerDisk{Locate: OpenedMountLocator()}
+	disk = disk.withDefaultLocate()
 	ctx, cancel := context.WithTimeout(ctx, spellingBudget)
 	defer cancel()
 
@@ -178,12 +199,12 @@ func spellWithin(ctx context.Context, path string, spell func(context.Context) (
 // requires root to be the top of its mount holding the marker that names
 // that Filesystem, read on the opened handle, unless this platform cannot
 // find a mount, where a read of the Filesystem checks no marker either.
-func openSpellingRoot(ctx context.Context, root, filesystemID string) (directory, error) {
+func (disk MarkerDisk) openSpellingRoot(ctx context.Context, root, filesystemID string) (directory, error) {
 	if filesystemID == "" {
 		return OpenSearchDirectory(ctx, root)
 	}
+	disk = disk.withDefaultLocate()
 
-	disk := MarkerDisk{Locate: OpenedMountLocator()}
 	opened, top, err := disk.open(ctx, root)
 	if errors.Is(err, mounts.ErrNoLookup) {
 		return OpenSearchDirectory(ctx, root)

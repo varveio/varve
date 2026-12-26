@@ -30,8 +30,7 @@ func TestMain(m *testing.M) {
 	}
 
 	// Tests name Buckets at hosts that exist nowhere, such as Azure
-	// storage accounts of their own, and take each folder as the top of
-	// a Filesystem of its own.
+	// storage accounts of their own.
 	swathtest.Setup()
 	if home := os.Getenv(listingHelperVariable); home != "" {
 		os.Exit(carryListingUntilKilled(Home(home)))

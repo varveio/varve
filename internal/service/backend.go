@@ -32,12 +32,25 @@ var _ compose.Store = (*sqlite.Store)(nil)
 // OpenStampedServer opens a long-running server reporting build, the
 // executable's settled build (server.BuildStamp).
 func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
-	selected, err := OpenServer(ctx, home, build.Version, logger)
+	return OpenStampedServerWith(ctx, home, build, logger, Options{})
+}
+
+// OpenStampedServerWith is OpenStampedServer with construction-time options.
+func OpenStampedServerWith(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger, options Options) (*Server, error) {
+	selected, err := OpenServerWith(ctx, home, build.Version, logger, options)
 	if err != nil {
 		return nil, err
 	}
 	selected.backend.Build = build
 	return selected, nil
+}
+
+// Options configures a backend or server opened from a varve home. Zero fields
+// keep the defaults: this machine's mount lookup and default operational read
+// limits.
+type Options struct {
+	Limits       ReadLimits
+	MountLocator storage.MountLocator
 }
 
 // ReadLimits overrides the operational read limits of a backend opened by
@@ -60,26 +73,25 @@ func (limits ReadLimits) validate() error {
 // server (ownClient). The caller calls the function returned once, on every
 // path out; it closes the record.
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	return OpenBackendWithLimits(ctx, home, version, ReadLimits{})
+	return OpenBackendWith(ctx, home, version, Options{})
 }
 
 // OpenBackendWithLimits is OpenBackend with operational read limits.
 func OpenBackendWithLimits(ctx context.Context, home Home, version string, limits ReadLimits) (server.Backend, func() error, error) {
-	record, backend, closeRecord, err := openCompositionWithLimits(ctx, home, version, newCursorSecret(), limits)
+	return OpenBackendWith(ctx, home, version, Options{Limits: limits})
+}
+
+// OpenBackendWith is OpenBackend with construction-time options.
+func OpenBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
+	record, backend, closeRecord, err := openCompositionWith(ctx, home, version, newCursorSecret(), options)
 	if err == nil {
 		record.Service.SetPlacement(ownClient)
 	}
 	return backend, closeRecord, err
 }
 
-// openComposition opens the record of home as OpenBackend does, with
-// cursorSecret, and returns the composition the backend serves beside it.
-func openComposition(ctx context.Context, home Home, version string, cursorSecret []byte) (composition, server.Backend, func() error, error) {
-	return openCompositionWithLimits(ctx, home, version, cursorSecret, ReadLimits{})
-}
-
-func openCompositionWithLimits(ctx context.Context, home Home, version string, cursorSecret []byte, limits ReadLimits) (composition, server.Backend, func() error, error) {
-	if err := limits.validate(); err != nil {
+func openCompositionWith(ctx context.Context, home Home, version string, cursorSecret []byte, options Options) (composition, server.Backend, func() error, error) {
+	if err := options.Limits.validate(); err != nil {
 		return composition{}, server.Backend{}, nil, err
 	}
 	store, err := sqlite.Open(ctx, home.DatabasePath())
@@ -87,7 +99,7 @@ func openCompositionWithLimits(ctx context.Context, home Home, version string, c
 		return composition{}, server.Backend{}, nil, err
 	}
 
-	record := composeRecordWithLimits(store, home, version, cursorSecret, nil, limits)
+	record := composeRecordWith(store, home, version, cursorSecret, nil, options)
 	backend := record.backend()
 	return record, backend, closeAfterListings(backend, record.close), nil
 }
@@ -100,12 +112,17 @@ func openCompositionWithLimits(ctx context.Context, home Home, version string, c
 // more opens the existing record for writing to settle it and observe the
 // folders the settlement registers (settlingStore).
 func OpenReadBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	return OpenReadBackendWithLimits(ctx, home, version, ReadLimits{})
+	return OpenReadBackendWith(ctx, home, version, Options{})
 }
 
 // OpenReadBackendWithLimits is OpenReadBackend with operational read limits.
 func OpenReadBackendWithLimits(ctx context.Context, home Home, version string, limits ReadLimits) (server.Backend, func() error, error) {
-	if err := limits.validate(); err != nil {
+	return OpenReadBackendWith(ctx, home, version, Options{Limits: limits})
+}
+
+// OpenReadBackendWith is OpenReadBackend with construction-time options.
+func OpenReadBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
+	if err := options.Limits.validate(); err != nil {
 		return server.Backend{}, nil, err
 	}
 	store, exists, err := sqlite.OpenRead(ctx, home.DatabasePath())
@@ -113,7 +130,7 @@ func OpenReadBackendWithLimits(ctx context.Context, home Home, version string, l
 		return server.Backend{}, nil, err
 	}
 	if exists {
-		record := composeRecordWithLimits(store, home, version, newCursorSecret(), nil, limits)
+		record := composeRecordWith(store, home, version, newCursorSecret(), nil, options)
 		record.Service.SetPlacement(ownClient)
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
@@ -128,23 +145,19 @@ func OpenReadBackendWithLimits(ctx context.Context, home Home, version string, l
 		return backend, closeAfterListings(backend, closeRecord), nil
 	}
 
-	return openEmptyBackendWithLimits(ctx, home, version, limits)
+	return openEmptyBackendWith(ctx, home, version, options)
 }
 
-// openEmptyBackend composes the backend of home over a new empty record in
+// openEmptyBackendWith composes the backend of home over a new empty record in
 // a private temporary folder, removed with the record when it is closed.
-func openEmptyBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	return openEmptyBackendWithLimits(ctx, home, version, ReadLimits{})
-}
-
-func openEmptyBackendWithLimits(ctx context.Context, home Home, version string, limits ReadLimits) (server.Backend, func() error, error) {
+func openEmptyBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
 	folder, err := os.MkdirTemp("", "varve-empty-")
 	if err != nil {
 		return server.Backend{}, nil, emptyRecordFolderError{err}
 	}
 	removeFolder := func() error { return os.RemoveAll(folder) }
 
-	backend, closeRecord, err := OpenBackendWithLimits(ctx, Home(filepath.Join(folder, "home")), version, limits)
+	backend, closeRecord, err := OpenBackendWith(ctx, Home(filepath.Join(folder, "home")), version, options)
 	if err != nil {
 		return server.Backend{}, nil, errors.Join(err, removeFolder())
 	}
@@ -184,7 +197,7 @@ type composition struct {
 	home  Home
 }
 
-// composeRecord builds the domain over store, the record of home: this
+// composeRecordWith builds the domain over store, the record of home: this
 // machine's name, mounts, markers and boot disk, the provider's lookup of
 // a new Bucket's location, cursorSecret for both services, the Bucket
 // children and the removal of what the lister wrote, and the refresher
@@ -195,12 +208,8 @@ type composition struct {
 // home resolved here (listingRoot). Exploration lists a Filesystem's
 // folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
-func composeRecord(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
-	return composeRecordWithLimits(store, home, version, cursorSecret, logger, ReadLimits{})
-}
-
-func composeRecordWithLimits(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger, limits ReadLimits) composition {
-	return composeOverWithLimits(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger, Usage: limits.Usage}, limits.ScanFileLimit)
+func composeRecordWith(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger, options Options) composition {
+	return composeOverWithLimits(store, store, machineWith(options.MountLocator), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger, Usage: options.Limits.Usage}, options.Limits.ScanFileLimit)
 }
 
 // dropOffOffers are the kinds of drop-off that varve serve, varve ui and a

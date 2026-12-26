@@ -891,7 +891,7 @@ func carryListingUntilKilled(home Home) int {
 	if allowance, err := time.ParseDuration(os.Getenv(stopAllowanceVariable)); err == nil {
 		listingStopAllowance = allowance
 	}
-	backend, _, err := OpenBackend(ctx, home, "test")
+	backend, _, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		fmt.Println(err)
 		return 1

@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -206,12 +207,12 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	record := composeRecordWith(store, Home(t.TempDir()), "test", newCursorSecret(), nil, testOptions())
 	ctx, cancel := context.WithCancel(t.Context())
 	refresher := storage.NewRefresher(store, cancelingResolver{RefreshResolver: record.Resolver, cancel: cancel}, record.Service, nil)
 
-	if _, err := refresher.RefreshPath(ctx, harness.ID, "data", storage.PathRefreshRequest{}); err == nil {
-		t.Fatal("a canceled refresh succeeded")
+	if _, err := refresher.RefreshPath(ctx, harness.ID, "data", storage.PathRefreshRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a canceled refresh returned %v, want context.Canceled", err)
 	}
 	if data := harness.Path(t, "data"); swathtest.At(data, "observation") != nil {
 		t.Fatalf("a canceled refresh published %v", swathtest.At(data, "observation"))
@@ -402,7 +403,7 @@ func (harness refreshHarness) hookedRefresher(t *testing.T, before, after func()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	record := composeRecordWith(store, Home(t.TempDir()), "test", newCursorSecret(), nil, testOptions())
 	return storage.NewRefresher(store, hookedResolver{RefreshResolver: record.Resolver, before: before, after: after}, record.Service, nil)
 }
 

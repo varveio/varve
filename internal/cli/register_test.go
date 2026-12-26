@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 )
 
@@ -203,13 +202,14 @@ func TestRegisterNotesNothingThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(root)
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
 	const (
 		note     = "note: nothing is at that path now\n"
@@ -269,12 +269,12 @@ func TestRegisterNotesNothingThere(t *testing.T) {
 			server, _ := serveRoutes(t, routes)
 
 			if tc.served {
-				runAgainst(t, server, tc.args...).check(t, tc.want)
+				runAgainstOn(t, h, server, tc.args...).check(t, tc.want)
 				return
 			}
 			t.Setenv("VARVE_ENDPOINT", "")
 			local := connectHandler(t, server.Config.Handler)
-			runConnected(t, "", local, local, tc.args...).check(t, tc.want)
+			runConnectedOn(t, h, "", local, local, tc.args...).check(t, tc.want)
 		})
 	}
 }

@@ -34,6 +34,7 @@ func requireMarker(w http.ResponseWriter, r *http.Request, forward http.Handler)
 // answer requires.
 func TestVarveMachineStorageAddMeasuresOnlyAsRecorded(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -42,12 +43,12 @@ func TestVarveMachineStorageAddMeasuresOnlyAsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 
 	front, _ := proxied(t, listener, requireMarker)
-	added := runAgainst(t, front, "storage", "add", lab, "-o", "json")
+	added := runAgainstOn(t, h, front, "storage", "add", lab, "-o", "json")
 	registration := decoded[apiv1.CreateStorageResult](t, added).RegistrationResult
 	if added.exit != 0 || registration == nil || registration.Registration == nil || registration.Registration.Observation != nil ||
 		registration.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
@@ -60,6 +61,7 @@ func TestVarveMachineStorageAddMeasuresOnlyAsRecorded(t *testing.T) {
 // read during which the top changed is refused by what it changed to.
 func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	t.Setenv("TMPDIR", t.TempDir())
 	if err := os.Mkdir(filepath.Join(disks[0], "atlas"), 0o755); err != nil {
 		t.Fatal(err)
@@ -68,15 +70,15 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 		{"machine", "add", "far"},
 		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
 	} {
-		if run := runAgainst(t, listener, args...); run.exit != 0 {
+		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
 			t.Fatalf("%v = %+v", args, run)
 		}
 	}
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
-	if run := runAgainst(t, listener, "register", "work:atlas", "--no-refresh"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "register", "work:atlas", "--no-refresh"); run.exit != 0 {
 		t.Fatalf("register = %+v", run)
 	}
 	other, err := os.ReadFile(filepath.Join(disks[1], localfs.MarkerName))
@@ -88,7 +90,7 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 	// After the first look at work's top, its marker goes, or appears.
 	var looks atomic.Int32
 	change := func() {}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		for index, disk := range disks {
 			if relative, err := filepath.Rel(disk, directory); err == nil && !strings.HasPrefix(relative, "..") {
 				if index == 0 && relative == "." && looks.Add(1) == 2 {
@@ -98,14 +100,14 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 			}
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
+	}
 
 	if err := os.WriteFile(marker, other, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	looks.Store(0)
 	change = func() { _ = os.Remove(marker) }
-	refreshed := runAgainst(t, listener, "machine", "refresh", "-o", "json")
+	refreshed := runAgainstOn(t, h, listener, "machine", "refresh", "-o", "json")
 	var items apiv1.MachineRefresh
 	if err := json.Unmarshal([]byte(refreshed.stdout), &items); err != nil || len(items.Items) != 1 || items.Items[0].Error == nil ||
 		items.Items[0].Error.Details["reason"] != "marker_mismatch" {
@@ -115,7 +117,7 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 	_ = os.Remove(marker)
 	looks.Store(0)
 	change = func() { _ = os.WriteFile(marker, other, 0o644) }
-	appeared := runAgainst(t, listener, "machine", "refresh")
+	appeared := runAgainstOn(t, h, listener, "machine", "refresh")
 	if appeared.exit != 1 || !strings.Contains(appeared.stdout, "work: error: work cannot be reached: its disk at "+disks[0]+" changed while it was read") {
 		t.Errorf("machine refresh while another Filesystem's marker appeared = %+v", appeared)
 	}
@@ -129,7 +131,7 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 		}
 	})
 	front, log := proxied(t, listener, appear)
-	read := runAgainst(t, front, "refresh", "work:atlas", "-o", "json")
+	read := runAgainstOn(t, h, front, "refresh", "work:atlas", "-o", "json")
 	if read.exit != 1 || !strings.Contains(read.stderr, `"reason": "marker_mismatch"`) || !began.Load() || completed(log.take()) {
 		t.Errorf("refresh while another Filesystem's marker appeared after its plan = %+v, planned %v, want marker_mismatch and no completion", read, began.Load())
 	}
@@ -139,6 +141,7 @@ func TestVarveMachineRefusesByWhatItFound(t *testing.T) {
 // refusal of the first measurement that storage add takes.
 func TestVarveMachineFirstMeasurementKeepsItsRequestID(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -154,7 +157,7 @@ func TestVarveMachineFirstMeasurementKeepsItsRequestID(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ := proxied(t, listener, refuse)
-	added := runAgainst(t, front, "storage", "add", lab, "--slug", "work", "-o", "json")
+	added := runAgainstOn(t, h, front, "storage", "add", lab, "--slug", "work", "-o", "json")
 	registration := decoded[apiv1.CreateStorageResult](t, added).RegistrationResult
 	if registration == nil || registration.Refresh.Error == nil || registration.Refresh.Error.RequestID == nil || *registration.Refresh.Error.RequestID != "req-7" {
 		t.Errorf("storage add whose first measurement was refused = %+v, want its request ID", added)
@@ -386,9 +389,10 @@ func TestVarveMachineReadsADiskOnlyAsItIsRecorded(t *testing.T) {
 // through a read-only server is refused before anything is listed.
 func TestVarveMachineListsNothingForAReadOnlyServer(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	setupHost := disksHost(disks)
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, setupHost, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 	readOnly := func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
@@ -402,7 +406,7 @@ func TestVarveMachineListsNothingForAReadOnlyServer(t *testing.T) {
 	}
 	// A listing looks first for the device of its temporary folder.
 	var listed atomic.Int32
-	h := thisHost()
+	h := disksHost(disks)
 	h.deviceOf = func(string) (uint64, error) {
 		listed.Add(1)
 		return 0, errors.New("listed")
@@ -422,17 +426,18 @@ func TestVarveMachineListsNothingForAReadOnlyServer(t *testing.T) {
 // ID gets no storage add that would create it.
 func TestVarveMachineStepsThatWork(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	t.Setenv("VARVE_PATH_MAP", "")
 	lab := filepath.Join(disks[1], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 
-	notAdded := runAgainst(t, listener, "ls", lab)
+	notAdded := runAgainstOn(t, h, listener, "ls", lab)
 	if notAdded.exit != 1 || !strings.Contains(notAdded.stderr, "varve storage add "+lab) ||
 		!strings.Contains(notAdded.stderr, "varve inventory create SLUG") || strings.Contains(notAdded.stderr, "to read it live") {
 		t.Errorf("ls of a folder whose disk is not added = %+v", notAdded)
@@ -440,13 +445,13 @@ func TestVarveMachineStepsThatWork(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(disks[0], "atlas"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	noInventory := runAgainst(t, listener, "du", "work:atlas", "--refresh")
+	noInventory := runAgainstOn(t, h, listener, "du", "work:atlas", "--refresh")
 	if noInventory.exit != 1 || !strings.Contains(noInventory.stderr, "varve inventory create work") || strings.Contains(noInventory.stderr, "--live") {
 		t.Errorf("du --refresh of a disk with no inventory = %+v", noInventory)
 	}
 
 	t.Setenv(machineVariable, "mch_d6jc2rofctc5g3p2m7f0")
-	byID := runAgainst(t, listener, "machine", "show")
+	byID := runAgainstOn(t, h, listener, "machine", "show")
 	if byID.exit != 1 || strings.Contains(byID.stderr, "storage add") || !strings.Contains(byID.stderr, "varve machine list") {
 		t.Errorf("machine show of a machine ID not recorded = %+v", byID)
 	}
@@ -489,6 +494,7 @@ func TestVarveMachineRefreshSaysWhatItCouldNotDecode(t *testing.T) {
 // folder is still the top of its mount.
 func TestVarveMachineMarkerLostDuringARead(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	if err := os.Mkdir(filepath.Join(disks[0], "atlas"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +503,7 @@ func TestVarveMachineMarkerLostDuringARead(t *testing.T) {
 		{"storage", "add", disks[0], "--slug", "work", "--write-marker"},
 		{"register", "work:atlas", "--no-refresh"},
 	} {
-		if run := runAgainst(t, listener, args...); run.exit != 0 {
+		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
 			t.Fatalf("%v = %+v", args, run)
 		}
 	}
@@ -514,7 +520,7 @@ func TestVarveMachineMarkerLostDuringARead(t *testing.T) {
 		}
 	})
 	front, log := proxied(t, listener, gone)
-	read := runAgainst(t, front, "refresh", "work:atlas", "-o", "json")
+	read := runAgainstOn(t, h, front, "refresh", "work:atlas", "-o", "json")
 	if read.exit != 1 || !strings.Contains(read.stderr, `"reason": "marker_missing"`) || !began.Load() || completed(log.take()) {
 		t.Errorf("refresh while work's own marker went after its plan = %+v, planned %v, want marker_missing and no completion", read, began.Load())
 	}

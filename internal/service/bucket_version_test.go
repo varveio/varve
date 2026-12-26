@@ -39,7 +39,9 @@ type bucketRecord struct {
 func (record bucketRecord) withLimits(t *testing.T, limits ReadLimits) bucketRecord {
 	t.Helper()
 	lister := *record.Lister
-	_, backend, closeRecord, err := openCompositionWithLimits(t.Context(), Home(record.Lister.Home), "test", newCursorSecret(), limits)
+	options := testOptions()
+	options.Limits = limits
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), Home(record.Lister.Home), "test", newCursorSecret(), options)
 	if err != nil {
 		t.Fatal(err)
 	}

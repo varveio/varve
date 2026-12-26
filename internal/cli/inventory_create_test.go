@@ -17,7 +17,6 @@ import (
 	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/testtemp"
@@ -501,11 +500,12 @@ func TestExternalFilesystemInventoryUse(t *testing.T) {
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 	disk := testtemp.ResolvedDir(t)
-	t.Cleanup(localfs.UseMountLocator(func(context.Context, string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(context.Context, string) (mounts.Location, error) {
 		return mounts.Location{Point: disk}, nil
-	}))
+	}
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	run := func(args ...string) (string, string, int) { return recordSession(t, home)(args...) }
+	run := func(args ...string) (string, string, int) { return recordSessionOn(t, h, home)(args...) }
 	if _, stderr, status := run("storage", "add", disk, "--slug", "lab"); status != 0 {
 		t.Fatal(stderr)
 	}

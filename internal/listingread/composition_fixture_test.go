@@ -49,9 +49,9 @@ func (home Home) InventoriesDirectory() string {
 func thisMachine() storage.Machine {
 	return storage.Machine{
 		Files:     localfs.Inspector{},
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
+		Locate:    swathtest.EveryFolderIsAMount,
+		Markers:   localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
+		MountTops: mounts.VisibleTops,
 		BootDisk:  mounts.ThisBootDisk{},
 		Hostname:  os.Hostname,
 	}

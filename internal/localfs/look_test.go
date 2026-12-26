@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // diskEntry is one entry of a disk held in memory. Its device is the
@@ -451,16 +452,16 @@ func TestSpellingReadsOnlyTheMarkedFilesystem(t *testing.T) {
 	if err := os.Mkdir(below, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	disk := MarkerDisk{Locate: PathMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	})}
 	const id, other = "fs_d6jc2s8fctc5g3p2m7g0", "fs_d6jc2s8fctc5g3p2m7k0"
 	opens := func(directory, filesystemID string) bool {
-		opened, err := openSpellingRoot(t.Context(), directory, filesystemID)
+		opened, err := disk.openSpellingRoot(t.Context(), directory, filesystemID)
 		if err == nil {
 			opened.Close()
 		}
@@ -485,5 +486,54 @@ func TestSpellingReadsOnlyTheMarkedFilesystem(t *testing.T) {
 	}
 	if !opens(root, id) || !opens(root, "") {
 		t.Error("the Filesystem's own top, or a root with no marker asked for, did not open")
+	}
+}
+
+// TestZeroMarkerDiskSpellDefaultsToMountsLocate checks that a zero-value
+// MarkerDisk uses mounts.Locate in SpellPath and SpellTop rather than failing
+// with mounts.ErrNoLookup.
+func TestZeroMarkerDiskSpellDefaultsToMountsLocate(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	below := filepath.Join(root, "below")
+	if err := os.Mkdir(below, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wantLocation, err := LocateMount(t.Context(), below)
+	if errors.Is(err, mounts.ErrNoLookup) {
+		t.Skip("platform has no mount lookup")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const id = "fs_d6jc2s8fctc5g3p2m7g0"
+	if err := os.WriteFile(filepath.Join(below, MarkerName), []byte(id+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := (MarkerDisk{}).openSpellingRoot(t.Context(), below, id); err == nil {
+		opened.Close()
+		t.Error("MarkerDisk{}.openSpellingRoot accepted a non-mount-top folder as a marked Filesystem")
+	} else if !errors.Is(err, errNotTheFilesystem) {
+		t.Errorf("MarkerDisk{}.openSpellingRoot error = %v, want errNotTheFilesystem", err)
+	}
+	if got := (MarkerDisk{}).SpellPath(t.Context(), below, id, "missing"); got != "missing" {
+		t.Errorf("MarkerDisk{}.SpellPath = %q, want path as given", got)
+	}
+
+	var accepted bool
+	var gotTop storage.TopMarker
+	_ = (MarkerDisk{}).SpellTop(t.Context(), below, func(top storage.TopMarker) bool {
+		accepted = true
+		gotTop = top
+		return false
+	}, "missing")
+	if !accepted {
+		t.Fatal("MarkerDisk{}.SpellTop did not invoke accept; nil Locate was not defaulted to mounts.Locate")
+	}
+	if gotTop.Location != wantLocation {
+		t.Errorf("MarkerDisk{}.SpellTop location = %+v, want %+v", gotTop.Location, wantLocation)
 	}
 }

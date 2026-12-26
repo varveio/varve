@@ -86,7 +86,7 @@ func TestOpenBackendNamesTheOwnMachineFromTheHostName(t *testing.T) {
 // a temporary folder of its own.
 func openCompositionBackend(t *testing.T) server.Backend {
 	t.Helper()
-	backend, closeRecord, err := OpenBackend(t.Context(), Home(filepath.Join(t.TempDir(), "home")), "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), Home(filepath.Join(t.TempDir(), "home")), "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

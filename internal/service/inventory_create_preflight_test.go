@@ -34,7 +34,7 @@ type preflightRecord struct {
 func newPreflightRecord(t *testing.T, add func(server.Backend) string) preflightRecord {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

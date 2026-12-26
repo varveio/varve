@@ -28,6 +28,8 @@ type otherDisk struct {
 	group *apiv1.BootVolumeGroup
 	// write asks for the marker to be written after the add.
 	write bool
+	// markers reads and writes markers on this host.
+	markers localfs.MarkerDisk
 }
 
 // diskMachine is the machine a PATH added as a Filesystem is on: --machine,
@@ -125,7 +127,7 @@ func hereDiskFailure(path string, err error) error {
 // is the place whose mount the top must be on. That is checked before the
 // marker, which means nothing on another disk.
 func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1.Machine, found *localfs.Place) (*otherDisk, error) {
-	top, err := markerDisk().ReadTop(ctx, path)
+	top, err := s.app.markerDisk().ReadTop(ctx, path)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -160,7 +162,7 @@ func (s *session) checkOtherDisk(ctx context.Context, path string, machine apiv1
 	if err != nil {
 		return nil, newFailure(apierr.CodeUnavailable, nil, fmt.Sprintf("the boot volume group of the disk at %s could not be read: %s", path, printableError(err)))
 	}
-	disk := &otherDisk{top: top, group: bootVolumeGroupToSend(group)}
+	disk := &otherDisk{top: top, group: bootVolumeGroupToSend(group), markers: s.app.markerDisk()}
 	switch top.State {
 	case storage.MarkerAbsent:
 		return disk, nil
@@ -230,12 +232,6 @@ func otherDiskConflict(reason string, top storage.TopMarker, named *apiv1.Storag
 	return newFailure(apierr.CodeMarkerConflict, details, sentence, steps...)
 }
 
-// markerDisk reads and writes markers through opened folders, on the mounts
-// this machine has.
-func markerDisk() localfs.MarkerDisk {
-	return localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()}
-}
-
 func markerFile(top storage.TopMarker) string {
 	return filepath.Join(top.Directory, localfs.MarkerName)
 }
@@ -249,7 +245,7 @@ func (disk *otherDisk) writeMarker(ctx context.Context, id apiv1.StorageID) apiv
 		return apiv1.MarkerOutcome{Path: path, Outcome: apiv1.MarkerOutcomeOutcomePresent}
 	}
 
-	top, err := markerDisk().CreateMarker(ctx, disk.top.Directory, disk.top.Location.Mount, string(id))
+	top, err := disk.markers.CreateMarker(ctx, disk.top.Directory, disk.top.Location.Mount, string(id))
 	switch {
 	case err == nil:
 		return apiv1.MarkerOutcome{Path: path, Outcome: apiv1.MarkerOutcomeOutcomeWritten}
@@ -296,7 +292,7 @@ func (s *session) namedMachineFilesystem(ctx context.Context, body *apiv1.Create
 	top, below := folder, ""
 	var found *localfs.Place
 	if !mountOnly {
-		place, err := s.app.locatePath(ctx, folder, localfs.OpenedMountLocator())
+		place, err := s.app.locatePath(ctx, folder, s.app.openedMountLocator())
 		if ctx.Err() != nil {
 			return nil, hereFolder{}, ctx.Err()
 		}
@@ -355,7 +351,7 @@ func (s *session) registerHere(ctx context.Context, added apiv1.Storage, folder 
 		body.Refresh = new(false)
 	}
 	checked := func() clientReader {
-		if disk, _ := checkTop(added, &folder.disk.top, true); disk != nil {
+		if disk, _ := s.app.checkTop(added, &folder.disk.top, true); disk != nil {
 			return disk
 		}
 		return nil

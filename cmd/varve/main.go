@@ -42,20 +42,39 @@ var (
 )
 
 func main() {
-	if swathlist.IsChild(os.Args[1:]) {
-		os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(runMain(os.Args[1:], service.Options{}))
+}
+
+func runMain(args []string, options service.Options) int {
+	if swathlist.IsChild(args) {
+		return swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	status := cli.Run(ctx, newRoot(os.Stdout, os.Stderr, stop), os.Args[1:])
+	status := cli.Run(ctx, newRootWith(os.Stdout, os.Stderr, stop, options), args)
 	stop()
-	os.Exit(status)
+	return status
 }
 
 func newRoot(stdout, stderr io.Writer, stop context.CancelFunc) *cobra.Command {
+	return newRootWith(stdout, stderr, stop, service.Options{})
+}
+
+func newRootWith(stdout, stderr io.Writer, stop context.CancelFunc, options service.Options) *cobra.Command {
 	build := cli.BuildInfo(releaseStamp())
-	runners := cli.Runners{Serve: serve, UI: runUI, Swath: swathRunner(stop), OpenBucket: listingread.OpenLiveBucket, CheckBucket: listingread.CheckLiveBucket, ArmPatch: listingread.ArmPatch}
-	return cli.New(readLocal, connectLocal, stdout, stderr, build, runners)
+	runners := cli.Runners{
+		Serve: func(ctx context.Context, serveOpts cli.ServeOptions) error {
+			return serveWith(ctx, serveOpts, options)
+		},
+		UI: func(ctx context.Context, stderr io.Writer, uiOpts browserui.Options, verbose bool) error {
+			return runUIWith(ctx, stderr, uiOpts, verbose, options)
+		},
+		Swath:       swathRunner(stop),
+		OpenBucket:  listingread.OpenLiveBucket,
+		CheckBucket: listingread.CheckLiveBucket,
+		ArmPatch:    listingread.ArmPatch,
+	}
+	return cli.NewWith(readLocalWith(options), connectLocalWith(options), stdout, stderr, build, runners, cli.Options{MountLocator: options.MountLocator})
 }
 
 func releaseStamp() server.BuildStamp {
@@ -84,7 +103,7 @@ func swathRunner(stopVarveSignals context.CancelFunc) func([]string, io.Writer, 
 	}
 }
 
-func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, verbose bool) error {
+func runUIWith(ctx context.Context, stderr io.Writer, options browserui.Options, verbose bool, serviceOptions service.Options) error {
 	home, err := service.ResolveHome()
 	if err != nil {
 		return err
@@ -99,7 +118,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if err != nil {
 		return err
 	}
-	record, err := openServer(ctx, home, options.ReadOnly, logger)
+	record, err := openServerWith(ctx, home, options.ReadOnly, logger, serviceOptions)
 	if err != nil {
 		_ = listener.Close()
 		return err
@@ -117,13 +136,13 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	return errors.Join(runErr, record.Close())
 }
 
-// openServer opens the record of home for a long-running server, read-only
+// openServerWith opens the record of home for a long-running server, read-only
 // when readOnly is set.
-func openServer(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger) (*service.Server, error) {
+func openServerWith(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger, options service.Options) (*service.Server, error) {
 	if readOnly {
 		return service.OpenReadOnlyServer(ctx, home, settledStamp(), logger)
 	}
-	return service.OpenStampedServer(ctx, home, settledStamp(), logger)
+	return service.OpenStampedServerWith(ctx, home, settledStamp(), logger, options)
 }
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP
@@ -134,6 +153,10 @@ func openServer(ctx context.Context, home service.Home, readOnly bool, logger *s
 // record, opens it first, so that a start refused for the record creates
 // nothing, not even the socket's folder.
 func serve(ctx context.Context, options cli.ServeOptions) error {
+	return serveWith(ctx, options, service.Options{})
+}
+
+func serveWith(ctx context.Context, options cli.ServeOptions, serviceOptions service.Options) error {
 	socketPath := options.Socket
 	if socketPath == "" {
 		socketPath = service.SocketPath()
@@ -154,7 +177,7 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	}
 	var record *service.Server
 	if options.ReadOnly {
-		record, err = openServer(ctx, home, true, options.Logger)
+		record, err = openServerWith(ctx, home, true, options.Logger, serviceOptions)
 		if err != nil {
 			return newLocalStartupError("open local database", err)
 		}
@@ -168,7 +191,7 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	}
 	defer closeSocket()
 	if record == nil {
-		record, err = openServer(ctx, home, false, options.Logger)
+		record, err = openServerWith(ctx, home, false, options.Logger, serviceOptions)
 		if err != nil {
 			if bound != nil {
 				_ = bound.Close()

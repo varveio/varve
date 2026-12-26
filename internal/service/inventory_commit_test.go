@@ -95,7 +95,7 @@ func TestCommitAgain(t *testing.T) {
 	}
 
 	// The record is opened again, as by a server that starts.
-	reopened, closeRecord, err := OpenBackend(t.Context(), fixture.record.home, "test")
+	reopened, closeRecord, err := OpenBackendWith(t.Context(), fixture.record.home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

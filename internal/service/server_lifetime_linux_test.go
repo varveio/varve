@@ -31,7 +31,7 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 
 	work := t.TempDir()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	selected, err := OpenServer(t.Context(), home, "test", nil)
+	selected, err := OpenServerWith(t.Context(), home, "test", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
