@@ -613,6 +613,14 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			says:   "the run is below the suite's core: Machines/ReadsOfNone did not run",
 		},
 		{
+			name:   "UnlistedNonCoreRule",
+			open:   partial,
+			lacks:  everyLack,
+			change: testrecord.UnlistedNonCoreRule,
+			rules:  "Machines",
+			says:   "Machines/ReadsOfNone is outside the suite's core, which only the known skippable rules may be",
+		},
+		{
 			name:   "OwnMachineRefused",
 			open:   func(t *testing.T) testrecord.Store { return refusingStore{openPartial(t)} },
 			lacks:  everyLack,

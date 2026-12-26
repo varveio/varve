@@ -127,6 +127,7 @@ func runRules(t *testing.T, groups []group, open Open, lacks []Lack) Result {
 		}
 	}
 	s := &suite{open: open, lacks: lacks, name: t.Name(), core: coreOf(groups)}
+	s.checkCore(t, groups)
 	s.run(t, groups)
 
 	slices.Sort(s.skipped)
