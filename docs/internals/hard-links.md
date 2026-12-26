@@ -109,4 +109,4 @@ when a file has many names. Each reader uses the accepted batches differently.
 | Inventory folder page | Preserve entries, listing coverage and other facts. Withhold affected directory totals across the page, even for an empty sibling. Count affected rows for the warning. [Page measurement](../../internal/listingread/filesystem_inventory_measure.go) · [Wire response](../../internal/server/entries_wire.go) |
 | Usage, machine usage, grouped queries and file patterns | Refuse the report with `INVENTORY_NOT_USABLE` (HTTP 409), reason `multi_name_limit`. A grouped query reads a Filesystem's inventory in use, and can hit the cap anywhere in its listing even when only an empty folder matches. A live disk read has no saved inventory ID. [Usage errors](../../internal/listingread/swath_usage.go) · [Group walk](../../internal/listingread/inventory_group.go) · [Live usage](../../internal/listingread/live_read.go) |
 
-`du` and grouped `find` share the message in [internal/cli/errortext.go](../../internal/cli/errortext.go).
+`du` and grouped `find` share the message in [internal/cli/errortext_inventory.go](../../internal/cli/errortext_inventory.go).
