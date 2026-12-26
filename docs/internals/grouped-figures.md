@@ -52,7 +52,7 @@ only where its own totals are not whole: a Bucket path that adds counts in
 
 A listing that left something out truncates every path's figure.
 [TestQueryGroupsFromSelectedInventory](../../internal/service/inventory_group_test.go) ·
-[TestQueryGroupsFromATruncatedInventoryAreTruncated](../../internal/service/inventory_group_marks_test.go)
+[TestQueryGroupsFromATruncatedInventoryAreTruncated](../../internal/service/inventory_group_test.go)
 
 ## A Filesystem with an inventory in use
 
@@ -96,7 +96,7 @@ An observation alone supplies no price. A value with no known cost retains a nul
 `group_figures: record` sets `GroupRecordOnly`, and `selectGroupMembers` then skips
 `inventoryInUse`. Every storage uses the subtree rule above with its stored
 observations, and nothing is priced.
-[TestGroupAttributesOnPartitionAndRecordAlone](../../internal/service/inventory_group_attributes_test.go)
+[TestGroupAttributesOnPartitionAndRecordAlone](../../internal/service/inventory_group_test.go)
 
 ## Attribute figures
 
@@ -121,7 +121,7 @@ A group states the basis of its own storages: `groupFromDomain` counts the parti
 ones among them. A cell finds overlaps among its row's paths alone, so a column's cells
 are not checked against each other.
 [groupColumns](../../internal/server/query.go) ·
-[TestHiddenGroupColumnsReadNoOtherPaths and TestGroupBasisCountsItsOwnStorages](../../internal/service/inventory_group_columns_test.go)
+[TestHiddenGroupColumnsReadNoOtherPaths and TestGroupBasisCountsItsOwnStorages](../../internal/service/inventory_group_test.go)
 
 ## Summary
 
@@ -129,4 +129,4 @@ are not checked against each other.
 `group_by`. `SummarizePaths` gives every member the null value and calls `GroupPaths`,
 so the summary follows the rules above as one value. A GroupOnly member is left out.
 [SummarizePaths](../../internal/explore/group.go) ·
-[TestSummaryIsTheOneValueOfAllPaths](../../internal/service/inventory_group_attributes_test.go)
+[TestSummaryIsTheOneValueOfAllPaths](../../internal/service/inventory_group_test.go)

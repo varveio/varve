@@ -1,7 +1,7 @@
 #!/bin/sh
 # gen-classes.sh regenerates s3-classes, an S3 listing whose objects span
 # storage classes with and without a per-object minimum, for the cost
-# estimate of browsing (inventory_cost_test.go).
+# estimate of browsing (fixtures_test.go).
 #
 # swath-replay at SWATH_COMMIT serves the key list below on its S3 route,
 # and `swath list` lists it into s3-classes/. Its expectations are written

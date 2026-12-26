@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // gatedS3 is an S3 endpoint whose Bucket holds a.txt, of 5 bytes, for
@@ -223,4 +225,34 @@ func (record *listerRecord) checkpointed(t *testing.T, slug, id string) bool {
 	}
 	defer process.Release()
 	return process.Checkpointed()
+}
+
+// TestResumeAnswersAnActiveListingBeforeAnotherMachine resumes an
+// interrupted inventory of a Filesystem that both has another listing
+// running and is now of another machine: resumeInventory's check 3 comes
+// before its check 4, so the answer is INVENTORY_ACTIVE, not
+// ON_OTHER_MACHINE.
+func TestResumeAnswersAnActiveListingBeforeAnotherMachine(t *testing.T) {
+	skipWithoutSIGTERM(t)
+	record := newListerRecord(t)
+	id := record.recordOrphan(t)
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
+		t.Fatalf("the orphan reads %v", interrupted)
+	}
+	t.Setenv(hangingListerVariable, "1")
+	record.startListing(t)
+
+	storageID, err := extid.ParseStorageID(record.Inventory(t, id)["storage_id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", record.home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	moveToMachine(t, db, storageID.Payload, "elsewhere")
+
+	status, answer := record.attempt(t, id, "resume")
+	swathtest.WantError(t, "resumeInventory of a listed Filesystem of another machine", status, answer, http.StatusConflict, "INVENTORY_ACTIVE", nil)
 }

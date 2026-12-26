@@ -9,6 +9,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,6 +27,7 @@ import (
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
@@ -461,5 +465,109 @@ func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {
 		t.Fatalf("observation changed after incomplete refresh: %d, %s\n%s", code, stderr, stdout)
+	}
+}
+
+// refreshOptions shape one refresh: refuse, when set, is the record's
+// answer to the version offered, which is then not published, as a refresh
+// stopped before its transaction is.
+type refreshOptions struct {
+	request storage.PathRefreshRequest
+	refuse  error
+
+	// paths, when set, is the service the refresher asks in place of the
+	// record's.
+	paths storage.RefreshSupport
+}
+
+// refreshInto refreshes path in the storage id of lister through a
+// Refresher over the record, with a resolver built as the composition
+// builds it (listingread.Reads.Resolver). It fails the test on an error
+// unless options refuse the version.
+func refreshInto(t *testing.T, lister *swathtest.ListerRecord, id extid.StorageID, path string, options refreshOptions) swathtest.VersionRefresh {
+	t.Helper()
+	var log strings.Builder
+	reads := listingread.New(lister.Store, listingread.Options{Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	t.Cleanup(func() { _ = reads.Close() })
+
+	var paths storage.RefreshSupport = lister.Backend.Service
+	if options.paths != nil {
+		paths = options.paths
+	}
+	return swathtest.RefreshInto(t, currentKeeping{RefreshRepository: lister.Store}, reads.Resolver("test"), paths, id, path, options.request, options.refuse, &log)
+}
+
+// refreshInto is refreshInto of path in the record's Filesystem.
+func (record versionedRecord) refreshInto(t *testing.T, path string, options refreshOptions) swathtest.VersionRefresh {
+	t.Helper()
+	return refreshInto(t, record.Lister, record.ID, path, options)
+}
+
+// settledFromSaved is, for each path above the read that update prepared,
+// whether its figure was settled from its saved one (true) or measured
+// again (false).
+func settledFromSaved(update storage.InventoryVersionUpdate) map[string]bool {
+	settled := make(map[string]bool, len(update.Ancestors))
+	for _, ancestor := range update.Ancestors {
+		settled[ancestor.Path] = ancestor.FromSaved
+	}
+	return settled
+}
+
+// TestRemovingARefreshedInventoryRemovesItsVersions refreshes data into
+// the inventory in use, as a new version of it, and then removes that
+// inventory each way one goes: deleted once another is in use, dropped by
+// the retention of a later listing, and with its storage. Nothing is left
+// of it: neither a file beside its folder nor the folder.
+func TestRemovingARefreshedInventoryRemovesItsVersions(t *testing.T) {
+	removals := map[string]func(t *testing.T, record versionedRecord, id string){
+		"deleteInventory": func(t *testing.T, record versionedRecord, id string) {
+			record.List(t)
+			if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/inventories/"+id, ""); status != http.StatusOK {
+				t.Fatalf("deleteInventory = %d %v", status, answer)
+			}
+		},
+		"retention": func(t *testing.T, record versionedRecord, id string) {
+			record.List(t)
+			record.List(t)
+			record.Lister.CloseLister(t)
+			if status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/inventories/"+id, ""); status != http.StatusNotFound {
+				t.Fatalf("getInventory after two later listings = %d %v, want it dropped", status, answer)
+			}
+		},
+		"deleteStorage": func(t *testing.T, record versionedRecord, id string) {
+			if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/storage/work?force=true", ""); status != http.StatusOK {
+				t.Fatalf("deleteStorage = %d %v", status, answer)
+			}
+		},
+	}
+	for name, remove := range removals {
+		t.Run(name, func(t *testing.T) {
+			record := newVersionedRecord(t)
+			listed := record.Handle(t)
+			record.Write(t, "data/new.txt", 3)
+			record.Refresh(t, "data", storage.PathRefreshRequest{})
+			if versioned := record.Handle(t); versioned.ManifestSHA256 == listed.ManifestSHA256 {
+				t.Fatalf("the refresh of data wrote no version: %+v", versioned)
+			}
+
+			remove(t, record, record.Current)
+
+			if _, err := os.Lstat(listed.Location); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the inventory's folder after %s: %v, want it gone", name, err)
+			}
+			storageFolder := filepath.Dir(listed.Location)
+			if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.Lister.InventoriesDirectory()), record.Current); len(left) != 0 {
+				t.Fatalf("files of the inventory after %s: %q, want none", name, left)
+			}
+			if name == "deleteStorage" {
+				if _, err := os.Lstat(storageFolder); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("the storage's folder after deleteStorage: %v, want it gone", err)
+				}
+			}
+			if id := extid.NewInventoryID(*listed.InventoryID).String(); id != record.Current {
+				t.Fatalf("the inventory refreshed is %s, want %s", id, record.Current)
+			}
+		})
 	}
 }

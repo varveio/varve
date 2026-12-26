@@ -4,13 +4,16 @@
 package service
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -323,5 +326,47 @@ func holdsAtCommit(t *testing.T, db *sql.DB) {
 	}
 	if err := tx.Commit(); err == nil {
 		t.Fatal("the hold committed")
+	}
+}
+
+// TestAServerLogsARetentionFailure lists work three times through a
+// server's record, with the folder of the first inventory made read-only
+// after it is written: settling the third drops the first, whose files
+// cannot then be removed, and the default logger, where varve serve's
+// lines go, has the one line saying so, naming the third.
+func TestAServerLogsARetentionFailure(t *testing.T) {
+	if testtemp.IsRoot() {
+		t.Skip("root can remove files from a read-only folder")
+	}
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("atlas\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	home := Home(filepath.Join(work, "home"))
+	selected, err := OpenServerWith(t.Context(), home, "test", nil, testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = selected.Close() })
+	record := wrapListerRecord(&swathtest.ListerRecord{Backend: selected.backend, Store: selected.store, ServeFunc: wiredServer(t, selected.backend), Home: string(home), Work: work})
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(work)+`}}`); status != http.StatusCreated {
+		t.Fatalf("add work: %d %v", status, added)
+	}
+
+	_, firstFolder := record.CompletedListing(t)
+	holdRetentionFiles(t, firstFolder)
+	record.CompletedListing(t)
+	third, _ := record.CompletedListing(t)
+	record.closeLister(t)
+
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "level=ERROR") ||
+		!strings.Contains(lines[0], `msg="listing files not all removed after retention"`) || !strings.Contains(lines[0], "inventory_id="+third) {
+		t.Fatalf("log %q", log.String())
 	}
 }
