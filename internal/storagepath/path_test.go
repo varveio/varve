@@ -49,3 +49,85 @@ func TestValidTakesSpacesAtTheEdgesOfAComponent(t *testing.T) {
 		}
 	}
 }
+
+func TestIsKeyPrefix(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"Root", "", true},
+		{"Slash", "/", true},
+		{"SinglePrefix", "runs/", true},
+		{"NestedPrefix", "atlas/runs/", true},
+		{"EmptyComponentPrefix", "atlas//", true},
+		{"TopLevelObject", "manifest.json", false},
+		{"NestedObject", "atlas/runs", false},
+		{"LeadingSlashObject", "/leading", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := IsKeyPrefix(test.path); got != test.want {
+				t.Errorf("IsKeyPrefix(%q) = %t, want %t", test.path, got, test.want)
+			}
+		})
+	}
+}
+
+func TestBucketKindPredicates(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		kind       extid.Type
+		path       string
+		wantObject bool
+		wantPrefix bool
+	}{
+		{"BucketRoot", extid.Bucket, "", false, true},
+		{"BucketSlash", extid.Bucket, "/", false, true},
+		{"BucketPrefix", extid.Bucket, "atlas/runs/", false, true},
+		{"BucketEmptyComponentPrefix", extid.Bucket, "atlas//", false, true},
+		{"BucketTopLevelObject", extid.Bucket, "manifest.json", true, false},
+		{"BucketNestedObject", extid.Bucket, "atlas/runs", true, false},
+		{"BucketLeadingSlashObject", extid.Bucket, "/leading", true, false},
+		{"FilesystemRoot", extid.Filesystem, "", false, false},
+		{"FilesystemPath", extid.Filesystem, "atlas/runs", false, false},
+		{"FilesystemTrailingSlash", extid.Filesystem, "atlas/runs/", false, false},
+		{"MachineRoot", extid.Machine, "", false, false},
+		{"MachineObjectLike", extid.Machine, "atlas/runs", false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := IsBucketObject(test.kind, test.path); got != test.wantObject {
+				t.Errorf("IsBucketObject(%s, %q) = %t, want %t", test.kind, test.path, got, test.wantObject)
+			}
+			if got := IsBucketPrefix(test.kind, test.path); got != test.wantPrefix {
+				t.Errorf("IsBucketPrefix(%s, %q) = %t, want %t", test.kind, test.path, got, test.wantPrefix)
+			}
+		})
+	}
+}
+
+func TestChildPrefix(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		kind       extid.Type
+		path       string
+		wantPrefix string
+		wantOK     bool
+	}{
+		{"FilesystemRoot", extid.Filesystem, "", "", true},
+		{"FilesystemFolder", extid.Filesystem, "atlas/runs", "atlas/runs/", true},
+		{"BucketRoot", extid.Bucket, "", "", true},
+		{"BucketSlash", extid.Bucket, "/", "/", true},
+		{"BucketPrefix", extid.Bucket, "atlas/runs/", "atlas/runs/", true},
+		{"BucketEmptyComponentPrefix", extid.Bucket, "atlas//", "atlas//", true},
+		{"BucketObject", extid.Bucket, "atlas/runs", "", false},
+		{"NonStorageRoot", extid.Machine, "", "", false},
+		{"NonStoragePath", extid.Machine, "atlas/", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, ok := ChildPrefix(test.kind, test.path)
+			if got != test.wantPrefix || ok != test.wantOK {
+				t.Errorf("ChildPrefix(%s, %q) = (%q, %t), want (%q, %t)", test.kind, test.path, got, ok, test.wantPrefix, test.wantOK)
+			}
+		})
+	}
+}

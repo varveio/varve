@@ -213,8 +213,9 @@ type selectedStorage struct {
 func (resource selectedStorage) scopePath(filter storage.PathFilter) *string {
 	if ancestor := filter.Ancestor; ancestor != nil {
 		// A Bucket's leading characters are a subtree for reading tags only
-		// when they end at a delimiter.
-		if resource.ID.Type == extid.Bucket && !strings.HasSuffix(*ancestor, "/") {
+		// when they end at a delimiter; an empty Bucket ancestor scopes all
+		// rows (nil).
+		if *ancestor == "" && resource.ID.Type == extid.Bucket || storagepath.IsBucketObject(resource.ID.Type, *ancestor) {
 			return nil
 		}
 		return ancestor

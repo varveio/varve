@@ -250,7 +250,7 @@ func TestReadRefreshThenReads(t *testing.T) {
 	// The refresh, then the query of the paths under data measured after
 	// the inventory, which finds none.
 	sameWrites(t, stand, refresh+`?path=data {"require_full":true}`,
-		`POST /api/v1/paths/query {"filter":{"query":"refreshed:\u003e=2026-11-29T09:06:00.000000001Z","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"data"},"limit":1000,"sort":"path"}`)
+		`POST /api/v1/paths/query {"filter":{"query":"refreshed:\u003e=2026-11-29T09:06:00.000001Z","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"data"},"limit":1000,"sort":"path"}`)
 	if asked := stand.queries(usage); len(asked) != 1 || asked[0] != "path=data&depth=1" {
 		t.Errorf("usage asked %q, want once path=data&depth=1", asked)
 	}

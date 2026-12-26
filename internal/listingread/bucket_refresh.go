@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathsource"
 )
 
@@ -69,7 +70,7 @@ func (observer *bucketObserver) ObserveMany(ctx context.Context, target observat
 	capture := observer.capture
 	observer.capture = nil
 
-	if target.Path != "" && !strings.HasSuffix(target.Path, "/") {
+	if !storagepath.IsKeyPrefix(target.Path) {
 		return observer.lookup(ctx, target.Path, limits.MaxDuration)
 	}
 	results, err := observer.walk(ctx, paths, limits, capture)
@@ -275,7 +276,7 @@ func validateBucketTargets(addressed string, paths []string) error {
 	if len(paths) == 0 || paths[0] != addressed {
 		return errors.New("bucket refresh: captured targets must begin with the addressed prefix")
 	}
-	if addressed != "" && !strings.HasSuffix(addressed, "/") {
+	if !storagepath.IsKeyPrefix(addressed) {
 		if len(paths) != 1 {
 			return errors.New("bucket refresh: exact targets cannot contain captured descendants")
 		}
@@ -525,7 +526,7 @@ type bucketTarget struct {
 }
 
 func newBucketTarget(path string) bucketTarget {
-	return bucketTarget{path: path, directory: path == "" || strings.HasSuffix(path, "/")}
+	return bucketTarget{path: path, directory: storagepath.IsKeyPrefix(path)}
 }
 
 // bucketSized reports whether an object has a size.

@@ -484,6 +484,91 @@ func testQueryFilters(t *testing.T, s *suite) {
 			t.Errorf("%s: total %d, want %d", test.name, result.Total, len(test.want))
 		}
 	}
+
+	// Sub-microsecond bounds against microsecond-precision stored instants:
+	// for rows stored at T and T+1us, bounds at T+1ns and T+999ns must agree
+	// across SQLite and PostgreSQL (v >= b iff v >= CeilInstant(b),
+	// v < b iff v < CeilInstant(b)), rather than truncating T+1ns down to T.
+	t.Run("SubMicrosecondBounds", func(t *testing.T) {
+		r := newRecord(t, s)
+		id := r.addFilesystem("file:///mnt/micro", nil)
+		t0 := at(10)
+		t1 := t0.Add(time.Microsecond)
+		maxNano := time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+
+		observeAt := func(path string, instant time.Time) {
+			r.register(id, path, storage.RegisterPathInput{}, instant)
+			r.observe(id, path, storage.ObservationRecord{
+				Kind:       observation.KindFile,
+				Coverage:   observation.CoverageFull,
+				Source:     storage.ObservationSourceLive,
+				Exact:      &storage.ExactRecord{Bytes: 10, SizeBytes: new(int64(10)), ModifiedAt: new(instant)},
+				ObservedAt: instant,
+			})
+		}
+		observeAt("p/at-t", t0)
+		observeAt("p/at-t-plus-1us", t1)
+		// Register an unobserved path as well so LT_MaxNano (which drops LT
+		// and keeps only Given) proves stores still exclude NULL ObservedAt
+		// and ModifiedAt while including non-null RegisteredAt.
+		r.register(id, "p/never", storage.RegisterPathInput{}, t0.Add(-time.Minute))
+
+		boundCases := []struct {
+			name    string
+			r       storage.TimeRange
+			want    []string
+			wantReg []string // overrides want for RegisteredAt when non-nil
+		}{
+			{"GTE_T", storage.TimeRange{GTE: new(t0), Given: true}, []string{"p/at-t", "p/at-t-plus-1us"}, nil},
+			{"GTE_T_plus_1ns", storage.TimeRange{GTE: new(t0.Add(time.Nanosecond)), Given: true}, []string{"p/at-t-plus-1us"}, nil},
+			{"GTE_T_plus_999ns", storage.TimeRange{GTE: new(t0.Add(999 * time.Nanosecond)), Given: true}, []string{"p/at-t-plus-1us"}, nil},
+			{"GTE_T_plus_1us", storage.TimeRange{GTE: new(t1), Given: true}, []string{"p/at-t-plus-1us"}, nil},
+			{"GTE_T_plus_1us_1ns", storage.TimeRange{GTE: new(t1.Add(time.Nanosecond)), Given: true}, nil, nil},
+			{"LT_T", storage.TimeRange{LT: new(t0), Given: true}, nil, []string{"p/never"}},
+			{"LT_T_plus_1ns", storage.TimeRange{LT: new(t0.Add(time.Nanosecond)), Given: true}, []string{"p/at-t"}, []string{"p/never", "p/at-t"}},
+			{"LT_T_plus_999ns", storage.TimeRange{LT: new(t0.Add(999 * time.Nanosecond)), Given: true}, []string{"p/at-t"}, []string{"p/never", "p/at-t"}},
+			{"LT_T_plus_1us", storage.TimeRange{LT: new(t1), Given: true}, []string{"p/at-t"}, []string{"p/never", "p/at-t"}},
+			{"LT_T_plus_1us_1ns", storage.TimeRange{LT: new(t1.Add(time.Nanosecond)), Given: true}, []string{"p/at-t", "p/at-t-plus-1us"}, []string{"p/never", "p/at-t", "p/at-t-plus-1us"}},
+			{"Exact_T", storage.TimeRange{GTE: new(t0), LT: new(t0.Add(time.Nanosecond)), Given: true}, []string{"p/at-t"}, nil},
+			{"Empty_SubMicro", storage.TimeRange{GTE: new(t0.Add(time.Nanosecond)), LT: new(t0.Add(999 * time.Nanosecond)), Given: true}, nil, nil},
+			{"Between_1ns_And_1us_1ns", storage.TimeRange{GTE: new(t0.Add(time.Nanosecond)), LT: new(t1.Add(time.Nanosecond)), Given: true}, []string{"p/at-t-plus-1us"}, nil},
+			{"GTE_MaxNano", storage.TimeRange{GTE: new(maxNano), Given: true}, nil, nil},
+			{"LT_MaxNano", storage.TimeRange{LT: new(maxNano), Given: true}, []string{"p/at-t", "p/at-t-plus-1us"}, []string{"p/never", "p/at-t", "p/at-t-plus-1us"}},
+		}
+
+		fields := []struct {
+			name string
+			set  func(*storage.PathFilter, storage.TimeRange)
+		}{
+			{"ObservedAt", func(f *storage.PathFilter, tr storage.TimeRange) { f.ObservedAt = tr }},
+			{"ModifiedAt", func(f *storage.PathFilter, tr storage.TimeRange) { f.ModifiedAt = tr }},
+			{"RegisteredAt", func(f *storage.PathFilter, tr storage.TimeRange) { f.RegisteredAt = tr }},
+		}
+
+		for _, field := range fields {
+			for _, tc := range boundCases {
+				filter := storage.PathFilter{StorageIDs: []extid.StorageID{id}, Ancestor: new("p")}
+				field.set(&filter, tc.r)
+				result, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{Filter: filter, Limit: 10})
+				if err != nil {
+					t.Fatalf("%s/%s: QueryPaths = %v", field.name, tc.name, err)
+				}
+				var got []string
+				for _, rec := range result.Records {
+					got = append(got, rec.Path)
+				}
+				want := tc.want
+				if field.name == "RegisteredAt" && tc.wantReg != nil {
+					want = tc.wantReg
+				}
+				label := field.name + "/" + tc.name
+				wantSameSet(t, label, got, want, func(path string) string { return path })
+				if result.Total != int64(len(want)) {
+					t.Errorf("%s: total %d, want %d", label, result.Total, len(want))
+				}
+			}
+		}
+	})
 }
 
 // testConditionRows reads what a PathCondition is shown of each row of a

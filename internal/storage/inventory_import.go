@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"regexp"
 	"strings"
 	"time"
 
@@ -437,7 +436,7 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 	switch {
 	case terms.manifestSHA256 != "" && terms.manifestSHA256 != listing.ManifestSHA256:
 		return checked.refuse(InventoryDigestMismatch)
-	case !validSHA256(listing.ManifestSHA256), untimed && listing.ReportFormat == "":
+	case !ValidSHA256(listing.ManifestSHA256), untimed && listing.ReportFormat == "":
 		return checked.refuse(InventoryNotAListing)
 	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
@@ -531,17 +530,25 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 	}, nil
 }
 
-var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-func validSHA256(value string) bool {
-	return sha256Hex.MatchString(value)
+// ValidSHA256 reports whether value is 64 lowercase hexadecimal digits.
+func ValidSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for i := range len(value) {
+		c := value[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ManifestSHA256 is the hex SHA-256 a contract digest holds; false when
 // digest is not in that form.
 func ManifestSHA256(digest string) (string, bool) {
 	hex, found := strings.CutPrefix(digest, "sha256:")
-	if !found || !validSHA256(hex) {
+	if !found || !ValidSHA256(hex) {
 		return "", false
 	}
 	return hex, true

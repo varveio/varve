@@ -11,6 +11,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // KeyInInventory is what an inventory says of one key of a Bucket: whether
@@ -98,7 +99,7 @@ const resolveAttempts = 3
 // resolution's error, as it is a read's of the inventory.
 func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool, admit storage.Admission) (_ PathResolution, err error) {
 	resolution := PathResolution{Path: path, Conclusive: true, includeAutomatic: includeAutomatic}
-	if !bucketObjectPath(id, path) || storage.ValidatePath(id, path) != nil {
+	if !storagepath.IsBucketObject(id.Type, path) || storage.ValidatePath(id, path) != nil {
 		return resolution, nil
 	}
 	resolution.key = path

@@ -197,7 +197,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if st.InventoryID == nil {
 		return newFailure(apierr.CodeInventoryRequired, map[string]any{"storage_id": st.ID, "reason": storage.ReasonNoInventory}, at.label()+" has no inventory in use", s.liveReadStep(ctx, at, word))
 	}
-	if st.Kind == apiv1.StorageKindBucket && !strings.HasSuffix(at.path, "/") {
+	if st.Kind == apiv1.StorageKindBucket && !storagepath.IsKeyPrefix(at.path) {
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(ctx, at, word))
 	}
 	if bucket, _ := bucketRecord(st); swathsource.WalkRefused(bucket) {

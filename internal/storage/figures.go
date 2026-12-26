@@ -637,7 +637,7 @@ func figuresConflict(id extid.StorageID, expected extid.Payload, changed *Figure
 // own totals, in byte order, so that those under path follow it, and
 // objects is how many each owns.
 func OwnObjectBelow(paths []string, path string, objects func(path string) int64) bool {
-	if path != "" && !strings.HasSuffix(path, "/") {
+	if !storagepath.IsKeyPrefix(path) {
 		return false
 	}
 	at, _ := slices.BinarySearch(paths, path)

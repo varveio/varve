@@ -21,10 +21,7 @@ func (ops *operations) CheckNewStorage(ctx context.Context, request apiv1.CheckN
 	if request.Body == nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
-	bucket, err := newBucket(apiv1.CreateStorageRequest{
-		URI: &request.Body.URI, Options: request.Body.Options,
-		CloudAccountID: request.Body.CloudAccountID, Anonymous: request.Body.Anonymous,
-	})
+	bucket, err := parseBucketTarget(request.Body.URI, request.Body.Options, request.Body.CloudAccountID, request.Body.Anonymous)
 	if err != nil {
 		return nil, err
 	}

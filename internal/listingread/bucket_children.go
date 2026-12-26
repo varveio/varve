@@ -25,6 +25,7 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathsource"
 )
 
@@ -143,7 +144,7 @@ type bucketChildrenCursor struct {
 // ListBucketChildren is one page of a Bucket's children at request's
 // scope, read live or from its inventory, as the request asks.
 func (source *listingSource) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
-	if source == nil || source.cursorErr != nil || request.ID.Type != extid.Bucket || request.Limit < 1 || request.Scope != "" && !strings.HasSuffix(request.Scope, "/") {
+	if source == nil || source.cursorErr != nil || request.ID.Type != extid.Bucket || request.Limit < 1 || !storagepath.IsKeyPrefix(request.Scope) {
 		return explore.BucketChildrenResult{}, unavailableChildren()
 	}
 	if err := ctx.Err(); err != nil {
@@ -472,7 +473,7 @@ func decodeBucketChildrenCursor(value *string) (bucketChildrenCursor, error) {
 }
 
 func validChildrenScope(scope string) bool {
-	return utf8.ValidString(scope) && !strings.ContainsRune(scope, '\x00') && (scope == "" || strings.HasSuffix(scope, "/"))
+	return utf8.ValidString(scope) && !strings.ContainsRune(scope, '\x00') && storagepath.IsKeyPrefix(scope)
 }
 
 func unavailableChildren() error {

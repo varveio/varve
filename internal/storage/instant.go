@@ -23,3 +23,19 @@ func InstantPtr(at *time.Time) *time.Time {
 	}
 	return new(Instant(*at))
 }
+
+// CeilInstant is the least microsecond-precision Instant at or after at:
+// Instant(at) when at is already on a microsecond boundary, and
+// Instant(at).Add(time.Microsecond) when at carries sub-microsecond
+// nanoseconds.
+//
+// For any microsecond-precision stored instant v, v >= b holds if and only
+// if v >= CeilInstant(b), and v < b holds if and only if
+// v < CeilInstant(b).
+func CeilInstant(at time.Time) time.Time {
+	trunc := Instant(at)
+	if at.After(trunc) {
+		return trunc.Add(time.Microsecond)
+	}
+	return trunc
+}

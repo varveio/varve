@@ -85,7 +85,7 @@ func TestNoteMeasuredAfter(t *testing.T) {
 				t.Fatalf("%v: %+v, %d queries; want the note last:\n%s", tc.args, got, len(asked), want)
 			}
 			// The paths measured after the listing: from its end and a
-			// nanosecond, in its storage and the scope asked.
+			// microsecond, in its storage and the scope asked.
 			var query struct {
 				Filter struct {
 					UnderPath  *string  `json:"under_path"`
@@ -93,7 +93,7 @@ func TestNoteMeasuredAfter(t *testing.T) {
 					Query      string   `json:"query"`
 				} `json:"filter"`
 			}
-			if err := json.Unmarshal([]byte(asked[0]), &query); err != nil || query.Filter.Query != "refreshed:>=2026-11-29T09:00:00.000000001Z" ||
+			if err := json.Unmarshal([]byte(asked[0]), &query); err != nil || query.Filter.Query != "refreshed:>=2026-11-29T09:00:00.000001Z" ||
 				len(query.Filter.StorageIDs) != 1 || query.Filter.UnderPath == nil || *query.Filter.UnderPath != tc.path {
 				t.Errorf("%v: query for the paths measured after the inventory: %s", tc.args, asked[0])
 			}
@@ -137,7 +137,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 				query = sent
 			}
 		}
-		for _, member := range []string{`"under_path":"proj/run-2/"`, `"query":"refreshed:\u003e=2026-11-29T09:06:00.000000001Z"`, `"storage_ids":["` + id + `"]`} {
+		for _, member := range []string{`"under_path":"proj/run-2/"`, `"query":"refreshed:\u003e=2026-11-29T09:06:00.000001Z"`, `"storage_ids":["` + id + `"]`} {
 			if !strings.Contains(query.body, member) {
 				t.Errorf("read-only %t: query %s: want %s", tc.readOnly, query.body, member)
 			}
@@ -180,7 +180,7 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 			asked = append(asked, sent.body)
 		}
 	}
-	if len(asked) != 1 || strings.Contains(asked[0], "storage_ids") || !strings.Contains(asked[0], `"query":"refreshed:\u003e=2026-11-29T09:00:00.000000001Z"`) {
+	if len(asked) != 1 || strings.Contains(asked[0], "storage_ids") || !strings.Contains(asked[0], `"query":"refreshed:\u003e=2026-11-29T09:00:00.000001Z"`) {
 		t.Errorf("queries for the paths measured after the inventory: %q; want one, from the listing's end, naming no storage", asked)
 	}
 }
