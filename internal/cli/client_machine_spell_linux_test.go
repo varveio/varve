@@ -57,22 +57,9 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(disks[0], "lAb"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{
-		{"machine", "add", "far"},
-		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
-	} {
-		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
-			t.Fatalf("%v = %+v", args, run)
-		}
-	}
-	other, err := os.ReadFile(filepath.Join(disks[1], localfs.MarkerName))
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := addFarRemote(t, h, listener, disks[1])
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
-		t.Fatalf("storage add = %+v", run)
-	}
+	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work"})
 
 	// While work's top is looked at, another disk takes its place: its own
 	// folder Lab, and another Filesystem's marker.
@@ -129,26 +116,13 @@ func TestVarveMachineSpellsOnlyByItsDisk(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, args := range [][]string{
-		{"machine", "add", "far"},
-		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
-	} {
-		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
-			t.Fatalf("%v = %+v", args, run)
-		}
-	}
+	other := addFarRemote(t, h, listener, disks[1])
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
-		t.Fatalf("storage add = %+v", run)
-	}
+	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work"})
 
 	h.spellTop = ignoringCaseSpellTop(h.markerDisk())
 	if run := runAgainstOn(t, h, listener, "register", "work:ATLAS", "--no-refresh"); run.exit != 0 || !strings.Contains(run.stdout, "work:atlas") {
 		t.Errorf("register work:ATLAS on work's disk = %+v, want work:atlas", run)
-	}
-	other, err := os.ReadFile(filepath.Join(disks[1], localfs.MarkerName))
-	if err != nil {
-		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(disks[0], localfs.MarkerName), other, 0o644); err != nil {
 		t.Fatal(err)

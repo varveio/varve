@@ -24,14 +24,9 @@ import (
 // record leaves it, and a new one needs a reason the stand-in cannot give.
 var recordReaching = []string{
 	"client_bucket_test.go",              // client reads: a Bucket the client measures is begun and completed on a record
-	"client_machine_add_test.go",         // client machine: a folder added, registered and measured by the client is what the record then holds
-	"client_machine_edit_test.go",        // client machine: the machine VARVE_MACHINE names is created and found again on a record
-	"client_machine_far_test.go",         // client machine: the step is made from the record's refusal to read a third machine's disk, which a stand-in would invent
-	"client_machine_place_test.go",       // client machine: a path of this computer is placed and registered by the record's Filesystems of the machine named
-	"client_machine_read_test.go",        // client machine: the client's reads of the named machine's disks are written into the record
-	"client_machine_requests_test.go",    // client machine: half its runs call the record in this process; the rest are one session whose later requests carry IDs earlier ones made
 	"client_machine_spell_linux_test.go", // client machine: the path registered is the one the disk checked spells
-	"client_machine_steps_test.go",       // client machine: each step printed is followed, and the record holds only what it says
+	"client_machine_storage_test.go",     // client machine: storage add, client disk reads, third-machine refusals and recovery steps against a record
+	"client_machine_test.go",             // client machine: VARVE_MACHINE identity, placement and request traces against a record
 	"client_refresh_inventory_test.go",   // client reads: client path refreshes upload refresh patches through drop-offs to update the inventory in use
 	"client_refresh_test.go",             // client reads: a refresh begun on a record, measured by the client and completed
 	"disk_spelling_test.go",              // local client: the disk's spelling is read only with no server
@@ -56,7 +51,7 @@ func TestRecordReachingFilesDoNotGrow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builders := map[string]bool{"newTestRecord": true, "openRecord": true, "recordSession": true, "newMachineRecord": true}
+	builders := map[string]bool{"newTestRecord": true, "openRecord": true, "recordSession": true, "newMachineRecord": true, "newMachineRecordWith": true}
 	files := token.NewFileSet()
 	found := map[string]bool{}
 	for _, name := range names {

@@ -113,3 +113,98 @@ func wantCode(t *testing.T, err error, code apierr.Code) {
 		t.Fatalf("want %s, got %v", code, err)
 	}
 }
+
+// TestFirstObservationFromTheInventoryInUse registers paths of a Bucket
+// with an inventory in use and live listing off, by createPath and by
+// updatePath, through the backend the command line composes. A path the
+// inventory lists gets its first observation from it, naming the
+// inventory the storage has in use; a path it does not list gets none and
+// is skipped, since the Bucket may not be read live.
+func TestFirstObservationFromTheInventoryInUse(t *testing.T) {
+	ctx := context.Background()
+	opened := openV1Record(t)
+	bucket := opened.gcsTestBucket(t, false)
+	id := swathtest.StorageIDOf(t, bucket)
+	if err := opened.ImportInUse(ctx, bucket.ID, swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
+		t.Fatal(err)
+	}
+	client := opened.Client
+	described, err := client.GetStorageWithResponse(ctx, id.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inUse, _ := swathtest.At(swathtest.Decoded(t, described.Body), "inventory_id").(string)
+	if inUse == "" {
+		t.Fatalf("storage = %s, want an inventory in use", described.Body)
+	}
+
+	created, err := client.RegisterPathWithResponse(ctx, id.String(), apiv1.CreatePathRequest{Path: "a/"})
+	if err != nil || created.JSON201 == nil {
+		t.Fatalf("createPath = %v %s", err, created.Body)
+	}
+	patched, err := client.UpdatePathWithBodyWithResponse(ctx, id.String(), &apiv1.UpdatePathParams{Path: "a/c/"}, "application/merge-patch+json", strings.NewReader(`{"tags": {"stage": "raw"}}`))
+	if err != nil || patched.JSON200 == nil || !patched.JSON200.Created {
+		t.Fatalf("updatePath = %v %s", err, patched.Body)
+	}
+	for _, result := range []*apiv1.PathWriteResult{created.JSON201, patched.JSON200} {
+		refresh, observation := result.Refresh, result.Registration.Observation
+		if refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || refresh.Source == nil || *refresh.Source != apiv1.SourceInventory {
+			t.Fatalf("%s refresh = %+v", result.Registration.Path, refresh)
+		}
+		if observation == nil || observation.Source != apiv1.SourceInventory || observation.InventoryID == nil || *observation.InventoryID != inUse {
+			t.Fatalf("%s observation = %+v, want one from %s", result.Registration.Path, observation, inUse)
+		}
+	}
+
+	missing, err := client.RegisterPathWithResponse(ctx, id.String(), apiv1.CreatePathRequest{Path: "not-listed/"})
+	if err != nil || missing.JSON201 == nil {
+		t.Fatalf("createPath = %v %s", err, missing.Body)
+	}
+	if refresh := missing.JSON201.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || refresh.Error != nil || missing.JSON201.Registration.Observation != nil {
+		t.Fatalf("not-listed/ = %s", missing.Body)
+	}
+}
+
+// TestListPathsThroughTheComposedBackend lists a Bucket's registered paths
+// through the backend the command line composes, and a read of a home with
+// no record creates nothing in it.
+func TestListPathsThroughTheComposedBackend(t *testing.T) {
+	home := Home(filepath.Join(t.TempDir(), "home"))
+	client := openWired(t, func() (server.Backend, func() error, error) {
+		return OpenBackend(t.Context(), home, "test")
+	})
+	ctx := t.Context()
+
+	created, err := client.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "results", "uri": "gs://example-results"}`))
+	if err != nil || created.StatusCode() != http.StatusCreated {
+		t.Fatalf("createStorage = %v %s", err, created.Body)
+	}
+	for _, key := range []string{"runs/", "runs/42", "run"} {
+		registered, err := client.RegisterPathWithResponse(ctx, "results", apiv1.CreatePathRequest{Path: key})
+		if err != nil || registered.StatusCode() != http.StatusCreated {
+			t.Fatalf("createPath %q = %v %s", key, err, registered.Body)
+		}
+	}
+
+	ancestor, nearest := "runs", true
+	page, err := client.ListPathsWithResponse(ctx, "results", &apiv1.ListPathsParams{UnderPath: &ancestor, NearestDescendants: &nearest})
+	if err != nil || page.JSON200 == nil {
+		t.Fatalf("listPaths = %v %s", err, page.Body)
+	}
+	if len(page.JSON200.Items) != 1 || page.JSON200.Items[0].Path != "runs/" || page.JSON200.Total != 1 || page.JSON200.NextCursor != nil {
+		t.Fatalf("listPaths = %s", page.Body)
+	}
+
+	empty := Home(filepath.Join(t.TempDir(), "empty"))
+	reader := openWired(t, func() (server.Backend, func() error, error) {
+		return OpenReadBackend(t.Context(), empty, "test")
+	})
+	_, err = reader.ListPathsWithResponse(ctx, "results", nil)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotFound || failure.HTTPStatus() != http.StatusNotFound {
+		t.Fatalf("listPaths of an empty home = %v", err)
+	}
+	if _, err := os.Stat(string(empty)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the read created the home: %v", err)
+	}
+}
