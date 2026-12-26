@@ -136,7 +136,7 @@ func (source inventorySource) acceptWhole(metadata reader.Metadata) error {
 	if !metadata.Swath {
 		return refuseInventory("the manifest has no extensions.swath")
 	}
-	if err := source.acceptSource(metadata.Source); err != nil {
+	if err := source.acceptSource(metadata); err != nil {
 		return err
 	}
 
@@ -174,7 +174,7 @@ func (source inventorySource) acceptRecordedScope(metadata reader.Metadata, pref
 			return refuseInventory("the manifest does not describe the recorded folder")
 		}
 	} else {
-		if err := source.acceptSource(metadata.Source); err != nil {
+		if err := source.acceptSource(metadata); err != nil {
 			return err
 		}
 		if source.bucketScope(metadata) != prefix {
@@ -300,12 +300,13 @@ func filterNames(filters []reader.Filter) []string {
 
 // acceptSource checks that the manifest's source is this one: a bucket by
 // its kind and name, one whose name is unique only within a namespace also by
-// its source.uri, which one '/' may end, and a Filesystem by its kind and root
-// (sameRoot).
-func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
+// its source.uri, which one '/' may end and which goes on with the prefix of a
+// listing of part of the bucket (bucketScope checks it), and a Filesystem by
+// its kind and root (sameRoot).
+func (source inventorySource) acceptSource(metadata reader.Metadata) error {
 	var info reader.SourceInfo
-	if listed != nil {
-		info = *listed
+	if metadata.Source != nil {
+		info = *metadata.Source
 	}
 	switch {
 	case info.Kind == nil:
@@ -320,7 +321,8 @@ func (source inventorySource) acceptSource(listed *reader.SourceInfo) error {
 		return nil
 	case info.URI == nil || *info.URI == "":
 		return missingMember("source.uri")
-	case source.namespaced && strings.TrimSuffix(*info.URI, "/") != source.uri:
+	case source.namespaced && strings.TrimSuffix(*info.URI, "/") != source.uri &&
+		(wholeScope(metadata.Scope) || !strings.HasPrefix(*info.URI, source.uri+"/")):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.uri)
 	case source.root != "" && !sameRoot(source.root, *info.URI):
 		return refuseInventory("source.uri %q, not %q", *info.URI, source.root)

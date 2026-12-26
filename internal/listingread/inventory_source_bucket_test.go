@@ -44,7 +44,7 @@ func TestAListingIsOfABucketAsItsProtocolDescribesIt(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			source := bucketInventorySource(test.provider, test.namespace, test.bucket)
-			if err := source.acceptSource(test.listed); (err == nil) != test.sameSource {
+			if err := source.acceptSource(reader.Metadata{Source: test.listed}); (err == nil) != test.sameSource {
 				t.Errorf("source: %v, want accepted %v", err, test.sameSource)
 			}
 			if err := source.checkSchema(test.schema); (err == nil) != test.itsKind {

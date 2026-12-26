@@ -42,7 +42,7 @@ func TestAListingIsOfADiskAsItsMachineSpellsIt(t *testing.T) {
 			if err != nil || source.root != test.root {
 				t.Fatalf("the source's root = %q, %v, want %q", source.root, err, test.root)
 			}
-			if err := source.acceptSource(&reader.SourceInfo{Kind: new("local"), URI: &test.listed}); (err == nil) != test.same {
+			if err := source.acceptSource(reader.Metadata{Source: &reader.SourceInfo{Kind: new("local"), URI: &test.listed}}); (err == nil) != test.same {
 				t.Fatalf("a listing of %q: %v, want accepted %v", test.listed, err, test.same)
 			}
 		})
@@ -73,10 +73,10 @@ func TestAListingOfTheServersOwnDriveNamedFolder(t *testing.T) {
 		if err != nil || source.root != test.root {
 			t.Errorf("%s: root = %q, %v, want %q", test.name, source.root, err, test.root)
 		}
-		if err := source.acceptSource(&reader.SourceInfo{Kind: new("local"), URI: &test.root}); err != nil {
+		if err := source.acceptSource(reader.Metadata{Source: &reader.SourceInfo{Kind: new("local"), URI: &test.root}}); err != nil {
 			t.Errorf("%s: a listing of %q: %v", test.name, test.root, err)
 		}
-		if err := source.acceptSource(&reader.SourceInfo{Kind: new("local"), URI: &test.refused}); err == nil {
+		if err := source.acceptSource(reader.Metadata{Source: &reader.SourceInfo{Kind: new("local"), URI: &test.refused}}); err == nil {
 			t.Errorf("%s: a listing of %q was accepted", test.name, test.refused)
 		}
 	}

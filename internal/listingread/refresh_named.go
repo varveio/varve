@@ -108,7 +108,7 @@ func admitNamedListing(ctx context.Context, listing *swathListing, source invent
 			return err
 		}
 	} else {
-		if err := source.acceptSource(metadata.Source); err != nil {
+		if err := source.acceptSource(metadata); err != nil {
 			return err
 		}
 		if err := acceptNamedScope(metadata.Scope); err != nil {

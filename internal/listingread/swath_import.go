@@ -307,7 +307,7 @@ func (listing *swathListing) importFigures(ctx context.Context, manifest importe
 	}
 
 	var root string
-	if filesystem && (manifest.madeHere() || manifest.onThisMachine && source.acceptSource(metadata.Source) == nil) {
+	if filesystem && (manifest.madeHere() || manifest.onThisMachine && source.acceptSource(metadata) == nil) {
 		root = source.root
 	}
 	rootBlocks := manifestRootAllocatedBytes(metadata)
@@ -546,7 +546,7 @@ func notAListing(ctx context.Context) error {
 // in api/v1/spec/api/commitInventory-checks.md). A listing of another
 // provider or another name is of other storage (commitInventory, other_storage).
 func listsStorage(source inventorySource, metadata reader.Metadata) (bool, storage.InventoryStorageMatch) {
-	if metadata.SchemaID != source.schema || source.acceptSource(metadata.Source) != nil {
+	if metadata.SchemaID != source.schema || source.acceptSource(metadata) != nil {
 		return false, ""
 	}
 	if source.schema == reader.S3ObjectsV1 {
