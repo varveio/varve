@@ -277,6 +277,9 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 				return EntryPage{}, err
 			}
 		}
+		if source == storage.EntrySourceInventory {
+			record.HierarchicalNamespace = handle.HierarchicalNamespace // of the listing read
+		}
 		bucket = &record
 		cost, err = bucketContentsCost(record)
 		if err != nil {

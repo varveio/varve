@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -49,7 +50,7 @@ func (cost *storageCost) split() *ClassSplit {
 }
 
 // identity names the price line of cost, "" for none: its service, region,
-// rates date and other dimensions. A walk's cursor keeps it, so one walk never
+// rates date, whether it is assumed, and other dimensions. A walk's cursor keeps it, so one walk never
 // mixes estimates of two price lines.
 func (cost *storageCost) identity() string {
 	if cost == nil {
@@ -60,7 +61,7 @@ func (cost *storageCost) identity() string {
 		return ""
 	}
 
-	parts := []string{pricing.Service, pricing.Region, pricing.RatesAsOf.Format("2006-01-02")}
+	parts := []string{pricing.Service, pricing.Region, pricing.RatesAsOf.Format("2006-01-02"), "assumed=" + strconv.FormatBool(pricing.Assumed)}
 	for _, key := range slices.Sorted(maps.Keys(pricing.Dimensions)) {
 		parts = append(parts, key+"="+pricing.Dimensions[key])
 	}

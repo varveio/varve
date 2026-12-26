@@ -47,17 +47,17 @@ Credentials that are not found on the server's machine, or that cannot be loaded
 ### Azure containers
 
 An Azure container is read as an S3 or GCS Bucket is, whether the namespace of its storage account is flat or hierarchical (Data Lake Storage Gen2).
-In a hierarchical namespace a directory is an object of its own: its key ends in `/`, its size is what Azure reports, ordinarily zero, and every count of objects counts it.
+In a hierarchical namespace a directory is an object of its own: its key ends in `/`, its size is what Azure reports, usually zero, and every object count includes it.
 
 - A path that ends in `/` includes the directory's own object, so an empty directory is an `object`, and one that is not there is `absent`.
 - A path without the final `/` that names a directory is `absent`: no object has that key.
 
 The lister asks which namespace the account has before it lists anything, with the credentials of the read.
 Where it cannot tell (as when an anonymous caller is refused that answer) and the container's option `assume_flat` is not set, a live refresh of a key prefix (a path that ends in `/`) returns `STORAGE_NOT_LISTABLE` and publishes nothing.
-A path that is one key is looked up and not listed, so it needs no such answer.
+A path that names one key is looked up and not listed. The lookup needs the namespace only where the key holds a blob marked as a directory.
 
 An account can be upgraded from a flat to a hierarchical namespace.
-A live refresh then observes the path and leaves the inventory in use as it was, as for any listing it cannot be written into ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)).
+Where the inventory in use was listed before that, a live refresh observes the path and does not write it into the inventory ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)).
 
 [`createInventory`](createInventory.md) says how a listing of the whole container ends.
 [`listEntries`](listEntries.md) has a limit of its own for one level.

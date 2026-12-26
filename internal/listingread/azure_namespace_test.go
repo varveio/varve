@@ -5,18 +5,25 @@ package listingread
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/refresh"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -145,4 +152,59 @@ type walkOnly struct {
 // Page answers an empty level.
 func (walkOnly) Page(context.Context, listing.PageRequest) (listing.Page, error) {
 	return listing.Page{}, nil
+}
+
+// TestAWalkOfAnUpgradedAccountIsNotWritten walks d/ for a version of a
+// listing of the account while it was flat that does not say so: a walk of the
+// account upgraded to a hierarchical namespace answers its figures and is not
+// written into the listing, and one of the account as it was is.
+func TestAWalkOfAnUpgradedAccountIsNotWritten(t *testing.T) {
+	flat := httptest.NewServer(swathtest.FakeAzureAccount{Listings: new(atomic.Int32)})
+	defer flat.Close()
+	upgraded := httptest.NewServer(swathtest.FakeAzureAccount{Hierarchical: true, Listings: new(atomic.Int32)})
+	defer upgraded.Close()
+
+	listed, err := swathlist.BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Namespace: "acct", Name: "cont"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed.Connection.Endpoint = flat.URL
+	listed.Output, listed.Report = filepath.Join(t.TempDir(), "listing"), filepath.Join(t.TempDir(), "report.json")
+	if exit := swathlist.RunListing(t.Context(), listed, io.Discard, io.Discard); exit != 0 {
+		t.Fatalf("list the container: exit %d", exit)
+	}
+	swathtest.EditManifest(t, listed.Output, func(manifest map[string]any) {
+		delete(swathtest.Extension(manifest)["source"].(map[string]any), "namespace")
+	})
+	manifest, err := os.ReadFile(filepath.Join(listed.Output, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name     string
+		endpoint string
+		entries  int64
+		want     error
+	}{
+		{"as it was", flat.URL, 1, nil},
+		{"upgraded", upgraded.URL, 2, refresh.ErrIncompatibleDataset},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			live, err := source.Open(t.Context(), listed.Source, source.Options{Endpoint: test.endpoint, Anonymous: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer live.Close()
+
+			prepare := &rangePrepare{location: listed.Output, base: fmt.Sprintf("%x", sha256.Sum256(manifest)), manifest: manifest, unlock: func() {}}
+			summary, err := prepare.walkObjects(t.Context(), live, listing.WalkRequest{Prefix: []byte("d/")}, func(listing.WalkBatch) error { return nil })
+			if err != nil || summary.Entries != test.entries {
+				t.Fatalf("walk = %+v, %v, want %d entries", summary, err, test.entries)
+			}
+			if _, err := prepare.version(); !errors.Is(err, test.want) {
+				t.Errorf("version = %v, want %v", err, test.want)
+			}
+		})
+	}
 }

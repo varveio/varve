@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -258,10 +259,12 @@ func TestAzureContainerIsPricedByItsNamespace(t *testing.T) {
 			if pricing := result.Pricing; pricing == nil || pricing.Dimensions["hierarchical_namespace"] != test.dimension || pricing.Assumed != test.assumed {
 				t.Errorf("pricing = %+v, want hierarchical_namespace %s, assumed %t", pricing, test.dimension, test.assumed)
 			}
-			for _, class := range result.Classes {
-				if class.Class == "Hot" && (objprice.FormatUSD(class.Cost.MonthlyUSD) != test.hot || class.Cost.Assumed != test.assumed) {
-					t.Errorf("Hot = %+v, want %s, assumed %t", class.Cost, test.hot, test.assumed)
-				}
+			hot := slices.IndexFunc(result.Classes, func(class explore.SummaryClass) bool { return class.Class == "Hot" })
+			if hot < 0 {
+				t.Fatalf("classes = %+v, want Hot among them", result.Classes)
+			}
+			if cost := result.Classes[hot].Cost; objprice.FormatUSD(cost.MonthlyUSD) != test.hot || cost.Assumed != test.assumed {
+				t.Errorf("Hot = %+v, want %s, assumed %t", cost, test.hot, test.assumed)
 			}
 
 			shown, err := record.GetStorage(ctx, created.ID)

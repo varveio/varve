@@ -194,21 +194,22 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 	}
 
 	return storage.InventoryHandleRecord{
-		VolumeID:          volumeID,
-		InventoryID:       id,
-		ScopePrefix:       scope,
-		Location:          location,
-		PublishedAt:       publishedAt,
-		ManifestSHA256:    row.ManifestSha256,
-		AttachedAt:        attachedAt,
-		Snapshot:          row.Snapshot,
-		Space:             space,
-		Managed:           row.Managed,
-		Received:          row.Received,
-		ListingFinishedAt: finishedAt,
-		FromReport:        row.FromReport,
-		UnreadEntriesOnly: int64Pointer(row.UnreadEntriesOnly),
-		Coverage:          storage.InventoryCoverage(row.Coverage.String),
+		VolumeID:              volumeID,
+		InventoryID:           id,
+		ScopePrefix:           scope,
+		Location:              location,
+		PublishedAt:           publishedAt,
+		ManifestSHA256:        row.ManifestSha256,
+		AttachedAt:            attachedAt,
+		Snapshot:              row.Snapshot,
+		Space:                 space,
+		Managed:               row.Managed,
+		Received:              row.Received,
+		ListingFinishedAt:     finishedAt,
+		FromReport:            row.FromReport,
+		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
+		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
+		Coverage:              storage.InventoryCoverage(row.Coverage.String),
 	}, nil
 }
 

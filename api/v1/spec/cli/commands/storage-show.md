@@ -13,6 +13,7 @@ Use the [one-Bucket price-list note](../output-cost.md#mark-an-assumed-price) af
 | The service is `backblaze-b2` | `at Backblaze B2 pay-as-you-go list prices` |
 | The `price_basis` is `assumed` and the service is `tigris` | `at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more` |
 | The service is `aws-s3` and the `price_basis` is `assumed` (unrecognized endpoint) | `at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ` |
+| The `price_basis` is `assumed` and the service is `azure-blob` | `at Azure list prices for a flat namespace; this account's namespace is not known` |
 | Any other storage | Omit the line. This includes a Filesystem, a Bucket with null `pricing`, and Amazon S3, GCS or Azure list prices for the recorded location. |
 
 The receipt of [`storage add`](storage-add.md) uses the same `pricing` and the same rule. The `cloudflare-r2` and `backblaze-b2` services use their [own provider lists](../output-cost.md#name-the-provider-list-for-cloudflare-r2-or-backblaze-b2).

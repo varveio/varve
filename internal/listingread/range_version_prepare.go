@@ -5,7 +5,9 @@ package listingread
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/varveio/swath/reader"
@@ -40,6 +42,8 @@ type rangePrepare struct {
 	// version the refresh was armed against.
 	location string
 	base     string
+	// manifest is the manifest of that version.
+	manifest []byte
 	volumeID *storage.VolumeID
 	required bool
 
@@ -175,6 +179,7 @@ func (prepare *rangePrepare) prepareWalk(ctx context.Context, live *source.Sourc
 	})
 	if err == nil {
 		prepare.result, prepare.prepared = result, true
+		prepare.err = prepare.namespaceChanged(result.Summary)
 		if result.Absent {
 			return result.Summary, false, listing.ErrNotFound
 		}
@@ -254,22 +259,48 @@ func (prepare *rangePrepare) recordsLeftOut(read storage.PathRead, version refre
 	return recorded > 0 && recorded == *folder.UnreadEntriesOnly
 }
 
+// namespaceChanged refuses to put the walk of summary, in a hierarchical
+// namespace, into a listing that does not say which its account has: that
+// listing may be of the account while it was flat, with no rows for
+// directories. Swath refuses the same of a listing that says flat. The walk's
+// own figures stand.
+func (prepare *rangePrepare) namespaceChanged(summary listing.WalkSummary) error {
+	if summary.Namespace != listing.NamespaceHierarchical {
+		return nil
+	}
+	var manifest struct {
+		Extensions struct {
+			Swath struct {
+				Source struct {
+					Namespace *string `json:"namespace"`
+				} `json:"source"`
+			} `json:"swath"`
+		} `json:"extensions"`
+	}
+	if err := json.Unmarshal(prepare.manifest, &manifest); err != nil {
+		return fmt.Errorf("read the namespace of the listing: %w", err)
+	}
+	if manifest.Extensions.Swath.Source.Namespace == nil {
+		return fmt.Errorf("%w: the storage account has a hierarchical namespace, which the listing does not say", refresh.ErrIncompatibleDataset)
+	}
+	return nil
+}
+
 // version is the version swath wrote, or why it wrote none.
 func (prepare *rangePrepare) version() (refresh.Result, error) {
 	switch {
-	case prepare.prepared:
-		return prepare.result, nil
 	case prepare.err != nil:
 		return refresh.Result{}, prepare.err
+	case prepare.prepared:
+		return prepare.result, nil
 	}
 	return refresh.Result{}, errReadNotWhole
 }
 
 // patchOut is where a client's read writes its walk: a patch of the version
-// whose manifest is base, with its parts in dir.
+// refreshed, with its parts in dir.
 type patchOut struct {
-	base []byte
-	dir  string
+	dir string
 
 	// written is the patch, valid when the walk's write succeeded.
 	written refresh.Patch
@@ -283,7 +314,7 @@ func (prepare *rangePrepare) write(ctx context.Context, request refresh.Request)
 	}
 	patch, read, err := refresh.ReadPatch(ctx, refresh.ReadPatchRequest{
 		Source:           request.Source,
-		BaseManifest:     prepare.patch.base,
+		BaseManifest:     prepare.manifest,
 		PatchDir:         prepare.patch.dir,
 		Prefix:           request.Prefix,
 		Workers:          request.Workers,

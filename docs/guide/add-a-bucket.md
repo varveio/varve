@@ -105,7 +105,7 @@ az role assignment create --assignee-object-id "$principal" --assignee-principal
 ```
 
 Live `du`, live `summary` and `inventory create` first call Get Account Information
-to confirm the namespace is flat. For these walks, create a role with that one
+to learn whether the namespace is flat or hierarchical. For these walks, create a role with that one
 additional action and assign it on the storage account.
 
 ```bash

@@ -225,6 +225,9 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 			if err != nil {
 				return Summary{}, err
 			}
+			if !live {
+				bucket.HierarchicalNamespace = handle.HierarchicalNamespace // of the listing read
+			}
 		}
 		if live {
 			if err := s.checkLiveBucket(id, bucket); err != nil {

@@ -54,9 +54,9 @@ properties:
       differ. `assumed` also at an endpoint of Tigris: the tariff
       is then Global / Single-Region, taken because the Bucket's
       placement is not recorded, and its actual placement may
-      cost more. `assumed` also for an Azure container whose storage
-      account did not say whether its namespace is hierarchical: the
-      rates are those of a flat one.
+      cost more. `assumed` also for an Azure container priced as flat because its
+      listing does not say whether the namespace is flat or
+      hierarchical and the option `assume_flat` is not set.
 example:
   service: aws-s3
   region: eu-west-1

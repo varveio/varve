@@ -331,6 +331,7 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, m
 	capture.version = &rangePrepare{
 		location:  capture.handle.Location,
 		base:      strings.ToLower(capture.handle.ManifestSHA256),
+		manifest:  capture.lease.listing.Metadata().Manifest.Manifest,
 		limits:    capture.limits,
 		volumeID:  capture.handle.VolumeID,
 		unlock:    capture.unlockVersions,

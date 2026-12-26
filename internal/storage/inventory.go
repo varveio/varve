@@ -54,6 +54,11 @@ type InventoryHandleRecord struct {
 	// read with the handle and never written through it.
 	FromReport bool
 
+	// HierarchicalNamespace is InventoryResult.HierarchicalNamespace of the
+	// inventory in use. It is read with the handle and never written through
+	// it.
+	HierarchicalNamespace *bool
+
 	// Coverage is the coverage of the inventory in use at the version
 	// ManifestSHA256 names, as its record holds it: a record reads both in
 	// one snapshot, since publishing another version replaces both. It is

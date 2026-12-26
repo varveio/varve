@@ -55,6 +55,14 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
   ) AS coverage,
+  (
+    SELECT inventories.hierarchical_namespace
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+  ) AS hierarchical_namespace,
   EXISTS (
     SELECT 1
     FROM storage_resources AS s
@@ -92,6 +100,7 @@ type GetInventoryHandleRow struct {
 	FromReport               bool           `db:"from_report"`
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	Coverage                 sql.NullString `db:"coverage"`
+	HierarchicalNamespace    sql.NullInt64  `db:"hierarchical_namespace"`
 	Managed                  bool           `db:"managed"`
 	Received                 bool           `db:"received"`
 }
@@ -114,6 +123,7 @@ func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetI
 		&i.FromReport,
 		&i.UnreadEntriesOnly,
 		&i.Coverage,
+		&i.HierarchicalNamespace,
 		&i.Managed,
 		&i.Received,
 	)

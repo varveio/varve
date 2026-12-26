@@ -53,7 +53,7 @@ For the costs of one Bucket (`du`), use the words of the Bucket's price list (`p
 For an endpoint the server does not recognize (`aws-s3`), print `note: * estimated at
   Amazon S3 us-east-1 list prices; this endpoint's real prices may
   differ`.
-For an Azure container whose account's namespace is not known (`azure-blob`), print `note: * estimated at
+For an Azure container (`azure-blob`), whose namespace is then not known, print `note: * estimated at
   Azure list prices for a flat namespace; this account's namespace is
   not known`.
 For an endpoint of Tigris (`tigris`), print `note: * estimated at Tigris Global / Single-Region list prices

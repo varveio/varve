@@ -1561,6 +1561,10 @@ func testHierarchicalNamespace(t *testing.T, s *suite) {
 			t.Errorf("the inventory's hierarchical namespace = %s, want %s", format(got), format(want))
 		}
 
+		handle, found, err := r.store.GetInventoryHandle(r.ctx(), lake)
+		if err != nil || !found || !same(handle.HierarchicalNamespace, want) {
+			t.Errorf("GetInventoryHandle = (%s, %t, %v), want the hierarchical namespace %s", format(handle), found, err, format(want))
+		}
 		bucket, err := r.store.GetBucketByID(r.ctx(), lake.Payload)
 		if err != nil || !same(bucket.HierarchicalNamespace, want) {
 			t.Errorf("GetBucketByID = (%s, %v), want the hierarchical namespace %s", format(bucket), err, format(want))

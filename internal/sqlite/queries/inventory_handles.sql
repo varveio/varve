@@ -85,6 +85,14 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
   ) AS coverage,
+  (
+    SELECT inventories.hierarchical_namespace
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+  ) AS hierarchical_namespace,
   EXISTS (
     SELECT 1
     FROM storage_resources AS s
