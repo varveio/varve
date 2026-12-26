@@ -4868,6 +4868,7 @@ export interface components {
          *           "flag": "vercel-token-env"
          *         }
          *       ],
+         *       "presets": [],
          *       "anonymous": false,
          *       "credentials": "The BLOB_READ_WRITE_TOKEN environment variable",
          *       "cloud_account_provider": null,
@@ -4885,6 +4886,8 @@ export interface components {
             address: components["schemas"]["ProtocolAddressPart"][];
             /** @description The options its Buckets take, in name order. */
             options: components["schemas"]["ProtocolOption"][];
+            /** @description Other stores this protocol reads, with starting options for a client to offer, each label once; empty for none. Any other compatible store works too. */
+            presets: components["schemas"]["ProtocolPreset"][];
             /** @description Whether a public Bucket can be read without credentials (`Storage.anonymous`). */
             anonymous: boolean;
             /** @description Where the machine that reads looks for credentials, in words for people. */
@@ -4947,6 +4950,22 @@ export interface components {
             costs: boolean;
             /** @description The flag of `varve storage add` that gives it, without the dashes. */
             flag: string;
+        };
+        /**
+         * @description A store that a protocol reads, and the options a Bucket there starts from.
+         * @example {
+         *       "label": "Cloudflare R2",
+         *       "options": {
+         *         "endpoint_url": "https://ACCOUNT_ID.r2.cloudflarestorage.com",
+         *         "region": "auto"
+         *       }
+         *     }
+         */
+        ProtocolPreset: {
+            /** @description The store's name for people. */
+            label: string;
+            /** @description The options a Bucket there starts from. An uppercase placeholder, such as `ACCOUNT_ID`, marks a value the person must replace. */
+            options: components["schemas"]["BucketOptions"];
         };
         /**
          * @description Every protocol this server reads Buckets by.

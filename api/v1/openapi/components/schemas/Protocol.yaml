@@ -3,7 +3,7 @@ description: |
   One protocol this server reads Buckets by, with everything a client
   needs to add one: the parts of its address, its options, and what
   pricing settings it takes. A server of another version can have others.
-required: [name, label, scheme, address, options, anonymous, credentials, cloud_account_provider, pricing_settings]
+required: [name, label, scheme, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
 properties:
   name:
     type: string
@@ -26,6 +26,14 @@ properties:
     description: The options its Buckets take, in name order.
     items:
       $ref: 'ProtocolOption.yaml'
+  presets:
+    type: array
+    description: >-
+      Other stores this protocol reads, with starting options for a
+      client to offer, each label once; empty for none. Any other
+      compatible store works too.
+    items:
+      $ref: 'ProtocolPreset.yaml'
   anonymous:
     type: boolean
     description: Whether a public Bucket can be read without credentials (`Storage.anonymous`).
@@ -60,6 +68,7 @@ example:
       identity: false
       costs: false
       flag: vercel-token-env
+  presets: []
   anonymous: false
   credentials: The BLOB_READ_WRITE_TOKEN environment variable
   cloud_account_provider: null
