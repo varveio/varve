@@ -632,8 +632,8 @@ func tagTotals(t *testing.T, rows []testRow, scope string, registrations ...Regi
 
 func TestCollapseDescendsSingleChildLevels(t *testing.T) {
 	run := writeRun(t, []testRow{
-		row("buckets/tenant/a/x", 1, 0, ""),
-		row("buckets/tenant/b/y", 2, 0, ""),
+		row("buckets/team/a/x", 1, 0, ""),
+		row("buckets/team/b/y", 2, 0, ""),
 	})
 
 	result, err := Compute(context.Background(), run, Request{Parts: AllParts, CollapseSingleChild: true})
@@ -641,7 +641,7 @@ func TestCollapseDescendsSingleChildLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if result.Scope != "buckets/tenant/" || len(result.Children) != 2 {
+	if result.Scope != "buckets/team/" || len(result.Children) != 2 {
 		t.Fatalf("scope %q, children %+v", result.Scope, result.Children)
 	}
 }

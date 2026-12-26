@@ -589,7 +589,7 @@ func TestRefusedBeforeAnyRequest(t *testing.T) {
 // redacts a user, a query and a fragment.
 func TestShownOptionRedactsWhatAURLHolds(t *testing.T) {
 	for value, want := range map[string]string{
-		"https://store.example/tenant@west":    "https://store.example/tenant@west",
+		"https://store.example/archive@west":   "https://store.example/archive@west",
 		"https://dana:hunter2@store.example/a": "https://[redacted]@store.example/a",
 		"https://store.example/a?sig=hunter2":  "https://store.example/a[redacted]",
 		"us-east-1":                            "us-east-1",

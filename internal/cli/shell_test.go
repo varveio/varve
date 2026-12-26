@@ -40,7 +40,7 @@ func TestTypedWord(t *testing.T) {
 		{`C:\trailing\`, true, `C:\trailing\`},
 		{"archive:my folder", true, `"archive:my folder"`},
 		{"line\nbreak", true, none},
-		{"http://localhost:8080/$tenant", true, none},
+		{"http://localhost:8080/$bucket", true, none},
 		{`archive:folder space\`, true, none},
 		{"--%", true, none},
 		{"archive:folder”name", true, none},

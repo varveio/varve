@@ -54,14 +54,13 @@ type PathRepository interface {
 	// write left, and read the path no other way.
 	//
 	// What decided a write, a row found or absent, and the State answered
-	// for it MUST come from one consistent view of the record: no read of
-	// State may see a commit that the read deciding the write did not see.
-	// Under PostgreSQL's READ COMMITTED each statement has its own
-	// snapshot, so a removal-only write that found no row could otherwise
-	// answer a registration another transaction committed in between.
-	// REPEATABLE READ or SERIALIZABLE, retried on a serialization failure,
-	// or a lock on the path's address, held whether or not it has a row,
-	// from before the decision, meets this.
+	// for it MUST come from one consistent view of the record, including
+	// absent rows: no read of State may see a commit that the read deciding
+	// the write did not see (for example, a removal-only write that found
+	// no row must not answer a registration committed in between). Snapshot
+	// isolation or serializable execution that prevents phantom rows, or a
+	// lock on the path's address held whether or not it has a row from
+	// before the decision through the State read, meets this.
 	ApplyRegistrationsAtomically(context.Context, extid.StorageID, []RegistrationWrite, time.Time) ([]RegistrationWriteResult, error)
 	// UnregisterPath returns the path's state with ErrPathHasMetadata, so
 	// the refusal can say what the path holds. It calls answer with the
