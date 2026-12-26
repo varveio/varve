@@ -456,10 +456,13 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	publication.Patterns, publication.Rules, publication.RulesFormat = layouts.Patterns, layouts.Rules, pathshape.RulesFormat
 	// The read is of the paths the build leaves, the automatic
 	// registrations included, as the figures are.
+	var changed *FiguresChangedError
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
+		if errors.As(err, &changed) {
+			return InventoryAnalysis{}, figuresConflict(id, *inventory, changed)
+		}
 		return InventoryAnalysis{}, err
 	}
-	var changed *FiguresChangedError
 	// The automatic registrations the build leaves: those it registered,
 	// and those it kept that no person made manual while it read.
 	automaticPaths, err := s.repository.PublishFigures(ctx, publication)
@@ -565,7 +568,7 @@ func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source Fi
 	results := make([]observation.TargetResult, 0, len(figures.Paths))
 	for path, figure := range figures.Paths {
 		read.Captured[path] = true
-		result, ok := figureObservation(path, figure, source.Handle.PublishedAt, read.LeftOut)
+		result, ok := figureObservation(path, figure, read.BeganAt, read.EndedAt, read.LeftOut)
 		if !ok {
 			if read.Blocked == nil {
 				read.Blocked = map[string]bool{}
@@ -579,13 +582,37 @@ func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source Fi
 		results = append(results, observation.TargetResult{Path: path, Meaningful: true, Result: result})
 	}
 	read.captureResults(results)
+	if windowed, ok := s.figures.(figuresWindowReader); ok {
+		kinds := make(map[string]observation.Kind, len(read.Captured))
+		for path := range read.Captured {
+			if found, exists := read.Found[path]; exists {
+				kinds[path] = found.Kind
+			} else {
+				kinds[path] = ""
+			}
+		}
+		windows, err := windowed.ReadFiguresWindows(ctx, id, source, kinds, &read.BeganAt, &read.EndedAt)
+		if err != nil {
+			return PathRead{}, err
+		}
+		if len(windows) > 0 {
+			read.PathWindows = windows
+		}
+	}
 	return read, nil
+}
+
+// figuresWindowReader is an optional interface implemented by a FiguresCounter
+// that can compute per-path surviving-range observation windows for an
+// inventory carrying RefreshedRanges.
+type figuresWindowReader interface {
+	ReadFiguresWindows(ctx context.Context, id extid.StorageID, source FiguresSource, paths map[string]observation.Kind, baseStart, baseEnd *time.Time) (map[string]ObservationWindow, error)
 }
 
 // figureObservation is what a read of the listing observes at path, from
 // its figures, as inventoryResult in internal/service gives it from the
 // listing's summary; false when the object at its key has no length.
-func figureObservation(path string, figure usage.PathFigures, observedAt time.Time, truncated bool) (observation.Result, bool) {
+func figureObservation(path string, figure usage.PathFigures, startedAt, observedAt time.Time, truncated bool) (observation.Result, bool) {
 	self, total := figure.Self, figure.Profile.Total
 	if self != nil && self.Size == nil {
 		return observation.Result{}, false
@@ -595,7 +622,7 @@ func figureObservation(path string, figure usage.PathFigures, observedAt time.Ti
 		Kind:        kind,
 		Coverage:    observation.CoverageFull,
 		Consistency: observation.ConsistencyBestEffort,
-		StartedAt:   observedAt,
+		StartedAt:   startedAt,
 		ObservedAt:  observedAt,
 		Producer:    "varve",
 	}

@@ -130,13 +130,21 @@ func TestFolderRefreshSettlesParentsAsTheirGuardsSay(t *testing.T) {
 				record.Register(t, "other", false)
 				record.Register(t, "other/deep", false)
 				// A refresh under a limit publishes its figures alone:
-				// other has a live figure that no version holds.
+				// other has a live figure [t2, t2] that no version holds,
+				// newer than the composite inventory window [t1, t3] produced
+				// by refreshing only other/deep at t3, so other keeps its
+				// live observation rather than reverting to t1 siblings.
 				record.Refresh(t, "other", storage.PathRefreshRequest{MaxEntries: &limit})
 				record.Write(t, "other/deep/e.txt", 5)
 			},
 			path:    "other/deep",
 			settled: map[string]bool{"other": false, "": true},
-			fresh:   []string{"other/deep", "other", "data", ""},
+			fresh:   []string{"other/deep", "data", ""},
+			check: func(t *testing.T, record versionedRecord, _ swathtest.VersionRefresh) {
+				if naming := record.namingCurrentVersion(t, "other"); naming["other"] {
+					t.Fatalf("other unexpectedly replaced its newer live observation with the composite inventory version")
+				}
+			},
 		},
 		{
 			name: "a hard-linked file",

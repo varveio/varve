@@ -3896,14 +3896,14 @@ type NullValue = any
 //
 // The full rules are in spec/api/schemas/Observation.md, beside this file.
 //
-// Example: {"coverage":"full","current_through":"2026-11-25T16:48:43.007311000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311000Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
+// Example: {"coverage":"full","current_through":"2026-11-25T16:48:43.007311000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311000Z","observed_from":"2026-11-25T16:48:42.501000000Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
 type Observation struct {
 	// Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 	//
 	// Example: full
 	Coverage Coverage `json:"coverage"`
 
-	// CurrentThrough The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	// CurrentThrough The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, for the end of the observation window.
 	CurrentThrough Timestamp   `json:"current_through"`
 	Entry          *EntryFacts `json:"entry"`
 	Exclusions     *Exclusions `json:"exclusions"`
@@ -3916,8 +3916,11 @@ type Observation struct {
 	// Example: directory
 	Kind ObservedKind `json:"kind"`
 
-	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`).
+	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the latest end time among the surviving listing ranges covering the path (its listing's end for an unpatched listing, the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read when latest, `refreshPath`).
 	ObservedAt Timestamp `json:"observed_at"`
+
+	// ObservedFrom When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `began_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one.
+	ObservedFrom *Timestamp `json:"observed_from,omitempty"`
 
 	// Source Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
 	//
@@ -5848,14 +5851,14 @@ type RegistrationRefresh struct {
 	// Error Why the read failed; null unless `outcome` is `failed`.
 	Error *ErrorBody `json:"error"`
 
-	// Outcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+	// Outcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and the path keeps its stored observation under the freshness rule (`refreshPath`, *Publication rules* in spec/api/refreshPath-publication.md), or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
 	Outcome RegistrationRefreshOutcome `json:"outcome"`
 
 	// Source What the observation was read from; null when nothing was read for one.
 	Source *Source `json:"source"`
 }
 
-// RegistrationRefreshOutcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+// RegistrationRefreshOutcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and the path keeps its stored observation under the freshness rule (`refreshPath`, *Publication rules* in spec/api/refreshPath-publication.md), or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
 type RegistrationRefreshOutcome string
 
 // RelinkRequest Where a registered path is registered after a relink.
@@ -6360,13 +6363,13 @@ type UnchangedPath struct {
 	// Path The path inside the storage.
 	Path string `json:"path"`
 
-	// Reason Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path has an observation dated after this read's end, or after its plan's `began_at` for a client's read, unless this read's new inventory version replaces that observation's inventory. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
+	// Reason Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path keeps its existing observation under the freshness rule comparing observation windows (`observed_from` to `observed_at`, coverage, and source), because this read does not replace it. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
 	//
 	// Example: registered_later
 	Reason UnchangedReason `json:"reason"`
 }
 
-// UnchangedReason Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path has an observation dated after this read's end, or after its plan's `began_at` for a client's read, unless this read's new inventory version replaces that observation's inventory. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
+// UnchangedReason Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path keeps its existing observation under the freshness rule comparing observation windows (`observed_from` to `observed_at`, coverage, and source), because this read does not replace it. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
 //
 // Example: registered_later
 type UnchangedReason string

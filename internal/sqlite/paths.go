@@ -537,12 +537,16 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 	}
 	kind, ok := nullableString(row.Kind)
 	if !ok {
-		if allNull(row.Coverage, row.EntrySizeBytes, row.EntryAllocatedBytes, row.EntryLastModifiedAt, row.SubtreeFileCount, row.SubtreeSizeBytes, row.SubtreeAllocatedBytes, row.SubtreeLastModifiedAt, row.ObservedAt, row.PermissionDeniedCount, row.NestedMountCount, row.SymlinkCount, row.OverBudgetCount, row.IoErrorCount) && !row.UnreadEntriesOnly.Valid {
+		if allNull(row.Coverage, row.EntrySizeBytes, row.EntryAllocatedBytes, row.EntryLastModifiedAt, row.SubtreeFileCount, row.SubtreeSizeBytes, row.SubtreeAllocatedBytes, row.SubtreeLastModifiedAt, row.ObservedFrom, row.ObservedAt, row.PermissionDeniedCount, row.NestedMountCount, row.SymlinkCount, row.OverBudgetCount, row.IoErrorCount) && !row.UnreadEntriesOnly.Valid {
 			return record, nil
 		}
 		return storage.PathRecord{}, errors.New("database contains incomplete prefix observation")
 	}
 
+	observedFrom, err := parseStoredTime(row.ObservedFrom)
+	if err != nil {
+		return storage.PathRecord{}, errors.New("database contains invalid prefix observation start time")
+	}
 	observedAt, observedOK := nullableTime(row.ObservedAt)
 	coverage, coverageOK := nullableString(row.Coverage)
 	permission, permissionOK := nullableInt64(row.PermissionDeniedCount)
@@ -557,6 +561,7 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 	observation := storage.ObservationRecord{
 		Kind:                  reconcile.Kind(kind),
 		Coverage:              reconcile.Coverage(coverage),
+		ObservedFrom:          observedFrom,
 		ObservedAt:            observedAt,
 		PermissionDeniedCount: permission,
 		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),

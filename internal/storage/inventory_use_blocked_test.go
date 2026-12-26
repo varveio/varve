@@ -101,11 +101,12 @@ func TestInventoryUseKeepsAPathItsReaderCannotReach(t *testing.T) {
 			}
 
 			wantKept := &storage.ObservationRecord{
-				Kind:       reconcile.KindFile,
-				Coverage:   reconcile.CoverageFull,
-				Exact:      &storage.ExactRecord{Bytes: 7, SizeBytes: new(int64(7))},
-				ObservedAt: observed,
-				Source:     storage.ObservationSourceLive,
+				Kind:         reconcile.KindFile,
+				Coverage:     reconcile.CoverageFull,
+				Exact:        &storage.ExactRecord{Bytes: 7, SizeBytes: new(int64(7))},
+				ObservedFrom: &observed,
+				ObservedAt:   observed,
+				Source:       storage.ObservationSourceLive,
 			}
 			afterBelow, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), below)
 			if err != nil {
@@ -116,12 +117,13 @@ func TestInventoryUseKeepsAPathItsReaderCannotReach(t *testing.T) {
 			}
 
 			wantAbsent := &storage.ObservationRecord{
-				Kind:        reconcile.KindAbsent,
-				Coverage:    reconcile.CoverageFull,
-				ObservedAt:  listed,
-				Source:      storage.ObservationSourceInventory,
-				Run:         row.Result.ManifestSHA256,
-				InventoryID: &row.ID,
+				Kind:         reconcile.KindAbsent,
+				Coverage:     reconcile.CoverageFull,
+				ObservedFrom: row.Result.ListingStartedAt,
+				ObservedAt:   listed,
+				Source:       storage.ObservationSourceInventory,
+				Run:          row.Result.ManifestSHA256,
+				InventoryID:  &row.ID,
 			}
 			afterGone, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), gone)
 			if err != nil {

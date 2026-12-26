@@ -76,7 +76,7 @@ func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ..
 // volatile are the members a read of the same objects may answer
 // otherwise after another listing: when something was listed or
 // observed, and which listing or read it came from.
-var volatile = []string{"inventory_id", "next_cursor", "source", "run", "current_through"}
+var volatile = []string{"inventory_id", "next_cursor", "observed_from", "source", "run", "current_through"}
 
 // normalized is value without its volatile members, nor any member named
 // for a time ("_at") but the time a file or object was last modified.

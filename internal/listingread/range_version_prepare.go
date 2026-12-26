@@ -6,6 +6,7 @@ package listingread
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
@@ -304,15 +305,28 @@ func (prepare *rangePrepare) write(ctx context.Context, request refresh.Request)
 // group-1/3 decline, or group-2 I/O failure) and the inventory's owner lock is
 // released.
 func (prepare *rangePrepare) apply(ctx context.Context, patch refresh.Patch, received storage.ReceivedPatch) {
+	// Normalize valid client-reported range timestamps to the server's
+	// [BeganAt, EndedAt] window so no client clock influences persisted
+	// RefreshedRange windows (api/v1/spec/api/completePathRefresh.md).
+	// Preserve malformed timestamps so Swath's C16 validation still refuses them.
+	normalized := patch
+	normalized.Ranges = slices.Clone(patch.Ranges)
+	for i := range normalized.Ranges {
+		r := &normalized.Ranges[i]
+		if !r.ListingStartedAt.IsZero() && !r.ListingFinishedAt.IsZero() && !r.ListingFinishedAt.Before(r.ListingStartedAt) {
+			r.ListingStartedAt = storage.Instant(received.BeganAt)
+			r.ListingFinishedAt = storage.Instant(received.EndedAt)
+		}
+	}
 	files := &patchFilesSource{
 		open:    received.OpenPart,
 		reserve: received.Reserve,
-		parts:   patch.Parts,
+		parts:   normalized.Parts,
 	}
 	result, err := refresh.ApplyPatch(ctx, refresh.ApplyPatchRequest{
 		DatasetDir:         prepare.location,
 		BaseManifestSHA256: prepare.base,
-		Patch:              patch,
+		Patch:              normalized,
 		PatchFiles:         files,
 		Limits:             receivedLimitsWithin(prepare.limits.datasetLimits(0)),
 		NotBefore:          received.BeganAt,

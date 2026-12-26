@@ -100,6 +100,7 @@ func registrationRow(row childsqlc.ListRegistrationsForPathsRow) sqlcgen.GetRegi
 		SubtreeLastModifiedAt:    row.SubtreeLastModifiedAt,
 		SubtreeUnsizedFiles:      row.SubtreeUnsizedFiles,
 		SubtreeUnmeasuredEntries: row.SubtreeUnmeasuredEntries,
+		ObservedFrom:             row.ObservedFrom,
 		ObservedAt:               row.ObservedAt,
 		ObservationFromReport:    row.ObservationFromReport,
 		PermissionDeniedCount:    row.PermissionDeniedCount,

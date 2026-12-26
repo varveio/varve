@@ -73,7 +73,7 @@ first of these rows that holds:
 |---|---|---|---|
 | The request said `refresh: false`, or the path was registered already and the request did not itself say `refresh: true` | `skipped` | null | null |
 | The path is the storage's root, the empty path, which always exists: it takes no observation, with `refresh: true` as without, because putting an inventory in use and an inventory analysis are the only ways a root gets an observation (`StoragePatch.inventory_id`, `analyzeInventory`), and what the request sets on the root is written all the same | `skipped` | null | null |
-| An inventory is in use, its listing has something at the path, and the path, being registered already, has an observation whose `current_through` is later than the inventory's: the path keeps it, because an observation is never replaced by an older read (`refreshPath`, *What a read publishes* in spec/api/refreshPath-publication.md, rule 1), and no live read is made | `skipped` | null | null |
+| An inventory is in use, its listing has something at the path, and the path, being registered already, keeps its existing observation under the freshness rule (`refreshPath`, *Publication rules* in spec/api/refreshPath-publication.md, rule 2): no live read is made | `skipped` | null | null |
 | An inventory is in use, and its listing has something at the path | `succeeded` | `inventory` | null |
 | A live read is not allowed: check 2 or 3 above would refuse it, or the operation is `applyPathBatch` and the item does not say `refresh: true` | `skipped` | null | null |
 | The live read was made and gave the path an observation, `absent` included | `succeeded` | `live` | null |

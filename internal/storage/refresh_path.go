@@ -28,8 +28,8 @@ type PathRefreshRequest struct {
 type UnchangedReason string
 
 const (
-	// UnchangedSuperseded is a path whose observation ended later than
-	// this read.
+	// UnchangedSuperseded is a path whose stored observation beat this
+	// read under ShouldReplaceObservation.
 	UnchangedSuperseded UnchangedReason = "superseded"
 
 	// UnchangedNotReached is a path the read does not speak for: it found
@@ -108,14 +108,18 @@ type InventoryInUse struct {
 }
 
 // RegisteredPathState is a registered path's row as a refresh settles it:
-// when its observation ended, nil for none, that observation's coverage,
-// empty for none, the inventory that observation names (read from it or
-// written into it), nil for none, and when it was registered.
+// when its observation began (nil when unknown) and ended (nil for none),
+// its kind, coverage and source (empty for none), the inventory that
+// observation names (read from it or written into it, nil for none), and when
+// it was registered.
 type RegisteredPathState struct {
 	Path         string
+	ObservedFrom *time.Time
 	ObservedAt   *time.Time
 	FromReport   bool
+	Kind         observation.Kind
 	Coverage     observation.Coverage
+	Source       ObservationSource
 	InventoryID  *extid.Payload
 	RegisteredAt time.Time
 
@@ -146,6 +150,11 @@ type PathRead struct {
 	RequireFull bool
 	Captured    map[string]bool
 	Found       map[string]ObservationRecord
+	// PathWindows holds optional per-path evidence windows [From, At], such as
+	// those derived from an inventory's surviving RefreshedRanges. When present
+	// for a path, its window overrides [BeganAt, EndedAt] for both found and
+	// absent outcomes at that path.
+	PathWindows map[string]ObservationWindow
 	// Blocked identifies captured paths for which the read cannot prove absence.
 	Blocked map[string]bool
 
@@ -230,10 +239,11 @@ type SettledRead struct {
 // registered path the read serves, rows being the path named and the
 // registered paths under it, in byte order, as they are inside the
 // publishing transaction. Each is settled by the first rule that applies:
-// an observation that ended later than the read is kept (superseded); a
-// path at which the read found something gets that, whole; a path the read
-// does not speak for is kept (not_reached); a path registered before the
-// read began is absent; any other is kept (registered_later). A path
+// a stored observation that beats the read under ShouldReplaceObservation is
+// kept (superseded); a path at which the read found something gets that,
+// whole; a path the read does not speak for is kept (not_reached); a path
+// registered before the read's window began is absent; any other is kept
+// (registered_later). A path
 // registered after the read captured its paths, which a read that left
 // nothing out does not otherwise speak for, refuses the settlement with
 // errPathRegisteredDuringRead, so that the caller reads it too; with
@@ -361,11 +371,41 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if uncaptured && read.ClientRead {
 		return ObservationRecord{}, unchangedUncaptured
 	}
-	if read.superseded(CurrentThroughPtr(row.ObservedAt, row.FromReport), row.InventoryID) {
+	foundRecord, found := read.Found[row.Path]
+	window := read.windowFor(row.Path)
+
+	candidate := CandidateObservation{
+		ObservedFrom: window.From,
+		ObservedAt:   window.At,
+		FromReport:   read.FromReport,
+		Source:       read.Source,
+		InventoryID:  read.InventoryID,
+	}
+	switch {
+	case found:
+		candidate.Kind = foundRecord.Kind
+		candidate.Coverage = foundRecord.Coverage
+	case read.LeftOut || read.Blocked[row.Path]:
+		candidate.Coverage = observation.CoverageTruncated
+	default:
+		candidate.Kind = observation.KindAbsent
+		candidate.Coverage = observation.CoverageFull
+	}
+	existing := ExistingObservation{
+		ObservedFrom: row.ObservedFrom,
+		ObservedAt:   row.ObservedAt,
+		FromReport:   row.FromReport,
+		Kind:         row.Kind,
+		Coverage:     row.Coverage,
+		Source:       row.Source,
+		InventoryID:  row.InventoryID,
+	}
+	if !ShouldReplaceObservation(existing, candidate, SettleOptions{WrittenInto: read.WrittenInto}) {
 		return ObservationRecord{}, UnchangedSuperseded
 	}
-	if record, found := read.Found[row.Path]; found {
-		return read.stamped(record), ""
+
+	if found {
+		return read.stamped(foundRecord, window), ""
 	}
 	if read.LeftOut || read.Blocked[row.Path] {
 		return ObservationRecord{}, UnchangedNotReached
@@ -373,33 +413,48 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if uncaptured {
 		return ObservationRecord{}, unchangedUncaptured
 	}
-	began := CurrentThrough(read.BeganAt, read.FromReport)
-	if cmp := CompareTimes(&row.RegisteredAt, &began); cmp == TimeEqual || cmp == TimeLater {
+	if window.From == nil {
 		return ObservationRecord{}, UnchangedRegisteredLater
 	}
-	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), ""
+	if cmp := CompareTimes(&row.RegisteredAt, window.From); cmp == TimeEqual || cmp == TimeLater {
+		return ObservationRecord{}, UnchangedRegisteredLater
+	}
+	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}, window), ""
 }
 
-// superseded reports whether an existing observation current through current and
-// naming inventoryID is kept over read. Rule 2 (before rule 1): a read written
-// into a new version of an inventory never keeps an observation that names
-// that same inventory. Rule 1: a client's read compares against BeganAt, and
-// any other read against EndedAt, both truncated to microseconds.
-func (read PathRead) superseded(current *time.Time, inventoryID *extid.Payload) bool {
-	if read.WrittenInto != nil && inventoryID != nil && *inventoryID == read.WrittenInto.InventoryID {
-		return false
+// windowFor is the evidence window [From, At] read uses for path: an explicit
+// per-path window from PathWindows (populated for inventory reads with
+// RefreshedRanges), else the read's own [BeganAt, EndedAt] (with From capped
+// at CurrentThrough(At, true) for a store's own report, while At remains the
+// report's stated time).
+func (read PathRead) windowFor(path string) ObservationWindow {
+	if window, ok := read.PathWindows[path]; ok {
+		at := Instant(read.EndedAt)
+		if !window.At.IsZero() {
+			at = Instant(window.At)
+		}
+		from := datedInstantPtr(window.From)
+		if read.FromReport && from != nil {
+			if end := Instant(CurrentThrough(at, true)); from.After(end) {
+				from = &end
+			}
+		}
+		return ObservationWindow{From: from, At: at}
 	}
-	cutoff := Instant(CurrentThrough(read.EndedAt, read.FromReport))
-	if read.ClientRead {
-		cutoff = Instant(read.BeganAt)
+	var from *time.Time
+	if !read.BeganAt.IsZero() {
+		began := CurrentThrough(read.BeganAt, read.FromReport)
+		from = InstantPtr(&began)
 	}
-	return CompareTimes(InstantPtr(current), &cutoff) == TimeLater
+	return ObservationWindow{From: from, At: Instant(read.EndedAt)}
 }
 
-// stamped is record as this read publishes it: observed at the read's end,
-// with the read's source.
-func (read PathRead) stamped(record ObservationRecord) ObservationRecord {
-	record.ObservedAt, record.FromReport = read.EndedAt, read.FromReport
+// stamped is record as this read publishes it: stamped with window and the
+// read's source, report flag and inventory identity.
+func (read PathRead) stamped(record ObservationRecord, window ObservationWindow) ObservationRecord {
+	record.ObservedFrom = window.From
+	record.ObservedAt = window.At
+	record.FromReport = read.FromReport
 	record.Source = read.Source
 	record.Run = read.Run
 	record.InventoryID = read.InventoryID

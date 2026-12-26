@@ -146,6 +146,7 @@ def an_entry:
 def an_observation:
   need(["observed_at", "current_through", "source", "inventory_id", "kind", "coverage", "entry", "subtree", "exclusions"])
   | .observed_at |= a_time
+  | if has("observed_from") then .observed_from |= or_null(a_time) else . end
   | .current_through |= a_time
   | .inventory_id |= an_id("inv"; "INV")
   | .entry |= or_null(an_entry)

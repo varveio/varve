@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -257,12 +258,22 @@ func (service *Refresher) completeFiguresOnly(ctx context.Context, id extid.Stor
 			return ClientRefreshOutcome{State: PublicationNotPublished}, err
 		}
 		if read.LeftOut {
-			return ClientRefreshOutcome{State: PublicationNotPublished}, service.refuseLeftOut(ctx, read)
+			return ClientRefreshOutcome{State: PublicationNotPublished}, clientRefusalError(id, path, service.refuseLeftOut(ctx, read))
 		}
 		return ClientRefreshOutcome{State: PublicationNotPublished}, ErrPathRecordNotFound
 	}
 
 	return service.publishClientFigures(ctx, id, path, read, nil, setState)
+}
+
+// clientRefusalError maps internal errPathRegisteredDuringRead from a
+// pre-publication settlement check to PATH_REFRESH_CONFLICT (path_registered),
+// matching publishClientFigures and publishClientVersion.
+func clientRefusalError(id extid.StorageID, path string, err error) error {
+	if errors.Is(err, errPathRegisteredDuringRead) {
+		return PathRefreshConflict(id, path, ReasonPathRegistered)
+	}
+	return err
 }
 
 // CheckClientRefresh makes checks 3 to 5 of beginPathRefresh for path in the

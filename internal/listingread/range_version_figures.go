@@ -23,10 +23,11 @@ import (
 // settles: the read of the refreshed path, the registered paths above it,
 // and the inventory's own totals.
 type versionFigures struct {
-	read      storage.PathRead
-	ancestors []storage.AncestorObservation
-	totals    storage.InventoryTotals
-	coverage  storage.InventoryCoverage
+	read       storage.PathRead
+	ancestors  []storage.AncestorObservation
+	foundBelow bool
+	totals     storage.InventoryTotals
+	coverage   storage.InventoryCoverage
 
 	// unreadOnly counts the entries the listing could not read when they
 	// alone truncate coverage (storage.InventoryVersionUpdate).
@@ -91,6 +92,9 @@ func (capture *versionCapture) figures(ctx context.Context, read storage.PathRea
 	}
 	measure.unreadOnly = figures.unreadOnly
 	if figures.ancestors, err = measure.ancestors(ctx, ancestors, hidden, patch); err != nil {
+		return versionFigures{}, err
+	}
+	if figures.foundBelow, err = measure.foundBelow(ctx, read, patch); err != nil {
 		return versionFigures{}, err
 	}
 	if figures.keepsOthers, err = ranges.keepsOthers(ctx, measure); err != nil {
@@ -265,15 +269,56 @@ func (measure versionMeasure) ancestors(ctx context.Context, ancestors []storage
 		settled = append(settled, storage.AncestorObservation{Path: ancestor.Path, Record: record, FromSaved: true})
 	}
 
-	if len(again) == 0 {
-		return settled, nil
+	if len(again) > 0 {
+		slices.SortFunc(again, func(left, right string) int { return len(left) - len(right) })
+		measured, err := measure.ranges.measured(ctx, measure, again, false)
+		if err != nil {
+			return nil, err
+		}
+		settled = append(settled, measuredAncestors(measured)...)
 	}
-	slices.SortFunc(again, func(left, right string) int { return len(left) - len(right) })
-	measured, err := measure.ranges.measured(ctx, measure, again, false)
+
+	for index := range settled {
+		if settled[index].Unchanged {
+			continue
+		}
+		from, at, ok := observationRangeWindow(
+			capture.id.Type,
+			measure.metadata,
+			capture.inventory.ListingStartedAt,
+			capture.inventory.ListingFinishedAt,
+			settled[index].Path,
+			settled[index].Record.Kind,
+		)
+		if ok {
+			settled[index].Record.ObservedFrom = from
+			settled[index].Record.ObservedAt = at
+		} else {
+			settled[index].Record.ObservedFrom = storage.InstantPtr(capture.inventory.ListingStartedAt)
+			settled[index].Record.ObservedAt = storage.Instant(measure.readAt)
+		}
+	}
+	return settled, nil
+}
+
+// foundBelow reports whether the child refresh found at least one non-absent
+// entry under the ancestors: any non-absent entry in read.Found, any object
+// in a Bucket's replaced range, or an existing directory at the captured
+// prefix in a Filesystem's new version.
+func (measure versionMeasure) foundBelow(ctx context.Context, read storage.PathRead, patch replacedRows) (bool, error) {
+	for _, record := range read.Found {
+		if record.Kind != observation.KindAbsent {
+			return true, nil
+		}
+	}
+	if measure.capture.source.kind != "local" {
+		return patch.under("").Files > 0, nil
+	}
+	row, err := measure.rows.Lookup(ctx, []byte(measure.capture.captured.Prefix()))
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	return append(settled, measuredAncestors(measured)...), nil
+	return row.State == listing.LookupPresent && row.Entry != nil, nil
 }
 
 // measuredAncestors is the observation each of results, a measure of
@@ -391,14 +436,22 @@ func datasetBytes(metadata reader.Metadata) *int64 {
 // end: the read's figures are those of the version, which swath publishes
 // after its walk, so a figure written into the inventory in use is never
 // newer than that inventory's publication.
+// endedWithWalk aligns read's [BeganAt, EndedAt] with walk.Evidence's
+// [Started, Finished] when walk ran inside read's outer wall-clock window,
+// so the live observation's window matches the RefreshedRange window Swath
+// wrote into the inventory version.
 func endedWithWalk(read storage.PathRead, walk listing.WalkSummary) storage.PathRead {
-	finished := walk.Evidence.Finished
-	if finished == nil {
-		return read
+	if finished := walk.Evidence.Finished; finished != nil {
+		ended := storage.Instant(*finished)
+		if ended.Before(read.EndedAt) && !ended.Before(read.BeganAt) {
+			read.EndedAt = ended
+		}
 	}
-	ended := storage.Instant(*finished)
-	if ended.Before(read.EndedAt) && !ended.Before(read.BeganAt) {
-		read.EndedAt = ended
+	if started := walk.Evidence.Started; started != nil {
+		began := storage.Instant(*started)
+		if began.After(read.BeganAt) && !began.After(read.EndedAt) {
+			read.BeganAt = began
+		}
 	}
 	return read
 }

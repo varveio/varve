@@ -110,6 +110,9 @@ func ObservationOf(result observation.Result) ObservationRecord {
 
 func observationRecord(result observation.Result) ObservationRecord {
 	record := ObservationRecord{Kind: result.Kind, Coverage: result.Coverage, UnreadEntriesOnly: result.UnreadEntriesOnly, ObservedAt: Instant(result.ObservedAt), PermissionDeniedCount: result.Exclusions.PermissionDenied, NestedMountCount: result.Exclusions.NestedMount, SymlinkCount: result.Exclusions.Symlink, BudgetCount: result.Exclusions.Budget, IOErrorCount: result.Exclusions.IOError}
+	if !result.StartedAt.IsZero() {
+		record.ObservedFrom = InstantPtr(&result.StartedAt)
+	}
 	if result.Exact != nil {
 		exact := result.Exact
 		record.Exact = &ExactRecord{Bytes: exact.Bytes, SizeBytes: &exact.Bytes, ModifiedAt: InstantPtr(exact.ModifiedAt)}

@@ -184,8 +184,11 @@ func (r *fakePatchRepo) RegisteredPathsUnder(_ context.Context, _ extid.StorageI
 			state := RegisteredPathState{Path: p, RegisteredAt: rec.RegisteredAt, Automatic: rec.RegistrationMethod.Automatic()}
 			if rec.Observation != nil {
 				obsAt := rec.Observation.ObservedAt
+				state.ObservedFrom = InstantPtr(rec.Observation.ObservedFrom)
 				state.ObservedAt = &obsAt
+				state.Kind = rec.Observation.Kind
 				state.Coverage = rec.Observation.Coverage
+				state.Source = rec.Observation.Source
 				if ver, ok := rec.Observation.FromVersion(); ok {
 					state.InventoryID = &ver.InventoryID
 				}
@@ -525,7 +528,7 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		repo.paths["logs/sub/"] = PathRecord{
 			Path: "logs/sub/", RegisteredAt: now.Add(-time.Hour), RegistrationMethod: RegisteredManually,
 			Observation: &ObservationRecord{
-				Kind: observation.KindPrefix, Coverage: observation.CoverageFull, ObservedAt: later,
+				Kind: observation.KindPrefix, Coverage: observation.CoverageFull, ObservedFrom: &later, ObservedAt: later,
 				Source: ObservationSourceInventory, InventoryID: &invID, Run: baseVer.ManifestSHA256,
 			},
 		}
@@ -587,6 +590,30 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		}
 		if state != PublicationNotPublished || drop.ended != 0 {
 			t.Errorf("state=%v, drop.ended=%d, want NotPublished and 0", state, drop.ended)
+		}
+	})
+
+	t.Run("unregistered truncated figures-only completion with child registered during read returns PATH_REFRESH_CONFLICT", func(t *testing.T) {
+		ref, repo, _, req := newFixture(false)
+		req.Patch = nil
+		req.Results = []ClientPathResult{{
+			Path: "logs/", Reached: true,
+			Observation: &ClientObservation{
+				Kind: observation.KindPrefix, Coverage: observation.CoverageTruncated,
+				Subtree: &StatsRecord{Count: 1, SizeBytes: new(int64(10))}, Exclusions: &observation.Exclusions{},
+			},
+		}}
+		// A child is registered under the unregistered target after BeginPathRefresh.
+		repo.paths["logs/late/"] = PathRecord{Path: "logs/late/", RegisteredAt: now, RegistrationMethod: RegisteredManually}
+
+		var state PublicationState
+		_, err := ref.CompletePathRefresh(t.Context(), id, "logs/", req, &state)
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodePathRefreshConflict || failure.Details()["reason"] != ReasonPathRegistered {
+			t.Fatalf("err = %v, want PATH_REFRESH_CONFLICT path_registered", err)
+		}
+		if state != PublicationNotPublished {
+			t.Errorf("state=%v, want PublicationNotPublished", state)
 		}
 	})
 }

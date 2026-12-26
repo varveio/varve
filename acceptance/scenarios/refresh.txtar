@@ -114,6 +114,7 @@ beta
       "inventory_id": null,
       "kind": "directory",
       "observed_at": "TIME",
+      "observed_from": "TIME",
       "source": "live",
       "subtree": {
         "allocated_bytes": "number",

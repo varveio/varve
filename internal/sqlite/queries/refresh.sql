@@ -28,11 +28,14 @@ WHERE s.resource_kind = 'bucket'
 -- name: ListRefreshTargetPaths :many
 SELECT
   path,
+  observed_from,
   observed_at,
   observation_from_report,
+  kind,
   coverage,
   registered_at,
   registration_method,
+  observation_source,
   observation_inventory_id,
   version_inventory_id
 FROM paths
@@ -68,6 +71,7 @@ SET
   subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
   subtree_unsized_files = sqlc.arg(subtree_unsized_files),
   subtree_unmeasured_entries = sqlc.arg(subtree_unmeasured_entries),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
   observation_from_report = sqlc.arg(observation_from_report),
   permission_denied_count = sqlc.arg(permission_denied_count),
@@ -123,6 +127,7 @@ SET
   subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
   subtree_unsized_files = sqlc.arg(subtree_unsized_files),
   subtree_unmeasured_entries = sqlc.arg(subtree_unmeasured_entries),
+  observed_from = sqlc.narg(observed_from),
   observed_at = sqlc.arg(observed_at),
   observation_from_report = sqlc.arg(observation_from_report),
   permission_denied_count = sqlc.arg(permission_denied_count),

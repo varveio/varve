@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,97 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
+
+// TestObservationObservedFrom checks that observationFromRecord maps
+// ObservedFrom onto the wire Observation when present and leaves it nil and
+// omitted from JSON when absent, while keeping observed_at, source and
+// coverage non-null. It calls observationFromRecord directly so both the
+// populated and absent-start record shapes are covered without depending on
+// a store migration or reader.
+func TestObservationObservedFrom(t *testing.T) {
+	started := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	observed := time.Date(2026, 11, 1, 0, 1, 0, 0, time.UTC)
+	size := int64(42)
+
+	for _, test := range []struct {
+		name         string
+		observedFrom *time.Time
+		wantJSON     string
+	}{
+		{
+			name:         "present",
+			observedFrom: &started,
+			wantJSON:     `"2026-11-01T00:00:00.000000000Z"`,
+		},
+		{
+			name:         "absent",
+			observedFrom: nil,
+			wantJSON:     "",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := &storage.ObservationRecord{
+				Kind:         observation.KindFile,
+				Coverage:     observation.CoverageFull,
+				Exact:        &storage.ExactRecord{Bytes: size, SizeBytes: &size},
+				ObservedFrom: test.observedFrom,
+				ObservedAt:   observed,
+				Source:       storage.ObservationSourceLive,
+			}
+
+			got, err := observationFromRecord(record)
+			if err != nil {
+				t.Fatalf("observationFromRecord: %v", err)
+			}
+
+			if test.observedFrom == nil {
+				if got.ObservedFrom != nil {
+					t.Fatalf("ObservedFrom = %v, want nil", got.ObservedFrom)
+				}
+			} else if got.ObservedFrom == nil || !got.ObservedFrom.Equal(*test.observedFrom) {
+				t.Fatalf("ObservedFrom = %v, want %v", got.ObservedFrom, *test.observedFrom)
+			}
+
+			if !got.ObservedAt.Equal(observed) {
+				t.Fatalf("ObservedAt = %v, want %v", got.ObservedAt, observed)
+			}
+			if got.Source != apiv1.SourceLive {
+				t.Fatalf("Source = %q, want %q", got.Source, apiv1.SourceLive)
+			}
+			if got.Coverage != apiv1.CoverageFull {
+				t.Fatalf("Coverage = %q, want %q", got.Coverage, apiv1.CoverageFull)
+			}
+
+			encoded, err := json.Marshal(got)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+
+			rawFrom, present := fields["observed_from"]
+			if test.wantJSON == "" {
+				if present {
+					t.Fatalf("observed_from = %s, want absent from %s", rawFrom, encoded)
+				}
+			} else if !present || string(rawFrom) != test.wantJSON {
+				t.Fatalf("observed_from = (%v, %s), want (true, %s) in %s", present, rawFrom, test.wantJSON, encoded)
+			}
+
+			for field, want := range map[string]string{
+				"observed_at": `"2026-11-01T00:01:00.000000000Z"`,
+				"source":      `"live"`,
+				"coverage":    `"full"`,
+			} {
+				if gotValue := string(fields[field]); gotValue != want {
+					t.Errorf("%s = %s, want %s", field, gotValue, want)
+				}
+			}
+		})
+	}
+}
 
 // TestObservationWithUnknownLength maps an observation whose listing
 // recorded space on disk and no length, for a file and for a directory

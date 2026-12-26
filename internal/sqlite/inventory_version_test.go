@@ -97,6 +97,11 @@ func (record versionRecord) update(expected, manifest string, files int64) stora
 		size := count * 10
 		return storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: count, Bytes: size, SizeBytes: &size}}
 	}
+	ancestorDirectory := func(count int64) storage.ObservationRecord {
+		obs := directory(count)
+		obs.ObservedFrom = &record.listed
+		return obs
+	}
 	objects, bytes, dataset := files+10, (files+10)*10, int64(4096)
 	return storage.InventoryVersionUpdate{
 		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: expected},
@@ -114,8 +119,8 @@ func (record versionRecord) update(expected, manifest string, files int64) stora
 			Found:     map[string]storage.ObservationRecord{"a/b": directory(files), "a/b/c": directory(files)},
 		},
 		Ancestors: []storage.AncestorObservation{
-			{Path: "a", Record: directory(files + 1)},
-			{Path: "", Record: directory(files + 10)},
+			{Path: "a", Record: ancestorDirectory(files + 1)},
+			{Path: "", Record: ancestorDirectory(files + 10)},
 		},
 		KeepsOthers: true,
 	}

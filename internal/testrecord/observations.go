@@ -21,11 +21,14 @@ import (
 var observationRules = []rule{
 	{"Claim", testObservationClaim, core},
 	{"RoundTrip", testObservationRoundTrip, core},
+	{"ObservedFromRoundTrip", testObservationObservedFromRoundTrip, core},
 	{"PublishFences", testObservationPublishFences, core},
 	{"HandleFence", testObservationHandleFence, core},
 	{"PassedOver", testObservationPassedOver, core},
+	{"RegistrationWindowSettlement", testRegistrationWindowSettlement, core},
 	{"RegisteredPathsUnder", testRegisteredPathsUnder, core},
 	{"PathRefresh", testPathRefresh, core},
+	{"OverlappingRefreshes", testOverlappingPathRefreshes, core},
 	{"PathRefreshRefused", testPathRefreshRefused, core},
 	{"KindRefused", testObservationKindRefused, core},
 	{"TimeOutOfRange", testObservationTimeOutOfRange, core},
@@ -212,14 +215,14 @@ func testObservationPublishFences(t *testing.T, s *suite) {
 		BeganAt:   at(4),
 		EndedAt:   at(5),
 		Captured:  map[string]bool{"runs": true},
-		Found:     map[string]storage.ObservationRecord{"runs": observed(observation.KindOther, 0)},
+		Found:     map[string]storage.ObservationRecord{"runs": unstamped(observed(observation.KindOther, 0))},
 	})
 	if err != nil || refreshed.UpdatedCount != 1 {
 		t.Fatalf("PublishPathRefresh = (%s, %v), want runs updated", format(refreshed), err)
 	}
 	newer := observed(observation.KindSymlink, 6)
 	publish("a claim from before a refresh", "runs", stale, newer, true, false)
-	wantSame(t, "observation after the refresh", r.observation(id, "runs"), new(observed(observation.KindOther, 5)))
+	wantSame(t, "observation after the refresh", r.observation(id, "runs"), new(inWindow(observed(observation.KindOther, 5), 4, 5)))
 	current := claim("runs", true)
 	publish("a replacement older than the observation", "runs", current, observed(observation.KindSymlink, 4), true, false)
 	publish("a claim after the refresh", "runs", current, newer, true, true)
@@ -365,8 +368,8 @@ func testObservationPassedOver(t *testing.T, s *suite) {
 // serves (RegisteredPathsUnder): the path and every registered path it is
 // above, by whole components in a Filesystem and, in a Bucket, every path
 // that begins with a path ending in "/" and a path not ending in it alone,
-// in byte order, each with when its observation ended and its coverage,
-// none for none, and when it was registered.
+// in byte order, each with when its observation began and ended, its kind,
+// coverage and source, none for none, and when it was registered.
 func testRegisteredPathsUnder(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	disk := r.addFilesystem("file:///mnt/a", nil)
@@ -402,11 +405,11 @@ func testRegisteredPathsUnder(t *testing.T, s *suite) {
 		return storage.RegisteredPathState{Path: path, RegisteredAt: at(minutes)}
 	}
 	a := row("a", 1)
-	a.ObservedAt, a.Coverage = new(at(5)), observation.CoverageFull
+	a.ObservedFrom, a.ObservedAt, a.Kind, a.Coverage, a.Source = new(at(5)), new(at(5)), observation.KindDirectory, observation.CoverageFull, storage.ObservationSourceLive
 	aB := row("a/B", 2)
-	aB.ObservedAt, aB.Coverage = new(at(7)), observation.CoverageFull
+	aB.ObservedFrom, aB.ObservedAt, aB.Kind, aB.Coverage, aB.Source = new(at(7)), new(at(7)), observation.KindAbsent, observation.CoverageFull, storage.ObservationSourceLive
 	prefixB := row("a/b/", 3)
-	prefixB.ObservedAt, prefixB.Coverage = new(at(6)), observation.CoverageTruncated
+	prefixB.ObservedFrom, prefixB.ObservedAt, prefixB.Kind, prefixB.Coverage, prefixB.Source = new(at(6)), new(at(6)), observation.KindPrefix, observation.CoverageTruncated, storage.ObservationSourceLive
 	for _, test := range []struct {
 		id   extid.StorageID
 		path string
@@ -447,11 +450,11 @@ func testRegisteredPathsUnder(t *testing.T, s *suite) {
 		t.Fatalf("RegisteredPathsUnder(inv/) = %v", err)
 	}
 	wantFrom := row("inv/from/", 1)
-	wantFrom.ObservedAt, wantFrom.Coverage, wantFrom.InventoryID = new(at(5)), observation.CoverageFull, &inv.ID
+	wantFrom.ObservedFrom, wantFrom.ObservedAt, wantFrom.Kind, wantFrom.Coverage, wantFrom.Source, wantFrom.InventoryID = new(at(5)), new(at(5)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceInventory, &inv.ID
 	wantLive := row("inv/live/", 1)
-	wantLive.ObservedAt, wantLive.Coverage = new(at(7)), observation.CoverageFull
+	wantLive.ObservedFrom, wantLive.ObservedAt, wantLive.Kind, wantLive.Coverage, wantLive.Source = new(at(7)), new(at(7)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive
 	wantWritten := row("inv/written/", 1)
-	wantWritten.ObservedAt, wantWritten.Coverage, wantWritten.InventoryID = new(at(6)), observation.CoverageFull, &inv.ID
+	wantWritten.ObservedFrom, wantWritten.ObservedAt, wantWritten.Kind, wantWritten.Coverage, wantWritten.Source, wantWritten.InventoryID = new(at(6)), new(at(6)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive, &inv.ID
 	wantSame(t, "RegisteredPathsUnder(inv/)", gotInv, []storage.RegisteredPathState{row("inv/", 1), wantFrom, wantLive, wantWritten})
 }
 
@@ -491,8 +494,8 @@ func testPathRefresh(t *testing.T, s *suite) {
 	}
 
 	captured := map[string]bool{"a": true, "a/b": true, "a/c": true, "a/d": true, "a/e": true}
-	folder := subtree(observation.KindDirectory, 0, 3, 300, new(int64(400)), 9)
-	file := entry(observation.KindFile, 0, 70, new(int64(4096)), 8)
+	folder := unstamped(subtree(observation.KindDirectory, 0, 3, 300, new(int64(400)), 9))
+	file := unstamped(entry(observation.KindFile, 0, 70, new(int64(4096)), 8))
 	result, err := r.store.PublishPathRefresh(r.ctx(), id, storage.PathRead{
 		StorageID: id,
 		Path:      "a",
@@ -512,14 +515,14 @@ func testPathRefresh(t *testing.T, s *suite) {
 		Unchanged:      []storage.UnchangedPath{{Path: "a/b", Reason: storage.UnchangedSuperseded}, {Path: "a/e", Reason: storage.UnchangedRegisteredLater}},
 	})
 
-	folder.ObservedAt, file.ObservedAt = at(20), at(20)
-	absent := observed(observation.KindAbsent, 20)
+	folder, file = inWindow(folder, 10, 20), inWindow(file, 10, 20)
+	absent := inWindow(observed(observation.KindAbsent, 20), 10, 20)
 	want := map[string]*storage.ObservationRecord{"a": &folder, "a/b": &later, "a/c": &absent, "a/d": &file, "a/e": &earlier, "ab": nil}
 	for path, seen := range want {
 		wantSame(t, path+" after the refresh", r.observation(id, path), seen)
 	}
 
-	truncated := subtree(observation.KindDirectory, 0, 2, 200, new(int64(300)), 9)
+	truncated := unstamped(subtree(observation.KindDirectory, 0, 2, 200, new(int64(300)), 9))
 	truncated.Coverage = observation.CoverageTruncated
 	result, err = r.store.PublishPathRefresh(r.ctx(), id, storage.PathRead{
 		StorageID: id,
@@ -547,7 +550,7 @@ func testPathRefresh(t *testing.T, s *suite) {
 		ReplacedFullObservedAt: new(at(20)),
 	})
 
-	truncated.ObservedAt = at(22)
+	truncated = inWindow(truncated, 21, 22)
 	want["a"] = &truncated
 	for path, seen := range want {
 		wantSame(t, path+" after the refresh that left something out", r.observation(id, path), seen)
@@ -573,7 +576,7 @@ func testPathRefreshRefused(t *testing.T, s *suite) {
 		r.register(lake, path, storage.RegisterPathInput{}, at(1))
 	}
 	inventory, _ := r.external(lake, "gs://inventories/lake", 1, 0)
-	seen := subtree(observation.KindPrefix, 0, 1, 10, nil, 1)
+	seen := unstamped(subtree(observation.KindPrefix, 0, 1, 10, nil, 1))
 	read := func(path string, version *storage.InventoryVersion) storage.PathRead {
 		read := storage.PathRead{
 			StorageID: lake,
@@ -627,8 +630,8 @@ func testPathRefreshRefused(t *testing.T, s *suite) {
 	if err != nil || result.UpdatedCount != 2 || !same(result.InventoryID, &inventory.ID) {
 		t.Fatalf("PublishPathRefresh from the version in use = (%s, %v), want runs/ and runs/a/ updated from it", format(result), err)
 	}
-	written := seen
-	written.ObservedAt, written.Source, written.InventoryID, written.Run = at(11), storage.ObservationSourceInventory, &inventory.ID, manifest(1)
+	written := inWindow(seen, 10, 11)
+	written.Source, written.InventoryID, written.Run = storage.ObservationSourceInventory, &inventory.ID, manifest(1)
 	wantSame(t, "runs/ from the inventory", r.observation(lake, "runs/"), &written)
 	wantSame(t, "runs/a/ from the inventory", r.observation(lake, "runs/a/"), &written)
 	if seen := r.observation(lake, "gone/x/"); seen != nil {
@@ -750,5 +753,450 @@ func testObservationTimeOutOfRange(t *testing.T, s *suite) {
 		if got == nil || got.Stats == nil || got.Stats.Count != 2 || got.Stats.ModifiedAt != nil {
 			t.Errorf("observation of %q, of a time in the year 10000, = %s, want it kept with the time unknown", path, format(got))
 		}
+	}
+}
+
+// testObservationObservedFromRoundTrip verifies ObservedFrom persistence across
+// every path read, undated vs dated window ordering, and promotion of an
+// automatic registration to manual:
+//   - a live PublishPathRefresh persists ObservedFrom == BeganAt and
+//     ObservedAt == EndedAt across GetRegisteredPath, ListPaths, QueryPaths,
+//     and RegisteredPathsUnder;
+//   - an undated inventory observation (BeganAt zero / ObservedFrom nil)
+//     persists ObservedFrom == nil with non-nil ObservedAt, and sorts strictly
+//     before any dated ObservedFrom regardless of ObservedAt;
+//   - promoting an automatic registration to manual (ApplyRegistrations)
+//     clears ObservedFrom alongside every other observation field.
+func testObservationObservedFromRoundTrip(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	disk := r.addFilesystem("file:///mnt/a", nil)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	r.register(disk, "live", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "undated/", storage.RegisterPathInput{}, at(1))
+	inv, _ := r.external(lake, "gs://inventories/lake", 1, 2)
+	r.use(lake, inv, 3)
+
+	liveFound := unstamped(entry(observation.KindFile, 0, 42, new(int64(4096)), 2))
+	if res, err := r.store.PublishPathRefresh(r.ctx(), disk, storage.PathRead{
+		StorageID: disk,
+		Path:      "live",
+		Source:    storage.ObservationSourceLive,
+		BeganAt:   at(10),
+		EndedAt:   at(15),
+		Captured:  map[string]bool{"live": true},
+		Found:     map[string]storage.ObservationRecord{"live": liveFound},
+	}); err != nil || res.UpdatedCount != 1 {
+		t.Fatalf("PublishPathRefresh(live) = (%s, %v), want updated", format(res), err)
+	}
+	wantLive := inWindow(liveFound, 10, 15)
+
+	undatedFound := unstamped(subtree(observation.KindPrefix, 0, 3, 30, nil, 1))
+	if res, err := r.store.PublishPathRefresh(r.ctx(), lake, storage.PathRead{
+		StorageID:   lake,
+		Path:        "undated/",
+		Source:      storage.ObservationSourceInventory,
+		InventoryID: &inv.ID,
+		Run:         manifest(1),
+		EndedAt:     at(20),
+		Captured:    map[string]bool{"undated/": true},
+		Found:       map[string]storage.ObservationRecord{"undated/": undatedFound},
+	}); err != nil || res.UpdatedCount != 1 {
+		t.Fatalf("PublishPathRefresh(undated) = (%s, %v), want updated", format(res), err)
+	}
+	wantUndated := inWindow(undatedFound, -1, 20)
+	wantUndated.Source, wantUndated.InventoryID, wantUndated.Run = storage.ObservationSourceInventory, &inv.ID, manifest(1)
+
+	wantSame(t, "GetRegisteredPath(live) observation", r.observation(disk, "live"), &wantLive)
+	wantSame(t, "GetRegisteredPath(undated/) observation", r.observation(lake, "undated/"), &wantUndated)
+
+	queried, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{Limit: 100})
+	if err != nil {
+		t.Fatalf("QueryPaths = %v", err)
+	}
+	var listed []storage.PathRecord
+	for _, id := range []extid.StorageID{disk, lake} {
+		page, err := r.store.ListPaths(r.ctx(), storage.PathList{Storage: id, Limit: 100})
+		if err != nil {
+			t.Fatalf("ListPaths = %v", err)
+		}
+		listed = append(listed, page.Records...)
+	}
+	for what, records := range map[string][]storage.PathRecord{"QueryPaths": queried.Records, "ListPaths": listed} {
+		byKey := map[string]*storage.ObservationRecord{}
+		for _, rec := range records {
+			id, _ := rec.StorageID.Storage()
+			byKey[id.String()+" "+rec.Path] = rec.Observation
+		}
+		wantSame(t, what+" live observation", byKey[disk.String()+" live"], &wantLive)
+		wantSame(t, what+" undated observation", byKey[lake.String()+" undated/"], &wantUndated)
+	}
+
+	underDisk, err := r.store.RegisteredPathsUnder(r.ctx(), disk, "live")
+	if err != nil {
+		t.Fatalf("RegisteredPathsUnder(live) = %v", err)
+	}
+	wantSame(t, "RegisteredPathsUnder(live)", underDisk, []storage.RegisteredPathState{{
+		Path:         "live",
+		ObservedFrom: new(at(10)),
+		ObservedAt:   new(at(15)),
+		Kind:         observation.KindFile,
+		Coverage:     observation.CoverageFull,
+		Source:       storage.ObservationSourceLive,
+		RegisteredAt: at(1),
+	}})
+	underLake, err := r.store.RegisteredPathsUnder(r.ctx(), lake, "undated/")
+	if err != nil {
+		t.Fatalf("RegisteredPathsUnder(undated/) = %v", err)
+	}
+	wantSame(t, "RegisteredPathsUnder(undated/)", underLake, []storage.RegisteredPathState{{
+		Path:         "undated/",
+		ObservedFrom: nil,
+		ObservedAt:   new(at(20)),
+		Kind:         observation.KindPrefix,
+		Coverage:     observation.CoverageFull,
+		Source:       storage.ObservationSourceInventory,
+		InventoryID:  &inv.ID,
+		RegisteredAt: at(1),
+	}})
+
+	// Dated ObservedFrom strictly beats undated even when its ObservedAt is earlier.
+	datedFound := unstamped(subtree(observation.KindPrefix, 0, 4, 40, nil, 1))
+	res, err := r.store.PublishPathRefresh(r.ctx(), lake, storage.PathRead{
+		StorageID: lake,
+		Path:      "undated/",
+		Source:    storage.ObservationSourceLive,
+		BeganAt:   at(5),
+		EndedAt:   at(6),
+		Captured:  map[string]bool{"undated/": true},
+		Found:     map[string]storage.ObservationRecord{"undated/": datedFound},
+	})
+	if err != nil || res.UpdatedCount != 1 || res.UnchangedCount != 0 {
+		t.Fatalf("PublishPathRefresh dated over undated = (%s, %v), want updated", format(res), err)
+	}
+	wantDated := inWindow(datedFound, 5, 6)
+	wantSame(t, "undated/ replaced by dated live observation", r.observation(lake, "undated/"), &wantDated)
+
+	// Undated never replaces a dated observation even with a much later ObservedAt.
+	res, err = r.store.PublishPathRefresh(r.ctx(), lake, storage.PathRead{
+		StorageID:   lake,
+		Path:        "undated/",
+		Source:      storage.ObservationSourceInventory,
+		InventoryID: &inv.ID,
+		Run:         manifest(1),
+		EndedAt:     at(30),
+		Captured:    map[string]bool{"undated/": true},
+		Found:       map[string]storage.ObservationRecord{"undated/": undatedFound},
+	})
+	if err != nil || res.UpdatedCount != 0 || !same(res.Unchanged, []storage.UnchangedPath{{Path: "undated/", Reason: storage.UnchangedSuperseded}}) {
+		t.Fatalf("PublishPathRefresh undated over dated = (%s, %v), want superseded", format(res), err)
+	}
+	wantSame(t, "undated/ keeps dated observation", r.observation(lake, "undated/"), &wantDated)
+
+	// Promoting an automatic registration to manual (ApplyRegistrations) clears
+	// ObservedFrom alongside every other observation field.
+	t.Run("PromoteAutomaticClearsObservedFrom", func(t *testing.T) {
+		f := newFiguresRecord(t, s)
+		if _, err := f.store.PublishFigures(f.ctx(), f.automatically(f.source(), []string{"y/"}, nil)); err != nil {
+			t.Fatalf("PublishFigures registering y/ = %v", err)
+		}
+		rootSeen := unstamped(subtree(observation.KindPrefix, 0, 5, 50, nil, 1))
+		autoSeen := unstamped(subtree(observation.KindPrefix, 0, 2, 20, nil, 1))
+		if _, err := f.store.PublishPathRefresh(f.ctx(), f.lake, storage.PathRead{
+			StorageID:      f.lake,
+			Path:           "",
+			Source:         storage.ObservationSourceLive,
+			BeganAt:        at(10),
+			EndedAt:        at(12),
+			Captured:       map[string]bool{"": true, "y/": true},
+			Found:          map[string]storage.ObservationRecord{"": rootSeen, "y/": autoSeen},
+			KeepUncaptured: true,
+		}); err != nil {
+			t.Fatalf("PublishPathRefresh observing automatic y/ = %v", err)
+		}
+		wantAuto := inWindow(autoSeen, 10, 12)
+		wantSame(t, "automatic y/ before promotion", f.observation(f.lake, "y/"), &wantAuto)
+
+		results, err := f.store.ApplyRegistrations(f.ctx(), f.lake, []storage.RegistrationWrite{{Path: "y/"}}, at(14))
+		if err != nil || len(results) != 1 || results[0].Err != nil || !results[0].Created {
+			t.Fatalf("ApplyRegistrations(y/) = (%s, %v), want promoted", format(results), err)
+		}
+		if results[0].State.Registration == nil || results[0].State.Registration.Observation != nil {
+			t.Errorf("ApplyRegistrations(y/) state = %s, want unobserved", format(results[0].State))
+		}
+		if got := f.observation(f.lake, "y/"); got != nil {
+			t.Errorf("GetRegisteredPath(y/) after promotion = %s, want unobserved", format(got))
+		}
+		under, err := f.store.RegisteredPathsUnder(f.ctx(), f.lake, "y/")
+		if err != nil {
+			t.Fatalf("RegisteredPathsUnder(y/) after promotion = %v", err)
+		}
+		wantSame(t, "RegisteredPathsUnder(y/) after promotion", under, []storage.RegisteredPathState{{
+			Path:         "y/",
+			RegisteredAt: at(14),
+		}})
+		page, err := f.store.ListPaths(f.ctx(), storage.PathList{Storage: f.lake, Limit: 100})
+		if err != nil {
+			t.Fatalf("ListPaths after promotion = %v", err)
+		}
+		for _, rec := range page.Records {
+			if rec.Path == "y/" && rec.Observation != nil {
+				t.Errorf("ListPaths(y/) after promotion = %s, want unobserved", format(rec.Observation))
+			}
+		}
+
+		// A subsequent refresh with an earlier window [6, 7] succeeds because
+		// promotion cleared observed_from along with observed_at.
+		afterSeen := unstamped(subtree(observation.KindPrefix, 0, 1, 10, nil, 1))
+		res, err := f.store.PublishPathRefresh(f.ctx(), f.lake, storage.PathRead{
+			StorageID: f.lake,
+			Path:      "y/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(6),
+			EndedAt:   at(7),
+			Captured:  map[string]bool{"y/": true},
+			Found:     map[string]storage.ObservationRecord{"y/": afterSeen},
+		})
+		if err != nil || res.UpdatedCount != 1 {
+			t.Fatalf("PublishPathRefresh after promotion = (%s, %v), want updated", format(res), err)
+		}
+		wantAfter := inWindow(afterSeen, 6, 7)
+		wantSame(t, "y/ after post-promotion refresh", f.observation(f.lake, "y/"), &wantAfter)
+	})
+}
+
+// testOverlappingPathRefreshes publishes overlapping live refreshes in both
+// orders to verify order-independent observation window settlement:
+//   - slow read [T1, T5] vs fast read [T2, T3] -> [T2, T3] wins in both orders;
+//   - same ObservedFrom with CoverageFull vs CoverageTruncated -> CoverageFull
+//     wins in both orders even when CoverageTruncated has a later ObservedAt.
+func testOverlappingPathRefreshes(t *testing.T, s *suite) {
+	slowFound := unstamped(subtree(observation.KindDirectory, 0, 1, 100, new(int64(4096)), 1))
+	fastFound := unstamped(subtree(observation.KindDirectory, 0, 2, 200, new(int64(8192)), 2))
+	slowRead := func(id extid.StorageID) storage.PathRead {
+		return storage.PathRead{
+			StorageID: id,
+			Path:      "runs",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(2),
+			EndedAt:   at(6),
+			Captured:  map[string]bool{"runs": true},
+			Found:     map[string]storage.ObservationRecord{"runs": slowFound},
+		}
+	}
+	fastRead := func(id extid.StorageID) storage.PathRead {
+		return storage.PathRead{
+			StorageID: id,
+			Path:      "runs",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(3),
+			EndedAt:   at(4),
+			Captured:  map[string]bool{"runs": true},
+			Found:     map[string]storage.ObservationRecord{"runs": fastFound},
+		}
+	}
+	wantFast := inWindow(fastFound, 3, 4)
+
+	for _, test := range []struct {
+		name           string
+		first, second  func(extid.StorageID) storage.PathRead
+		secondUpdated  int64
+		secondUnchange []storage.UnchangedPath
+	}{
+		{
+			name:          "SlowThenFast",
+			first:         slowRead,
+			second:        fastRead,
+			secondUpdated: 1,
+		},
+		{
+			name:           "FastThenSlow",
+			first:          fastRead,
+			second:         slowRead,
+			secondUpdated:  0,
+			secondUnchange: []storage.UnchangedPath{{Path: "runs", Reason: storage.UnchangedSuperseded}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			id := r.addFilesystem("file:///mnt/a", nil)
+			r.register(id, "runs", storage.RegisterPathInput{}, at(1))
+
+			firstRes, err := r.store.PublishPathRefresh(r.ctx(), id, test.first(id))
+			if err != nil || firstRes.UpdatedCount != 1 {
+				t.Fatalf("first PublishPathRefresh = (%s, %v), want updated", format(firstRes), err)
+			}
+			secondRes, err := r.store.PublishPathRefresh(r.ctx(), id, test.second(id))
+			if err != nil || secondRes.UpdatedCount != test.secondUpdated || !same(secondRes.Unchanged, test.secondUnchange) {
+				t.Fatalf("second PublishPathRefresh = (%s, %v), want updated %d and unchanged %s", format(secondRes), err, test.secondUpdated, format(test.secondUnchange))
+			}
+			wantSame(t, "final observation", r.observation(id, "runs"), &wantFast)
+		})
+	}
+
+	fullFound := unstamped(subtree(observation.KindDirectory, 0, 5, 500, new(int64(8192)), 2))
+	truncFound := unstamped(subtree(observation.KindDirectory, 0, 2, 200, new(int64(4096)), 1))
+	truncFound.Coverage = observation.CoverageTruncated
+	fullRead := func(id extid.StorageID) storage.PathRead {
+		return storage.PathRead{
+			StorageID: id,
+			Path:      "runs",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(2),
+			EndedAt:   at(4),
+			Captured:  map[string]bool{"runs": true},
+			Found:     map[string]storage.ObservationRecord{"runs": fullFound},
+		}
+	}
+	truncRead := func(id extid.StorageID) storage.PathRead {
+		return storage.PathRead{
+			StorageID: id,
+			Path:      "runs",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(2),
+			EndedAt:   at(8),
+			LeftOut:   true,
+			Captured:  map[string]bool{"runs": true},
+			Found:     map[string]storage.ObservationRecord{"runs": truncFound},
+		}
+	}
+	wantFull := inWindow(fullFound, 2, 4)
+
+	for _, test := range []struct {
+		name           string
+		first, second  func(extid.StorageID) storage.PathRead
+		secondUpdated  int64
+		secondUnchange []storage.UnchangedPath
+	}{
+		{
+			name:           "SameFromFullThenTruncated",
+			first:          fullRead,
+			second:         truncRead,
+			secondUpdated:  0,
+			secondUnchange: []storage.UnchangedPath{{Path: "runs", Reason: storage.UnchangedSuperseded}},
+		},
+		{
+			name:          "SameFromTruncatedThenFull",
+			first:         truncRead,
+			second:        fullRead,
+			secondUpdated: 1,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			id := r.addFilesystem("file:///mnt/a", nil)
+			r.register(id, "runs", storage.RegisterPathInput{}, at(1))
+
+			firstRes, err := r.store.PublishPathRefresh(r.ctx(), id, test.first(id))
+			if err != nil || firstRes.UpdatedCount != 1 {
+				t.Fatalf("first PublishPathRefresh = (%s, %v), want updated", format(firstRes), err)
+			}
+			secondRes, err := r.store.PublishPathRefresh(r.ctx(), id, test.second(id))
+			if err != nil || secondRes.UpdatedCount != test.secondUpdated || !same(secondRes.Unchanged, test.secondUnchange) || secondRes.ReplacedFullObservedAt != nil {
+				t.Fatalf("second PublishPathRefresh = (%s, %v), want updated %d, unchanged %s, no ReplacedFullObservedAt", format(secondRes), err, test.secondUpdated, format(test.secondUnchange))
+			}
+			wantSame(t, "final observation", r.observation(id, "runs"), &wantFull)
+		})
+	}
+}
+
+// testRegistrationWindowSettlement verifies that both
+// PublishRegistrationObservation and PublishPassedOverObservation with
+// replace = true settle against the stored observation using ObservedFrom
+// window comparison: an earlier ObservedFrom never replaces a later one even
+// with a later ObservedAt, CoverageFull beats CoverageTruncated at the same
+// ObservedFrom, and an undated observation (ObservedFrom nil) loses to any
+// dated observation.
+func testRegistrationWindowSettlement(t *testing.T, s *suite) {
+	type publisher func(r *record, lake extid.StorageID, path string, claim storage.FirstObservationClaim, seen storage.ObservationRecord) (bool, error)
+	methods := []struct {
+		name    string
+		publish publisher
+	}{
+		{"PublishRegistrationObservation", func(r *record, lake extid.StorageID, path string, claim storage.FirstObservationClaim, seen storage.ObservationRecord) (bool, error) {
+			return r.store.PublishRegistrationObservation(r.ctx(), lake, path, claim, seen, true)
+		}},
+		{"PublishPassedOverObservation", func(r *record, lake extid.StorageID, path string, claim storage.FirstObservationClaim, seen storage.ObservationRecord) (bool, error) {
+			return r.store.PublishPassedOverObservation(r.ctx(), lake, path, claim, seen, true)
+		}},
+	}
+
+	full := func(from, ended int, count int64) storage.ObservationRecord {
+		return inWindow(subtree(observation.KindPrefix, ended, count, 10*count, nil, 1), from, ended)
+	}
+	truncated := func(from, ended int, count int64) storage.ObservationRecord {
+		rec := full(from, ended, count)
+		rec.Coverage = observation.CoverageTruncated
+		return rec
+	}
+
+	cases := []struct {
+		name      string
+		existing  storage.ObservationRecord
+		candidate storage.ObservationRecord
+		wantWrite bool
+	}{
+		{
+			name:      "EarlierFromLaterAtRejected",
+			existing:  full(10, 12, 2),
+			candidate: full(8, 20, 9),
+			wantWrite: false,
+		},
+		{
+			name:      "LaterFromEarlierAtAccepted",
+			existing:  full(10, 20, 2),
+			candidate: full(12, 15, 5),
+			wantWrite: true,
+		},
+		{
+			name:      "SameFromTruncatedLaterAtRejected",
+			existing:  full(12, 15, 5),
+			candidate: truncated(12, 25, 2),
+			wantWrite: false,
+		},
+		{
+			name:      "SameFromFullEarlierAtAccepted",
+			existing:  truncated(12, 25, 2),
+			candidate: full(12, 15, 5),
+			wantWrite: true,
+		},
+		{
+			name:      "DatedReplacesUndated",
+			existing:  full(-1, 30, 1),
+			candidate: full(5, 6, 4),
+			wantWrite: true,
+		},
+		{
+			name:      "UndatedDoesNotReplaceDated",
+			existing:  full(5, 6, 4),
+			candidate: full(-1, 50, 9),
+			wantWrite: false,
+		},
+	}
+
+	for _, method := range methods {
+		t.Run(method.name, func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					r := newRecord(t, s)
+					lake := r.addBucket(r.gcsBucket("lake", "lake"))
+					r.register(lake, "runs/", storage.RegisterPathInput{}, at(1))
+					r.observe(lake, "runs/", tc.existing)
+
+					claim, err := r.store.ClaimRegistrationObservation(r.ctx(), lake, "runs/", 0, true)
+					if err != nil {
+						t.Fatalf("ClaimRegistrationObservation = %v", err)
+					}
+					wrote, err := method.publish(r, lake, "runs/", claim, tc.candidate)
+					if err != nil || wrote != tc.wantWrite {
+						t.Fatalf("%s = (%t, %v), want %t", method.name, wrote, err, tc.wantWrite)
+					}
+					want := tc.existing
+					if tc.wantWrite {
+						want = tc.candidate
+					}
+					wantSame(t, "stored observation", r.observation(lake, "runs/"), &want)
+				})
+			}
+		})
 	}
 }

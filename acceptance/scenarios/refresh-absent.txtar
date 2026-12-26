@@ -65,6 +65,7 @@ beta
   "inventory_id": null,
   "kind": "absent",
   "observed_at": "TIME",
+  "observed_from": "TIME",
   "source": "live",
   "subtree": null
 }

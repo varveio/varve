@@ -59,39 +59,6 @@ func TestTimeComparisonString(t *testing.T) {
 	}
 }
 
-func TestFirstObservationReplaces(t *testing.T) {
-	base := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
-	earlier := base.Add(-time.Second)
-	later := base.Add(time.Second)
-	sameInEast := base.In(time.FixedZone("east", 2*60*60))
-
-	cases := []struct {
-		name       string
-		stored     *time.Time
-		observedAt time.Time
-		replace    bool
-		want       bool
-	}{
-		{name: "unobserved without replace", stored: nil, observedAt: base, replace: false, want: true},
-		{name: "unobserved with replace", stored: nil, observedAt: base, replace: true, want: true},
-		{name: "older stored without replace", stored: &earlier, observedAt: base, replace: false, want: false},
-		{name: "older stored with replace", stored: &earlier, observedAt: base, replace: true, want: true},
-		{name: "equal stored without replace", stored: &base, observedAt: base, replace: false, want: false},
-		{name: "equal stored with replace", stored: &base, observedAt: base, replace: true, want: true},
-		{name: "equal stored across zones with replace", stored: &base, observedAt: sameInEast, replace: true, want: true},
-		{name: "newer stored without replace", stored: &later, observedAt: base, replace: false, want: false},
-		{name: "newer stored with replace", stored: &later, observedAt: base, replace: true, want: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := FirstObservationReplaces(tc.stored, tc.observedAt, tc.replace); got != tc.want {
-				t.Errorf("FirstObservationReplaces = %t, want %t", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestWritableYear(t *testing.T) {
 	east := time.FixedZone("east", 60*60)
 	west := time.FixedZone("west", -60*60)

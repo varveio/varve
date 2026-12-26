@@ -637,11 +637,30 @@ func useOf(id extid.StorageID, inventory storage.InventoryRecord, minutes int) s
 	}
 }
 
-// observed is a full live observation of kind that ended at minutes,
-// with no figures, as a symlink, an entry of another kind or an absent
-// path has.
+// observed is a full live observation of kind that began and ended at
+// minutes, with no figures, as a symlink, an entry of another kind or an
+// absent path has.
 func observed(kind observation.Kind, minutes int) storage.ObservationRecord {
-	return storage.ObservationRecord{Kind: kind, Coverage: observation.CoverageFull, ObservedAt: at(minutes), Source: storage.ObservationSourceLive}
+	return storage.ObservationRecord{Kind: kind, Coverage: observation.CoverageFull, ObservedFrom: new(at(minutes)), ObservedAt: at(minutes), Source: storage.ObservationSourceLive}
+}
+
+// unstamped clears ObservedFrom on record so that PathRead.Settle derives its
+// observation window from PathRead.BeganAt and PathRead.EndedAt.
+func unstamped(record storage.ObservationRecord) storage.ObservationRecord {
+	record.ObservedFrom = nil
+	return record
+}
+
+// inWindow sets record's observation window to [from, ended], using a nil
+// ObservedFrom when from is negative.
+func inWindow(record storage.ObservationRecord, from, ended int) storage.ObservationRecord {
+	if from < 0 {
+		record.ObservedFrom = nil
+	} else {
+		record.ObservedFrom = new(at(from))
+	}
+	record.ObservedAt = at(ended)
+	return record
 }
 
 // subtree is an observation of a folder of kind that ended at minutes:

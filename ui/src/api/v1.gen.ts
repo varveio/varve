@@ -1812,6 +1812,7 @@ export interface components {
          *     The full rules are in spec/api/schemas/Observation.md, beside this file.
          * @example {
          *       "observed_at": "2026-11-25T16:48:43.007311000Z",
+         *       "observed_from": "2026-11-25T16:48:42.501000000Z",
          *       "current_through": "2026-11-25T16:48:43.007311000Z",
          *       "source": "live",
          *       "inventory_id": null,
@@ -1836,9 +1837,11 @@ export interface components {
          *     }
          */
         Observation: {
-            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`). */
+            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the latest end time among the surviving listing ranges covering the path (its listing's end for an unpatched listing, the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read when latest, `refreshPath`). */
             observed_at: components["schemas"]["Timestamp"];
-            /** @description The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
+            /** @description When the earliest storage read that produced these figures began: the start of the walk or first provider request for a live read (the plan's `began_at` for a client's read); for a figure read from an inventory, the earliest start time among the surviving listing ranges covering the path (for a store's own report, its `InventoryResult.current_through`). Null or absent when a covering range has no recorded start time, or for an observation recorded without one. */
+            observed_from?: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** @description The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, for the end of the observation window. */
             current_through: components["schemas"]["Timestamp"];
             source: components["schemas"]["Source"];
             /** @description The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`); otherwise null. */
@@ -2026,7 +2029,7 @@ export interface components {
          */
         RegistrationRefresh: {
             /**
-             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and the path keeps its stored observation under the freshness rule (`refreshPath`, *Publication rules* in spec/api/refreshPath-publication.md), or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
              * @enum {string}
              */
             outcome: "succeeded" | "skipped" | "failed";
@@ -7300,7 +7303,7 @@ export interface components {
             reason: components["schemas"]["UnchangedReason"];
         };
         /**
-         * @description Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path has an observation dated after this read's end, or after its plan's `began_at` for a client's read, unless this read's new inventory version replaces that observation's inventory. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
+         * @description Which rule of `refreshPath` (*What a read publishes* in spec/api/refreshPath-publication.md) kept a path's observation as it was. `superseded`: the path keeps its existing observation under the freshness rule comparing observation windows (`observed_from` to `observed_at`, coverage, and source), because this read does not replace it. `not_reached`: the read does not speak for the path: it found nothing there and left something out, here or anywhere else, so it cannot say the path is gone. `registered_later`: the read left nothing out and found nothing there, and the path was registered after the read began, so it is not called `absent`. A client must accept a value it does not know.
          * @example registered_later
          * @enum {string}
          */

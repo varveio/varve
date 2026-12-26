@@ -399,9 +399,12 @@ func TestFilesystemInventoryRefreshReportsNothingAbsent(t *testing.T) {
 
 	location := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)
 	finished := time.Now().Add(time.Minute).UTC()
+	started := finished.Add(-time.Second)
 	swathtest.SetPublishedAt(t, location, finished)
 	swathtest.EditManifest(t, location, func(manifest map[string]any) {
-		swathtest.Extension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = finished.Format(time.RFC3339Nano)
+		coverage := swathtest.Extension(manifest)["coverage"].(map[string]any)
+		coverage["listing_started_at"] = started.Format(time.RFC3339Nano)
+		coverage["listing_finished_at"] = finished.Format(time.RFC3339Nano)
 	})
 	if err := selected.ImportInUse(ctx, id.String(), location); err != nil {
 		t.Fatal(err)

@@ -113,7 +113,7 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 			err = service.settleRefusal(working, read, &inUse.ID)
 		}
 		if err != nil {
-			return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(working, allowance, err)
+			return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(working, allowance, clientRefusalError(id, path, err))
 		}
 	}
 
@@ -161,7 +161,7 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 		if !refresh.Plan.Registered {
 			// C19: unregistered path has no figures to publish alone.
 			if read.LeftOut {
-				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(working, allowance, service.refuseLeftOut(working, read))
+				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(working, allowance, clientRefusalError(id, path, service.refuseLeftOut(working, read)))
 			}
 			return ClientRefreshOutcome{State: PublicationNotPublished}, ErrPathRecordNotFound
 		}
@@ -184,7 +184,7 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 		}
 		if version == nil || version.ReplacedHolder {
 			if read.LeftOut {
-				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(measureCtx, allowance, service.refuseLeftOut(measureCtx, read))
+				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(measureCtx, allowance, clientRefusalError(id, path, service.refuseLeftOut(measureCtx, read)))
 			}
 			if err := service.checkStillUnregistered(measureCtx, id, path); err != nil {
 				return ClientRefreshOutcome{State: PublicationNotPublished}, patchTimedOut(measureCtx, allowance, err)

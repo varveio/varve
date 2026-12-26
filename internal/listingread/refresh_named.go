@@ -81,7 +81,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 	if handle.ScopePrefix != "" {
 		manifestPrefix = source.filesystemScope(metadata).manifestPrefix()
 	}
-	return &filesystemInventoryObserver{inventory: listed, version: resolver.version, release: release, scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
+	return &filesystemInventoryObserver{inventory: listed, metadata: metadata, version: resolver.version, release: release, scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
 }
 
 // admitNamedListing refuses a listing that is not the one handle records,
