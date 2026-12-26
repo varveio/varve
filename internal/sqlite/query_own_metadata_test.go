@@ -65,8 +65,8 @@ func TestNeedsOwnMetadata(t *testing.T) {
 		"(direct:k:a OR direct:k:b) team:keep":        false,
 		"(direct:k:a OR direct:k:b) -@nextflow.run:*": false,
 	} {
-		if got := needsOwnMetadata(parsedQuery(t, text).Filter); got != want {
-			t.Errorf("needsOwnMetadata(%q) = %t, want %t", text, got, want)
+		if got := parsedQuery(t, text).Filter.NeedsOwnMetadata(); got != want {
+			t.Errorf("NeedsOwnMetadata(%q) = %t, want %t", text, got, want)
 		}
 	}
 }

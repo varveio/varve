@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -257,23 +258,12 @@ WHERE TRUE`)
 // compareTagSorted orders two rows of a sort by tag: by value in the
 // direction asked, a row with none last, then by storage ID and path.
 func compareTagSorted(left, right tagSorted, descending bool) int {
-	switch {
-	case left.found && right.found:
-		order := left.value.Compare(right.value)
-		if descending {
-			order = -order
-		}
-		if order != 0 {
-			return order
-		}
-	case left.found:
-		return -1
-	case right.found:
-		return 1
+	var leftKey, rightKey any
+	if left.found {
+		leftKey = left.value
 	}
-	if order := compareStorageID(left.id, right.id); order != 0 {
-		return order
+	if right.found {
+		rightKey = right.value
 	}
-
-	return strings.Compare(left.path, right.path)
+	return pathcond.CompareSortedRow(leftKey, rightKey, descending, compareStorageID(left.id, right.id), left.path, right.path)
 }

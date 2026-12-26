@@ -41,21 +41,12 @@ ON CONFLICT(storage_pk, path, key) DO UPDATE SET
   value = excluded.value;
 
 -- name: SetInventoryUseRefusal :exec
--- A refusal read before another transaction put the inventory in use is
--- not written on it.
 UPDATE inventories
 SET
   use_error = sqlc.arg(use_error),
   use_error_details = sqlc.arg(use_error_details)
 WHERE id = sqlc.arg(id)
-  AND status = 'completed'
-  AND NOT EXISTS (
-    SELECT
-      1
-    FROM storage_resources
-    WHERE storage_resources.storage_pk = inventories.storage_pk
-      AND storage_resources.inventory_id = inventories.id
-  );
+  AND status = 'completed';
 
 -- name: ClearInventoryUseRefusal :exec
 UPDATE inventories

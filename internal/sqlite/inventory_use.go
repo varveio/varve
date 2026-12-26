@@ -81,11 +81,14 @@ func (store *Store) RecordInventoryUseRefusal(ctx context.Context, inventory ext
 
 	queries := sqlcgen.New(tx)
 	item, err := usableInventory(ctx, queries, inventory)
-	if errors.Is(err, storage.ErrInventoryNotFound) || item.Record.InUse {
+	if errors.Is(err, storage.ErrInventoryNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if item.Record.InUse || item.Record.Status != storage.InventoryCompleted {
+		return nil
 	}
 	storagePK, err := getStoragePK(ctx, queries, item.Record.StorageID)
 	if err != nil {

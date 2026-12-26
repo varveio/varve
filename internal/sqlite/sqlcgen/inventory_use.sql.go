@@ -152,13 +152,6 @@ SET
   use_error_details = ?2
 WHERE id = ?3
   AND status = 'completed'
-  AND NOT EXISTS (
-    SELECT
-      1
-    FROM storage_resources
-    WHERE storage_resources.storage_pk = inventories.storage_pk
-      AND storage_resources.inventory_id = inventories.id
-  )
 `
 
 type SetInventoryUseRefusalParams struct {
@@ -167,8 +160,6 @@ type SetInventoryUseRefusalParams struct {
 	ID              []byte         `db:"id"`
 }
 
-// A refusal read before another transaction put the inventory in use is
-// not written on it.
 func (q *Queries) SetInventoryUseRefusal(ctx context.Context, arg SetInventoryUseRefusalParams) error {
 	_, err := q.db.ExecContext(ctx, setInventoryUseRefusal, arg.UseError, arg.UseErrorDetails, arg.ID)
 	return err

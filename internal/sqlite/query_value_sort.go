@@ -4,16 +4,16 @@
 package sqlite
 
 import (
-	"cmp"
 	"container/heap"
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -291,78 +291,14 @@ func (order sortOrder) cursor(request storage.PathQuery) *sortedPath {
 	if request.AfterStorage == nil {
 		return nil
 	}
-	value, _ := sortCursorValue(request.AfterKey)
+	value, _ := sortCursorValue(order.Field, request.AfterKey)
 
 	return &sortedPath{Storage: *request.AfterStorage, Pair: pathPair{Path: request.AfterPath}, Key: value}
 }
 
 // compare orders two rows of a value sort.
 func (order sortOrder) compare(left, right sortedPath) int {
-	switch {
-	case left.Key == nil && right.Key != nil:
-		return 1
-	case left.Key != nil && right.Key == nil:
-		return -1
-	case left.Key != nil:
-		comparison := compareSortKeys(left.Key, right.Key)
-		if order.Descending {
-			comparison = -comparison
-		}
-		if comparison != 0 {
-			return comparison
-		}
-	}
-
-	if comparison := compareStorageID(left.Storage, right.Storage); comparison != 0 {
-		return comparison
-	}
-	return strings.Compare(left.Pair.Path, right.Pair.Path)
-}
-
-// compareSortKeys orders two sort keys that are not null as SQLite orders
-// values: numbers by value, integers and reals compared exactly, before
-// text, compared by bytes.
-func compareSortKeys(left, right any) int {
-	leftText, leftIsText := left.(string)
-	rightText, rightIsText := right.(string)
-	switch {
-	case leftIsText && rightIsText:
-		return strings.Compare(leftText, rightText)
-	case leftIsText:
-		return 1
-	case rightIsText:
-		return -1
-	}
-
-	leftInteger, leftIsInteger := left.(int64)
-	rightInteger, rightIsInteger := right.(int64)
-	leftReal, _ := left.(float64)
-	rightReal, _ := right.(float64)
-	switch {
-	case leftIsInteger && rightIsInteger:
-		return cmp.Compare(leftInteger, rightInteger)
-	case leftIsInteger:
-		return -compareRealInteger(rightReal, leftInteger)
-	case rightIsInteger:
-		return compareRealInteger(leftReal, rightInteger)
-	}
-	return cmp.Compare(leftReal, rightReal)
-}
-
-// compareRealInteger compares a real and an integer exactly, where
-// converting the integer to a real could round it.
-func compareRealInteger(real float64, integer int64) int {
-	switch {
-	case real < math.MinInt64:
-		return -1
-	case real >= -math.MinInt64:
-		return 1
-	}
-	if comparison := cmp.Compare(int64(real), integer); comparison != 0 {
-		return comparison
-	}
-
-	return cmp.Compare(real, math.Trunc(real))
+	return pathcond.CompareSortedRow(left.Key, right.Key, order.Descending, compareStorageID(left.Storage, right.Storage), left.Pair.Path, right.Pair.Path)
 }
 
 // sortedCandidatePaths reads one storage's rows in sort order past the
@@ -440,7 +376,7 @@ func appendSortCursor(statement *strings.Builder, arguments *[]any, resource sel
 	}
 
 	relation := compareStorageID(resource.ID, *request.AfterStorage)
-	value, null := sortCursorValue(request.AfterKey)
+	value, null := sortCursorValue(order.Field, request.AfterKey)
 	switch {
 	case null && relation < 0:
 		return false
@@ -463,49 +399,29 @@ func appendSortCursor(statement *strings.Builder, arguments *[]any, resource sel
 	return true
 }
 
-func sortCursorValue(key storage.PathQuerySortKey) (any, bool) {
-	if key.Value != nil {
-		return key.Value, false
+func sortCursorValue(field storage.PathQuerySortField, key storage.PathQuerySortKey) (any, bool) {
+	value, present := pathcond.SortKeyValue(field, key)
+	if !present {
+		return nil, true
 	}
-	if key.Number != nil {
-		return *key.Number, false
-	}
-	if key.Time != nil {
-		return formatTime(*key.Time), false
+	if instant, isTime := value.(time.Time); isTime {
+		return formatTime(instant), false
 	}
 
-	return nil, true
+	return value, false
 }
 
 func scannedSortKey(field storage.PathQuerySortField, raw any) (storage.PathQuerySortKey, error) {
 	if raw == nil {
 		return storage.PathQuerySortKey{}, nil
 	}
-
-	switch field {
-	case storage.PathQuerySortAttribute:
-		switch value := raw.(type) {
-		case int64:
-			return storage.PathQuerySortKey{Value: float64(value)}, nil
-		case float64:
-			return storage.PathQuerySortKey{Value: value}, nil
-		}
-		value, valid := nullableString(raw)
-		if !valid {
-			return storage.PathQuerySortKey{}, errors.New("database contains invalid attribute sort value")
-		}
-		return storage.PathQuerySortKey{Value: value}, nil
-	case storage.PathQuerySortSize, storage.PathQuerySortStatsCount, storage.PathQuerySortSizeBytes, storage.PathQuerySortAllocatedBytes, storage.PathQuerySortShownBytes, storage.PathQuerySortFileCount:
-		value, valid := raw.(int64)
-		if !valid {
-			return storage.PathQuerySortKey{}, errors.New("database contains invalid prefix sort number")
-		}
-		return storage.PathQuerySortKey{Number: &value}, nil
-	default:
+	if field.IsInstant() {
 		value, valid := nullableTime(raw)
 		if !valid {
 			return storage.PathQuerySortKey{}, errors.New("database contains invalid prefix sort time")
 		}
-		return storage.PathQuerySortKey{Time: &value}, nil
+		raw = value
 	}
+
+	return pathcond.SortKeyFromValue(field, raw)
 }
