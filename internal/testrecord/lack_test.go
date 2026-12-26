@@ -539,7 +539,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   openBroken(func(addition *storage.FilesystemAddition) { addition.Record.BootVolumeGroup = nil }, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere", "Filesystems/PlacementCheckElsewhere"},
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine", "Filesystems/BootVolumeGroupElsewhere", "Filesystems/PlacementCheckElsewhere"},
 			says:   "GetFilesystemByID group =\n        null\n",
 		},
 		{
@@ -555,7 +555,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			}, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup"},
+			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine"},
 			says:   "want slug disk and marker expected true",
 		},
 		{
@@ -563,7 +563,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   func(t *testing.T) testrecord.Store { return clearingStore{openPartial(t)} },
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere"},
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine", "Filesystems/BootVolumeGroupElsewhere"},
 			says:   `"MarkerExpected":true,"BootVolumeGroup":null`,
 		},
 		{

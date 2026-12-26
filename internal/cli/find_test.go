@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -613,52 +612,5 @@ func TestFindNoRowNote(t *testing.T) {
 			"POST /api/v1/paths/query": {ok(tc.answer)},
 		})
 		sameOutput(t, runAgainst(t, server, tc.args...), commandRun{stdout: tc.stdout, stderr: tc.stderr})
-	}
-}
-
-// TestFindSizeBoundsMatchPartlyMeasuredPath checks, through the local
-// client, which size bounds and refresh statuses match a folder whose
-// refresh read only part of it. It checks the server's answer, a rule of
-// internal/pathquery and internal/sqlite that no test there holds in
-// this form (sqlite's TestSizeFilterMatchesPartlyMeasuredPath holds the
-// storage filter, not the query text find sends).
-func TestFindSizeBoundsMatchPartlyMeasuredPath(t *testing.T) {
-	root := testtemp.ResolvedDir(t)
-	path := filepath.Join(root, "a")
-	if err := os.Mkdir(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"first", "second", "third"} {
-		if err := os.WriteFile(filepath.Join(path, name), []byte("data"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	record := newTestRecord(t)
-	record.must(t, "storage", "add", root, "--slug", "lab", "--no-refresh")
-	record.must(t, "register", path, "--no-refresh")
-	record.must(t, "refresh", path, "--max-entries", "2")
-
-	for _, tc := range []struct {
-		args []string
-		want int64
-	}{
-		{[]string{"--min-file-size", "0", "--max-file-size", "8"}, 1},
-		{[]string{"--min-size", "0", "--max-size", "1TiB"}, 1},
-		{[]string{"--min-size", "0", "--refresh-status", "truncated"}, 1},
-		{[]string{"--min-size", "0", "--refresh-status", "full"}, 0},
-	} {
-		stdout := record.must(t, append([]string{"find", path, "-o", "json"}, tc.args...)...)
-		var result apiv1.PathQueryResult
-		if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-			t.Fatal(err)
-		}
-		if result.Total != tc.want || int64(len(result.Items)) != tc.want {
-			t.Errorf("%v: got %d matches, want %d: %s", tc.args, result.Total, tc.want, stdout)
-		}
-		for _, item := range result.Items {
-			if item.Observation == nil || item.Observation.Coverage != apiv1.CoverageTruncated {
-				t.Errorf("%v: want a truncated observation: %s", tc.args, stdout)
-			}
-		}
 	}
 }

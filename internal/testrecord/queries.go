@@ -303,17 +303,22 @@ func wasRefreshed(row storage.ConditionRow) bool {
 // and then path, ascending either way.
 func testQueryPages(t *testing.T, s *suite) {
 	q := newQueryRecord(t, s)
+	rowRegisteredAt := map[string]time.Time{}
+	for _, row := range queryRows {
+		rowRegisteredAt[row.storage+" "+row.path] = at(row.at)
+	}
 	every := q.tie("lake ", "lake a/", "lake a/x", "disk ", "disk B", "disk a", "disk a/b", "disk b", "disk c")
 	backward := slices.Clone(every)
 	slices.Reverse(backward)
 	for _, test := range []struct {
-		name       string
-		field      storage.PathQuerySortField
-		key        string
-		descending bool
-		missing    []string
-		condition  storage.PathCondition
-		want       []string
+		name         string
+		field        storage.PathQuerySortField
+		key          string
+		descending   bool
+		missing      []string
+		registeredAt storage.TimeRange
+		condition    storage.PathCondition
+		want         []string
 	}{
 		{name: "Path", field: storage.PathQuerySortPath, want: every},
 		{name: "PathDescending", field: storage.PathQuerySortPath, descending: true, want: backward},
@@ -321,6 +326,8 @@ func testQueryPages(t *testing.T, s *suite) {
 			q.tie("lake ", "disk "), q.tie("lake a/x", "disk a/b"), q.tie("lake a/", "disk B", "disk b"), []string{"disk a", "disk c"})},
 		{name: "RegisteredAtDescending", field: storage.PathQuerySortRegisteredAt, descending: true, want: slices.Concat(
 			[]string{"disk c", "disk a"}, q.tie("lake a/", "disk B", "disk b"), q.tie("lake a/x", "disk a/b"), q.tie("lake ", "disk "))},
+		{name: "RegisteredAtTiedWindow", field: storage.PathQuerySortRegisteredAt, registeredAt: storage.TimeRange{GTE: new(at(2)), LT: new(at(3)), Given: true}, want: q.tie("lake a/", "disk B", "disk b")},
+		{name: "RegisteredAtTiedWindowDescending", field: storage.PathQuerySortRegisteredAt, descending: true, registeredAt: storage.TimeRange{GTE: new(at(2)), LT: new(at(3)), Given: true}, want: q.tie("lake a/", "disk B", "disk b")},
 		{name: "Size", field: storage.PathQuerySortSize, want: slices.Concat(
 			[]string{"lake a/x", "disk c", "lake a/", "disk a", "lake ", "disk B"}, q.tie("disk ", "disk a/b", "disk b"))},
 		{name: "SizeDescending", field: storage.PathQuerySortSize, descending: true, want: slices.Concat(
@@ -370,15 +377,29 @@ func testQueryPages(t *testing.T, s *suite) {
 			[]string{"lake a/", "disk a", "disk b"}, q.tie("lake ", "lake a/x", "disk B", "disk a/b", "disk c"))},
 	} {
 		for _, limit := range []int{1, 3} {
-			request := storage.PathQuery{SortField: test.field, SortKey: test.key, Limit: limit, Filter: storage.PathFilter{Descending: test.descending, TagsMissing: test.missing, Condition: test.condition}}
+			request := storage.PathQuery{SortField: test.field, SortKey: test.key, Limit: limit, Filter: storage.PathFilter{Descending: test.descending, TagsMissing: test.missing, RegisteredAt: test.registeredAt, Condition: test.condition}}
 			got := readPages(t, len(test.want), func(page int) ([]string, bool) {
 				result := q.query(request)
 				wantPage(t, test.name, len(test.want), limit, len(result.Records), result.Total, result.HasMore)
+				if test.field == storage.PathQuerySortRegisteredAt {
+					for _, record := range result.Records {
+						wantTime := rowRegisteredAt[q.name(record)]
+						if !record.RegisteredAt.Equal(wantTime) {
+							t.Errorf("%s by %d: page %d %s RegisteredAt = %v, want %v", test.name, limit, page, q.name(record), record.RegisteredAt, wantTime)
+						}
+					}
+				}
 				if result.HasMore {
 					last := result.Records[len(result.Records)-1]
 					id, _ := last.StorageID.Storage()
 					if key := q.state(id, last.Path).RegistrationKey; result.LastRegistration != key {
 						t.Errorf("%s by %d: page %d LastRegistration = %d, want %d", test.name, limit, page, result.LastRegistration, key)
+					}
+					if test.field == storage.PathQuerySortRegisteredAt {
+						wantTime := rowRegisteredAt[q.name(last)]
+						if result.LastKey.Time == nil || !result.LastKey.Time.Equal(wantTime) {
+							t.Errorf("%s by %d: page %d LastKey.Time = %v, want %v", test.name, limit, page, result.LastKey.Time, wantTime)
+						}
 					}
 					request.AfterStorage, request.AfterPath, request.AfterKey = &id, last.Path, result.LastKey
 				}

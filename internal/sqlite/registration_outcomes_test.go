@@ -14,45 +14,77 @@ import (
 // with own totals, a/, when another with own totals, a/b/, has come between
 // the two, are not written, whether given with the registration or after
 // it: the path is registered with no own totals, every other path keeps its
-// own, and the figures stay complete.
+// own, and the figures stay complete. Each Own map shape would pass
+// HolderKeeps if the holder-mismatch guard were removed (CountedUnder or
+// publishRegistration).
 func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
 	for _, later := range []bool{false, true} {
-		name := "with the registration"
+		when := "with the registration"
 		if later {
-			name = "after it"
+			when = "after it"
 		}
-		t.Run(name, func(t *testing.T) {
-			record := newFiguresRecord(t)
-			record.publish(t)
-			before := record.ownTotals(t)
+		for _, shape := range []struct {
+			name string
+			own  func(one usage.OwnFigures) map[string]usage.OwnFigures
+		}{
+			{
+				name: "matching actual holder subtree",
+				own: func(one usage.OwnFigures) map[string]usage.OwnFigures {
+					return map[string]usage.OwnFigures{"a/b/": one, "a/b/c/": one, "a/b/d/": one}
+				},
+			},
+			{
+				name: "matching stated holder subtree",
+				own: func(one usage.OwnFigures) map[string]usage.OwnFigures {
+					return map[string]usage.OwnFigures{"a/": one, "a/b/": one, "a/b/c/": one, "a/b/d/": one}
+				},
+			},
+			{
+				name: "path alone",
+				own: func(one usage.OwnFigures) map[string]usage.OwnFigures {
+					return map[string]usage.OwnFigures{"a/b/d/": one}
+				},
+			},
+		} {
+			t.Run(when+"/"+shape.name, func(t *testing.T) {
+				record := newFiguresRecord(t)
+				record.publish(t)
+				// Give a/b/ two objects (= AddOwn(one, one)) so that
+				// HolderKeeps would accept the mismatched figures if the
+				// holder guard were removed.
+				execAll(t, record.store.db,
+					"UPDATE paths SET own_file_count = 2, own_size_bytes = 20, own_newest_files = 2 WHERE path = 'a/b/'",
+					"UPDATE path_own_classes SET object_count = 2, size_bytes = 20, billable_bytes = 20 WHERE path = 'a/b/'")
+				before := record.ownTotals(t)
 
-			one := record.publication(record.source(t)).Figures.Paths["a/"]
-			holder := "a/"
-			figures := storage.RegistrationFigures{
-				Path: "a/b/d/", Holder: &holder, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
-				Own:     map[string]usage.OwnFigures{"a/": one.Own, "a/b/c/": one.Own, "a/b/d/": one.Own},
-				Profile: one.Profile,
-			}
-			write := storage.RegistrationWrite{Path: figures.Path}
-			if !later {
-				write.Figures = &figures
-			}
-			results, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{write}, record.listed)
-			if err != nil || len(results) != 1 || !results[0].Created {
-				t.Fatalf("register a/b/d/ = (%+v, %v), want it created", results, err)
-			}
-			if later {
-				if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
-					t.Fatal(err)
+				one := record.publication(record.source(t)).Figures.Paths["a/"]
+				holder := "a/"
+				figures := storage.RegistrationFigures{
+					Path: "a/b/d/", Holder: &holder, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
+					Own:     shape.own(one.Own),
+					Profile: one.Profile,
 				}
-			}
+				write := storage.RegistrationWrite{Path: figures.Path}
+				if !later {
+					write.Figures = &figures
+				}
+				results, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{write}, record.listed)
+				if err != nil || len(results) != 1 || !results[0].Created {
+					t.Fatalf("register a/b/d/ = (%+v, %v), want it created", results, err)
+				}
+				if later {
+					if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
+						t.Fatal(err)
+					}
+				}
 
-			wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
-			wantLines(t, "own totals", record.ownTotals(t), before)
-			if source := record.source(t); !source.Complete || len(source.Uncounted) != 1 || !source.Uncounted["a/b/d/"] {
-				t.Errorf("source complete %t, uncounted %v; want complete with a/b/d/ alone uncounted", source.Complete, source.Uncounted)
-			}
-		})
+				wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
+				wantLines(t, "own totals", record.ownTotals(t), before)
+				if source := record.source(t); !source.Complete || len(source.Uncounted) != 1 || !source.Uncounted["a/b/d/"] {
+					t.Errorf("source complete %t, uncounted %v; want complete with a/b/d/ alone uncounted", source.Complete, source.Uncounted)
+				}
+			})
+		}
 	}
 }
 

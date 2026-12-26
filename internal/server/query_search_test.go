@@ -186,6 +186,48 @@ func TestQueryFieldsReadTheirOwnFigures(t *testing.T) {
 	}
 }
 
+// TestQuerySizeBoundsMatchPartlyMeasuredPath checks which size bounds and
+// refresh statuses match a folder whose refresh read only part of it.
+func TestQuerySizeBoundsMatchPartlyMeasuredPath(t *testing.T) {
+	record := newQueryRecord(t)
+	record.register(t, "work", "a", `,"refresh":false`)
+	observed := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	found := storage.ObservationRecord{
+		Kind:       observation.KindDirectory,
+		Coverage:   observation.CoverageTruncated,
+		Source:     storage.ObservationSourceLive,
+		ObservedAt: observed,
+		Stats:      &storage.StatsRecord{Count: 2, Bytes: 8192, SizeBytes: new(int64(8)), AllocatedBytes: new(int64(8192))},
+	}
+	read := storage.PathRead{
+		StorageID: record.id, Path: "a", Source: found.Source, BeganAt: observed, EndedAt: observed,
+		LeftOut: true, Found: map[string]storage.ObservationRecord{"a": found},
+	}
+	if result, err := record.store.PublishPathRefresh(t.Context(), record.id, read); err != nil || result.UpdatedCount != 1 {
+		t.Fatalf("refresh a = %+v, %v", result, err)
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  int64
+	}{
+		{"file_size:>=0 file_size:<=8", 1},
+		{"size:>=0 size:<=1099511627776", 1},
+		{"refresh:truncated size:>=0", 1},
+		{"refresh:full size:>=0", 0},
+	} {
+		result := record.query(t, `{"filter":{"storage_ids":[`+strconv.Quote(record.id.String())+`],"under_path":"a","query":`+strconv.Quote(tc.query)+`}}`)
+		if result.Total != tc.want || int64(len(result.Items)) != tc.want {
+			t.Errorf("%s: got %d matches, want %d", tc.query, result.Total, tc.want)
+		}
+		for _, item := range result.Items {
+			if item.Observation == nil || item.Observation.Coverage != apiv1.CoverageTruncated {
+				t.Errorf("%s: want a truncated observation, got %+v", tc.query, item.Observation)
+			}
+		}
+	}
+}
+
 // TestFreeTextWithNULMatchesNothing reads a word that holds U+0000,
 // which nothing the record holds can contain, as matching no path, alone
 // and beside a condition the query lowers to members.

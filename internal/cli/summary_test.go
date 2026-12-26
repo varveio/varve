@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,10 +26,8 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
-	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathtest"
-	"github.com/varveio/varve/internal/teststorage"
 )
 
 func TestSummaryFolderCommand(t *testing.T) {
@@ -274,17 +271,27 @@ type fixedPatternsUsage struct {
 	summary pathshape.Summary
 }
 
-func (u fixedPatternsUsage) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathshape.Summary, error) {
-	return u.summary, nil
+func (u fixedPatternsUsage) LiveBucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, string, time.Duration) (pathshape.Summary, explore.LiveRead, error) {
+	return u.summary, explore.LiveRead{}, nil
+}
+
+// noBucketsStore answers ListBuckets with none so the HTTP handler serializes a
+// pathshape.Summary without opening a record.
+type noBucketsStore struct {
+	explore.Store
+}
+
+func (noBucketsStore) ListBuckets(context.Context) ([]storage.BucketRecord, error) {
+	return nil, nil
+}
+
+type noServerStore struct {
+	server.Store
 }
 
 // TestSummaryHTTPToCLIParity verifies the 6th leg of the differential matrix:
 // a pathshape.Summary serialized through the HTTP server and reconstructed by
 // the CLI tableSummary renders identically to direct pathshape.WriteTable.
-// It opens a record because it checks a round trip across two layers, the
-// server's mapping (patternReport, internal/server summary.go) and
-// tableSummary, which internal/server tests one way only
-// (summary_bind_test.go); the server half belongs there.
 func TestSummaryHTTPToCLIParity(t *testing.T) {
 	ctx := t.Context()
 
@@ -369,44 +376,27 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			}
 			tc.check(t, sum)
 
-			backend := openRecord(t)
-			slug := "archive"
-			added, _, err := backend.Service.AddBucket(ctx, storage.NewBucket{
-				Provider: storage.BucketProviderGCS,
-				Name:     "fixture-gcs",
-				Slug:     &slug,
-				Pricing:  storage.BucketPricing{Location: new("us-central1"), LocationType: new("region")},
-			})
+			exp, err := explore.New(noBucketsStore{}, explore.Readers{
+				Usages:    fixedPatternsUsage{summary: sum},
+				Placement: func() storage.Placement { return storage.Placement{} },
+			}, []byte("test-cursor-secret-0123456789abcd"), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			location, err := filepath.Abs("../swathtest/testdata/gcs-objects")
-			if err != nil {
-				t.Fatal(err)
-			}
-			importer, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := (&swathtest.Record{Client: importer}).ImportInUse(ctx, added.ID().String(), location); err != nil {
-				t.Fatal(err)
-			}
-			// The Service is given the cursor secret of the Explore beside it.
-			backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{}, nil, nil)
-			backend.Explore = teststorage.NewExplore(recordStore(t, backend), explore.Readers{Usages: fixedPatternsUsage{summary: sum}}, nil)
-			client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
+			handler := server.NewHandler(server.Backend{Store: noServerStore{}, Explore: exp})
+			client, err := apiclient.Local(responsecheck.Handler(t, handler))
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			resp, err := client.GetPathPatternsWithResponse(ctx, slug, nil)
+			resp, err := client.GetPublicBucketPathPatternsWithResponse(ctx, &apiv1.GetPublicBucketPathPatternsParams{URI: "gs://fixture-gcs/"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 				t.Fatalf("status=%d body=%s", resp.StatusCode(), resp.Body)
 			}
-			rebuilt := tableSummary(resp.JSON200, false)
+			rebuilt := tableSummary(&resp.JSON200.PathPatterns, false)
 
 			var directOut, wireOut strings.Builder
 			opts := pathshape.TableOptions{View: pathshape.ViewLayouts}

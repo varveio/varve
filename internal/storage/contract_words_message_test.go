@@ -87,6 +87,47 @@ func TestCloudAccountConflictsInTheContractsWords(t *testing.T) {
 	}
 }
 
+// TestMachineConflictsInTheContractsWords words MACHINE_CONFLICT, which the
+// command line prints as the server sends it, with the machine's slug and the
+// member that differs.
+func TestMachineConflictsInTheContractsWords(t *testing.T) {
+	sandbox := MachineRecord{
+		ID:          extid.Payload{1},
+		Name:        "sandbox",
+		Description: new("The build sandbox"),
+		Tags:        map[string]string{"owner": "dana"},
+	}
+	machineID := extid.NewMachineID(sandbox.ID).String()
+
+	for _, test := range []struct {
+		name    string
+		request NewMachine
+		field   string
+		message string
+	}{
+		{
+			name:    "description",
+			request: NewMachine{Slug: "sandbox", Description: new("Another")},
+			field:   "description",
+			message: "the machine sandbox is recorded already, and its description is not the one given",
+		},
+		{
+			name:    "tag",
+			request: NewMachine{Slug: "sandbox", Tags: map[string]string{"owner": "ari"}},
+			field:   "tags.owner",
+			message: "the machine sandbox is recorded already, and its tags.owner is not the one given",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			conflict := refusal(t, test.request.repeatConflict(sandbox))
+			if conflict.Code() != apierr.CodeMachineConflict || conflict.Message() != test.message ||
+				conflict.Details()["machine_id"] != machineID || conflict.Details()["field"] != test.field {
+				t.Errorf("%s %q %v, want MACHINE_CONFLICT %q for %s/%s", conflict.Code(), conflict.Message(), conflict.Details(), test.message, machineID, test.field)
+			}
+		})
+	}
+}
+
 // notAListing is a reader that finds no listing at any location.
 type notAListing struct{}
 

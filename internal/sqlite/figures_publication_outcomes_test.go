@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -32,8 +33,9 @@ func TestPublishFiguresRefusesToRegisterARegisteredFolder(t *testing.T) {
 
 			automatic, err := record.store.PublishFigures(t.Context(), publication)
 			var changed *storage.FiguresChangedError
-			if automatic != 0 || err == nil || errors.As(err, &changed) {
-				t.Fatalf("PublishFigures = (%d, %v), want a refusal that names no change", automatic, err)
+			wantErr := fmt.Sprintf("sqlite: registering %q changed 0 rows", folder)
+			if automatic != 0 || err == nil || err.Error() != wantErr || errors.As(err, &changed) {
+				t.Fatalf("PublishFigures = (%d, %v), want %q and no change error", automatic, err, wantErr)
 			}
 			if after := rows.state(t); after != before {
 				t.Errorf("record after a refused publication:\n%s\nwant as before:\n%s", after, before)

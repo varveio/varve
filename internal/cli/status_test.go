@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -12,12 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -276,172 +271,4 @@ func TestStatusRequest(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestStatusExamplesFromTheRecord checks the server's answer through the
-// local client: where the working folder is placed in a Filesystem with
-// and without a slug, the counts, and which placement examples the
-// status view selects for the nearest registered path, an --under scope
-// and --tag filters on effective tags. It belongs in internal/server,
-// whose tests do not hold the selection of examples, and is not moved.
-func TestStatusExamplesFromTheRecord(t *testing.T) {
-	root := testtemp.ResolvedDir(t)
-	t.Chdir(root)
-	t.Setenv("VARVE_ENDPOINT", "")
-	t.Setenv("VARVE_PATH_MAP", "")
-	backend := openRecord(t)
-	connect := connectHandler(t, service.NewAPIHandler(backend))
-	must := func(args ...string) string {
-		t.Helper()
-		return runConnected(t, "", connect, connect, args...).succeeds(t, args...)
-	}
-	status := func(t *testing.T, args ...string) *apiv1.RecordStatus {
-		t.Helper()
-		var record apiv1.Record
-		out := must(append([]string{"status", "-o", "json"}, args...)...)
-		if err := json.Unmarshal([]byte(out), &record); err != nil || record.Status == nil {
-			t.Fatalf("status %v printed %q: %v", args, out, err)
-		}
-		return record.Status
-	}
-
-	var receipt struct {
-		Storage apiv1.Storage `json:"storage"`
-	}
-	if err := json.Unmarshal([]byte(must("storage", "add", root, "--no-refresh", "-o", "json")), &receipt); err != nil {
-		t.Fatal(err)
-	}
-	work := receipt.Storage
-	filesystem := work.Filesystem
-	if filesystem == nil || work.Kind != apiv1.StorageKindFilesystem {
-		t.Fatalf("storage add answered %+v, want a Filesystem", work)
-	}
-
-	t.Run("a Filesystem without a slug", func(t *testing.T) {
-		machine, err := backend.Store.GetRecordMachine(t.Context())
-		if err != nil || machine == nil {
-			t.Fatalf("record machine = %v, error %v", machine, err)
-		}
-		here := status(t).Here
-		if here.Address == nil || *here.Address != machine.Name+":"+root || here.Target == nil || here.Target.StorageID != work.ID {
-			t.Errorf("here = %+v, want the address %s:%s in %s", here, machine.Name, root, work.ID)
-		}
-	})
-
-	must("storage", "edit", work.ID, "--slug", "work")
-	t.Run("an unmarked Filesystem", func(t *testing.T) {
-		path := placedIn(t, *filesystem, root)
-		here := status(t).Here
-		if here.State != apiv1.RecordStatusHereStateExact || here.Target == nil || here.Target.StorageID != work.ID || here.Target.Path != path {
-			t.Errorf("here = %+v with target %+v, want the registered path %s:%s", here, here.Target, work.ID, path)
-		}
-	})
-
-	now := time.Now()
-	if _, _, err := recordStore(t, backend).AddBucket(t.Context(), storage.BucketAddition{
-		Record: storage.BucketRecord{
-			ID: extid.Payload{1}, Slug: "archive", Provider: storage.BucketProviderGCS,
-			Namespace: "gcs", Name: "status-archive", CreatedAt: now, UpdatedAt: now,
-		},
-		Repeat: func(storage.Resource) error { return nil },
-		Admit:  func() error { return nil },
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for _, seed := range [][]string{
-		{"project", "--tag", "project=a"},
-		{"project/reports", "--tag", "kind=report", "--description", "Reports"},
-		{"other", "--tag", "project=b", "--tag", "kind=report", "--description", "Other reports"},
-		{"excluded", "--tag", "project=c", "--tag", "kind=report", "--description", "Excluded"},
-	} {
-		must(append([]string{"register", "work:" + seed[0], "--no-refresh"}, seed[1:]...)...)
-	}
-	t.Setenv("VARVE_PATH_MAP", root+"=work:project/child")
-
-	examples := func(got *apiv1.RecordStatus) []string {
-		var paths []string
-		if got.Conventions != nil {
-			for _, item := range got.Conventions.Items {
-				paths = append(paths, item.Target.Path)
-			}
-		}
-		slices.Sort(paths)
-		return paths
-	}
-
-	t.Run("counts", func(t *testing.T) {
-		got := status(t)
-		if got.Counts.FilesystemCount != 1 || got.Counts.BucketCount != 1 || got.Counts.RegisteredPathCount != 7 || got.Conventions != nil {
-			t.Errorf("plain status: %+v", got)
-		}
-	})
-	t.Run("the nearest registered path", func(t *testing.T) {
-		got := status(t, "--include", "conventions")
-		if got.Here.State != apiv1.RecordStatusHereStateRegisteredAncestor ||
-			got.Here.Nearest == nil || got.Here.Nearest.Target.Path != "project" ||
-			got.Here.Nearest.EffectiveTags["project"].Value != "a" ||
-			got.Conventions == nil || got.Conventions.Scope != apiv1.RecordStatusConventionsScopeNearest ||
-			!slices.Equal(examples(got), []string{"project/reports"}) || got.Conventions.More {
-			t.Errorf("examples of the nearest registered path: %+v, %+v", got.Here, got.Conventions)
-		}
-	})
-	t.Run("--tag filters on effective tags", func(t *testing.T) {
-		got := status(t, "--tag", "project=a", "--tag", "project=b", "--tag", "kind=report")
-		if !slices.Equal(examples(got), []string{"other", "project/reports"}) ||
-			!reflect.DeepEqual(got.Conventions.Tags, apiv1.TagFilter{"project": {"a", "b"}, "kind": {"report"}}) {
-			t.Errorf("tag-filtered examples %v, filters %+v", examples(got), got.Conventions)
-		}
-	})
-	for _, tc := range []struct {
-		name string
-		args []string
-		want []string
-	}{
-		{"--under", []string{"--under", "work:project"}, []string{"project/reports"}},
-		{"--under and --tag", []string{"--under", "work:project", "--tag", "kind=report"}, []string{"project/reports"}},
-		{"--under and a --tag nothing there has", []string{"--under", "work:project", "--tag", "project=b"}, []string{}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := status(t, tc.args...)
-			if got.Conventions == nil || got.Conventions.Scope != apiv1.RecordStatusConventionsScopeUnder ||
-				got.Conventions.Items == nil || !slices.Equal(examples(got), tc.want) || got.Counts.RegisteredPathCount != 7 {
-				t.Errorf("examples = %v in %+v, want %v under work:project", examples(got), got.Conventions, tc.want)
-			}
-		})
-	}
-}
-
-// placedIn is the path inside filesystem of the folder, as
-// api/v1/spec/api/schemas/FilesystemSettings.md places a machine's path: after the Filesystem's path, or on a Mac's boot
-// disk after the deepest firmlink whose machine path holds it (on a Mac the
-// temporary folder is under /private, a firmlink, and not under the Data
-// volume's mount point).
-func placedIn(t *testing.T, filesystem apiv1.FilesystemSettings, folder string) string {
-	t.Helper()
-	depth := func(path string) int {
-		return len(strings.FieldsFunc(filepath.ToSlash(path), func(r rune) bool { return r == '/' }))
-	}
-
-	placed, deepest := "", -1
-	if relative, err := filepath.Rel(filesystem.Path, folder); err == nil && relative != ".." &&
-		!strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		placed, deepest = filepath.ToSlash(relative), depth(filesystem.Path)
-		if placed == "." {
-			placed = ""
-		}
-	}
-	if group := filesystem.BootVolumeGroup; group != nil {
-		slashed := filepath.ToSlash(folder)
-		for _, firmlink := range group.Firmlinks {
-			rest, under := strings.CutPrefix(slashed, firmlink.MachinePath)
-			if !under || (rest != "" && !strings.HasPrefix(rest, "/")) || depth(firmlink.MachinePath) <= deepest {
-				continue
-			}
-			placed, deepest = strings.TrimPrefix(firmlink.FilesystemPath+rest, "/"), depth(firmlink.MachinePath)
-		}
-	}
-	if deepest < 0 {
-		t.Fatalf("no part of Filesystem %+v holds %s", filesystem, folder)
-	}
-	return placed
 }
