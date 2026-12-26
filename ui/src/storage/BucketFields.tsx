@@ -44,7 +44,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
         key={`${item.name} ${store.preset}`}
         label={store.label}
         name="protocol"
-        onChoose={() => onChange({ protocol: item.name, preset: store.preset, options: store.options, cloudAccount: "" })}
+        onChoose={() => onChange({ protocol: item.name, preset: store.preset, options: store.options, cloudAccount: "", anonymous: false })}
       />))}
     </div>
     {/* Keyed by place, so that the field keeps its focus when a typed scheme changes the store. */}
@@ -58,14 +58,14 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
           const { value } = event.target;
           const whole = typedAddress(value, protocols);
           if (!whole) return onChange({ address: { ...draft.address, [part.name]: value } });
-          onChange(whole.protocol === protocol.name ? whole : { ...whole, preset: "", options: {}, cloudAccount: "" });
+          onChange(whole.protocol === protocol.name ? whole : { ...whole, preset: "", options: {}, cloudAccount: "", anonymous: false });
         }}
         spellCheck={false}
         value={draft.address[part.name] ?? ""}
       />
       {index === protocol.address.length - 1 && <p className="meta">You can also paste the whole address, such as <code>{addressPlaceholder(protocol)}</code>.</p>}
     </div>)}
-    {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace each word in capitals. "}A browser session cannot point Varve at another host, so this page gives you the command to run.</p>}
+    {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace the uppercase placeholder. "}A browser session cannot set an endpoint, so this page gives you the command to run.</p>}
     {shown.map(field)}
     <div className="flex flex-col gap-1">
       {protocol.anonymous && <label className="add-storage-check window-choice">
@@ -81,7 +81,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
     {(commandLine.length > 0 || cloudAccount) && <details className="text-sm" key={`${protocol.name}-${draft.preset}-command-line`}>
       <summary>{endpoint ? "Another endpoint or named credentials" : commandLine.length > 0 ? "Named credentials" : "Cloud account"}</summary>
       <div className="add-storage-options">
-        <p className="meta">{endpoint ? "A browser session cannot point Varve at another host or choose its credentials." : "A browser session cannot choose the cloud account or credentials Varve uses."} Enter a value to get the command.</p>
+        <p className="meta">{endpoint ? "A browser session cannot point Varve at another host or choose its credentials." : cloudAccount ? "A browser session cannot choose the cloud account or credentials Varve uses." : "A browser session cannot choose the credentials Varve uses."}{preset ? "" : " Enter a value to get the command."}</p>
         {commandLine.map(field)}
         {cloudAccount && <div className="flex flex-col gap-1">
           <LabeledInput aria-describedby="add-storage-account-hint" autoComplete="off" label="Cloud account" onChange={(event) => onChange({ cloudAccount: event.target.value })} spellCheck={false} value={draft.cloudAccount} />

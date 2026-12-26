@@ -8436,8 +8436,9 @@ components:
         presets:
           type: array
           description: >-
-            Named stores it reads beside the one it is named for, for a client
-            to offer; empty for none. Any other store works too.
+            Other stores this protocol reads, with starting options for a
+            client to offer, each label once; empty for none. Any other
+            compatible store works too.
           items:
             $ref: '#/components/schemas/ProtocolPreset'
         anonymous:
@@ -8552,21 +8553,21 @@ components:
     ProtocolPreset:
       type: object
       description: >-
-        A named store that a protocol reads, and the options a Bucket there
-        starts from.
+        A store that a protocol reads, and the options a Bucket there starts
+        from.
       required: [label, options]
       properties:
         label:
           type: string
+          minLength: 1
           description: The store's name for people.
         options:
           allOf:
             - $ref: '#/components/schemas/BucketOptions'
           x-go-type: OptionValues
           description: >-
-            The options that differ from the protocol's defaults. A word in
-            capitals stands for what only the person knows, such as
-            `ACCOUNT_ID`; a client asks for it before it sends the option.
+            The options a Bucket there starts from. An uppercase placeholder,
+            such as `ACCOUNT_ID`, marks a value the person must replace.
       example:
         label: Cloudflare R2
         options: {endpoint_url: 'https://ACCOUNT_ID.r2.cloudflarestorage.com', region: auto}

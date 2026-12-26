@@ -66,8 +66,8 @@ type BucketOption struct {
 }
 
 // A BucketPreset is a named store a protocol reads, and the options a Bucket
-// there starts from, as text. A word in capitals stands for what only the
-// person adding it knows.
+// there starts from, as text. An uppercase placeholder marks a value the person
+// adding it must replace. A label is unique within its protocol.
 type BucketPreset struct {
 	Label   string
 	Options map[string]string
@@ -126,7 +126,7 @@ var knownRules = []protocolRules{
 		required: []string{OptionRegion},
 		presets: []BucketPreset{
 			{"Cloudflare R2", map[string]string{OptionEndpointURL: "https://ACCOUNT_ID.r2.cloudflarestorage.com", OptionRegion: "auto"}},
-			{"Backblaze B2", map[string]string{OptionEndpointURL: "https://s3.REGION.backblazeb2.com", OptionRegion: "REGION"}},
+			{"Backblaze B2", map[string]string{OptionEndpointURL: "https://s3.REGION.backblazeb2.com"}},
 			{"Tigris", map[string]string{OptionEndpointURL: "https://t3.storage.dev", OptionRegion: "auto", OptionPathStyle: "false"}},
 			{"MinIO", map[string]string{OptionEndpointURL: "https://HOST:9000", OptionRegion: "us-east-1"}},
 		},

@@ -111,7 +111,12 @@ func TestAProtocolWithoutRulesIsDescribedByItsOwnNames(t *testing.T) {
 // of its protocol can be added with, its words in capitals taken as they are.
 func TestAPresetsOptionsAreItsProtocols(t *testing.T) {
 	for _, protocol := range Protocols() {
+		labels := map[string]bool{"": true, protocol.Label: true}
 		for _, preset := range protocol.Presets {
+			if labels[preset.Label] {
+				t.Errorf("%s: the label %q is empty or taken", protocol.Name, preset.Label)
+			}
+			labels[preset.Label] = true
 			for name := range preset.Options {
 				if _, ok := protocol.Option(name); !ok {
 					t.Errorf("%s: %s has no option %s", preset.Label, protocol.Name, name)

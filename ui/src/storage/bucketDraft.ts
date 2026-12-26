@@ -82,19 +82,19 @@ export function offeredOptions(protocol: Protocol, draft: BucketDraft) {
 
 /** offersCloudAccount says that the draft can belong to a cloud account: one read without credentials, or at its own endpoint, cannot. */
 export function offersCloudAccount(protocol: Protocol, draft: BucketDraft) {
-  return protocol.cloud_account_provider !== null && !isAnonymous(protocol, draft) && !given(protocol, draft).some((option) => option.class === "endpoint");
+  return protocol.cloud_account_provider !== null && !isAnonymous(protocol, draft) && !storeEndpoint(protocol, draft) && !given(protocol, draft).some((option) => option.class === "endpoint");
 }
 
 /** presetOf is the named store the draft is at, if it is at one. */
 export const presetOf = (protocol: Protocol, draft: BucketDraft) => protocol.presets.find(({ label }) => label === draft.preset);
 
-/** isNeeded says that the draft cannot do without the option: no Bucket can, or its named store is told by it. */
-export const isNeeded = (option: ProtocolOption, protocol: Protocol, draft: BucketDraft) =>
-  option.required || option.class === "endpoint" && option.name in (presetOf(protocol, draft)?.options ?? {});
+/** storeEndpoint is the option that tells the draft's named store from the protocol's own, which its Bucket is never without. */
+const storeEndpoint = (protocol: Protocol, draft: BucketDraft) =>
+  protocol.options.find((option) => option.class === "endpoint" && option.name in (presetOf(protocol, draft)?.options ?? {}));
 
 /** needsCommandLine says that the draft sets, or its named store needs, something the browser may not send. */
 export function needsCommandLine(protocol: Protocol, draft: BucketDraft) {
-  return offeredOptions(protocol, draft).some((option) => onlyCommandLine(option) && isNeeded(option, protocol, draft)) || given(protocol, draft).some(onlyCommandLine) || Boolean(draft.cloudAccount && offersCloudAccount(protocol, draft));
+  return storeEndpoint(protocol, draft) !== undefined || given(protocol, draft).some(onlyCommandLine) || Boolean(draft.cloudAccount && offersCloudAccount(protocol, draft));
 }
 
 const isAnonymous = (protocol: Protocol, draft: BucketDraft) => protocol.anonymous && draft.anonymous;
@@ -114,16 +114,18 @@ export function commandWord(text: string, missing: string, system: ShellSystem =
 
 /**
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
- * take for the draft. The address, and with `complete` each option it needs, has a word in
- * capitals for a value not typed yet; a check can do without the option and suggest it.
+ * take for the draft. The address, a named store's endpoint, and with `complete` each required
+ * option, has a word in capitals for a value not typed yet; a check can do without a required
+ * option and suggest it.
  */
 export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
   const address = protocol.address.map(({ name }) => draft.address[name] || placeholder(name)).join("/");
   const words = [commandWord(`${protocol.scheme}://${address}`, addressPlaceholder(protocol), system)];
+  const endpoint = storeEndpoint(protocol, draft);
   for (const option of offeredOptions(protocol, draft)) {
     const value = draft.options[option.name] ?? "";
     if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
-    else if (value || (complete && isNeeded(option, protocol, draft))) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
+    else if (value || (complete && option.required || option === endpoint)) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
   }
   if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push(`--cloud-account ${commandWord(draft.cloudAccount, "CLOUD_ACCOUNT", system)}`);
   if (isAnonymous(protocol, draft)) words.push("--anonymous");

@@ -18,7 +18,7 @@ afterEach(() => {
 type Answer = { status?: number; body: unknown };
 
 /** renderAdd shows the page over a server that answers each POST with the next of its answers, and records them. */
-function renderAdd(answers: Record<string, Answer[]> = {}, reader = "server") {
+function renderAdd(answers: Record<string, Answer[]> = {}, reader = "server", listed: unknown[] = protocols) {
   const posts: { path: string; body: unknown }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace("/api/v1", "");
@@ -27,7 +27,7 @@ function renderAdd(answers: Record<string, Answer[]> = {}, reader = "server") {
       const { status = 200, body } = answers[path]?.shift() ?? { status: 500, body: {} };
       return Response.json(body, { status });
     }
-    if (path === "/protocols") return Response.json({ items: protocols });
+    if (path === "/protocols") return Response.json({ items: listed });
     if (path === "/record") return Response.json({ ...record, server: { ...record.server, default_bucket_reader: reader } });
     return Response.json({ items: [], total: 0, next_cursor: null });
   }));
@@ -108,31 +108,58 @@ describe("adding a Bucket", () => {
 });
 
 describe("adding a Bucket at a named store", () => {
-  it("starts from the store's options and gives the command", async () => {
-    const { posts } = renderAdd();
-    await userEvent.click(await screen.findByRole("radio", { name: "Cloudflare R2" }));
+  it.each([
+    { label: "Cloudflare R2", flags: "--endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com --s3-region auto" },
+    { label: "Backblaze B2", flags: "--endpoint-url https://s3.REGION.backblazeb2.com", region: " --s3-region REGION" },
+    { label: "Tigris", flags: "--endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto" },
+    { label: "MinIO", flags: "--endpoint-url https://HOST:9000 --s3-region us-east-1" },
+  ])("starts from the options of $label and gives the commands", async ({ label, flags, region = "" }) => {
+    renderAdd();
+    await userEvent.click(await screen.findByRole("radio", { name: label }));
     await userEvent.type(text("Bucket"), "logs");
-    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://ACCOUNT_ID.r2.cloudflarestorage.com");
-    expect(commands()[1]).toBe("varve storage add s3://logs --endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com --s3-region auto");
+    expect(commands()).toEqual([`varve storage check s3://logs ${flags}`, `varve storage add s3://logs ${flags}${region}`]);
+  });
 
-    // Without its endpoint the Bucket would be one of Amazon S3's: the page still adds nothing itself.
+  it("never takes a Bucket whose endpoint was cleared for one of Amazon S3", async () => {
+    const { posts } = renderAdd();
+    await userEvent.click(await screen.findByRole("radio", { name: "MinIO" }));
+    await userEvent.type(text("Bucket"), "logs");
     await userEvent.clear(text("Endpoint URL"));
-    expect(commands()[1]).toBe("varve storage add s3://logs --endpoint-url ENDPOINT_URL --s3-region auto");
+    const flags = "s3://logs --endpoint-url ENDPOINT_URL --s3-region us-east-1";
+    expect(commands()).toEqual([`varve storage check ${flags}`, `varve storage add ${flags}`]);
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Cloud account" })).toBeNull();
     expect(posts).toEqual([]);
   });
 
-  it("keeps the store for an address of its protocol, and drops its options with it", async () => {
+  it("keeps the store for a pasted address of its protocol, and leaves nothing of it to another", async () => {
     renderAdd();
+    const isPublic = () => (screen.getByLabelText("Read without credentials (public bucket)") as HTMLInputElement).checked;
     await userEvent.click(await screen.findByRole("radio", { name: "Tigris" }));
+    await userEvent.click(screen.getByLabelText("Read without credentials (public bucket)"));
     await userEvent.click(text("Bucket"));
     await userEvent.paste("s3://photos");
     expect((screen.getByRole("radio", { name: "Tigris" }) as HTMLInputElement).checked).toBe(true);
-    expect(commands()[1]).toBe("varve storage add s3://photos --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto");
+    expect(isPublic()).toBe(true);
 
     await userEvent.click(screen.getByRole("radio", { name: "Amazon S3 or compatible" }));
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
     expect((text("Region") as HTMLInputElement).value).toBe("");
+    expect(isPublic()).toBe(false);
+
+    await userEvent.click(screen.getByRole("radio", { name: "Tigris" }));
+    await userEvent.click(screen.getByLabelText("Read without credentials (public bucket)"));
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("gs://photos");
+    expect((screen.getByRole("radio", { name: "Google Cloud Storage" }) as HTMLInputElement).checked).toBe(true);
+    expect(isPublic()).toBe(false);
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+  });
+
+  it("offers the protocols of a server that names no other stores", async () => {
+    renderAdd({}, "server", protocols.map(({ presets: _, ...older }) => older));
+    expect(await screen.findByRole("radio", { name: "Amazon S3 or compatible" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "MinIO" })).toBeNull();
   });
 });
 

@@ -5496,7 +5496,7 @@ type Protocol struct {
 	// Options The options its Buckets take, in name order.
 	Options []ProtocolOption `json:"options"`
 
-	// Presets Named stores it reads beside the one it is named for, for a client to offer; empty for none. Any other store works too.
+	// Presets Other stores this protocol reads, with starting options for a client to offer, each label once; empty for none. Any other compatible store works too.
 	Presets []ProtocolPreset `json:"presets"`
 
 	// PricingSettings The members of `PricingSettings` its Buckets take.
@@ -5564,14 +5564,14 @@ type ProtocolOption struct {
 // ProtocolOptionType An `enum` is a string among `values`.
 type ProtocolOptionType string
 
-// ProtocolPreset A named store that a protocol reads, and the options a Bucket there starts from.
+// ProtocolPreset A store that a protocol reads, and the options a Bucket there starts from.
 //
 // Example: {"label":"Cloudflare R2","options":{"endpoint_url":"https://ACCOUNT_ID.r2.cloudflarestorage.com","region":"auto"}}
 type ProtocolPreset struct {
 	// Label The store's name for people.
 	Label string `json:"label"`
 
-	// Options The options that differ from the protocol's defaults. A word in capitals stands for what only the person knows, such as `ACCOUNT_ID`; a client asks for it before it sends the option.
+	// Options The options a Bucket there starts from. An uppercase placeholder, such as `ACCOUNT_ID`, marks a value the person must replace.
 	Options OptionValues `json:"options"`
 }
 

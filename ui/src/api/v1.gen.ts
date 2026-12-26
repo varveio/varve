@@ -4883,7 +4883,7 @@ export interface components {
             address: components["schemas"]["ProtocolAddressPart"][];
             /** @description The options its Buckets take, in name order. */
             options: components["schemas"]["ProtocolOption"][];
-            /** @description Named stores it reads beside the one it is named for, for a client to offer; empty for none. Any other store works too. */
+            /** @description Other stores this protocol reads, with starting options for a client to offer, each label once; empty for none. Any other compatible store works too. */
             presets: components["schemas"]["ProtocolPreset"][];
             /** @description Whether a public Bucket can be read without credentials (`Storage.anonymous`). */
             anonymous: boolean;
@@ -4949,7 +4949,7 @@ export interface components {
             flag: string;
         };
         /**
-         * @description A named store that a protocol reads, and the options a Bucket there starts from.
+         * @description A store that a protocol reads, and the options a Bucket there starts from.
          * @example {
          *       "label": "Cloudflare R2",
          *       "options": {
@@ -4961,7 +4961,7 @@ export interface components {
         ProtocolPreset: {
             /** @description The store's name for people. */
             label: string;
-            /** @description The options that differ from the protocol's defaults. A word in capitals stands for what only the person knows, such as `ACCOUNT_ID`; a client asks for it before it sends the option. */
+            /** @description The options a Bucket there starts from. An uppercase placeholder, such as `ACCOUNT_ID`, marks a value the person must replace. */
             options: components["schemas"]["BucketOptions"];
         };
         /**
