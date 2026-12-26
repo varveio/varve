@@ -371,15 +371,15 @@ func TestRefresh(t *testing.T) {
 		{
 			name:      "a root, waited for and put in use",
 			args:      []string{"work:"},
-			answer:    standInAnswer{202, standInPending},
+			answer:    standInAnswer{201, standInPending},
 			inventory: standInCompleted,
 			sent:      `{}`,
-			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\nRefreshed work:\n",
+			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\n",
 		},
 		{
 			name:      "a root whose listing failed",
 			args:      []string{"work:"},
-			answer:    standInAnswer{202, standInPending},
+			answer:    standInAnswer{201, standInPending},
 			inventory: standInFailed,
 			sent:      `{}`,
 			stdout:    "inv_d6jf8q0fctc5g3p2m7k0 failed\n",
@@ -389,7 +389,7 @@ func TestRefresh(t *testing.T) {
 		{
 			name:   "a root with --no-wait",
 			args:   []string{"work:", "--no-wait"},
-			answer: standInAnswer{202, standInPending},
+			answer: standInAnswer{201, standInPending},
 			sent:   `{}`,
 			stdout: "inv_d6jf8q0fctc5g3p2m7k0 pending\n",
 		},
@@ -403,16 +403,16 @@ func TestRefresh(t *testing.T) {
 		{
 			name:      "-o json of a root whose listing failed",
 			args:      []string{"work:", "-o", "json"},
-			answer:    standInAnswer{202, standInPending},
+			answer:    standInAnswer{201, standInPending},
 			inventory: standInFailed,
 			sent:      `{}`,
 			json:      `{"created": true, "inventory": ` + standInFailed + `}`,
 			exit:      1,
 		},
 		{
-			name:      "-o json of a root waited for keeps the wire: the 202 body with only its inventory replaced, as getInventory last gave it",
+			name:      "-o json of a root waited for keeps the wire: the answer with only its inventory replaced, as getInventory last gave it",
 			args:      []string{"work:", "-o", "json"},
-			answer:    standInAnswer{202, `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`},
+			answer:    standInAnswer{201, `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "pending", "in_use": false, "progress": null}}`},
 			inventory: `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "started_at": "2026-11-20T10:00:00.123456789Z", "future": [1], "result": {"coverage": "full", "file_count": 1, "size_bytes": 2}}`,
 			sent:      `{}`,
 			json:      `{"created": true, "joined_at": "2026-11-20T10:00:00.5Z", "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "in_use": true, "use_error": null, "started_at": "2026-11-20T10:00:00.123456789Z", "future": [1], "result": {"coverage": "full", "file_count": 1, "size_bytes": 2}}}`,
@@ -432,6 +432,7 @@ func TestRefresh(t *testing.T) {
 			routes := map[string][]standInAnswer{
 				"GET /api/v1/storage/work": {ok(standInStorage)},
 				refreshWork:                {c.answer},
+				listWork:                   {c.answer},
 			}
 			if c.inventory != "" {
 				routes[inventoryRoute] = []standInAnswer{ok(c.inventory)}
@@ -447,9 +448,9 @@ func TestRefresh(t *testing.T) {
 			}
 			got.check(t, commandRun{stdout: c.stdout, stderr: c.stderr, exit: c.exit})
 
-			want := []string{
-				"GET /api/v1/storage/work",
-				refreshWork + "?path=" + strings.TrimPrefix(c.args[0], "work:"),
+			want := []string{"GET /api/v1/storage/work", listWork}
+			if path := strings.TrimPrefix(c.args[0], "work:"); path != "" {
+				want[1] = refreshWork + "?path=" + path
 			}
 			if c.inventory != "" {
 				want = append(want, inventoryRoute)
@@ -464,8 +465,12 @@ func TestRefresh(t *testing.T) {
 	}
 }
 
-// refreshWork is the refreshPath of the stand-in Filesystem work.
-const refreshWork = "POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh"
+// refreshWork and listWork are the refreshPath and the createInventory of the
+// stand-in Filesystem work.
+const (
+	refreshWork = "POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh"
+	listWork    = "POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/inventories"
+)
 
 // sentRequests are the requests the stand-in server was sent, as
 // "METHOD /path?query", in order.
@@ -490,7 +495,6 @@ func TestRefreshURIMountReceipts(t *testing.T) {
 	locator := disk.Address.String()
 
 	mount := disk.Path
-	shown := "devbox:" + disk.Path
 	child := "devbox:" + filepath.Join(disk.Path, "atlas")
 	receiptPath := "Path:           " + child + "\n" +
 		"Registered:     0001-01-01 00:00 UTC\n" +
@@ -507,11 +511,11 @@ func TestRefreshURIMountReceipts(t *testing.T) {
 	}{
 		{"refreshed", "/atlas", ok(`{"registration": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "atlas","observation":` + standInObserved + `}}`), "Refreshed " + child + " (18 files, 40.0 KiB on disk)\n" + receiptPath},
 		{"kept", "/atlas", kept("superseded", 1), "Kept " + child + " as it was: a later read has refreshed it\n" + receiptPath},
-		{"completed root", "", standInAnswer{202, standInPending}, "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\nRefreshed " + shown + "\n"},
+		{"completed root", "", standInAnswer{201, standInPending}, "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			routes := unnamedRoutes(t, mount)
-			routes["POST /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/path/refresh"] = []standInAnswer{tc.answer}
+			routes[refreshWork], routes[listWork] = []standInAnswer{tc.answer}, []standInAnswer{tc.answer}
 			routes["GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0"] = []standInAnswer{ok(standInCompleted)}
 			server, _ := serveRoutes(t, routes)
 

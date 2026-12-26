@@ -1,18 +1,15 @@
 type: object
 description: >-
   How to refresh a path. Every member is optional, and so is the
-  body; `refreshPath` says what each does, and which of them a
-  refresh of a root takes.
+  body; `refreshPath` says what each does.
 additionalProperties: false
 properties:
   source:
     allOf:
       - $ref: 'Source.yaml'
     description: >-
-      Override of where to read from. Without it `refreshPath` chooses. For
-      the root of a storage `inventory` is refused, with
-      `INVALID_REQUEST` and the field `source`: a root is always
-      listed anew. Which field a request names that is refused
+      Override of where to read from. Without it `refreshPath` chooses.
+      Which field a request names that is refused
       for more than one member, `inventory_id` among them, is
       settled by `refreshPath` alone, in its one order of these
       checks (check 4 of *The order of the checks*, and *A
@@ -87,12 +84,10 @@ properties:
     type: boolean
     default: false
     description: >-
-      Read a Bucket without credentials: a live read, or the
-      listing a refresh of the root starts. A Bucket whose
+      Read a Bucket live without credentials. A Bucket whose
       `Storage.anonymous` is true is read so without it. Refused
       for a Filesystem and with the source `inventory`, whichever
-      value it has. With `source: live`, it is all a refresh of a
-      root takes.
+      value it has.
 example:
   source: live
   max_duration_seconds: 60

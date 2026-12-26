@@ -8,20 +8,15 @@ To refresh a registered Filesystem path from an imported folder listing that is 
 See [*A listing of one prefix, imported* in `commitInventory`](commitInventory-prefix.md) and [*Its use*](commitInventory.md#its-use).
 A request can also name a whole-storage listing, in use or not.
 
-The member is for a non-root Filesystem path and the source `inventory`.
-At [check 4](refreshPath-checks.md#the-order-of-the-checks), first check for explicit `source: inventory` on the root.
-That mistake names `source` whether the request gives `inventory_id` or not. Use the member `source` as the request gave it.
+The member is for a Filesystem path and the source `inventory`.
+At [check 4](refreshPath-checks.md#the-order-of-the-checks), check the three mistakes below in order. Each gives `INVALID_REQUEST`. The first that holds determines `details.field`.
 
-Next, check the four mistakes below in order. Each gives `INVALID_REQUEST`. The first that holds determines `details.field`.
+1. For `inventory_id` on a Bucket path, name `inventory_id`. The member is reserved there.
+2. For `inventory_id` beside `source: live`, name `inventory_id`.
+3. For `inventory_id` beside `expected_inventory_id`, name `expected_inventory_id`.
 
-1. For `inventory_id` on the root, name `inventory_id`.
-2. For `inventory_id` on a Bucket path, name `inventory_id`. The member is reserved there.
-3. For `inventory_id` beside `source: live`, name `inventory_id`.
-4. For `inventory_id` beside `expected_inventory_id`, name `expected_inventory_id`.
-
-A root request with `inventory_id` and no `source` makes the first of the four mistakes and names `inventory_id`.
-Check every other member that check 4 refuses, such as a limit or `anonymous`, after the four.
-A request that makes one of the four mistakes names its field whatever else it gives, subject to the earlier explicit-source check.
+Check every other member that check 4 refuses, such as a limit or `anonymous`, after the three.
+A request that makes one of the three mistakes names its field whatever else it gives.
 This is the one order of these checks. The member descriptions in [`RefreshRequest`](../../openapi/components/schemas/RefreshRequest.yaml), including the [`inventory_id` rules](schemas/RefreshRequest.md#inventory_id), defer to it and give none of their own.
 
 ## Check the named inventory

@@ -267,10 +267,10 @@ func TestRefreshAnAzureRootAnonymously(t *testing.T) {
 	record := newListerRecord(t)
 	swathtest.AddAzureContainer(t, record.home.DatabasePath(), "fixtureacct", "fixture-container")
 
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/fixtureacct-fixture-container/path/refresh?path=", `{"anonymous": true}`)
+	status, answer := record.serve(http.MethodPost, "/api/v1/storage/fixtureacct-fixture-container/inventories", `{"anonymous": true}`)
 	started, _ := answer["inventory"].(map[string]any)
-	if status != http.StatusAccepted || started["anonymous"] != true {
-		t.Fatalf("refreshPath of the Azure root = %d %v, want 202 with an anonymous inventory", status, answer)
+	if status != http.StatusCreated || started["anonymous"] != true {
+		t.Fatalf("createInventory of the Azure container = %d %v, want 201 with an anonymous inventory", status, answer)
 	}
 	record.WaitFor(t, started["id"].(string), "completed", "failed", "interrupted", "canceled")
 

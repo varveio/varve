@@ -58,45 +58,53 @@ func (a *app) newInventoryCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if reader, err := s.listsOnClient(ctx, storage, anonymous); err != nil || reader != nil {
-				if err != nil {
-					return err
-				}
-				inventory, body, err := s.listOnClient(ctx, reader, noWait)
-				s.noteClientRead(reader, err)
-				if err != nil {
-					return err
-				}
-				return s.waitListingReceipt(ctx, command.OutOrStdout(), body, inventory, "")
-			}
-			response, err := s.client.CreateInventoryWithResponse(ctx, storage, body)
+			reader, err := s.listsOnClient(ctx, storage, anonymous)
 			if err != nil {
 				return err
 			}
-			started := response.JSON201
-			if started == nil {
-				started = response.JSON200
-			}
-			if _, err := answered(started, response.Status()); err != nil {
-				return err
-			}
-			s.noteListingUse(ctx, started.Inventory)
-
-			if noWait {
-				if a.format == formatTSV {
-					return s.writeInventoryListRow(ctx, command.OutOrStdout(), started.Inventory)
-				}
-				return s.writeListingReceipt(command.OutOrStdout(), response.Body, started.Inventory)
-			}
-			if err := s.waitListingReceipt(ctx, command.OutOrStdout(), response.Body, started.Inventory, ""); err != nil {
-				return err
-			}
-			s.noteInventoryRetention(ctx, started.Inventory)
-			return nil
+			return s.listWholeStorage(ctx, command.OutOrStdout(), storage, reader, body, noWait)
 		})
 	}
 
 	return command
+}
+
+// listWholeStorage starts or joins a listing of the storage name, made by
+// reader or, when it is nil, by the server, and waits for it unless noWait.
+func (s *session) listWholeStorage(ctx context.Context, writer io.Writer, name string, reader clientReader, request apiv1.CreateInventoryRequest, noWait bool) error {
+	if reader != nil {
+		inventory, body, err := s.listOnClient(ctx, reader, noWait)
+		s.noteClientRead(reader, err)
+		if err != nil {
+			return err
+		}
+		return s.waitListingReceipt(ctx, writer, body, inventory, "")
+	}
+
+	response, err := s.client.CreateInventoryWithResponse(ctx, name, request)
+	if err != nil {
+		return err
+	}
+	started := response.JSON201
+	if started == nil {
+		started = response.JSON200
+	}
+	if _, err := answered(started, response.Status()); err != nil {
+		return err
+	}
+	s.noteListingUse(ctx, started.Inventory)
+
+	if noWait {
+		if s.app.format == formatTSV {
+			return s.writeInventoryListRow(ctx, writer, started.Inventory)
+		}
+		return s.writeListingReceipt(writer, response.Body, started.Inventory)
+	}
+	if err := s.waitListingReceipt(ctx, writer, response.Body, started.Inventory, ""); err != nil {
+		return err
+	}
+	s.noteInventoryRetention(ctx, started.Inventory)
+	return nil
 }
 
 // listsOnClient returns the reader when inventory create lists the storage

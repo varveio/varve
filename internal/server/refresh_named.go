@@ -10,7 +10,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/storagepath"
 )
 
 // refreshNamed refreshes a registered path that is not the root from the
@@ -29,16 +28,10 @@ func (ops *operations) refreshNamed(ctx context.Context, request apiv1.RefreshPa
 		return nil, invalidMember("inventory_id", "is not an inventory's ID")
 	}
 
-	id, err := ops.resolveStorage(ctx, request.Storage)
+	path := request.Params.Path
+	id, err := ops.refreshedStorage(ctx, request.Storage, path)
 	if err != nil {
 		return nil, err
-	}
-	if err := ops.storageExists(ctx, request.Storage, id); err != nil {
-		return nil, err
-	}
-	path := request.Params.Path
-	if !storagepath.Valid(id, path) {
-		return nil, invalidPath(path)
 	}
 	inUse, err := ops.backend.Refresher.UnregisteredRefreshInventory(ctx, id, path)
 	if errors.Is(err, storage.ErrPathRecordNotFound) {

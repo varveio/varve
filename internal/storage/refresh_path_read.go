@@ -31,17 +31,13 @@ type pathStorage struct {
 // and publishes by refreshPath's rules (PathRead.Settle,
 // api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes) in one write
 // transaction. The checks run in the contract's order from its path check;
-// the caller has checked the body, the storage and the path. A refresh of
-// the root answers the refusals that need no listing and is otherwise
-// NOT_IMPLEMENTED: it starts a listing, which is not built yet. A read that
-// fails or is canceled publishes nothing.
+// the caller has checked the body, the storage and the path. path is not
+// the root, whose reading is a listing. A read that fails or is canceled
+// publishes nothing.
 func (service *Refresher) RefreshPath(ctx context.Context, id extid.StorageID, path string, request PathRefreshRequest) (PathRefreshResult, error) {
 	target, err := service.pathStorage(ctx, id)
 	if err != nil {
 		return PathRefreshResult{}, err
-	}
-	if path == "" {
-		return PathRefreshResult{}, refuseRootRefresh(target, request)
 	}
 
 	inUse, err := service.UnregisteredRefreshInventory(ctx, id, path)
@@ -103,30 +99,6 @@ func (target pathStorage) chosenSource(asked *EntrySource) EntrySource {
 		return EntrySourceLive
 	}
 	return EntrySourceInventory
-}
-
-// refuseRootRefresh answers a refresh of the root: the members a root
-// refuses (check 4), then createInventory's refusal that needs no listing
-// (its check 4), and then NOT_IMPLEMENTED, since a root's refresh
-// starts a listing as createInventory does.
-func refuseRootRefresh(target pathStorage, request PathRefreshRequest) error {
-	switch {
-	case request.Source != nil && *request.Source == EntrySourceInventory:
-		return refusedMember("source", "a root is always listed anew, never read from an inventory")
-	case request.Anonymous != nil && target.id.Type == extid.Filesystem:
-		return refusedMember("anonymous", "only a Bucket is read with or without credentials")
-	case request.RequireFull != nil:
-		return refusedMember("require_full", "a refresh of a root takes only source and anonymous")
-	case request.MaxDuration != nil:
-		return refusedMember("max_duration_seconds", "a refresh of a root takes only source and anonymous")
-	case request.MaxEntries != nil:
-		return refusedMember("max_entry_count", "a refresh of a root takes only source and anonymous")
-	case request.ExpectedInventoryID != nil:
-		return refusedMember("expected_inventory_id", "a refresh of a root takes only source and anonymous")
-	case target.id.Type == extid.Filesystem && !target.filesystem.OnRecordMachine:
-		return onOtherMachine(target)
-	}
-	return apierr.New(apierr.CodeNotImplemented, "a refresh of the root starts a listing, which is not built yet", nil)
 }
 
 // checkRefreshMembers refuses the members the source refuses (check 4):

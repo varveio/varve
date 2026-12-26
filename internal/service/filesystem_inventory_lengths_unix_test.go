@@ -114,7 +114,7 @@ func TestInventoryEntriesCarryBothSizes(t *testing.T) {
 }
 
 // TestInventoryUsageCountsFilesystemRoot checks the allocation shown by du
-// after inventory creation and after a refresh of the root.
+// after inventory creation.
 func TestInventoryUsageCountsFilesystemRoot(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
@@ -125,31 +125,15 @@ func TestInventoryUsageCountsFilesystemRoot(t *testing.T) {
 	}
 	want := allocatedBytes(t, root) + allocatedBytes(t, file)
 
-	check := func(t *testing.T, inventory apiv1.Inventory) {
-		t.Helper()
-		if inventory.Status != apiv1.InventoryStatusCompleted || !inventory.InUse {
-			t.Fatalf("inventory = %+v, want it completed and in use", inventory)
-		}
-		got, err := record.Usage(ctx, filesystem.ID, apiv1.GetUsageParams{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.Subtree.UnmeasuredEntries != 0 || got.Subtree.AllocatedBytes == nil || *got.Subtree.AllocatedBytes != want {
-			t.Fatalf("root usage report = %+v, want %d bytes on disk (including root) and no unmeasured entries", got.Subtree, want)
-		}
+	inventory := record.ListInventory(t, filesystem.ID)
+	if inventory.Status != apiv1.InventoryStatusCompleted || !inventory.InUse {
+		t.Fatalf("inventory = %+v, want it completed and in use", inventory)
 	}
-
-	t.Run("create", func(t *testing.T) {
-		check(t, record.ListInventory(t, filesystem.ID))
-	})
-	t.Run("refresh", func(t *testing.T) {
-		response, err := record.Client.RefreshPathWithResponse(ctx, filesystem.ID, &apiv1.RefreshPathParams{Path: ""}, apiv1.RefreshRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.JSON202 == nil {
-			t.Fatalf("root refresh = %d %s, want an inventory listing", response.StatusCode(), response.Body)
-		}
-		check(t, record.WaitInventory(t, response.JSON202.Inventory.ID))
-	})
+	got, err := record.Usage(ctx, filesystem.ID, apiv1.GetUsageParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subtree.UnmeasuredEntries != 0 || got.Subtree.AllocatedBytes == nil || *got.Subtree.AllocatedBytes != want {
+		t.Fatalf("root usage report = %+v, want %d bytes on disk (including root) and no unmeasured entries", got.Subtree, want)
+	}
 }

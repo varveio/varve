@@ -137,7 +137,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 	for _, test := range []struct {
 		path, reason string
 	}{
-		{"", "source"},
+		{"", "path"},
 		{"a/", "outside_prefix"},
 	} {
 		_, err := record.Register(t.Context(), id, apiv1.CreatePathRequest{Path: test.path, Refresh: new(false)})
@@ -151,7 +151,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 		}
 		if test.path == "" {
 			if refusal.Code() != apierr.CodeInvalidRequest || refusal.Details()["field"] != test.reason {
-				t.Fatalf("refresh root = %v %v, want INVALID_REQUEST source", refusal.Code(), refusal.Details())
+				t.Fatalf("refresh root = %v %v, want INVALID_REQUEST path", refusal.Code(), refusal.Details())
 			}
 		} else if refusal.HTTPStatus() != 409 || refusal.Details()["reason"] != test.reason {
 			t.Fatalf("refresh ancestor = %v %v, want 409 outside_prefix", refusal.Code(), refusal.Details())

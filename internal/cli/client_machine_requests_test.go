@@ -126,11 +126,11 @@ func TestRequestsOfTheMachineACommandRunsOn(t *testing.T) {
 		{"server", []string{"storage", "add", disks[0], "--slug", "servers"}, 0,
 			`GET /api/v1/machines/server | GET /api/v1/record | POST /api/v1/storage {"filesystem":{"machine_id":"ID(server)","path":"DISK0"},"slug":"servers"}`},
 		{"", []string{"inventory", "create", "servers", "--no-wait"}, 0, "GET /api/v1/storage/servers | GET /api/v1/record | POST /api/v1/storage/servers/inventories {}"},
-		{"", []string{"refresh", "servers:", "--no-wait"}, 0, "GET /api/v1/storage/servers | GET /api/v1/record | POST /api/v1/storage/ID(servers)/path/refresh?path= {}"},
+		{"", []string{"refresh", "servers:", "--no-wait"}, 0, "GET /api/v1/storage/servers | GET /api/v1/record | POST /api/v1/storage/ID(servers)/inventories {}"},
 		{"server", []string{"inventory", "create", "servers", "--no-wait"}, 0,
 			"GET /api/v1/storage/servers | GET /api/v1/record | GET /api/v1/machines/server | POST /api/v1/storage/servers/inventories {}"},
 		{"server", []string{"refresh", "servers:", "--no-wait"}, 0,
-			"GET /api/v1/storage/servers | GET /api/v1/record | GET /api/v1/machines/server | POST /api/v1/storage/ID(servers)/path/refresh?path= {}"},
+			"GET /api/v1/storage/servers | GET /api/v1/record | GET /api/v1/machines/server | POST /api/v1/storage/ID(servers)/inventories {}"},
 		{"bad/name", []string{"inventory", "create", "servers", "--no-wait"}, 2, "GET /api/v1/storage/servers | GET /api/v1/record"},
 		{"bad/name", []string{"refresh", "servers:", "--no-wait"}, 2, "GET /api/v1/storage/servers | GET /api/v1/record"},
 

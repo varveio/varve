@@ -10,8 +10,9 @@ with a lower bound. Below the root, use --require-full to prevent
 that.
 
 At the root, Varve starts or joins a whole-storage listing and
-waits unless you pass --no-wait. Putting the new inventory in use
-can change shared figures and delete older managed listings.
+waits. With --no-wait, a listing that the server makes goes on
+without the command. Putting the new inventory in use can change
+shared figures and delete older managed listings.
 
 For an unregistered folder or key prefix, Varve needs an unlimited
 live read and an inventory in use it can update. It saves what it
@@ -71,6 +72,7 @@ varve refresh TARGET
 ## Operation
 
 - read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, [`beginPathRefresh`](../api.md#beginpathrefresh), a read on the client, optionally [`reserveDropOff`](../api.md#reservedropoff) and [`uploadDropOffFile`](../api.md#uploaddropofffile) for a refresh patch, then [`completePathRefresh`](../api.md#completepathrefresh); at the root, [`reserveDropOff`](../api.md#reservedropoff), [`uploadDropOffFile`](../api.md#uploaddropofffile) and [`commitInventory`](../api.md#commitinventory) (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)
+- otherwise, at the root: [`createInventory`](../api.md#createinventory)
 - otherwise: [`refreshPath`](../api.md#refreshpath)
 
 ## Output
@@ -89,7 +91,7 @@ Columns of `row`: TSV shows the registered path, the counts for an unregistered 
 
 ## Exit code
 
-It exits 1 when answered 202 and waited for: the inventory did not end `completed`, or was not put in use, as well as for an error ([exit codes](../exit-codes.md)).
+It exits 1 when at the root, waited for: the inventory did not end `completed`, or was not put in use, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 

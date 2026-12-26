@@ -1,7 +1,7 @@
-# A varve serve asked to list the whole of a Bucket whose reader is client,
-# as a new inventory or as a refresh of its root, refuses, records no
-# inventory and asks the provider for nothing: only the client reads the
-# Bucket. The server has credentials of its own, and does not use them.
+# A varve serve asked to list the whole of a Bucket whose reader is client
+# refuses, records no inventory and asks the provider for nothing: only the
+# client reads the Bucket. The server has credentials of its own, and does
+# not use them. A refresh of the root is refused as it is for any storage.
 
 cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
 cp $SCENARIO_HELPERS/machines-http-call.sh call.sh
@@ -26,7 +26,7 @@ stdout '^400$'
 exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "storage"' body.json
 exec sh call.sh POST '/storage/wr/path/refresh?path=' - empty.json
 stdout '^400$'
-exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "storage"' body.json
+exec jq -e '.error.code == "INVALID_REQUEST" and .error.details.field == "path"' body.json
 absent asked
 varve inventory list wr -o json
 stdin stdout

@@ -5,6 +5,7 @@
     operation: refreshPath
     operation_when:
       - 'read on the client, on the machine of a disk of another machine or for a Bucket read by the client: below the root, `beginPathRefresh`, a read on the client, optionally `reserveDropOff` and `uploadDropOffFile` for a refresh patch, then `completePathRefresh`; at the root, `reserveDropOff`, `uploadDropOffFile` and `commitInventory` (*Reading storage on the client or the server* in spec/cli/one-command-one-operation.md)'
+      - 'otherwise, at the root: `createInventory`'
       - 'otherwise: `refreshPath`'
     formats: [table, tsv, json]
     columns:
@@ -16,8 +17,9 @@
       that.
 
       At the root, Varve starts or joins a whole-storage listing and
-      waits unless you pass --no-wait. Putting the new inventory in use
-      can change shared figures and delete older managed listings.
+      waits. With --no-wait, a listing that the server makes goes on
+      without the command. Putting the new inventory in use can change
+      shared figures and delete older managed listings.
 
       For an unregistered folder or key prefix, Varve needs an unlimited
       live read and an inventory in use it can update. It saves what it
@@ -68,7 +70,7 @@
       - 'For a root refresh, print the one inventory line `inventory create` prints. [Rules](spec/cli/commands/refresh.md#the-root-receipt).'
       - 'For a registered path, the details follow the receipt. [Rules](spec/cli/commands/refresh.md#the-registration-details).'
       - 'For an unregistered folder or key prefix, show its figures, the registered paths below it that were updated, and any entries left unread. [Rules](spec/cli/commands/refresh.md#the-unregistered-folder-receipt).'
-    exit_1_when: 'answered 202 and waited for: the inventory did not end `completed`, or was not put in use'
+    exit_1_when: 'at the root, waited for: the inventory did not end `completed`, or was not put in use'
     examples:
       - varve refresh ./runs/42
       - varve refresh work:atlas --max-duration 60s

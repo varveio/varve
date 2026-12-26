@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,9 +24,8 @@ import (
 )
 
 // TestFilesystemInventoryRefusesAReplacedRoot refuses to list a Filesystem
-// whose registered root was replaced by a symbolic link to another tree, as
-// a live refresh of it does, before any inventory is recorded or child
-// started.
+// whose registered root was replaced by a symbolic link to another tree,
+// before any inventory is recorded or child started.
 func TestFilesystemInventoryRefusesAReplacedRoot(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
@@ -41,11 +41,9 @@ func TestFilesystemInventoryRefusesAReplacedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, refreshErr := selected.Refresh(ctx, id.String(), "", apiv1.RefreshRequest{})
 	_, err := selected.CreateInventory(ctx, id.String(), apiv1.CreateInventoryRequest{})
-	var refused, refreshRefused *apierr.Error
-	if !errors.As(err, &refused) || !errors.As(refreshErr, &refreshRefused) || refused.Code() != apierr.CodeInvalidPath || refused.Code() != refreshRefused.Code() || refused.Message() != refreshRefused.Message() {
-		t.Fatalf("create on a replaced root = %v, want the live refresh's %v", err, refreshErr)
+	if !swathtest.HasCode(err, apierr.CodeInvalidPath) || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("create on a replaced root = %v, want INVALID_PATH of a symlink", err)
 	}
 	page, err := selected.Client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(id.String())})
 	if err != nil || page.JSON200 == nil || page.JSON200.Total != 0 {

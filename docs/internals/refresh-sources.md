@@ -3,25 +3,22 @@
 Identify the writer before changing how a path is measured. Registration reads one path
 after its metadata commits.
 
-A non-root refresh can serve many registrations from one walk. A root refresh hands the
-work to the inventory lister. These paths meet at different points in
+A refresh can serve many registrations from one walk. A whole storage is
+read by the inventory lister instead. These paths meet at different points in
 [refresh publication](refresh-publication.md).
 
 ## Which paths reach the observer
 
 | Entry point | Input to the read |
 |---|---|
-| [Root refresh](../../internal/server/refresh_root.go) | Start or join a whole-storage listing. The HTTP request performs no walk. Activation of the completed listing settles the root and the registered paths below it. |
-| [Non-root refresh](../../internal/storage/refresh_path_read.go) | Capture the named registration and registered descendants. The selected source must pass its checks. Do not fall back after refusal. A live read that produces a version also needs figures for registered ancestors. |
+| [Path refresh](../../internal/storage/refresh_path_read.go) | Capture the named registration and registered descendants. The selected source must pass its checks. Do not fall back after refusal. A live read that produces a version also needs figures for registered ancestors. |
 | [Refresh from a named listing](../../internal/storage/refresh_named.go) | Read the named Filesystem listing independently of the inventory in use. A named refresh refuses a Bucket. At the anchor of a scoped Filesystem listing, supply the folder's figures from the result. |
-| [Inventory activation](../../internal/storage/inventory_use.go) | Prepare figures for the listing's scope. A whole listing includes the root. An imported prefix can have an unregistered anchor. |
+| [Inventory activation](../../internal/storage/inventory_use.go) | Prepare figures for the listing's scope. A whole listing settles the root and the registered paths below it. An imported prefix can have an unregistered anchor. |
 | [Registration](../../internal/storage/registration_observation_source.go) | Try the inventory in use for the named path alone. If it supplies no observation, recheck the attachment before a permitted live read. |
 
 The request member checks and their precedence belong to the
 [source selection](../../api/v1/spec/api/refreshPath-source.md) and
 [named listing](../../api/v1/spec/api/refreshPath-named-listing.md) specifications.
-Keep the root dispatch ahead of the ordinary path reader.
-[TestRefreshRootStartsAndJoinsListing](../../internal/server/refresh_root_test.go)
 
 ## Read windows and gaps
 

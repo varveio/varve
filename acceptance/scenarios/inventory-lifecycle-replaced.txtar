@@ -98,11 +98,10 @@ exec jq -e '.observation | .source == "inventory" and .kind == "directory" and .
 # Naming an inventory for the root is refused, and creates no listing.
 exec jq -r '.items[0].id' list2.json
 capture SECOND stdout
-! varve refresh work: --inventory $SECOND -o json
-status 1
+! varve refresh work: --inventory $SECOND
+status 2
 empty stdout
-stdin stderr
-exec jq -e '(.error | has("message") and has("details") and has("request_id")) and .error.code == "INVALID_REQUEST" and .error.details.field == "inventory_id"'
+stderr '\Aerror: --inventory applies only to paths below the storage root\n  see: varve refresh --help\n\z'
 varve inventory list work -o json
 cmp stdout list2.json
 

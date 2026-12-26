@@ -67,6 +67,9 @@ func openSendRecord(t testing.TB, logger *slog.Logger, shape func(*server.Backen
 	if shape != nil {
 		shape(&backend)
 	}
+	if backend.DropOffs != nil { // those of shape are not closed with the record
+		t.Cleanup(backend.DropOffs.Close)
+	}
 	handler := service.NewAPIHandler(backend)
 	if logger != nil {
 		handler = server.NewLoggedHandler(backend, logger)

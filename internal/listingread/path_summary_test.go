@@ -129,7 +129,7 @@ type pastDeadline struct {
 }
 
 func (pastDeadline) Deadline() (time.Time, bool) {
-	return time.Now(), true
+	return time.Now().Add(-time.Hour), true
 }
 
 // TestLargeBucketPatterns reads a prefix with the row limit below the keys

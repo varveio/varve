@@ -41,7 +41,7 @@ func TestRefreshBucketSourceRefusals(t *testing.T) {
 				}
 			}
 			status, failure = record.Call(t, http.MethodPost, refresh, `{"source":"inventory"}`)
-			swathtest.WantError(t, "inventory at root", status, failure, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "source"})
+			swathtest.WantError(t, "refresh of the root", status, failure, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "path"})
 			if page := record.Inventories(t, ""); len(page["items"].([]any)) != 0 {
 				t.Errorf("inventories after refused refresh = %v, want none", page)
 			}

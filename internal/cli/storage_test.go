@@ -428,7 +428,7 @@ func TestPlainHTTPEndpointNoteOnCredentialedUse(t *testing.T) {
 		{
 			name:    "refresh of the root, a listing failed",
 			args:    []string{"refresh", "archive:"},
-			changes: map[string][]standInAnswer{refresh: {{http.StatusAccepted, `{"created":true,"inventory":` + pending + `}`}}},
+			changes: map[string][]standInAnswer{"POST /api/v1/storage/" + id + "/inventories": {{http.StatusCreated, `{"created":true,"inventory":` + pending + `}`}}},
 			note:    true,
 		},
 		{name: "refresh --anonymous", args: []string{"refresh", "archive:atlas/", "--anonymous"}, sent: refresh + `?path=atlas%2F {"anonymous":true}`},

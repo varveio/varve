@@ -9,11 +9,11 @@ import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, 
 import { type InfiniteData, type UseInfiniteQueryResult, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { BucketProvider, Filesystem } from "../storage/machines";
-import { inventoryKeys, inventoryQuery } from "../api/v1/inventories";
+import { createInventory, inventoryKeys, inventoryQuery } from "../api/v1/inventories";
 import { type PathUsage, subtreeQuery, usageQuery } from "../api/v1/usage";
 import { pageQuery } from "../overview/analysis";
 import { Skeleton } from "../components/ui/skeleton";
-import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1/paths";
+import { registerPath, refreshPath, registrationOf } from "../api/v1/paths";
 import type { EntryPage } from "../api/v1/contents";
 import { APIFailure, ownError } from "../api/v1/request";
 import { AppError } from "../app/App";
@@ -595,17 +595,21 @@ export function useRefresh({ current, gapsHref, kind, onGaps, relativePath, reso
 
   const queryClient = useQueryClient();
   const refresh = useMutation({
-    mutationFn: () => refreshPath(resource.id, relativePath, !root && plan?.named ? plan.reads : undefined),
-    onSuccess: async (receipt) => {
-      if (listedAnew(receipt)) {
-        queryClient.setQueryData(inventoryKeys.one(receipt.inventory.id), receipt.inventory);
+    // A whole storage is read by listing it.
+    mutationFn: async () => root
+      ? { listing: (await createInventory(resource.id, false)).inventory }
+      : { read: await refreshPath(resource.id, relativePath, plan?.named ? plan.reads : undefined) },
+    onSuccess: async ({ listing }) => {
+      if (listing) {
+        queryClient.setQueryData(inventoryKeys.one(listing.id), listing);
         await queryClient.invalidateQueries({ queryKey: inventoryKeys.forStorage(resource.id) });
       } else {
         await invalidatePathReads(queryClient, resource.id);
       }
     },
   });
-  const started = refresh.data && listedAnew(refresh.data) ? refresh.data.inventory : undefined;
+  const started = refresh.data?.listing;
+  const read = refresh.data?.read;
   const inventory = useQuery({
     ...inventoryQuery(started?.id ?? ""),
     enabled: Boolean(started),
@@ -631,13 +635,13 @@ export function useRefresh({ current, gapsHref, kind, onGaps, relativePath, reso
         ? "Refreshed from a new inventory. Contents and Overview totals now use this inventory, and eligible registered paths were refreshed from it."
         : "This inventory is not currently in use."}</Notice>}
       {inventory.error && <AppError action="Could not check inventory progress" error={inventory.error} />}
-    </> : refresh.data && !listedAnew(refresh.data) && <>
+    </> : read && <>
       <Notice kind="success">
-        {refresh.data.source === "live" ? "Refreshed live" : "Refreshed from inventory"} · <RelativeTime value={refresh.data.observed_at} />.
-        {" "}Registered paths: {refresh.data.updated_count.toLocaleString()} updated, {refresh.data.unchanged_count.toLocaleString()} unchanged.
+        {read.source === "live" ? "Refreshed live" : "Refreshed from inventory"} · <RelativeTime value={read.observed_at} />.
+        {" "}Registered paths: {read.updated_count.toLocaleString()} updated, {read.unchanged_count.toLocaleString()} unchanged.
         {" "}Overview reads the inventory in use. Contents reads it by default and can read storage live when live listing is available.
       </Notice>
-      <ReadGaps exclusions={refreshedExclusions(refresh.data, relativePath)} href={gapsHref} onOpen={onGaps} />
+      <ReadGaps exclusions={refreshedExclusions(read, relativePath)} href={gapsHref} onOpen={onGaps} />
     </>,
   };
 }

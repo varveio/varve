@@ -210,17 +210,6 @@ func (s *session) notPutInUse(ctx context.Context, inventory apiv1.Inventory, sl
 	return text
 }
 
-// writeStarted writes the answer of a command given --no-wait: the
-// inventory's line, or the answer itself in JSON.
-func (s *session) writeStarted(writer io.Writer, body []byte, started apiv1.CreateInventoryResult) error {
-	if s.app.format == formatJSON {
-		return writeJSON(writer, body)
-	}
-
-	_, err := fmt.Fprintln(writer, inventoryLine(started.Inventory))
-	return err
-}
-
 // inventoryLine formats the inventory's ID and status, followed by
 // " (N files, SIZE)" when completed and ", in use" when in use.
 // When the file count is a lower bound, it has an "at least" prefix.

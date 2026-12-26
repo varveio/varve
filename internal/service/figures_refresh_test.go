@@ -275,7 +275,7 @@ func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
 		}
 
 		record.Store.Put("p/b/c/y.dat", 30, "STANDARD")
-		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK && status != http.StatusAccepted {
+		if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK {
 			t.Fatalf("refresh %q = %d %v", test.prefix, status, answer)
 		}
 		got := record.storedRows(t)

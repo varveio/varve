@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Varve API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     The HTTP contract of Varve: its operations, wire shapes and errors,
     beside `cli.yaml`. Varve lists a storage whole. An imported listing
@@ -533,4 +533,4 @@ components:
     ErrorMemberTwice: {$ref: components/examples/Error.yaml#/ErrorMemberTwice}
     ErrorBodyTooLong: {$ref: components/examples/Error.yaml#/ErrorBodyTooLong}
     ErrorInventoryActive: {$ref: components/examples/Error.yaml#/ErrorInventoryActive}
-    ErrorRootFromInventory: {$ref: components/examples/Error.yaml#/ErrorRootFromInventory}
+    ErrorRefreshOfRoot: {$ref: components/examples/Error.yaml#/ErrorRefreshOfRoot}

@@ -343,9 +343,6 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 	if want := loadLocalExpectation(t, swathtest.LocalEntries).children(""); strings.Join(keys, "|") != strings.Join(want, "|") {
 		t.Fatalf("root contents = %q, want %q", keys, want)
 	}
-	if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", swathtest.From(storage.EntrySourceLive)); !swathtest.HasCode(err, apierr.CodeOnOtherMachine) {
-		t.Fatalf("live refresh on another machine = %v", err)
-	}
 }
 
 // TestFilesystemInventoryStoppedAtMounts browses a listing that stopped at

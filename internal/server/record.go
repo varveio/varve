@@ -15,7 +15,7 @@ import (
 
 // apiVersion is info.version of api/v1/openapi.yaml, the contract this
 // server answers.
-const apiVersion = "1.0.0"
+const apiVersion = "2.0.0"
 
 // GetRecord answers where the record is kept and its own machine, or,
 // while it has none, the slug the machine would be given. It also reports

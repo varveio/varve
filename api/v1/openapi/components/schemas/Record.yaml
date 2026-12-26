@@ -60,7 +60,7 @@ example:
     version: 0.1.0
     commit: 2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d
     built_at: '2026-11-17T09:41:07.000000000Z'
-    api_version: 1.0.0
+    api_version: 2.0.0
     features:
       - live.filesystem
       - live.s3

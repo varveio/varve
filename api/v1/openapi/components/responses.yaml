@@ -28,5 +28,5 @@ Error:
           $ref: 'examples/Error.yaml#/ErrorBodyTooLong'
         inventory_active:
           $ref: 'examples/Error.yaml#/ErrorInventoryActive'
-        root_from_inventory:
-          $ref: 'examples/Error.yaml#/ErrorRootFromInventory'
+        refresh_of_root:
+          $ref: 'examples/Error.yaml#/ErrorRefreshOfRoot'

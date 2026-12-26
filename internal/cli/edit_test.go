@@ -60,7 +60,7 @@ func TestRefreshInventoryTSV(t *testing.T) {
 		`","finished_at":"` + tsvPathTime + `","location":"listing","result":{"file_count":12,"size_bytes":600,"unsized_files":0,"coverage":"full"}}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                   {ok(standInArchive)},
-		"POST " + tsvPathBase + "/path/refresh":         {{http.StatusAccepted, `{"inventory":` + inventory + `}`}},
+		"POST " + tsvPathBase + "/inventories":          {{http.StatusCreated, `{"inventory":` + inventory + `}`}},
 		"GET /api/v1/inventories/" + standInInventoryID: {ok(finished)},
 	})
 	prefix := standInInventoryID + "\t" + tsvPathID + "\t\\N\t"

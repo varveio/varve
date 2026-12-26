@@ -262,8 +262,8 @@ func TestReadOnClientListsTheDisk(t *testing.T) {
 }
 
 // TestReadOnClientRefusesBeforeListing refuses a read-only server, --no-wait
-// and a temporary folder on the disk before anything is listed. A refresh of
-// the root with a limit is left to the server, which refuses it.
+// a temporary folder on the disk, and a refresh of the root with a flag that a
+// listing does not take, before anything is listed.
 func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 	home := service.Home(t.TempDir())
 	disks, listener := diskHereRecord(t, home)
@@ -273,13 +273,9 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 	if code, _ := errorCode(t, noWait); noWait.exit != 1 || code != "INVALID_REQUEST" {
 		t.Errorf("inventory create --no-wait = %+v, want exit 1 and INVALID_REQUEST", noWait)
 	}
-	limited := runAgainstOn(t, h, listener, "refresh", "scratch:", "--max-entries", "5", "-o", "json")
-	if code, details := errorCode(t, limited); limited.exit != 1 || code != "INVALID_REQUEST" || details["field"] != "max_entry_count" {
-		t.Errorf("refresh scratch: --max-entries 5 = %+v, want the server's refusal of a limit on a root", limited)
-	}
 
-	for _, flag := range [][]string{{"--max-entries", "5"}, {"--max-duration", "1s"}, {"--require-full"}} {
-		runAgainstOn(t, h, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " is not taken for the root\n", exit: 1})
+	for _, flag := range [][]string{{"--inventory", standInInventoryID}, {"--max-entries", "5"}, {"--max-duration", "1s"}, {"--require-full"}} {
+		runAgainstOn(t, h, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " applies only to paths below the storage root\n  see: varve refresh --help\n", exit: 2})
 	}
 
 	onDisk := filepath.Join(disks[0], "tmp")

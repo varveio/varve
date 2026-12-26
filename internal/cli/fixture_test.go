@@ -669,9 +669,9 @@ func lsRedactRoutes(entries, paths []standInAnswer) map[string][]standInAnswer {
 const (
 	standInStorage   = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem"}`
 	standInObserved  = `{"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 18, "size_bytes": 40960, "allocated_bytes": 40960}}`
-	standInPending   = `{"created": true, "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`
+	standInPending   = `{"created": true, "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "pending", "in_use": false, "progress": null}}`
 	standInCompleted = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "completed", "in_use": true, "use_error": null, "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872, "allocated_bytes": 1318554963968}}`
-	standInFailed    = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "failed", "in_use": false, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}}}`
+	standInFailed    = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "failed", "in_use": false, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}}}`
 )
 
 const (

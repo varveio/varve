@@ -206,7 +206,6 @@ func TestServedBucketReadByTheClientIsNotReadOnRequest(t *testing.T) {
 		{http.MethodPost, "/storage/lake/path/refresh?path=logs/"},
 	}
 	listings := []struct{ method, route string }{
-		{http.MethodPost, "/storage/lake/path/refresh?path="},
 		{http.MethodPost, "/storage/lake/inventories"},
 	}
 	for _, read := range slices.Concat(reads, listings) {

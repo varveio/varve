@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
@@ -221,7 +220,7 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 
 // TestRefreshPathRefusals answers each refusal the checks give before any
 // read, in the contract's order: the body, the storage, the path, the
-// members the source or the root refuses, and the source's own checks.
+// members the source refuses, and the source's own checks.
 func TestRefreshPathRefusals(t *testing.T) {
 	harness := newRefreshHarness(t)
 	harness.Write(t, map[string]int{"data/a.txt": 6})
@@ -241,8 +240,8 @@ func TestRefreshPathRefusals(t *testing.T) {
 		{"no storage", "nowhere", "data", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", ""},
 		{"no storage with an ID, a bad path", "fs_d6jc2s8fctc5g3p2m7g0", "/data/", `{}`, http.StatusNotFound, "STORAGE_NOT_FOUND", ""},
 		{"not registered", fs, "data/a.txt", `{}`, http.StatusNotFound, "PATH_NOT_REGISTERED", ""},
-		{"root from the inventory", fs, "", `{"source": "inventory"}`, http.StatusBadRequest, "INVALID_REQUEST", "source"},
-		{"root with a limit", fs, "", `{"max_entry_count": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "max_entry_count"},
+		{"root from the inventory", fs, "", `{"source": "inventory"}`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
+		{"root with a limit", fs, "", `{"max_entry_count": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
 		{"anonymous Filesystem", fs, "data", `{"anonymous": false}`, http.StatusBadRequest, "INVALID_REQUEST", "anonymous"},
 		{"limit from the inventory", fs, "data", `{"source": "inventory", "max_duration_seconds": 5}`, http.StatusBadRequest, "INVALID_REQUEST", "max_duration_seconds"},
 		{"expected inventory, live", fs, "data", `{"expected_inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`, http.StatusBadRequest, "INVALID_REQUEST", "expected_inventory_id"},
@@ -283,35 +282,6 @@ func TestRefreshPathRefusals(t *testing.T) {
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "no_inventory" {
 		t.Fatalf("chosen with live listing off = %d %v, want the inventory chosen and none in use", status, body)
 	}
-
-	status, body = harness.Refresh(t, t.Context(), fs, "", `{"source": "live"}`)
-	if status != http.StatusAccepted || swathtest.At(body, "created") != true || swathtest.At(body, "inventory.storage_id") != fs || swathtest.At(body, "inventory.status") != "pending" {
-		t.Fatalf("root lists anew = %d %v, want a listing started", status, body)
-	}
-	harness.waitSettled(t, swathtest.At(body, "inventory.id").(string))
-}
-
-// waitSettled reads the inventory until its listing has ended.
-func (harness refreshHarness) waitSettled(t *testing.T, id string) {
-	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		response, err := harness.V1.GetInventoryWithResponse(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.JSON200 == nil {
-			t.Fatalf("getInventory %s = %d %s", id, response.StatusCode(), response.Body)
-		}
-		switch response.JSON200.Status {
-		case apiv1.InventoryStatusCompleted, apiv1.InventoryStatusFailed, apiv1.InventoryStatusCanceled, apiv1.InventoryStatusInterrupted:
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("inventory %s is still %s", id, response.JSON200.Status)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 // TestRefreshPathReplacesAnObservationTheWireCannotCarry gives a path an
@@ -338,28 +308,6 @@ func TestRefreshPathReplacesAnObservationTheWireCannotCarry(t *testing.T) {
 	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 	if status != http.StatusOK || swathtest.At(body, "registration.observation.source") != "live" || swathtest.At(body, "updated_count") != 1.0 {
 		t.Fatalf("refresh over an observation the wire cannot carry = %d %v", status, body)
-	}
-}
-
-// TestRefreshPathOfTheRootRefusesBeforeAnyListing refreshes the root of a
-// Filesystem of another machine: it gets the refusal createInventory gives
-// before it would list, not NOT_IMPLEMENTED.
-func TestRefreshPathOfTheRootRefusesBeforeAnyListing(t *testing.T) {
-	harness := newRefreshHarness(t)
-	db, err := sql.Open("sqlite", harness.DatabasePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (?, 'elsewhere', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, make([]byte, 12)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE storage_resources SET machine_pk = (SELECT machine_pk FROM machines WHERE name = 'elsewhere') WHERE storage_id = ?`, harness.ID.Payload[:]); err != nil {
-		t.Fatal(err)
-	}
-	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "", `{}`)
-	if status != http.StatusConflict || swathtest.At(body, "error.code") != "ON_OTHER_MACHINE" || swathtest.At(body, "error.details.storage_id") != harness.ID.String() {
-		t.Fatalf("root of a Filesystem of another machine = %d %v", status, body)
 	}
 }
 

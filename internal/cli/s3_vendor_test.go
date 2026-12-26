@@ -343,7 +343,7 @@ func vendorSession(t *testing.T) func(args ...string) (string, string, int) {
 
 // refreshed is what `varve refresh SLUG:` prints for a listing that
 // completes and is put in use.
-var refreshed = regexp.MustCompile(`\Ainv_[0-9a-v]{20} completed \(([0-9,]+) files?, [^)]+\), in use\nRefreshed [a-z0-9-]+:\n\z`)
+var refreshed = regexp.MustCompile(`\Ainv_[0-9a-v]{20} completed \(([0-9,]+) files?, [^)]+\), in use\n\z`)
 
 // addAndRefresh adds the Bucket with args, lists it whole with
 // `varve refresh SLUG:`, and returns the object count the listing reports.
