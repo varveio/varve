@@ -4,14 +4,22 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
+
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/objprice"
+	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -142,5 +150,61 @@ func TestAzureContainerImportsItsOwnListing(t *testing.T) {
 	}
 	if root := observationOf(t, selected, otherAccount, ""); root != nil {
 		t.Fatalf("refused import published %+v", root)
+	}
+}
+
+// TestImportAListingOfOneAzureFolder imports a listing of the folder d/ of an
+// Azure container, whose source.uri names the folder, and puts it in use with
+// d/ as its scope. The same listing is refused as another storage's by a
+// same-named container of another storage account, and as a scope Varve cannot
+// place when its source.uri names another folder than its prefix.
+func TestImportAListingOfOneAzureFolder(t *testing.T) {
+	server := httptest.NewServer(swathtest.FakeAzureAccount{Listings: new(atomic.Int32)})
+	defer server.Close()
+	folder := t.TempDir()
+	listing := swathlist.Listing{
+		Source: "az://acct/cont/d/", Connection: &source.Options{Endpoint: server.URL, Anonymous: true},
+		Output: filepath.Join(folder, "listing"), Report: filepath.Join(folder, "report.json"),
+	}
+	var log bytes.Buffer
+	if exit := swathlist.RunListing(t.Context(), listing, io.Discard, &log); exit != 0 {
+		t.Fatalf("list the folder: exit %d, %s", exit, log.String())
+	}
+	elsewhere := swathtest.Copy(t, listing.Output)
+	swathtest.EditManifest(t, elsewhere, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["source"].(map[string]any)["uri"] = "az://acct/cont/e/"
+	})
+
+	record := openV1Record(t)
+	container, err := createAzureContainer(t.Context(), record, "acct", "cont", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := createAzureContainer(t.Context(), record, "otheracct", "cont", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, refused := range []struct{ name, storage, location, reason string }{
+		{"another account's", other.ID, listing.Output, "other_storage"},
+		{"another folder's address", container.ID, elsewhere, "scoped"},
+	} {
+		_, err := record.ImportListing(t.Context(), refused.storage, swathtest.Import{Location: refused.location})
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidInventory || failure.Details()["reason"] != refused.reason {
+			t.Errorf("%s: import = %v, want INVALID_INVENTORY %s", refused.name, err, refused.reason)
+		}
+	}
+
+	imported, err := record.ImportListing(t.Context(), container.ID, swathtest.Import{Location: listing.Output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := imported.Inventory; !got.InUse || got.ScopePrefix == nil || *got.ScopePrefix != "d/" {
+		t.Fatalf("the imported inventory = %+v, want it in use with the scope d/", got)
+	}
+	usage, err := record.backend.Explore.Summarize(t.Context(), swathtest.StorageIDOf(t, container), "d/", explore.UsageQuery{})
+	if err != nil || usage.Subtree.Files != 1 || usage.Subtree.SizeBytes != 5 {
+		t.Errorf("usage of d/ = %+v, %v, want 1 object of 5 bytes", usage.Subtree, err)
 	}
 }

@@ -46,7 +46,7 @@ func (source inventorySource) filesystemScope(metadata reader.Metadata) filesyst
 	}
 
 	root := *metadata.Source.URI
-	if source.acceptSource(metadata.Source) == nil {
+	if source.acceptSource(metadata) == nil {
 		return filesystemPrefixScope(metadata, "")
 	}
 
