@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 )
 
 // ErrInventoryVersionChanged refuses a publication made against a version
@@ -47,14 +48,19 @@ type AncestorObservation struct {
 }
 
 // AncestorState is a registered path above the path refreshed, as the
-// publishing transaction reads it: when its observation ended, nil for
-// none, and the inventory version that observation belongs to
+// publishing transaction reads it: when its observation began (nil when
+// unknown) and ended (nil for none), its kind, coverage and source (empty for
+// none), and the inventory version that observation belongs to
 // (ObservationRecord.FromVersion), nil when it belongs to none.
 type AncestorState struct {
-	Path       string
-	ObservedAt *time.Time
-	FromReport bool
-	Version    *InventoryVersion
+	Path         string
+	ObservedFrom *time.Time
+	ObservedAt   *time.Time
+	FromReport   bool
+	Kind         observation.Kind
+	Coverage     observation.Coverage
+	Source       ObservationSource
+	Version      *InventoryVersion
 }
 
 // InventoryVersionUpdate publishes a new version of the storage's
@@ -87,6 +93,12 @@ type InventoryVersionUpdate struct {
 
 	Read      PathRead
 	Ancestors []AncestorObservation
+
+	// FoundBelow reports whether the child refresh found at least one
+	// non-absent entry under the ancestors (such as a Filesystem walk
+	// confirming an entry or a Bucket walk finding an object); false when the
+	// child range was empty or absent.
+	FoundBelow bool
 
 	// Subtree is the range's figure for an unregistered target's receipt.
 	Subtree *StatsRecord
@@ -161,11 +173,17 @@ func (update InventoryVersionUpdate) VersionRead() PathRead {
 }
 
 // ancestorRecord is the observation of a registered path above the read
-// as the new version publishes it: observed when the read ended, and read
+// as the new version publishes it: preserving its ObservedFrom (nil when
+// unknown) and ObservedAt (defaulting to Read.EndedAt when zero), and read
 // from the inventory at the new manifest.
 func (update InventoryVersionUpdate) ancestorRecord(record ObservationRecord) ObservationRecord {
 	version := update.Version()
-	record.ObservedAt = update.Read.EndedAt
+	record.ObservedFrom = datedInstantPtr(record.ObservedFrom)
+	if record.ObservedAt.IsZero() {
+		record.ObservedAt = Instant(update.Read.EndedAt)
+	} else {
+		record.ObservedAt = Instant(record.ObservedAt)
+	}
 	record.Source = ObservationSourceInventory
 	record.InventoryID = &version.InventoryID
 	record.Run = version.ManifestSHA256
@@ -175,8 +193,9 @@ func (update InventoryVersionUpdate) ancestorRecord(record ObservationRecord) Ob
 
 // SettleAncestors gives what the update writes for each registered path
 // above Read.Path, rows being those paths as the publishing transaction
-// reads them. A path whose observation ended later than the read keeps it,
-// as does one prepared as unchanged.
+// reads them. Each prepared ancestor is settled by ShouldReplaceObservation
+// (with WrittenInto set to the new version, and FindBelowAt set to Read.BeganAt
+// when FoundBelow is true); one prepared as unchanged keeps what it has.
 // A path the caller prepared nothing for, registered since it prepared,
 // refuses the publication with errPathRegisteredDuringRead, and one whose
 // prepared observation came from its saved one, which is no longer from
@@ -198,24 +217,51 @@ func (update InventoryVersionUpdate) SettleAncestors(rows []AncestorState) ([]Pa
 		prepared[ancestor.Path] = ancestor
 	}
 
-	read := update.VersionRead()
+	version := update.Version()
+	opts := SettleOptions{WrittenInto: &version}
+	if update.FoundBelow && !update.Read.BeganAt.IsZero() {
+		began := Instant(update.Read.BeganAt)
+		opts.FindBelowAt = &began
+	}
 	publications := make([]PathPublication, 0, len(rows))
 	for _, row := range rows {
 		ancestor, ok := prepared[row.Path]
 		if !ok {
 			return nil, errPathRegisteredDuringRead
 		}
+		if ancestor.Unchanged {
+			continue
+		}
+		rec := update.ancestorRecord(ancestor.Record)
 		var inventoryID *extid.Payload
 		if row.Version != nil {
 			inventoryID = &row.Version.InventoryID
 		}
-		if ancestor.Unchanged || read.superseded(CurrentThroughPtr(row.ObservedAt, row.FromReport), inventoryID) {
+		existing := ExistingObservation{
+			ObservedFrom: row.ObservedFrom,
+			ObservedAt:   row.ObservedAt,
+			FromReport:   row.FromReport,
+			Kind:         row.Kind,
+			Coverage:     row.Coverage,
+			Source:       row.Source,
+			InventoryID:  inventoryID,
+		}
+		candidate := CandidateObservation{
+			ObservedFrom: rec.ObservedFrom,
+			ObservedAt:   rec.ObservedAt,
+			FromReport:   rec.FromReport,
+			Kind:         rec.Kind,
+			Coverage:     rec.Coverage,
+			Source:       rec.Source,
+			InventoryID:  rec.InventoryID,
+		}
+		if !ShouldReplaceObservation(existing, candidate, opts) {
 			continue
 		}
 		if ancestor.FromSaved && (row.Version == nil || *row.Version != update.Expected) {
 			return nil, ErrInventoryVersionChanged
 		}
-		publications = append(publications, PathPublication{Path: row.Path, Record: update.ancestorRecord(ancestor.Record)})
+		publications = append(publications, PathPublication{Path: row.Path, Record: rec})
 	}
 	return publications, nil
 }

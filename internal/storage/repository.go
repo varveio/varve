@@ -327,11 +327,16 @@ type ObservationRecord struct {
 	// UnreadEntriesOnly counts unread entries when they alone truncated coverage.
 	UnreadEntriesOnly *int64
 
-	Kind       observation.Kind
-	Coverage   observation.Coverage
-	Exact      *ExactRecord
-	Stats      *StatsRecord
-	ObservedAt time.Time
+	Kind     observation.Kind
+	Coverage observation.Coverage
+	Exact    *ExactRecord
+	Stats    *StatsRecord
+	// ObservedFrom is the earliest read start contributing to this
+	// observation; nil when that start is unknown, which sorts before
+	// every dated start. For an observation read from a store's own report,
+	// it is the report's current_through time.
+	ObservedFrom *time.Time
+	ObservedAt   time.Time
 	// FromReport is an observation read from a store's own report.
 	FromReport            bool
 	PermissionDeniedCount int64

@@ -5,8 +5,10 @@ package listingread
 
 import (
 	"context"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -77,4 +79,35 @@ func (source *listingSource) countFigures(ctx context.Context, id extid.StorageI
 	listing.span = keySpan(path)
 	request.UnreadEntries = unreadEntries(opened.dataset.Metadata())
 	return usage.AnalyzeInventory(ctx, listing, request)
+}
+
+// ReadFiguresWindows returns per-path surviving-range observation windows for
+// source's inventory when its manifest carries RefreshedRanges, or nil when
+// the manifest has no refreshed ranges.
+func (source *listingSource) ReadFiguresWindows(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, paths map[string]observation.Kind, baseStart, baseEnd *time.Time) (map[string]storage.ObservationWindow, error) {
+	return admitted(ctx, source.limits, func(ctx context.Context) (map[string]storage.ObservationWindow, error) {
+		binding, err := bindingInventorySource(figures.Binding)
+		if err != nil {
+			return nil, err
+		}
+		lease, err := source.inventories.acquire(ctx, binding, id, figures.Handle)
+		if err != nil {
+			return nil, err
+		}
+		defer lease.release()
+		if lease.handle.ManifestSHA256 != figures.Handle.ManifestSHA256 {
+			return nil, &storage.FiguresChangedError{Change: storage.FiguresInventoryChanged, Current: figures.Handle.InventoryID}
+		}
+		metadata := lease.listing.Metadata()
+		if len(metadata.RefreshedRanges) == 0 {
+			return nil, nil
+		}
+		windows := make(map[string]storage.ObservationWindow, len(paths))
+		for path, kind := range paths {
+			if from, at, ok := observationRangeWindow(id.Type, metadata, baseStart, baseEnd, path, kind); ok {
+				windows[path] = storage.ObservationWindow{From: from, At: at}
+			}
+		}
+		return windows, nil
+	})
 }

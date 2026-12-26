@@ -616,3 +616,67 @@ func TestClientPatchPreservesBlockedPath(t *testing.T) {
 		t.Fatalf("settled = %+v, want sub updated and sub/two.txt kept as not_reached", settled.Result)
 	}
 }
+
+// TestClientPatchNormalizesRangeTimestampsToServerWindow verifies that valid
+// client-reported RefreshedRange timestamps inside [BeganAt, EndedAt] are
+// normalized to the server's [BeganAt, EndedAt] window before persisting into
+// the new manifest so no client clock influences settlement.
+func TestClientPatchNormalizesRangeTimestampsToServerWindow(t *testing.T) {
+	f := newFilesystemPatchFixture(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	began := now.Add(-time.Minute)
+	ended := now
+
+	// Rewrite patch.json ranges to a client-chosen sub-interval strictly inside
+	// [began, ended] (valid, so C16 accepts it, yet shifted forward from began).
+	var patch refresh.Patch
+	if err := json.Unmarshal(f.patchBytes, &patch); err != nil {
+		t.Fatalf("unmarshal patch.json: %v", err)
+	}
+	clientStart := began.Add(45 * time.Second)
+	clientEnd := ended.Add(-5 * time.Second)
+	for i := range patch.Ranges {
+		patch.Ranges[i].ListingStartedAt = clientStart
+		patch.Ranges[i].ListingFinishedAt = clientEnd
+	}
+	shiftedBytes, err := json.Marshal(patch)
+	if err != nil {
+		t.Fatalf("marshal shifted patch.json: %v", err)
+	}
+
+	received := storage.ReceivedPatch{
+		ReadManifest: func() ([]byte, error) { return shiftedBytes, nil },
+		OpenPart:     f.openDirPart,
+		BeganAt:      began,
+		EndedAt:      ended,
+	}
+	w := f.resolver.PatchWriter(f.id, f.binding, received)
+	defer func() { _ = w.(io.Closer).Close() }()
+	inUse := storage.InventoryInUse{ID: extid.Payload{7}, Completed: true, Handle: &f.handle}
+	captured, err := w.CaptureRange(t.Context(), f.id, "sub", inUse, storage.CaptureWhole)
+	if err != nil || !captured {
+		t.Fatalf("CaptureRange = (%t, %v), want (true, nil)", captured, err)
+	}
+	read := storage.PathRead{
+		StorageID: f.id, Path: "sub", Source: storage.ObservationSourceLive,
+		BeganAt: began, EndedAt: ended, ClientRead: true,
+		Captured: map[string]bool{"sub": true},
+		Found: map[string]storage.ObservationRecord{
+			"sub": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 2, SizeBytes: new(int64(11))}},
+		},
+	}
+	prepared, err := w.PrepareVersion(t.Context(), read, nil)
+	if err != nil || prepared == nil {
+		t.Fatalf("PrepareVersion = (%+v, %v), want non-nil version", prepared, err)
+	}
+	snap := swathtest.OpenSnapshot(t, f.handle.Location, prepared.ManifestSHA256)
+	meta := snap.Metadata()
+	if len(meta.RefreshedRanges) == 0 {
+		t.Fatal("new manifest has no RefreshedRanges")
+	}
+	for _, r := range meta.RefreshedRanges {
+		if !r.ListingStartedAt.Equal(began) || !r.ListingFinishedAt.Equal(ended) {
+			t.Errorf("RefreshedRange %q window = [%v, %v], want server [%v, %v]", string(r.StartKey), r.ListingStartedAt, r.ListingFinishedAt, began, ended)
+		}
+	}
+}

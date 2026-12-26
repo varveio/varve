@@ -46,7 +46,7 @@ func testStatusCounts(t *testing.T, s *suite) {
 	r.register(lake, "runs/", storage.RegisterPathInput{}, at(1))
 	r.register(lake, "logs/", storage.RegisterPathInput{}, at(1))
 	r.observe(disk, "runs", observed(observation.KindAbsent, 2))
-	r.observe(lake, "", subtree(observation.KindPrefix, 2, 1, 10, nil, 1))
+	r.observe(lake, "", subtree(observation.KindPrefix, 1, 1, 10, nil, 1))
 	f := figuresRecord{record: r, lake: lake}
 	f.listed, _ = r.external(lake, "gs://inventories/lake", 1, 0)
 	r.use(lake, f.listed, 2)

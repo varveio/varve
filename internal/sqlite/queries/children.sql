@@ -16,6 +16,7 @@ SELECT
   subtree_last_modified_at,
   subtree_unsized_files,
   subtree_unmeasured_entries,
+  observed_from,
   observed_at,
   observation_from_report,
   permission_denied_count,

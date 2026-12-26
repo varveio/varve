@@ -464,6 +464,7 @@ func (capture *versionCapture) prepare(ctx context.Context, read storage.PathRea
 		UnreadEntriesOnly: figures.unreadOnly,
 		Read:              figures.read,
 		Ancestors:         figures.ancestors,
+		FoundBelow:        figures.foundBelow,
 		ReplacedHolder:    capture.captured.Prefix() != ranges.key(read.Path),
 		KeepsOthers:       figures.keepsOthers,
 		Counted:           figures.counted,

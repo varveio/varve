@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -111,12 +112,20 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 		}
 	}
 
-	storedObservedAt, err := parseStoredTime(row.ObservedAt)
+	existing, err := existingObservationFromRow(row)
 	if err != nil {
-		return false, fmt.Errorf("parse observation time: %w", err)
+		return false, err
 	}
-	stored := storage.CurrentThroughPtr(storedObservedAt, row.ObservationFromReport != 0)
-	if !storage.FirstObservationReplaces(stored, record.CurrentThrough(), replace) {
+	candidate := storage.CandidateObservation{
+		ObservedFrom: record.ObservedFrom,
+		ObservedAt:   record.ObservedAt,
+		FromReport:   record.FromReport,
+		Kind:         record.Kind,
+		Coverage:     record.Coverage,
+		Source:       record.Source,
+		InventoryID:  candidateInventoryID(record),
+	}
+	if !storage.RegistrationObservationReplaces(existing, candidate, replace) {
 		return false, nil
 	}
 
@@ -135,6 +144,48 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 		return false, classify(err)
 	}
 	return published, nil
+}
+
+// existingObservationFromRow reads the settlement fields of a path row's
+// current observation, with ObservedAt == nil when unobserved.
+func existingObservationFromRow(row sqlcgen.GetRegisteredPathRow) (storage.ExistingObservation, error) {
+	observedFrom, err := parseStoredTime(row.ObservedFrom)
+	if err != nil {
+		return storage.ExistingObservation{}, fmt.Errorf("parse observation start time: %w", err)
+	}
+	observedAt, err := parseStoredTime(row.ObservedAt)
+	if err != nil {
+		return storage.ExistingObservation{}, fmt.Errorf("parse observation time: %w", err)
+	}
+	inventoryID, err := rowInventoryID(row.VersionInventoryID, row.ObservationInventoryID)
+	if err != nil {
+		return storage.ExistingObservation{}, err
+	}
+	existing := storage.ExistingObservation{
+		ObservedFrom: observedFrom,
+		ObservedAt:   observedAt,
+		FromReport:   row.ObservationFromReport != 0,
+		InventoryID:  inventoryID,
+	}
+	if kind, ok := nullableString(row.Kind); ok {
+		existing.Kind = observation.Kind(kind)
+	}
+	if coverage, ok := nullableString(row.Coverage); ok {
+		existing.Coverage = observation.Coverage(coverage)
+	}
+	if source, ok := nullableString(row.ObservationSource); ok {
+		existing.Source = storage.ObservationSource(source)
+	}
+	return existing, nil
+}
+
+// candidateInventoryID returns the inventory ID that record belongs to, if any.
+func candidateInventoryID(record storage.ObservationRecord) *extid.Payload {
+	if version, ok := record.FromVersion(); ok {
+		id := version.InventoryID
+		return &id
+	}
+	return record.InventoryID
 }
 
 // requireClaimedRegistration returns path's row, or storage.ErrRegistrationGone
@@ -186,6 +237,7 @@ func firstObservationParams(storagePK int64, path string, generation int64, reco
 	params := sqlcgen.PublishFirstObservationParams{
 		Kind:                   string(record.Kind),
 		Coverage:               string(record.Coverage),
+		ObservedFrom:           nullableObservedFrom(record.ObservedFrom),
 		ObservedAt:             formatTime(record.ObservedAt),
 		ObservationFromReport:  boolColumn(record.FromReport),
 		PermissionDeniedCount:  record.PermissionDeniedCount,

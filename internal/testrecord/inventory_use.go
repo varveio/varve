@@ -22,6 +22,7 @@ var inventoryUseRules = []rule{
 	{"RefusalRecorded", testInventoryUseRefusal, core},
 	{"AutomaticPrefix", testAutomaticPrefixUse, core},
 	{"PreparedAtAnOlderManifest", testUsePreparedAtAnOlderManifest, core},
+	{"ObservationWindowSettlement", testInventoryUseObservationWindow, core},
 }
 
 // inventoryUseRecord is a Bucket, lake, with a/ and lab/ registered and
@@ -489,6 +490,83 @@ func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
 			wantHeld(t, "after the refusal", r.everything(), held)
 
 			r.use(lake, r.readInventory(listed.ID), 8)
+		})
+	}
+}
+
+// testInventoryUseObservationWindow puts an older inventory and then a newer
+// inventory in use through both PutInventoryInUse and UpdateStorage: a path
+// holding a newer live observation (ObservedFrom = T2) keeps it when an older
+// inventory (ObservedFrom = T1 < T2, even with a later ObservedAt) is put in
+// use, while an older observation (ObservedFrom = T0 < T1) is replaced; then
+// putting a newer inventory (ObservedFrom = T3 > T2) in use replaces both.
+func testInventoryUseObservationWindow(t *testing.T, s *suite) {
+	for _, method := range []struct {
+		name string
+		put  func(r *record, lake extid.StorageID, use storage.InventoryUse, minutes int)
+	}{
+		{"PutInventoryInUse", func(r *record, _ extid.StorageID, use storage.InventoryUse, minutes int) {
+			r.t.Helper()
+			res, err := r.store.PutInventoryInUse(r.ctx(), use, at(minutes))
+			if err != nil || !res.Changed || res.Refusal != nil {
+				r.t.Fatalf("PutInventoryInUse = (%s, %v), want changed", format(res), err)
+			}
+		}},
+		{"UpdateStorage", func(r *record, lake extid.StorageID, use storage.InventoryUse, minutes int) {
+			r.t.Helper()
+			if _, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &lake}, at(minutes), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+				return current, nil
+			}, storage.UpdateStorageOptions{Selection: &storage.InventorySelection{Use: &use}}); err != nil {
+				r.t.Fatalf("UpdateStorage = %v", err)
+			}
+		}},
+	} {
+		t.Run(method.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake := r.addBucket(r.gcsBucket("lake", "lake"))
+			r.register(lake, "fresh/", storage.RegisterPathInput{}, at(1))
+			r.register(lake, "stale/", storage.RegisterPathInput{}, at(1))
+
+			freshLive := inWindow(subtree(observation.KindPrefix, 21, 5, 50, nil, 1), 20, 21) // ObservedFrom = T2 = 20
+			staleLive := inWindow(subtree(observation.KindPrefix, 5, 1, 10, nil, 1), 5, 5)    // ObservedFrom = T0 = 5
+			r.observe(lake, "fresh/", freshLive)
+			r.observe(lake, "stale/", staleLive)
+
+			// Put an older inventory (ObservedFrom = T1 = 10, ObservedAt = 25 > 21) in use.
+			older, _ := r.external(lake, "gs://inventories/lake", 1, 10)
+			useOlder := useOf(lake, older, 10)
+			useOlder.Read.BeganAt, useOlder.Read.EndedAt = at(10), at(25)
+			useOlder.Read.Captured["fresh/"], useOlder.Read.Captured["stale/"] = true, true
+			olderRoot := unstamped(subtree(observation.KindPrefix, 0, 6, 60, nil, 1))
+			olderFresh := unstamped(subtree(observation.KindPrefix, 0, 3, 30, nil, 1))
+			olderStale := unstamped(subtree(observation.KindPrefix, 0, 2, 20, nil, 1))
+			useOlder.Read.Found = map[string]storage.ObservationRecord{"": olderRoot, "fresh/": olderFresh, "stale/": olderStale}
+			method.put(r, lake, useOlder, 25)
+
+			olderVer := storage.InventoryVersion{InventoryID: older.ID, ManifestSHA256: manifest(1)}
+			wantOlderRoot := fromInventory(inWindow(olderRoot, 10, 25), olderVer)
+			wantOlderStale := fromInventory(inWindow(olderStale, 10, 25), olderVer)
+			wantSame(t, "root after older inventory", r.observation(lake, ""), &wantOlderRoot)
+			wantSame(t, "fresh/ preserved against older inventory", r.observation(lake, "fresh/"), &freshLive)
+			wantSame(t, "stale/ replaced by older inventory", r.observation(lake, "stale/"), &wantOlderStale)
+
+			// Put a newer inventory (ObservedFrom = T3 = 30 > T2 = 20) in use.
+			newer, _ := r.external(lake, "gs://inventories/lake", 2, 30)
+			useNewer := useOf(lake, newer, 30)
+			useNewer.Read.Captured["fresh/"], useNewer.Read.Captured["stale/"] = true, true
+			newerRoot := unstamped(subtree(observation.KindPrefix, 0, 12, 120, nil, 2))
+			newerFresh := unstamped(subtree(observation.KindPrefix, 0, 7, 70, nil, 2))
+			newerStale := unstamped(subtree(observation.KindPrefix, 0, 5, 50, nil, 2))
+			useNewer.Read.Found = map[string]storage.ObservationRecord{"": newerRoot, "fresh/": newerFresh, "stale/": newerStale}
+			method.put(r, lake, useNewer, 30)
+
+			newerVer := storage.InventoryVersion{InventoryID: newer.ID, ManifestSHA256: manifest(2)}
+			wantNewerRoot := fromInventory(inWindow(newerRoot, 30, 30), newerVer)
+			wantNewerFresh := fromInventory(inWindow(newerFresh, 30, 30), newerVer)
+			wantNewerStale := fromInventory(inWindow(newerStale, 30, 30), newerVer)
+			wantSame(t, "root after newer inventory", r.observation(lake, ""), &wantNewerRoot)
+			wantSame(t, "fresh/ replaced by newer inventory", r.observation(lake, "fresh/"), &wantNewerFresh)
+			wantSame(t, "stale/ replaced by newer inventory", r.observation(lake, "stale/"), &wantNewerStale)
 		})
 	}
 }

@@ -59,7 +59,7 @@ What the repeat's answer proves about the earlier attempt:
 
 The read began at the plan's `began_at` and ended when the server received the completion (before waiting for the patch turn), both by the server's clock, clamped to at least `began_at`.
 No clock of the client's is trusted.
-Freshness compares existing observations against `began_at`, except that a new inventory version replaces observations naming that same inventory ([*Publication rules*](refreshPath-publication.md#publication-rules)).
+The read's `observed_from` is `began_at`, and freshness compares observation windows by the unified rule ([*Publication rules*](refreshPath-publication.md#publication-rules)).
 
 ## The results
 

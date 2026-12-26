@@ -240,6 +240,7 @@ func pathObservationParams(storagePK int64, publication storage.PathPublication)
 	params := sqlcgen.PublishPathObservationParams{
 		Kind:                   string(record.Kind),
 		Coverage:               string(record.Coverage),
+		ObservedFrom:           nullableObservedFrom(record.ObservedFrom),
 		ObservedAt:             formatTime(record.ObservedAt),
 		ObservationFromReport:  boolColumn(record.FromReport),
 		PermissionDeniedCount:  record.PermissionDeniedCount,

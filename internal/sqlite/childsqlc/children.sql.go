@@ -75,6 +75,7 @@ SELECT
   subtree_last_modified_at,
   subtree_unsized_files,
   subtree_unmeasured_entries,
+  observed_from,
   observed_at,
   observation_from_report,
   permission_denied_count,
@@ -117,6 +118,7 @@ type ListRegistrationsForPathsRow struct {
 	SubtreeLastModifiedAt    interface{}   `db:"subtree_last_modified_at"`
 	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
 	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
+	ObservedFrom             interface{}   `db:"observed_from"`
 	ObservedAt               interface{}   `db:"observed_at"`
 	ObservationFromReport    int64         `db:"observation_from_report"`
 	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
@@ -159,6 +161,7 @@ func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistr
 			&i.SubtreeLastModifiedAt,
 			&i.SubtreeUnsizedFiles,
 			&i.SubtreeUnmeasuredEntries,
+			&i.ObservedFrom,
 			&i.ObservedAt,
 			&i.ObservationFromReport,
 			&i.PermissionDeniedCount,

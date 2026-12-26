@@ -117,6 +117,7 @@ func (ranges *bucketRanges) measured(ctx context.Context, measure versionMeasure
 	observer := &inventoryObserver{
 		unreadEntriesOnly: measure.unreadOnly,
 		inventory:         measure.rows,
+		metadata:          measure.metadata,
 		publishedAt:       measure.readAt,
 		version:           ranges.version,
 		readError:         func(_ context.Context, err error) error { return err },

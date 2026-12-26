@@ -283,6 +283,13 @@ func (service *Refresher) ReadInventory(ctx context.Context, id extid.StorageID,
 	return service.readInventory(ctx, id, path, inventory, handle, readUnder)
 }
 
+// pathWindowObserver is an optional hook implemented by inventory observers
+// whose listing carries surviving RefreshedRanges, reporting the honest
+// [From, At] evidence window for one path.
+type pathWindowObserver interface {
+	PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (ObservationWindow, bool)
+}
+
 // readInventory is ReadInventory of the paths scope names.
 func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID, path string, inventory InventoryInUse, handle InventoryHandleRecord, scope readScope) (PathRead, error) {
 	if handle.InventoryID == nil || *handle.InventoryID != inventory.ID || !inventory.Completed || inventory.ListingStartedAt == nil || inventory.ListingFinishedAt == nil {
@@ -329,6 +336,7 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 		return PathRead{}, InventoryUnreadable(id, inventory.ID, err)
 	}
 	read.captureResults(results)
+	read.populatePathWindows(observer)
 
 	if read.LeftOut {
 		ownership, err := service.inventoryOwnership(ctx, inventory.ID)
@@ -341,6 +349,41 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 		applyInventoryCoverage(read, ownership)
 	}
 	return read, nil
+}
+
+// populatePathWindows clears per-result observation timestamps on read.Found
+// (preventing base-only manifest publication times from overriding read's
+// [BeganAt, EndedAt]) and fills read.PathWindows from observer when observer
+// reports per-path surviving-range windows (pathWindowObserver).
+func (read *PathRead) populatePathWindows(observer observation.MultiSource) {
+	for foundPath, record := range read.Found {
+		record.ObservedFrom = nil
+		record.ObservedAt = time.Time{}
+		read.Found[foundPath] = record
+	}
+	windowed, ok := observer.(pathWindowObserver)
+	if !ok {
+		return
+	}
+	var baseStart, baseEnd *time.Time
+	if !read.BeganAt.IsZero() {
+		baseStart = &read.BeganAt
+	}
+	if !read.EndedAt.IsZero() {
+		baseEnd = &read.EndedAt
+	}
+	for capturedPath := range read.Captured {
+		var kind observation.Kind
+		if found, exists := read.Found[capturedPath]; exists {
+			kind = found.Kind
+		}
+		if window, hasWindow := windowed.PathWindow(capturedPath, kind, baseStart, baseEnd); hasWindow {
+			if read.PathWindows == nil {
+				read.PathWindows = make(map[string]ObservationWindow, len(read.Captured))
+			}
+			read.PathWindows[capturedPath] = window
+		}
+	}
 }
 
 // applyInventoryCoverage truncates every found path when a listing left

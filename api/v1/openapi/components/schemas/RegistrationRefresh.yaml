@@ -16,8 +16,10 @@ properties:
       taken because the request said `refresh: false`, the path was
       already registered and the request did not explicitly say
       `refresh: true`, the path is the storage's root, the inventory
-      in use has something at the already registered path and its
-      stored `current_through` is later than that inventory's, or the
+      in use has something at the already registered path and the
+      path keeps its stored observation under the freshness rule
+      (`refreshPath`, *Publication rules* in
+      spec/api/refreshPath-publication.md), or the
       inventory supplied no observation and a live read was not
       allowed. `failed`: a read was
       tried and gave no observation, so `registration.observation`

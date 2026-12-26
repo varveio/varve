@@ -99,7 +99,7 @@ func profile(n int) usage.Profile {
 // readOfA is what the read of every build observes: lake's a/, a key
 // prefix of 2 objects, from the inventory in use, before the read ends.
 func readOfA() storage.ObservationRecord {
-	return subtree(observation.KindPrefix, 0, 2, 30, nil, 1)
+	return unstamped(subtree(observation.KindPrefix, 0, 2, 30, nil, 1))
 }
 
 // publication is a count of lake as source read it, of paths, every
@@ -226,8 +226,8 @@ func testPublishFigures(t *testing.T, s *suite) {
 	if !f.source().Complete {
 		t.Errorf("FiguresSource after a publication is not complete")
 	}
-	read := readOfA()
-	read.ObservedAt, read.Source, read.InventoryID, read.Run = at(4), storage.ObservationSourceInventory, &f.listed.ID, manifest(1)
+	read := inWindow(readOfA(), 4, 4)
+	read.Source, read.InventoryID, read.Run = storage.ObservationSourceInventory, &f.listed.ID, manifest(1)
 	wantSame(t, "a/ after a publication", f.observation(f.lake, "a/"), &read)
 
 	// The paths in byte order are "", a/, a/b/, a/b/c/, n/m/ and x/:

@@ -110,6 +110,16 @@ func nullableFormattedTime(value *time.Time) any {
 	return formatTime(*value)
 }
 
+// nullableObservedFrom is value as the record's RFC 3339 text, or NULL when
+// value is nil, zero, or outside the years RFC 3339 can carry.
+func nullableObservedFrom(value *time.Time) any {
+	if value == nil || value.IsZero() {
+		return nil
+	}
+
+	return nullableFormattedTime(value)
+}
+
 func nullableTime(value any) (time.Time, bool) {
 	raw, ok := nullableString(value)
 	if !ok {

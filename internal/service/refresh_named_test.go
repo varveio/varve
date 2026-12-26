@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/swathtest"
@@ -99,6 +100,18 @@ func TestRefreshFromAFilteredImportNamed(t *testing.T) {
 		extension := swathtest.Extension(manifest)
 		extension["scope"] = map[string]any{"kind": "whole", "prefix": ""}
 		coverage := extension["coverage"].(map[string]any)
+		// Give the filtered copy a strictly later start than the existing full
+		// observation so it is a newer listing rather than an equal-window
+		// truncated copy (which full coverage supersedes).
+		for _, field := range []string{"listing_started_at", "listing_finished_at"} {
+			if raw, ok := coverage[field].(string); ok {
+				parsed, err := time.Parse(time.RFC3339Nano, raw)
+				if err != nil {
+					t.Fatalf("parse %s: %v", field, err)
+				}
+				coverage[field] = parsed.Add(time.Second).Format(time.RFC3339Nano)
+			}
+		}
 		coverage["filters"] = append(coverage["filters"].([]any), map[string]any{"filter": "min_size", "value": "1"})
 	})
 	status, imported := record.Lister.Importing(t, map[string]any{"location": filtered, "use": false})

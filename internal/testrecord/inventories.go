@@ -1261,17 +1261,19 @@ func listingResult(n, minutes int) *storage.InventoryResult {
 
 // testReportFreshness puts in use a store's report, which is current through 48
 // hours before the time it states (InventoryResult.current_through). An
-// observation or a registration is held to that earlier time: one of the same
-// time gives way to the report's figure, and one a minute later stays. What
+// observation or a registration is held to that earlier time: an earlier live
+// observation gives way to the report's figure, one of the same window stays
+// (live beats inventory on an exact tie), and one a minute later stays. What
 // the report wrote is in turn older than a live figure of its stated time,
 // also once the report is deleted.
 func testReportFreshness(t *testing.T, s *suite) {
 	const through, stated = 100, 100 + 48*60
 	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
-	for _, path := range []string{"live-same/", "live-later/"} {
+	for _, path := range []string{"live-earlier/", "live-same/", "live-later/"} {
 		r.register(lake, path, storage.RegisterPathInput{}, at(1))
 	}
+	r.observe(lake, "live-earlier/", subtree(observation.KindPrefix, through-1, 5, 50, nil, 0))
 	r.observe(lake, "live-same/", subtree(observation.KindPrefix, through, 5, 50, nil, 0))
 	r.observe(lake, "live-later/", subtree(observation.KindPrefix, through+1, 5, 50, nil, 0))
 	r.register(lake, "gone-before/", storage.RegisterPathInput{}, at(through-1))
@@ -1286,15 +1288,15 @@ func testReportFreshness(t *testing.T, s *suite) {
 	use := useOf(lake, report, stated)
 	use.Read.FromReport = true
 	found := subtree(observation.KindPrefix, stated, 1, 10, nil, 0)
-	use.Read.Found["live-same/"], use.Read.Found["live-later/"] = found, found
-	for _, path := range []string{"live-same/", "live-later/", "gone-before/", "gone-since/"} {
+	use.Read.Found["live-earlier/"], use.Read.Found["live-same/"], use.Read.Found["live-later/"] = found, found, found
+	for _, path := range []string{"live-earlier/", "live-same/", "live-later/", "gone-before/", "gone-since/"} {
 		use.Read.Captured[path] = true
 	}
 	if result, _, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(stated), ""); err != nil || !result.Changed {
 		t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want it put in use", format(result), err)
 	}
 
-	for path, want := range map[string]int64{"live-same/": 1, "live-later/": 5} {
+	for path, want := range map[string]int64{"live-earlier/": 1, "live-same/": 5, "live-later/": 5} {
 		if got := r.observation(lake, path); got == nil || got.Stats == nil || got.Stats.Count != want {
 			t.Errorf("%s = %s, want %d files", path, format(got), want)
 		}
@@ -1311,19 +1313,19 @@ func testReportFreshness(t *testing.T, s *suite) {
 	if _, _, err := r.store.DeleteInventory(r.ctx(), report.ID, ""); err != nil {
 		t.Fatalf("DeleteInventory of the report = %v", err)
 	}
-	if got := r.observation(lake, "live-same/"); got == nil || !got.ObservedAt.Equal(at(stated)) || !got.CurrentThrough().Equal(at(through)) {
-		t.Errorf("live-same/ after the report is deleted = %s, want observed at %v and current through %v", format(got), at(stated), at(through))
+	if got := r.observation(lake, "live-earlier/"); got == nil || got.ObservedFrom == nil || !got.ObservedFrom.Equal(at(through)) || !got.ObservedAt.Equal(at(stated)) || !got.CurrentThrough().Equal(at(through)) {
+		t.Errorf("live-earlier/ after the report is deleted = %s, want observed from %v, observed at %v and current through %v", format(got), at(through), at(stated), at(through))
 	}
 	grouped, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{GroupKeys: []string{"team"}, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	index := slices.IndexFunc(grouped.GroupMembers, func(member storage.GroupMember) bool { return member.Path == "live-same/" })
+	index := slices.IndexFunc(grouped.GroupMembers, func(member storage.GroupMember) bool { return member.Path == "live-earlier/" })
 	if index < 0 {
-		t.Fatalf("the grouped query answered %s, want live-same/ among them", format(grouped.GroupMembers))
+		t.Fatalf("the grouped query answered %s, want live-earlier/ among them", format(grouped.GroupMembers))
 	}
 	if got := grouped.GroupMembers[index].Observation; got == nil || !got.CurrentThrough().Equal(at(through)) {
-		t.Errorf("live-same/ in a group = %s, want it current through %v", format(got), at(through))
+		t.Errorf("live-earlier/ in a group = %s, want it current through %v", format(got), at(through))
 	}
 }
 

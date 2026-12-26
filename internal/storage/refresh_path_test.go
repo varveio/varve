@@ -42,7 +42,7 @@ func TestSettleAppliesTheFirstRuleThatHolds(t *testing.T) {
 		{Path: "data/gone", RegisteredAt: began.Add(-time.Hour)},
 		{Path: "data/new", RegisteredAt: began},
 		{Path: "data/raced", RegisteredAt: began.Add(-time.Millisecond)},
-		{Path: "data/sub", RegisteredAt: began.Add(-time.Hour), ObservedAt: &later},
+		{Path: "data/sub", RegisteredAt: began.Add(-time.Hour), ObservedFrom: &later, ObservedAt: &later, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 	}
 
 	if _, err := read.Settle(rows); !errors.Is(err, errPathRegisteredDuringRead) {
@@ -107,13 +107,13 @@ func TestSettleRefusesAnInventoryReadWithoutItsID(t *testing.T) {
 	}
 }
 
-// TestSettleFreshnessRules1And2 verifies rule 1 (client read compares against
-// BeganAt; server read compares against EndedAt), rule 2 (a read written into
-// an inventory replaces observations naming that inventory regardless of date,
-// for both client and server reads), decision (d) (client uncaptured paths are
-// checked before freshness), figures-alone reads keeping later observations
-// naming the inventory in use, and require_full succeeding with updated_count 0
-// when every path is superseded.
+// TestSettleFreshnessRules1And2 verifies window freshness (both client and
+// server reads compare [ObservedFrom, Coverage, ObservedAt]), rule 2 (a read
+// written into an inventory replaces observations naming that inventory
+// regardless of window, for both client and server reads), decision (d) (client
+// uncaptured paths are checked before freshness), figures-alone reads keeping
+// later observations naming the inventory in use, and require_full succeeding
+// with updated_count 0 when every path is superseded.
 func TestSettleFreshnessRules1And2(t *testing.T) {
 	began := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
 	ended := began.Add(time.Minute)
@@ -140,14 +140,14 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			name:        "client at began_at publishes",
 			clientRead:  true,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began)},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began), ObservedAt: atPtr(began), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantUpdated: 1,
 		},
 		{
 			name:       "client 1us after began_at superseded",
 			clientRead: true,
 			captured:   true,
-			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond))},
+			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began.Add(time.Microsecond)), ObservedAt: atPtr(began.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantReason: UnchangedSuperseded,
 		},
 		{
@@ -155,7 +155,7 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:  true,
 			writtenInto: verA,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(5 * time.Minute)), InventoryID: &invA},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(ended.Add(5 * time.Minute)), ObservedAt: atPtr(ended.Add(5 * time.Minute)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceInventory, InventoryID: &invA},
 			wantUpdated: 1,
 		},
 		{
@@ -163,29 +163,36 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:  true,
 			writtenInto: verA,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond)), InventoryID: &invB},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began.Add(time.Microsecond)), ObservedAt: atPtr(began.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceInventory, InventoryID: &invB},
 			wantReason:  UnchangedSuperseded,
 		},
 		{
 			name:       "client figures alone keeps later observation naming inventory in use",
 			clientRead: true,
 			captured:   true,
-			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond)), InventoryID: &invA},
+			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began.Add(time.Microsecond)), ObservedAt: atPtr(began.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceInventory, InventoryID: &invA},
 			wantReason: UnchangedSuperseded,
 		},
 		{
-			name:        "server read publishes observation between began_at and ended_at",
+			name:        "server read replaces observation with same start and earlier end",
 			clientRead:  false,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(30 * time.Second))},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began), ObservedAt: atPtr(began.Add(30 * time.Second)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantUpdated: 1,
+		},
+		{
+			name:       "server read superseded by observation that started later during walk",
+			clientRead: false,
+			captured:   true,
+			row:        RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began.Add(30 * time.Second)), ObservedAt: atPtr(began.Add(30 * time.Second)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
+			wantReason: UnchangedSuperseded,
 		},
 		{
 			name:        "server version rule 2 replaces observation after ended_at of same inventory",
 			clientRead:  false,
 			writtenInto: verA,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(5 * time.Minute)), InventoryID: &invA},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(ended.Add(5 * time.Minute)), ObservedAt: atPtr(ended.Add(5 * time.Minute)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceInventory, InventoryID: &invA},
 			wantUpdated: 1,
 		},
 		{
@@ -193,7 +200,7 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:  false,
 			writtenInto: verA,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(time.Microsecond)), InventoryID: &invB},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(ended.Add(time.Microsecond)), ObservedAt: atPtr(ended.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceInventory, InventoryID: &invB},
 			wantReason:  UnchangedSuperseded,
 		},
 		{
@@ -201,14 +208,14 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:  false,
 			writtenInto: verA,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(ended.Add(time.Microsecond))},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(ended.Add(time.Microsecond)), ObservedAt: atPtr(ended.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantReason:  UnchangedSuperseded,
 		},
 		{
 			name:       "client path registered and measured since plan refused before date (decision d)",
 			clientRead: true,
 			captured:   false,
-			row:        RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedAt: atPtr(began.Add(2 * time.Second))},
+			row:        RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedFrom: atPtr(began.Add(2 * time.Second)), ObservedAt: atPtr(began.Add(2 * time.Second)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantErr:    errPathRegisteredDuringRead,
 		},
 		{
@@ -216,7 +223,7 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:     true,
 			keepUncaptured: true,
 			captured:       false,
-			row:            RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedAt: atPtr(began.Add(2 * time.Second))},
+			row:            RegisteredPathState{Path: "data/new", RegisteredAt: began.Add(time.Second), ObservedFrom: atPtr(began.Add(2 * time.Second)), ObservedAt: atPtr(began.Add(2 * time.Second)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantReason:     UnchangedNotReached,
 		},
 		{
@@ -224,7 +231,7 @@ func TestSettleFreshnessRules1And2(t *testing.T) {
 			clientRead:  true,
 			requireFull: true,
 			captured:    true,
-			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedAt: atPtr(began.Add(time.Microsecond))},
+			row:         RegisteredPathState{Path: "data", RegisteredAt: began.Add(-time.Hour), ObservedFrom: atPtr(began.Add(time.Microsecond)), ObservedAt: atPtr(began.Add(time.Microsecond)), Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive},
 			wantReason:  UnchangedSuperseded,
 		},
 	}
@@ -288,10 +295,10 @@ func TestSettleNamesTheFullReadingATruncatedOneReplaces(t *testing.T) {
 		found    ObservationRecord
 		replaced *time.Time
 	}{
-		{"a partial reading replaces a complete one", RegisteredPathState{ObservedAt: &earlier, Coverage: observation.CoverageFull}, truncated, &earlier},
-		{"a partial reading replaces a partial one", RegisteredPathState{ObservedAt: &earlier, Coverage: observation.CoverageTruncated}, truncated, nil},
-		{"a complete reading replaces a complete one", RegisteredPathState{ObservedAt: &earlier, Coverage: observation.CoverageFull}, full, nil},
-		{"a complete reading replaces a partial one", RegisteredPathState{ObservedAt: &earlier, Coverage: observation.CoverageTruncated}, full, nil},
+		{"a partial reading replaces a complete one", RegisteredPathState{ObservedFrom: &earlier, ObservedAt: &earlier, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive}, truncated, &earlier},
+		{"a partial reading replaces a partial one", RegisteredPathState{ObservedFrom: &earlier, ObservedAt: &earlier, Kind: observation.KindDirectory, Coverage: observation.CoverageTruncated, Source: ObservationSourceLive}, truncated, nil},
+		{"a complete reading replaces a complete one", RegisteredPathState{ObservedFrom: &earlier, ObservedAt: &earlier, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive}, full, nil},
+		{"a complete reading replaces a partial one", RegisteredPathState{ObservedFrom: &earlier, ObservedAt: &earlier, Kind: observation.KindDirectory, Coverage: observation.CoverageTruncated, Source: ObservationSourceLive}, full, nil},
 		{"a first reading, partial", RegisteredPathState{}, truncated, nil},
 	}
 	for _, test := range cases {
@@ -299,7 +306,7 @@ func TestSettleNamesTheFullReadingATruncatedOneReplaces(t *testing.T) {
 			named := test.named
 			named.Path = "data"
 			named.RegisteredAt = earlier
-			under := RegisteredPathState{Path: "data/sub", ObservedAt: &earlier, Coverage: observation.CoverageFull, RegisteredAt: earlier}
+			under := RegisteredPathState{Path: "data/sub", ObservedFrom: &earlier, ObservedAt: &earlier, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: ObservationSourceLive, RegisteredAt: earlier}
 			read := PathRead{
 				Path:     "data",
 				Source:   ObservationSourceLive,
