@@ -158,6 +158,7 @@ type Path struct {
 	OwnCoverage              sql.NullString `db:"own_coverage"`
 	RegistrationMethod       string         `db:"registration_method"`
 	ObservationFromReport    int64          `db:"observation_from_report"`
+	ObservedFrom             interface{}    `db:"observed_from"`
 }
 
 type PathAttribute struct {

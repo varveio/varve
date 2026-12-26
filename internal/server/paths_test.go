@@ -686,7 +686,11 @@ func (reader stubReader) ResolveInventory(_ context.Context, id extid.StorageID,
 		kind = observation.KindPrefix
 	}
 	return reader.hooked(listing(func(path string) observation.TargetResult {
-		return found(path, kind, observation.CoverageFull)
+		result := found(path, kind, observation.CoverageFull)
+		if !handle.PublishedAt.IsZero() {
+			result.Result.StartedAt, result.Result.ObservedAt = handle.PublishedAt, handle.PublishedAt
+		}
+		return result
 	}), handle), nil
 }
 
@@ -995,7 +999,7 @@ func replaceUnobserved(ctx context.Context, t *testing.T, client *apiv1.ClientWi
 func TestABatchAnswersWithTheObservationItPublished(t *testing.T) {
 	record := newTestRecord(t)
 	record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}})
-	listed := time.Now().UTC().Add(-time.Hour)
+	listed := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
 	record.putInUse(t, record.id, extid.Payload{9}, listed)
 	client := localClient(t, record.backend)
 	live := storage.EntrySourceLive

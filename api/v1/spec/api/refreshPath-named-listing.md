@@ -50,19 +50,19 @@ A one-prefix listing was to read its folder and all under it. Nothing outside th
 Serve the path named and every registered path below it. The listing lists each of those paths.
 No other registered path is served, counted or changed, whether it lies outside the prefix or under it beside the path named.
 
-Apply the [five rules](refreshPath-publication.md#publication-rules) in order to each path served.
-A path with an observation later than the listing’s end keeps it (`superseded`).
+Apply the [publication rules](refreshPath-publication.md#publication-rules) in order to each path served.
+A path whose existing observation is kept under rule 2 keeps it (`superseded`).
 
-When rule 3 applies, the listing found something at the path. The new observation's `source` is `inventory` and its `inventory_id` names this listing.
-Its `observed_at` is the listing's `result.listing_finished_at`, or a report's `result.report.reported_at`. Its `coverage` follows rule 3 whether or not the listing records where it left something out.
+When rule 4 applies, the listing found something at the path. The new observation's `source` is `inventory` and its `inventory_id` names this listing.
+Its `observed_from` and `observed_at` follow the listing's surviving ranges covering the path (`result.listing_started_at` and `result.listing_finished_at` for an unpatched listing; for a report, `observed_from` is `result.current_through` and `observed_at` is `result.report.reported_at`). Its `coverage` follows rule 4 whether or not the listing records where it left something out.
 
-If rule 1 did not keep a later observation and the listing found nothing at the served path, apply the following rows in order.
+If rule 2 did not keep an existing observation and the listing found nothing at the served path, apply the following rows in order.
 
 | Publication rule for a served path where nothing was found | Result |
 |---|---|
-| Rule 2, the listing left something out or the path lies below the verified top of another mount | Keep what the path has as `not_reached`. |
-| Rule 4, the listing left nothing out and the path was registered before the listing began | Record `absent`. |
-| Rule 5, otherwise | Keep what the path has as `registered_later`. |
+| Rule 3, the listing left something out or the path lies below the verified top of another mount | Keep what the path has as `not_reached`. |
+| Rule 5, the listing left nothing out and the path was registered before the listing began | Record `absent`. |
+| Rule 6, otherwise | Keep what the path has as `registered_later`. |
 
 The listing found the folder at its own prefix. For a registered path there receiving a new observation, the kind is `directory` and its `subtree` holds the figures of the listing's `result`.
 

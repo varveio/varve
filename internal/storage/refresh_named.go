@@ -210,6 +210,7 @@ func (service *Refresher) readNamed(ctx context.Context, id extid.StorageID, pat
 		return PathRead{}, namedUnreadable(ctx, id, record.ID, err)
 	}
 	read.captureResults(results)
+	read.populatePathWindows(observer)
 	applyInventoryCoverage(read, record.Ownership)
 	if scope := record.ScopePrefix; scope != nil && read.Captured[*scope] {
 		read.Found[*scope] = scopeFolder(*result, read.Found[*scope])

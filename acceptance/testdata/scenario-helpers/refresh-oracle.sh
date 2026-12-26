@@ -42,7 +42,7 @@ set -eu
 cat >norm.jq <<'JQ'
 def norm:
   walk(if type == "object" then
-         del(.observed_at, .current_through, .row_observed_at, .inventory_id, .source, .updated_at,
+         del(.observed_at, .observed_from, .current_through, .row_observed_at, .inventory_id, .source, .updated_at,
              .newest_observed_at, .oldest_observed_at, .request_id,
              .listing_finished_at, .listing_started_at)
        else . end)

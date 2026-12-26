@@ -20,6 +20,7 @@ import (
 var inventoryVersionRules = []rule{
 	{"Published", testVersionPublished, core},
 	{"AncestorBetween", testVersionAncestorBetween, core},
+	{"AncestorSettlement", testVersionAncestorSettlement, core},
 	{"Carry", testVersionCarry, core},
 	{"ReplacedHolder", testVersionReplacedHolder, core},
 	{"AllocatedUnknown", testVersionAllocatedUnknown, core},
@@ -525,4 +526,169 @@ func testVersionManifestDigest(t *testing.T, s *suite) {
 			v.wantRefused(v.update(v.first, test.digest, 3, 10))
 		})
 	}
+}
+
+// testVersionAncestorSettlement verifies observation window and find-below
+// settlement for ancestors updated by PublishInventoryVersion:
+//   - a parent live observation [T1, T1] survives repeated child version
+//     updates whose ancestor observation carries an honest window [T0, T2]
+//     and [T0, T3] with T0 < T1;
+//   - a parent live observation [T0, T0] is replaced by an ancestor
+//     observation carrying [T1, T2] with T1 > T0;
+//   - a deleted parent (absent [T1, T1]) is not resurrected by repeated empty
+//     child refreshes (FoundBelow: false) carrying [T0, T2] and [T0, T3];
+//   - a stale non-folder parent (absent [T1, T1] or file [T1, T1]) is replaced
+//     by a versioned child refresh with FoundBelow: true begun at T2 > T1 even
+//     though the ancestor window starts at T0 < T1, whereas a newer or
+//     equal-time absent parent is preserved.
+func testVersionAncestorSettlement(t *testing.T, s *suite) {
+	t.Run("ParentSurvivesHonestAncestorWindow", func(t *testing.T) {
+		v := newVersionRecord(t, s)
+		parentLive := subtree(observation.KindPrefix, 20, 5, 50, nil, 1) // [T1=20, T1=20], 50B
+		v.observe(v.lake, "runs/", parentLive)
+
+		// First child update at T2=30 carrying honest ancestor window [T0=10, T2=30] (42B).
+		first := v.below("runs/a/", v.first, manifest(2), 4, 30)
+		first.FoundBelow = true
+		first.Ancestors = []storage.AncestorObservation{
+			{Path: "", Record: inWindow(subtree(observation.KindPrefix, 30, 9, 92, nil, 1), 10, 30)},
+			{Path: "runs/", Record: inWindow(subtree(observation.KindPrefix, 30, 4, 42, nil, 1), 10, 30)},
+		}
+		if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, first); err != nil {
+			t.Fatalf("first PublishInventoryVersion = %v", err)
+		}
+		wantSame(t, "runs/ after first child update", v.observation(v.lake, "runs/"), &parentLive)
+
+		// Second child update at T3=40 carrying honest ancestor window [T0=10, T3=40] (47B).
+		secondVer := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(2)}
+		second := v.below("runs/a/", secondVer, manifest(3), 4, 40)
+		second.FoundBelow = true
+		second.Ancestors = []storage.AncestorObservation{
+			{Path: "", Record: inWindow(subtree(observation.KindPrefix, 40, 9, 97, nil, 1), 10, 40)},
+			{Path: "runs/", Record: inWindow(subtree(observation.KindPrefix, 40, 4, 47, nil, 1), 10, 40)},
+		}
+		if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, second); err != nil {
+			t.Fatalf("second PublishInventoryVersion = %v", err)
+		}
+		wantSame(t, "runs/ after second child update", v.observation(v.lake, "runs/"), &parentLive)
+
+		thirdVer := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(3)}
+		wantRoot := fromInventory(second.Ancestors[0].Record, thirdVer)
+		wantSame(t, "root after second child update", v.observation(v.lake, ""), &wantRoot)
+	})
+
+	t.Run("OlderParentReplacedByNewerAncestorWindow", func(t *testing.T) {
+		v := newVersionRecord(t, s)
+		parentOld := subtree(observation.KindPrefix, 10, 5, 50, nil, 1) // [T0=10, T0=10]
+		v.observe(v.lake, "runs/", parentOld)
+
+		update := v.below("runs/a/", v.first, manifest(2), 6, 30)
+		ancRuns := inWindow(subtree(observation.KindPrefix, 30, 6, 60, nil, 2), 20, 30) // [T1=20, T2=30]
+		update.Ancestors = []storage.AncestorObservation{
+			{Path: "", Record: inWindow(subtree(observation.KindPrefix, 30, 11, 110, nil, 2), 20, 30)},
+			{Path: "runs/", Record: ancRuns},
+		}
+		if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update); err != nil {
+			t.Fatalf("PublishInventoryVersion = %v", err)
+		}
+		published := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(2)}
+		wantRuns := fromInventory(ancRuns, published)
+		wantSame(t, "runs/ replaced by [T1, T2] ancestor", v.observation(v.lake, "runs/"), &wantRuns)
+	})
+
+	t.Run("DeletedParentNotResurrectedByEmptyChild", func(t *testing.T) {
+		v := newVersionRecord(t, s)
+		deleted := observed(observation.KindAbsent, 20) // absent [T1=20, T1=20]
+		v.observe(v.lake, "runs/", deleted)
+
+		for _, step := range []struct {
+			expected string
+			next     string
+			minutes  int
+		}{
+			{manifest(1), manifest(2), 30},
+			{manifest(2), manifest(3), 40},
+		} {
+			update := v.below("runs/a/", storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: step.expected}, step.next, 4, step.minutes)
+			update.FoundBelow = false
+			update.Read.Found = map[string]storage.ObservationRecord{}
+			update.Ancestors = []storage.AncestorObservation{
+				{Path: "", Record: inWindow(subtree(observation.KindPrefix, step.minutes, 9, 90, nil, 1), 10, step.minutes)},
+				{Path: "runs/", Record: inWindow(subtree(observation.KindPrefix, step.minutes, 4, 42, nil, 1), 10, step.minutes)},
+			}
+			if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update); err != nil {
+				t.Fatalf("PublishInventoryVersion(%s) = %v", step.next, err)
+			}
+			wantSame(t, "runs/ stays absent after empty child refresh", v.observation(v.lake, "runs/"), &deleted)
+		}
+	})
+
+	t.Run("FindBelowGuard", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			parent      storage.ObservationRecord
+			wantReplace bool
+		}{
+			{
+				name:        "StaleAbsentReplaced",
+				parent:      observed(observation.KindAbsent, 20), // T1=20 < T2=30
+				wantReplace: true,
+			},
+			{
+				name:        "StaleFileReplaced",
+				parent:      entry(observation.KindFile, 20, 12, new(int64(4096)), 1), // T1=20 < T2=30
+				wantReplace: true,
+			},
+			{
+				name:        "NewerAbsentPreserved",
+				parent:      observed(observation.KindAbsent, 40), // T3=40 > T2=30
+				wantReplace: false,
+			},
+			{
+				name:        "EqualTimeAbsentPreserved",
+				parent:      observed(observation.KindAbsent, 30), // T2=30 == T2=30
+				wantReplace: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := newRecord(t, s)
+				v := versionRecordOf(r, r.addFilesystem("file:///mnt/a", nil), "runs", "runs/a")
+				v.observe(v.lake, "runs", tc.parent)
+
+				ancRuns := inWindow(subtree(observation.KindDirectory, 30, 4, 40, nil, 1), 10, 30) // [T0=10, T2=30]
+				ancRoot := inWindow(subtree(observation.KindDirectory, 30, 9, 90, nil, 1), 10, 30)
+				childFile := entry(observation.KindFile, 30, 10, nil, 1)
+				update := storage.InventoryVersionUpdate{
+					Expected:       v.first,
+					ManifestSHA256: manifest(2),
+					PublishedAt:    at(31),
+					Totals:         storage.InventoryTotals{ObjectCount: new(int64(9)), TotalBytes: new(int64(90))},
+					Coverage:       storage.InventoryCoverageFull,
+					FoundBelow:     true,
+					Read: storage.PathRead{
+						StorageID: v.lake,
+						Path:      "runs/a",
+						Source:    storage.ObservationSourceLive,
+						BeganAt:   at(30),
+						EndedAt:   at(30),
+						Captured:  map[string]bool{"runs/a": true},
+						Found:     map[string]storage.ObservationRecord{"runs/a": childFile},
+					},
+					Ancestors: []storage.AncestorObservation{
+						{Path: "", Record: ancRoot},
+						{Path: "runs", Record: ancRuns},
+					},
+				}
+				if _, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update); err != nil {
+					t.Fatalf("PublishInventoryVersion = %v", err)
+				}
+				published := storage.InventoryVersion{InventoryID: v.first.InventoryID, ManifestSHA256: manifest(2)}
+				want := tc.parent
+				if tc.wantReplace {
+					want = fromInventory(ancRuns, published)
+				}
+				wantSame(t, "runs after versioned child refresh", v.observation(v.lake, "runs"), &want)
+			})
+		}
+	})
 }

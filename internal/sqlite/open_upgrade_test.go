@@ -13,9 +13,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -296,4 +298,341 @@ func tableRows(t *testing.T, db *sql.DB, columns map[string][]string) map[string
 		rows[table] = queryLines(t, db, "SELECT "+strings.Join(values, " || ' ' || ")+" FROM \""+table+"\" ORDER BY rowid")
 	}
 	return rows
+}
+
+// TestOpenUpgradesSchemaNineBackfillsObservedFrom opens a version 9 record
+// holding live, inventory, store-report, and unobserved paths: upgrading to
+// version 10 backfills observed_from = observed_at on non-report observed rows,
+// observed_from = observed_at - 48h (current_through) on report rows, and
+// leaves unobserved rows with observed_from IS NULL.
+func TestOpenUpgradesSchemaNineBackfillsObservedFrom(t *testing.T) {
+	for _, opening := range recordOpens {
+		t.Run(opening.name, func(t *testing.T) {
+			path, db := versionOneRecord(t)
+			migrateTo(t, db, 9)
+			const (
+				regAt             = "2026-12-20T09:00:00.000000000Z"
+				liveAt            = "2026-12-20T10:00:00.123456000Z"
+				invAt             = "2026-12-20T11:00:00.654321000Z"
+				reportAt          = "2026-12-22T12:00:00.250000000Z"
+				reportThroughAt   = "2026-12-20T12:00:00.250000000Z"
+				reportFracAt      = "2026-03-01T00:00:00.999600000Z"
+				reportFracThrough = "2026-02-27T00:00:00.999600000Z"
+				reportLeapAt      = "2028-03-01T00:00:00.000000000Z"
+				reportLeapThrough = "2028-02-28T00:00:00.000000000Z"
+				manifest          = "95891e19de409f7709a12624eac958dffecdcc668ee537429457414671bbdbb7"
+			)
+			execAll(t, db,
+				"INSERT INTO machines (machine_pk, machine_id, name, tags, created_at, updated_at) VALUES (1, X'A10000000000000000000000', 'host', '{}', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO record_machine (singleton, machine_pk) VALUES (1, 1)",
+				"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, declared_locator, current_locator, machine_pk, live_listing, inventory_retention, created_at, updated_at) VALUES (1, X'F10000000000000000000000', 'work', 'filesystem', 'file:///', 'file:///', 1, 1, 'two', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at) VALUES (1, 1, '', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at) VALUES (2, 1, 'unobserved', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_source) VALUES (3, 1, 'live', '"+regAt+"', '"+regAt+"', 'directory', 'full', 4, 16384, 1024, '"+liveAt+"', 0, 0, 0, 0, 0, 'live')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (4, 1, 'inv', '"+regAt+"', '"+regAt+"', 'directory', 'full', 8, 32768, 2048, '"+invAt+"', 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', '"+manifest+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_at, observation_from_report, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (5, 1, 'report', '"+regAt+"', '"+regAt+"', 'directory', 'full', 2, 8192, 512, '"+reportAt+"', 1, 0, 0, 0, 0, 0, X'B20000000000000000000000', 'inventory', '"+manifest+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_at, observation_from_report, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (6, 1, 'report-frac', '"+regAt+"', '"+regAt+"', 'directory', 'full', 2, 8192, 512, '"+reportFracAt+"', 1, 0, 0, 0, 0, 0, X'B20000000000000000000000', 'inventory', '"+manifest+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_at, observation_from_report, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (7, 1, 'report-leap', '"+regAt+"', '"+regAt+"', 'directory', 'full', 2, 8192, 512, '"+reportLeapAt+"', 1, 0, 0, 0, 0, 0, X'B20000000000000000000000', 'inventory', '"+manifest+"')",
+			)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			store, err := opening.open(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			if from, to, ok := store.Upgraded(); !ok || from != 9 || to != latestSchemaVersion {
+				t.Fatalf("Upgraded() = (%d, %d, %t), want (9, %d, true)", from, to, ok, latestSchemaVersion)
+			}
+
+			work := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{0xf1}}}
+			wantLive := time.Date(2026, 12, 20, 10, 0, 0, 123456000, time.UTC)
+			wantInv := time.Date(2026, 12, 20, 11, 0, 0, 654321000, time.UTC)
+			wantReportFrom := time.Date(2026, 12, 20, 12, 0, 0, 250000000, time.UTC)
+			wantReportFracFrom := time.Date(2026, 2, 27, 0, 0, 0, 999600000, time.UTC)
+			wantReportLeapFrom := time.Date(2028, 2, 28, 0, 0, 0, 0, time.UTC)
+
+			for _, tc := range []struct {
+				path         string
+				wantObserved bool
+				wantFrom     time.Time
+				wantRawFrom  sql.NullString
+			}{
+				{path: "", wantObserved: false},
+				{path: "unobserved", wantObserved: false},
+				{path: "live", wantObserved: true, wantFrom: wantLive, wantRawFrom: sql.NullString{String: liveAt, Valid: true}},
+				{path: "inv", wantObserved: true, wantFrom: wantInv, wantRawFrom: sql.NullString{String: invAt, Valid: true}},
+				{path: "report", wantObserved: true, wantFrom: wantReportFrom, wantRawFrom: sql.NullString{String: reportThroughAt, Valid: true}},
+				{path: "report-frac", wantObserved: true, wantFrom: wantReportFracFrom, wantRawFrom: sql.NullString{String: reportFracThrough, Valid: true}},
+				{path: "report-leap", wantObserved: true, wantFrom: wantReportLeapFrom, wantRawFrom: sql.NullString{String: reportLeapThrough, Valid: true}},
+			} {
+				var rawFrom sql.NullString
+				if err := store.db.QueryRowContext(t.Context(), "SELECT observed_from FROM paths WHERE path = ?", tc.path).Scan(&rawFrom); err != nil {
+					t.Fatalf("SELECT observed_from for %q: %v", tc.path, err)
+				}
+				if rawFrom != tc.wantRawFrom {
+					t.Errorf("%q raw observed_from = %+v, want %+v", tc.path, rawFrom, tc.wantRawFrom)
+				}
+				got, err := store.GetRegisteredPath(t.Context(), work.Owner(), tc.path)
+				if err != nil {
+					t.Fatalf("GetRegisteredPath(%q): %v", tc.path, err)
+				}
+				if !tc.wantObserved {
+					if got.Observation != nil {
+						t.Errorf("%q observation = %+v, want nil", tc.path, got.Observation)
+					}
+					continue
+				}
+				if got.Observation == nil || got.Observation.ObservedFrom == nil || !got.Observation.ObservedFrom.Equal(tc.wantFrom) {
+					t.Errorf("%q ObservedFrom = %v, want %v", tc.path, got.Observation, tc.wantFrom)
+				}
+			}
+
+			under, err := store.RegisteredPathsUnder(t.Context(), work, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			byPath := make(map[string]storage.RegisteredPathState, len(under))
+			for _, state := range under {
+				byPath[state.Path] = state
+			}
+			if got := byPath["live"]; got.ObservedFrom == nil || !got.ObservedFrom.Equal(wantLive) || got.Kind != observation.KindDirectory || got.Source != storage.ObservationSourceLive || got.FromReport {
+				t.Errorf("RegisteredPathsUnder(live) = %+v, want ObservedFrom=%v, Kind=directory, Source=live, FromReport=false", got, wantLive)
+			}
+			if got := byPath["inv"]; got.ObservedFrom == nil || !got.ObservedFrom.Equal(wantInv) || got.Kind != observation.KindDirectory || got.Source != storage.ObservationSourceInventory || got.FromReport {
+				t.Errorf("RegisteredPathsUnder(inv) = %+v, want ObservedFrom=%v, Kind=directory, Source=inventory, FromReport=false", got, wantInv)
+			}
+			if got := byPath["report"]; got.ObservedFrom == nil || !got.ObservedFrom.Equal(wantReportFrom) || got.Kind != observation.KindDirectory || got.Source != storage.ObservationSourceInventory || !got.FromReport {
+				t.Errorf("RegisteredPathsUnder(report) = %+v, want ObservedFrom=%v, Kind=directory, Source=inventory, FromReport=true", got, wantReportFrom)
+			}
+			if got := byPath["unobserved"]; got.ObservedFrom != nil || got.ObservedAt != nil || got.Kind != "" || got.Source != "" || got.FromReport {
+				t.Errorf("RegisteredPathsUnder(unobserved) = %+v, want empty observation state", got)
+			}
+		})
+	}
+}
+
+// TestObservedFromRoundTripAndChooseRegistrationClearsIt verifies that a fresh
+// version 10 record round-trips both dated ObservedFrom and nil ObservedFrom
+// through every read path (single row, batch children, paged query, refresh
+// targets) and first-observation settlement, and that promoting an automatic
+// registration to manual (ChooseRegistration) clears observed_from to NULL.
+func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	bucket := testInventoryBucket(t, store, 9)
+
+	regAt := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+	startAt := time.Date(2026, 12, 20, 9, 0, 0, 123456000, time.UTC)
+	endAt := time.Date(2026, 12, 20, 9, 5, 0, 654321000, time.UTC)
+	laterAt := time.Date(2026, 12, 20, 9, 10, 0, 0, time.UTC)
+	invID := extid.Payload{0xc1}
+	run := strings.Repeat("a", 64)
+
+	for _, p := range []string{"dated/", "undated/", "first/"} {
+		registerTestPath(t, store, bucket, p, storage.RegisterPathInput{}, regAt)
+	}
+
+	// Publish dated observation via PublishPathRefresh.
+	datedSize := int64(42)
+	if _, err := store.PublishPathRefresh(ctx, bucket, storage.PathRead{
+		StorageID: bucket,
+		Path:      "dated/",
+		Source:    storage.ObservationSourceLive,
+		BeganAt:   startAt,
+		EndedAt:   endAt,
+		Captured:  map[string]bool{"dated/": true},
+		Found: map[string]storage.ObservationRecord{
+			"dated/": {
+				Kind:     observation.KindPrefix,
+				Coverage: observation.CoverageFull,
+				Stats:    &storage.StatsRecord{Count: 1, Bytes: datedSize, SizeBytes: &datedSize},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Publish undated inventory observation (ObservedFrom == nil) via writePathRefresh.
+	undatedSize := int64(99)
+	if _, err := store.PublishPathRefresh(ctx, bucket, storage.PathRead{
+		StorageID: bucket,
+		Path:      "undated/",
+		Source:    storage.ObservationSourceLive,
+		EndedAt:   endAt,
+		Captured:  map[string]bool{"undated/": true},
+		Found: map[string]storage.ObservationRecord{
+			"undated/": {
+				Kind:     observation.KindPrefix,
+				Coverage: observation.CoverageFull,
+				Stats:    &storage.StatsRecord{Count: 2, Bytes: undatedSize, SizeBytes: &undatedSize},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Check single-row read, batch children read, paged query read, and RegisteredPathsUnder.
+	checkObs := func(label string, path string, obs *storage.ObservationRecord, wantFrom *time.Time) {
+		t.Helper()
+		if obs == nil {
+			t.Fatalf("%s (%q): observation is nil", label, path)
+		}
+		if wantFrom == nil {
+			if obs.ObservedFrom != nil {
+				t.Errorf("%s (%q): ObservedFrom = %v, want nil", label, path, *obs.ObservedFrom)
+			}
+			return
+		}
+		if obs.ObservedFrom == nil || !obs.ObservedFrom.Equal(*wantFrom) {
+			t.Errorf("%s (%q): ObservedFrom = %v, want %v", label, path, obs.ObservedFrom, *wantFrom)
+		}
+	}
+
+	datedRow, err := store.GetRegisteredPath(ctx, bucket.Owner(), "dated/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkObs("GetRegisteredPath", "dated/", datedRow.Observation, &startAt)
+
+	undatedRow, err := store.GetRegisteredPath(ctx, bucket.Owner(), "undated/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkObs("GetRegisteredPath", "undated/", undatedRow.Observation, nil)
+
+	var undatedRaw sql.NullString
+	if err := store.db.QueryRowContext(ctx, "SELECT observed_from FROM paths WHERE path = 'undated/'").Scan(&undatedRaw); err != nil {
+		t.Fatal(err)
+	}
+	if undatedRaw.Valid {
+		t.Errorf("raw observed_from for undated/ = %q, want NULL", undatedRaw.String)
+	}
+
+	children, err := store.ListRegistrationsForPaths(ctx, bucket, []string{"dated/", "undated/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(children) != 2 {
+		t.Fatalf("ListRegistrationsForPaths returned %d rows, want 2", len(children))
+	}
+	checkObs("ListRegistrationsForPaths", children[0].Path, children[0].Observation, &startAt)
+	checkObs("ListRegistrationsForPaths", children[1].Path, children[1].Observation, nil)
+
+	page, err := store.QueryPaths(ctx, storage.PathQuery{Limit: 10, Summary: true, GroupKeys: []string{"team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPage := make(map[string]storage.PathRecord, len(page.Records))
+	for _, rec := range page.Records {
+		byPage[rec.Path] = rec
+	}
+	checkObs("QueryPaths", "dated/", byPage["dated/"].Observation, &startAt)
+	checkObs("QueryPaths", "undated/", byPage["undated/"].Observation, nil)
+
+	under, err := store.RegisteredPathsUnder(ctx, bucket, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byUnder := make(map[string]storage.RegisteredPathState, len(under))
+	for _, state := range under {
+		byUnder[state.Path] = state
+	}
+	if got := byUnder["dated/"].ObservedFrom; got == nil || !got.Equal(startAt) {
+		t.Errorf("RegisteredPathsUnder(dated/).ObservedFrom = %v, want %v", got, startAt)
+	}
+	if got := byUnder["undated/"].ObservedFrom; got != nil {
+		t.Errorf("RegisteredPathsUnder(undated/).ObservedFrom = %v, want nil", got)
+	}
+
+	// Verify PublishRegistrationObservation round-trips ObservedFrom and uses RegistrationObservationReplaces.
+	claim, err := store.ClaimRegistrationObservation(ctx, bucket, "first/", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstObs := storage.ObservationRecord{
+		Kind:         observation.KindPrefix,
+		Coverage:     observation.CoverageFull,
+		Stats:        &storage.StatsRecord{Count: 1, Bytes: datedSize, SizeBytes: &datedSize},
+		ObservedFrom: &startAt,
+		ObservedAt:   endAt,
+		Source:       storage.ObservationSourceLive,
+	}
+	if published, err := store.PublishRegistrationObservation(ctx, bucket, "first/", claim, firstObs, false); err != nil || !published {
+		t.Fatalf("first PublishRegistrationObservation = (%t, %v), want (true, nil)", published, err)
+	}
+	firstRow, err := store.GetRegisteredPath(ctx, bucket.Owner(), "first/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkObs("PublishRegistrationObservation", "first/", firstRow.Observation, &startAt)
+
+	// An undated candidate (ObservedFrom == nil) with a later ObservedAt must NOT replace a dated observation.
+	replaceClaim, err := store.ClaimRegistrationObservation(ctx, bucket, "first/", 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undatedCandidate := storage.ObservationRecord{
+		Kind:        observation.KindPrefix,
+		Coverage:    observation.CoverageFull,
+		Stats:       &storage.StatsRecord{Count: 2, Bytes: undatedSize, SizeBytes: &undatedSize},
+		ObservedAt:  laterAt,
+		Source:      storage.ObservationSourceInventory,
+		InventoryID: &invID,
+		Run:         run,
+	}
+	if published, err := store.PublishRegistrationObservation(ctx, bucket, "first/", replaceClaim, undatedCandidate, true); err != nil || published {
+		t.Fatalf("undated candidate replacing dated = (%t, %v), want (false, nil)", published, err)
+	}
+
+	// A candidate with a later ObservedFrom DOES replace it.
+	newerCandidate := firstObs
+	newerCandidate.ObservedFrom = &endAt
+	newerCandidate.ObservedAt = laterAt
+	if published, err := store.PublishRegistrationObservation(ctx, bucket, "first/", replaceClaim, newerCandidate, true); err != nil || !published {
+		t.Fatalf("newer dated candidate replacing dated = (%t, %v), want (true, nil)", published, err)
+	}
+	firstRow, err = store.GetRegisteredPath(ctx, bucket.Owner(), "first/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkObs("PublishRegistrationObservation replace", "first/", firstRow.Observation, &endAt)
+
+	// Promoting an automatic registration to manual (ChooseRegistration) clears observed_from to NULL.
+	execAll(t, store.db,
+		"INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, kind, coverage, subtree_file_count, subtree_size_bytes, observed_from, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_source) "+
+			"SELECT storage_pk, 'auto/', '"+formatTime(regAt)+"', '"+formatTime(regAt)+"', 'object_count', 'prefix', 'full', 3, 30, '"+formatTime(startAt)+"', '"+formatTime(endAt)+"', 0, 0, 0, 0, 0, 'live' FROM storage_resources WHERE resource_kind = 'bucket'",
+	)
+	autoBefore, err := store.GetRegisteredPath(ctx, bucket.Owner(), "auto/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !autoBefore.RegistrationMethod.Automatic() {
+		t.Fatalf("auto/ before promotion = %q, want automatic", autoBefore.RegistrationMethod)
+	}
+	checkObs("automatic before promotion", "auto/", autoBefore.Observation, &startAt)
+
+	results, err := store.ApplyRegistrations(ctx, bucket, []storage.RegistrationWrite{{Path: "auto/"}}, laterAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Err != nil || !results[0].Created {
+		t.Fatalf("ApplyRegistrations(auto/) = %+v, want Created=true with no error", results)
+	}
+	autoAfter, err := store.GetRegisteredPath(ctx, bucket.Owner(), "auto/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !autoAfter.RegistrationMethod.Manual() || autoAfter.Observation != nil {
+		t.Fatalf("auto/ after ChooseRegistration = (method=%q, obs=%+v), want manual with nil observation", autoAfter.RegistrationMethod, autoAfter.Observation)
+	}
+	var autoRawFrom, autoRawAt sql.NullString
+	if err := store.db.QueryRowContext(ctx, "SELECT observed_from, observed_at FROM paths WHERE path = 'auto/'").Scan(&autoRawFrom, &autoRawAt); err != nil {
+		t.Fatal(err)
+	}
+	if autoRawFrom.Valid || autoRawAt.Valid {
+		t.Errorf("auto/ raw observed columns after ChooseRegistration = (%+v, %+v), want both NULL", autoRawFrom, autoRawAt)
+	}
 }

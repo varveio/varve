@@ -35,6 +35,7 @@ import (
 type inventoryObserver struct {
 	unreadEntriesOnly *int64
 	inventory         swathsource.Inventory
+	metadata          reader.Metadata
 	checkKeys         bool
 	publishedAt       time.Time
 	version           string
@@ -290,9 +291,9 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 			listed.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 		}
 
-		return &filesystemInventoryObserver{inventory: listed, version: resolver.version, release: releasing(lease.release, admitted), scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
+		return &filesystemInventoryObserver{inventory: listed, metadata: metadata, version: resolver.version, release: releasing(lease.release, admitted), scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
 	}
-	return &inventoryObserver{unreadEntriesOnly: handle.UnreadEntriesOnly, inventory: inventory, publishedAt: handle.PublishedAt, version: resolver.version, readError: inventoryRefreshError, release: releasing(lease.release, admitted)}, nil
+	return &inventoryObserver{unreadEntriesOnly: handle.UnreadEntriesOnly, inventory: inventory, metadata: metadata, publishedAt: handle.PublishedAt, version: resolver.version, readError: inventoryRefreshError, release: releasing(lease.release, admitted)}, nil
 }
 
 // releasing calls each release in turn, the first time it is called
@@ -424,6 +425,7 @@ func refusedRefreshSource(reason string, cause error) error {
 // run's publication time. Close releases the run's lease.
 type filesystemInventoryObserver struct {
 	inventory      localfs.Inventory
+	metadata       reader.Metadata
 	version        string
 	release        func()
 	scopePrefix    string
@@ -456,6 +458,21 @@ func (observer *filesystemInventoryObserver) ObserveMany(ctx context.Context, ta
 	if err != nil {
 		return nil, inventoryRefreshError(ctx, err)
 	}
+	if len(observer.metadata.RefreshedRanges) > 0 {
+		for i := range results {
+			if !results[i].Meaningful {
+				continue
+			}
+			if from, at, ok := observationRangeWindow(extid.Filesystem, observer.metadata, nil, nil, requested[i], results[i].Result.Kind); ok {
+				if from != nil {
+					results[i].Result.StartedAt = *from
+				} else {
+					results[i].Result.StartedAt = time.Time{}
+				}
+				results[i].Result.ObservedAt = at
+			}
+		}
+	}
 	if observer.scopePrefix != observer.manifestPrefix {
 		// The folder of a listing of its own rows has no row, as the root
 		// has none: localfs.ObserveInventory left it out of its space on
@@ -472,6 +489,24 @@ func relativeInventoryPath(folder, path string) string {
 		return ""
 	}
 	return strings.TrimPrefix(path, folder+"/")
+}
+
+// PathWindow reports the honest observation window [From, At] for path when
+// the listing carries surviving RefreshedRanges; false for a base-only listing
+// so callers keep the inventory's recorded listing window.
+func (observer *filesystemInventoryObserver) PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (storage.ObservationWindow, bool) {
+	if observer == nil || len(observer.metadata.RefreshedRanges) == 0 {
+		return storage.ObservationWindow{}, false
+	}
+	manifestPath := path
+	if observer.scopePrefix != observer.manifestPrefix {
+		manifestPath = importManifestPath(observer.scopePrefix, observer.manifestPrefix, path)
+	}
+	from, at, ok := observationRangeWindow(extid.Filesystem, observer.metadata, baseStart, baseEnd, manifestPath, kind)
+	if !ok {
+		return storage.ObservationWindow{}, false
+	}
+	return storage.ObservationWindow{From: from, At: at}, true
 }
 
 // Close closes the lister and releases the run's lease, even when closing
@@ -518,9 +553,33 @@ func (observer *inventoryObserver) ObserveMany(ctx context.Context, target obser
 		if err != nil {
 			return nil, observer.readError(ctx, err)
 		}
+		if meaningful && len(observer.metadata.RefreshedRanges) > 0 {
+			if from, at, ok := observationRangeWindow(extid.Bucket, observer.metadata, nil, nil, path, result.Kind); ok {
+				if from != nil {
+					result.StartedAt = *from
+				} else {
+					result.StartedAt = time.Time{}
+				}
+				result.ObservedAt = at
+			}
+		}
 		results[index] = observation.TargetResult{Path: path, Meaningful: meaningful, Result: result}
 	}
 	return results, nil
+}
+
+// PathWindow reports the honest observation window [From, At] for path when
+// the listing carries surviving RefreshedRanges; false for a base-only listing
+// so callers keep the inventory's recorded listing window.
+func (observer *inventoryObserver) PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (storage.ObservationWindow, bool) {
+	if observer == nil || len(observer.metadata.RefreshedRanges) == 0 {
+		return storage.ObservationWindow{}, false
+	}
+	from, at, ok := observationRangeWindow(extid.Bucket, observer.metadata, baseStart, baseEnd, path, kind)
+	if !ok {
+		return storage.ObservationWindow{}, false
+	}
+	return storage.ObservationWindow{From: from, At: at}, true
 }
 
 // summarize asks the run for every path's summary, after the key check when

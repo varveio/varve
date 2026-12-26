@@ -205,8 +205,8 @@ func testLevelFigures(t *testing.T, s *suite) {
 
 	level("", []string{"a/", "x/"}, storage.LevelFigures{Registrations: []storage.PathRecord{registration("a/"), registration("x/")}})
 	f.publish()
-	read := readOfA()
-	read.ObservedAt, read.Source, read.InventoryID, read.Run = at(4), storage.ObservationSourceInventory, &f.listed.ID, manifest(1)
+	read := inWindow(readOfA(), 4, 4)
+	read.Source, read.InventoryID, read.Run = storage.ObservationSourceInventory, &f.listed.ID, manifest(1)
 	a := registration("a/")
 	a.Observation = &read
 	for _, test := range []struct {

@@ -80,20 +80,3 @@ func CurrentThroughPtr(at *time.Time, fromReport bool) *time.Time {
 	}
 	return new(CurrentThrough(*at, fromReport))
 }
-
-// FirstObservationReplaces reports whether a first-observation publication
-// current through observedAt may write over a path whose stored observation is
-// current through stored (nil when unobserved). An unobserved path is written whether
-// replace is true or false. A stored observation is never replaced when
-// replace is false; when replace is true, it is replaced when stored ended
-// at or before observedAt (equal is replaced).
-func FirstObservationReplaces(stored *time.Time, observedAt time.Time, replace bool) bool {
-	switch CompareTimes(stored, &observedAt) {
-	case TimeUnknown:
-		return true
-	case TimeEarlier, TimeEqual:
-		return replace
-	default:
-		return false
-	}
-}

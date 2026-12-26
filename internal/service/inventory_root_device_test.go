@@ -70,7 +70,6 @@ func TestOtherMachineFilesystemInventoryRootDeviceUnknown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	registerUnobserved(t, selected, id, []string{"empty"})
 	listInUse(t, selected, id)
 
 	db, err := sql.Open("sqlite", selected.home.DatabasePath())
@@ -79,6 +78,10 @@ func TestOtherMachineFilesystemInventoryRootDeviceUnknown(t *testing.T) {
 	}
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
+	// Register empty unobserved after moving the Filesystem to another machine
+	// so refreshPaths tests the other-machine inventory read directly rather
+	// than competing against a prior same-window full observation.
+	registerUnobserved(t, selected, id, []string{"empty"})
 
 	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "empty")
 	assertObserved(t, "observation of empty", observationOf(t, selected, id, "empty"), observation.CoverageTruncated, exclusions{IOError: 1})

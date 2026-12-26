@@ -256,6 +256,7 @@ def need($names):
   "inventory_id": "INV",
   "kind": "directory",
   "observed_at": "TIME",
+  "observed_from": "TIME",
   "source": "inventory",
   "subtree": {
     "allocated_bytes": "number",

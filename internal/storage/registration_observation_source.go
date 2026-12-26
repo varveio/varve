@@ -228,7 +228,7 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if !found {
 		return ObservationRecord{}, false, nil
 	}
-	return read.stamped(record), true, nil
+	return read.stamped(record, read.windowFor(reader.path)), true, nil
 }
 
 // fromLive is refreshPath's live read of the path alone, within the
@@ -266,12 +266,12 @@ func (reader *firstReader) fromLive(ctx context.Context, target pathStorage) (Ob
 	}
 
 	if record, found := read.Found[reader.path]; found {
-		return read.stamped(record), true, nil
+		return read.stamped(record, read.windowFor(reader.path)), true, nil
 	}
 	if read.LeftOut {
 		return ObservationRecord{}, false, firstNotReached(target.id, reader.path)
 	}
-	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), true, nil
+	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}, read.windowFor(reader.path)), true, nil
 }
 
 // firstNotReached is INCOMPLETE_COVERAGE for a first observation whose

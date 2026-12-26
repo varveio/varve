@@ -265,17 +265,16 @@ func TestSettleAncestorsKeepsAPathPreparedAsUnchanged(t *testing.T) {
 	}
 }
 
-// TestSettleAncestorsFreshnessRules1And2 verifies rule 1 (client read compares
-// against BeganAt) and rule 2 (observations naming the updated inventory are
-// replaced regardless of timestamp) for registered paths above the refreshed
-// path.
+// TestSettleAncestorsFreshnessRules1And2 verifies window freshness and rule 2
+// (observations naming the updated inventory are replaced regardless of window)
+// for registered paths above the refreshed path.
 func TestSettleAncestorsFreshnessRules1And2(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	began := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
 	ended := began.Add(time.Minute)
 	invA := storage.InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: "a"}
 	invB := storage.InventoryVersion{InventoryID: extid.Payload{2}, ManifestSHA256: "z"}
-	directory := storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 3}}
+	directory := storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, ObservedFrom: &began, Stats: &storage.StatsRecord{Count: 3}}
 
 	update := storage.InventoryVersionUpdate{
 		Expected:       invA,
@@ -296,7 +295,15 @@ func TestSettleAncestorsFreshnessRules1And2(t *testing.T) {
 		{"later with same inventory replaced by rule 2", atPtr(ended.Add(5 * time.Minute)), &invA, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pubs, err := update.SettleAncestors([]storage.AncestorState{{Path: "a", ObservedAt: tc.observedAt, Version: tc.version}})
+			pubs, err := update.SettleAncestors([]storage.AncestorState{{
+				Path:         "a",
+				ObservedFrom: tc.observedAt,
+				ObservedAt:   tc.observedAt,
+				Kind:         observation.KindDirectory,
+				Coverage:     observation.CoverageFull,
+				Source:       storage.ObservationSourceLive,
+				Version:      tc.version,
+			}})
 			if err != nil {
 				t.Fatalf("SettleAncestors = %v", err)
 			}

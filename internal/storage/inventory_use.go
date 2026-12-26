@@ -302,7 +302,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		Handle:      handle,
 		Read:        read,
 		ReadMore: func(ctx context.Context, paths []string) (PathRead, error) {
-			more, err := service.readInventoryPaths(ctx, id, inventoryID, binding, handle, paths)
+			more, err := service.readInventoryPaths(ctx, id, inventoryID, binding, handle, read.BeganAt, read.EndedAt, paths)
 			if err == nil && unplaced {
 				leftOut(more.Found)
 			}
@@ -378,7 +378,7 @@ func (service *Refresher) checkVolume(ctx context.Context, id extid.StorageID, i
 // record. An observer reads the addressed prefix first. The anchor is
 // included with the new paths, and retained only if it is itself newly
 // registered.
-func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.StorageID, inventory extid.Payload, binding RefreshBinding, handle InventoryHandleRecord, paths []string) (PathRead, error) {
+func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.StorageID, inventory extid.Payload, binding RefreshBinding, handle InventoryHandleRecord, beganAt, endedAt time.Time, paths []string) (PathRead, error) {
 	observer, err := service.resolveSource(ctx, id, binding, refreshSource{kind: refreshSourceInventory, handle: handle})
 	if err != nil {
 		return PathRead{}, unreadable(ctx, id, inventory, err)
@@ -399,8 +399,17 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 	if !anchorIncluded {
 		results = results[1:]
 	}
-	more := PathRead{Path: scope}
+	more := PathRead{
+		Path:     scope,
+		BeganAt:  beganAt,
+		EndedAt:  endedAt,
+		Captured: make(map[string]bool, len(paths)),
+	}
+	for _, path := range paths {
+		more.Captured[path] = true
+	}
 	more.captureResults(results)
+	more.populatePathWindows(observer)
 	return more, nil
 }
 
@@ -448,6 +457,12 @@ func readRefusal(err error) (reason string, more map[string]any) {
 func (read PathRead) WithPaths(paths []string, more PathRead) PathRead {
 	read.Captured, read.Found = maps.Clone(read.Captured), maps.Clone(read.Found)
 	read.Blocked, read.Unwalked, read.LeftOutByDesign = maps.Clone(read.Blocked), maps.Clone(read.Unwalked), maps.Clone(read.LeftOutByDesign)
+	if len(more.PathWindows) > 0 {
+		read.PathWindows = maps.Clone(read.PathWindows)
+		if read.PathWindows == nil {
+			read.PathWindows = make(map[string]ObservationWindow, len(paths))
+		}
+	}
 	if read.Captured == nil {
 		read.Captured = make(map[string]bool, len(paths))
 	}
@@ -458,6 +473,9 @@ func (read PathRead) WithPaths(paths []string, more PathRead) PathRead {
 			found = &record
 		}
 		read.note(path, found, more.Blocked[path], more.LeftOutByDesign[path], more.Unwalked[path])
+		if window, ok := more.PathWindows[path]; ok {
+			read.PathWindows[path] = window
+		}
 	}
 	return read
 }
