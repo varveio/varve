@@ -465,7 +465,7 @@ func testQueryFilters(t *testing.T, s *suite) {
 
 	// Sub-microsecond bounds against microsecond-precision stored instants:
 	// for rows stored at T and T+1us, bounds at T+1ns and T+999ns must agree
-	// across SQLite and PostgreSQL (v >= b iff v >= CeilInstant(b),
+	// across every store implementation (v >= b iff v >= CeilInstant(b),
 	// v < b iff v < CeilInstant(b)), rather than truncating T+1ns down to T.
 	t.Run("SubMicrosecondBounds", func(t *testing.T) {
 		r := newRecord(t, s)

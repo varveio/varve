@@ -89,7 +89,7 @@ func (list PathList) ComparePositions(left, right PathPosition) int {
 	case left.Time != nil && right.Time != nil:
 		order = cmp.Compare(*left.Time, *right.Time)
 	case len(left.Tags) != 0 && len(right.Tags) != 0:
-		order = compareTagSortPairs(left.Tags, right.Tags)
+		order = CompareTagSortPairs(left.Tags, right.Tags)
 	}
 	if order != 0 {
 		return directed(order, list.Descending)

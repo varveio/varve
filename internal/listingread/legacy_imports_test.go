@@ -30,7 +30,7 @@ func TestNoLegacyReaderImports(t *testing.T) {
 			path == "github.com/varveio/varve/internal/swathscan" ||
 			strings.HasPrefix(path, "github.com/parquet-go/parquet-go")
 	}
-	seekParquetImporters := map[string]bool{"swathremote": true, "service": true, "listingread": true, "listingrun": true, "swathtest": true}
+	seekParquetImporters := map[string]bool{"swathremote": true, "listingread": true, "listingrun": true, "swathtest": true}
 
 	walkModuleImports(t, func(path string, imports []string) error {
 		if filepath.Base(filepath.Dir(path)) == "swathremote" && !strings.HasSuffix(path, "_test.go") {

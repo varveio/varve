@@ -6,6 +6,7 @@
 package archtest
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,127 +22,215 @@ import (
 
 const modulePath = "github.com/varveio/varve"
 
-// TestImportBoundaries enforces the package dependency rules documented in
-// docs/internals/packages.md across all non-test Go files under internal/.
-func TestImportBoundaries(t *testing.T) {
-	root := repoRoot(t)
-	internalDir := filepath.Join(root, "internal")
-
-	storageForbidden := []string{
-		modulePath + "/internal/sqlite",
-		modulePath + "/internal/service",
-		modulePath + "/internal/compose",
-		modulePath + "/internal/server",
-		modulePath + "/internal/explore",
-		modulePath + "/internal/listingread",
-		modulePath + "/internal/cli",
-		modulePath + "/internal/dropoff",
-		modulePath + "/internal/listingrun",
+var (
+	// storageAllowed lists every same-module package that internal/storage
+	// (excluding its own subpackages) may import. Using an allowlist rather
+	// than a denylist prevents new transport, adapter, or UI packages from
+	// leaking into the core domain layer.
+	storageAllowed = []string{
+		modulePath + "/internal/apierr",
+		modulePath + "/internal/extid",
+		modulePath + "/internal/fileuri",
+		modulePath + "/internal/mounts",
+		modulePath + "/internal/objprice",
+		modulePath + "/internal/observation",
+		modulePath + "/internal/pathcond",
+		modulePath + "/internal/storage",
+		modulePath + "/internal/storagepath",
+		modulePath + "/internal/usage",
 	}
 
-	sqliteOnly := []string{
+	// sqliteDriversAndGen lists SQLite driver modules and generated SQLite
+	// query packages that may only be imported inside internal/sqlite.
+	sqliteDriversAndGen = []string{
 		"github.com/ncruces/go-sqlite3",
 		"modernc.org/sqlite",
 		"github.com/mattn/go-sqlite3",
+		"zombiezen.com/go/sqlite",
+		"crawshaw.io/sqlite",
+		"github.com/mutecomm/go-sqlcipher",
 		modulePath + "/internal/sqlite/sqlcgen",
 		modulePath + "/internal/sqlite/childsqlc",
 	}
 
-	const seekparquetPkg = "github.com/varveio/seekparquet/go"
-	seekparquetAllowed := []string{
+	// sqlitePkgAllowed lists directories whose production Go files may import
+	// internal/sqlite.
+	sqlitePkgAllowed = []string{
+		"internal/sqlite",
+		"internal/service",
+		"internal/swathtest",
+		"cmd/varve",
+	}
+
+	// servicePkgAllowed lists directories whose production Go files may import
+	// internal/service.
+	servicePkgAllowed = []string{
+		"internal/service",
+		"cmd/varve",
+	}
+
+	seekparquetAllowed = []string{
 		"internal/listingread",
 		"internal/listingrun",
 		"internal/swathremote",
 		"internal/swathtest",
 	}
+)
+
+const (
+	sqlitePkg      = modulePath + "/internal/sqlite"
+	servicePkg     = modulePath + "/internal/service"
+	seekparquetPkg = "github.com/varveio/seekparquet/go"
+)
+
+func checkImportRule(relDir, imported string) string {
+	if underDir(relDir, "internal/storage") && strings.HasPrefix(imported, modulePath+"/") {
+		allowed := false
+		for _, prefix := range storageAllowed {
+			if matchesPkg(imported, prefix) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return fmt.Sprintf("internal/storage must not import %s (not in storageAllowed)", imported)
+		}
+	}
+
+	if !underDir(relDir, "internal/sqlite") {
+		for _, prefix := range sqliteDriversAndGen {
+			if matchesPkg(imported, prefix) {
+				return fmt.Sprintf("only internal/sqlite may import %s", imported)
+			}
+		}
+	}
+
+	if matchesPkg(imported, sqlitePkg) && !underAnyDir(relDir, sqlitePkgAllowed) {
+		return fmt.Sprintf("internal/sqlite may only be imported under %v (found in %s)", sqlitePkgAllowed, relDir)
+	}
+
+	if matchesPkg(imported, servicePkg) && !underAnyDir(relDir, servicePkgAllowed) {
+		return fmt.Sprintf("internal/service may only be imported under %v (found in %s)", servicePkgAllowed, relDir)
+	}
+
+	if matchesPkg(imported, seekparquetPkg) && !underAnyDir(relDir, seekparquetAllowed) {
+		return fmt.Sprintf("%s may only be imported under %v (found in %s)", imported, seekparquetAllowed, relDir)
+	}
+
+	return ""
+}
+
+// TestImportBoundaries enforces the package dependency rules documented in
+// docs/internals/packages.md across all non-test Go files under internal/ and
+// cmd/ (across all build tags).
+func TestImportBoundaries(t *testing.T) {
+	root := repoRoot(t)
 
 	fset := token.NewFileSet()
 	checked := 0
-	walkProductionGoFiles(t, internalDir, func(path string) {
-		checked++
-		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		relDir := filepath.ToSlash(mustRel(t, root, filepath.Dir(path)))
-
-		for _, spec := range file.Imports {
-			imported, err := strconv.Unquote(spec.Path.Value)
+	for _, top := range []string{"internal", "cmd"} {
+		dir := filepath.Join(root, top)
+		walkProductionGoFiles(t, dir, func(path string) {
+			checked++
+			file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 			if err != nil {
-				t.Fatalf("unquote import in %s: %v", path, err)
+				t.Fatalf("parse %s: %v", path, err)
 			}
-			pos := fset.Position(spec.Pos())
+			relDir := filepath.ToSlash(mustRel(t, root, filepath.Dir(path)))
 
-			if underDir(relDir, "internal/storage") {
-				for _, prefix := range storageForbidden {
-					if matchesPkg(imported, prefix) {
-						t.Errorf("%s: internal/storage must not import %s", pos, imported)
-					}
+			for _, spec := range file.Imports {
+				imported, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					t.Fatalf("unquote import in %s: %v", path, err)
+				}
+				if violation := checkImportRule(relDir, imported); violation != "" {
+					t.Errorf("%s: %s", fset.Position(spec.Pos()), violation)
 				}
 			}
+		})
+	}
 
-			if !underDir(relDir, "internal/sqlite") {
-				for _, prefix := range sqliteOnly {
-					if matchesPkg(imported, prefix) {
-						t.Errorf("%s: only internal/sqlite may import %s", pos, imported)
-					}
-				}
+	if checked == 0 {
+		t.Fatal("walked zero production Go files under internal/ and cmd/")
+	}
+
+	t.Run("rejects forbidden edges", func(t *testing.T) {
+		for _, tc := range []struct {
+			relDir   string
+			imported string
+			wantBad  bool
+		}{
+			{"internal/storage", modulePath + "/internal/apiv1", true},
+			{"internal/storage", modulePath + "/internal/pathquery", true},
+			{"internal/storage", modulePath + "/internal/swathremote", true},
+			{"internal/storage", modulePath + "/internal/pathcond", false},
+			{"internal/cli", modulePath + "/internal/sqlite", true},
+			{"internal/cli", modulePath + "/internal/service", true},
+			{"internal/explore", modulePath + "/internal/sqlite", true},
+			{"internal/ui", modulePath + "/internal/service", true},
+			{"cmd/varve", modulePath + "/internal/service", false},
+			{"cmd/varve", modulePath + "/internal/sqlite", false},
+			{"internal/service", "github.com/ncruces/go-sqlite3", true},
+			{"internal/cli", "zombiezen.com/go/sqlite", true},
+			{"internal/service", seekparquetPkg + "/reader", true},
+			{"internal/listingread", seekparquetPkg + "/reader", false},
+		} {
+			got := checkImportRule(tc.relDir, tc.imported)
+			if tc.wantBad && got == "" {
+				t.Errorf("checkImportRule(%q, %q) = allowed, want violation", tc.relDir, tc.imported)
 			}
-
-			if matchesPkg(imported, seekparquetPkg) && !underAnyDir(relDir, seekparquetAllowed) {
-				t.Errorf("%s: %s may only be imported under %v (found in %s)", pos, imported, seekparquetAllowed, relDir)
+			if !tc.wantBad && got != "" {
+				t.Errorf("checkImportRule(%q, %q) = %q, want allowed", tc.relDir, tc.imported, got)
 			}
 		}
 	})
-
-	if checked == 0 {
-		t.Fatal("walked zero production Go files under internal/")
-	}
 }
 
 // TestNoAnonymousInterfaceAssertions fails when any non-test Go file under
-// internal/ performs an inline anonymous-interface type assertion
-// (.(interface{...})). Capabilities must be declared as named interfaces.
+// internal/ or cmd/ performs an inline anonymous-interface type assertion
+// (.(interface{...})) or type-switch case. Capabilities must be declared as
+// named interfaces.
 func TestNoAnonymousInterfaceAssertions(t *testing.T) {
 	root := repoRoot(t)
-	internalDir := filepath.Join(root, "internal")
 
 	fset := token.NewFileSet()
 	checked := 0
-	walkProductionGoFiles(t, internalDir, func(path string) {
-		checked++
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			switch n := node.(type) {
-			case *ast.TypeAssertExpr:
-				if _, anon := n.Type.(*ast.InterfaceType); anon {
-					t.Errorf("%s: anonymous-interface type assertion; declare and assert a named interface instead", fset.Position(n.Pos()))
-				}
-			case *ast.TypeSwitchStmt:
-				if n.Body == nil {
-					return true
-				}
-				for _, stmt := range n.Body.List {
-					clause, ok := stmt.(*ast.CaseClause)
-					if !ok {
-						continue
+	for _, top := range []string{"internal", "cmd"} {
+		walkProductionGoFiles(t, filepath.Join(root, top), func(path string) {
+			checked++
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				t.Fatalf("parse %s: %v", path, err)
+			}
+			ast.Inspect(file, func(node ast.Node) bool {
+				switch n := node.(type) {
+				case *ast.TypeAssertExpr:
+					if _, anon := n.Type.(*ast.InterfaceType); anon {
+						t.Errorf("%s: anonymous-interface type assertion; declare and assert a named interface instead", fset.Position(n.Pos()))
 					}
-					for _, expr := range clause.List {
-						if _, anon := expr.(*ast.InterfaceType); anon {
-							t.Errorf("%s: anonymous-interface type switch case; declare and assert a named interface instead", fset.Position(expr.Pos()))
+				case *ast.TypeSwitchStmt:
+					if n.Body == nil {
+						return true
+					}
+					for _, stmt := range n.Body.List {
+						clause, ok := stmt.(*ast.CaseClause)
+						if !ok {
+							continue
+						}
+						for _, expr := range clause.List {
+							if _, anon := expr.(*ast.InterfaceType); anon {
+								t.Errorf("%s: anonymous-interface type switch case; declare and assert a named interface instead", fset.Position(expr.Pos()))
+							}
 						}
 					}
 				}
-			}
-			return true
+				return true
+			})
 		})
-	})
+	}
 
 	if checked == 0 {
-		t.Fatal("walked zero production Go files under internal/")
+		t.Fatal("walked zero production Go files under internal/ and cmd/")
 	}
 }
 

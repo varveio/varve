@@ -151,7 +151,7 @@ func compareSortKeys(left, right entrySortKey, field EntrySort, descending bool)
 // compareValues compares the values of two keys of one sort, both set.
 func compareValues(left, right entrySortKey) int {
 	if len(left.Tags) != 0 && len(right.Tags) != 0 {
-		return compareTagSortPairs(left.Tags, right.Tags)
+		return storage.CompareTagSortPairs(left.Tags, right.Tags)
 	}
 	if left.At != nil && right.At != nil {
 		return left.At.Compare(*right.At)
@@ -174,21 +174,11 @@ func directed(order int, descending bool) int {
 }
 
 var entryIssueOrder = map[storage.EntryIssue]int64{
-	storage.EntryIssueNestedMount: 0,
-	"permission_denied":           1,
-	"changed_during_listing":      2,
-	"io_error":                    3,
-	storage.EntryIssueError:       4,
-}
-
-// compareTagSortPairs must order as storage's copy does: listPaths sorts by tags by EntrySort's rule.
-func compareTagSortPairs(left, right []storage.TagSortPair) int {
-	return slices.CompareFunc(left, right, func(left, right storage.TagSortPair) int {
-		if order := cmp.Compare(left.Key, right.Key); order != 0 {
-			return order
-		}
-		return cmp.Compare(left.Value, right.Value)
-	})
+	storage.EntryIssueNestedMount:      0,
+	storage.EntryIssuePermissionDenied: 1,
+	"changed_during_listing":           2,
+	storage.EntryIssueIOError:          3,
+	storage.EntryIssueError:            4,
 }
 
 type orderedEntry struct {
