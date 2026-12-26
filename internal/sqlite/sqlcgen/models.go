@@ -106,6 +106,7 @@ type InventoryHandle struct {
 	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
 	ProfilesManifestSha256        sql.NullString `db:"profiles_manifest_sha256"`
+	ObservationLineageSha256      sql.NullString `db:"observation_lineage_sha256"`
 }
 
 type Machine struct {

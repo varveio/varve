@@ -10,72 +10,6 @@ import (
 	"database/sql"
 )
 
-const carryPathFiguresToVersion = `-- name: CarryPathFiguresToVersion :exec
-UPDATE paths
-SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory' THEN ?1
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id IS NOT NULL THEN ?1
-    ELSE version_manifest_sha256
-  END
-WHERE storage_pk = ?2
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?3
-      AND observation_run = ?4
-    OR version_inventory_id = ?3
-      AND version_manifest_sha256 = ?4
-  )
-  AND path <> ?5
-  AND NOT (
-    ?6 = 'filesystem'
-      AND (
-        ?5 = ''
-        OR path >= ?5 || '/'
-          AND path < ?5 || '0'
-      )
-    OR ?6 = 'bucket'
-      AND (
-        ?5 = ''
-        OR substr(?5, -1) = '/'
-          AND substr(path, 1, length(?5)) = ?5
-      )
-  )
-  AND NOT (
-    path = ''
-    OR ?6 = 'filesystem'
-      AND ?5 >= path || '/'
-      AND ?5 < path || '0'
-    OR ?6 = 'bucket'
-      AND substr(path, -1) = '/'
-      AND substr(?5, 1, length(path)) = path
-  )
-`
-
-type CarryPathFiguresToVersionParams struct {
-	ManifestSha256         interface{} `db:"manifest_sha256"`
-	StoragePk              int64       `db:"storage_pk"`
-	InventoryID            []byte      `db:"inventory_id"`
-	ExpectedManifestSha256 interface{} `db:"expected_manifest_sha256"`
-	ReplacedPath           string      `db:"replaced_path"`
-	ResourceKind           interface{} `db:"resource_kind"`
-}
-
-func (q *Queries) CarryPathFiguresToVersion(ctx context.Context, arg CarryPathFiguresToVersionParams) error {
-	_, err := q.db.ExecContext(ctx, carryPathFiguresToVersion,
-		arg.ManifestSha256,
-		arg.StoragePk,
-		arg.InventoryID,
-		arg.ExpectedManifestSha256,
-		arg.ReplacedPath,
-		arg.ResourceKind,
-	)
-	return err
-}
-
 const getBucketRefreshTarget = `-- name: GetBucketRefreshTarget :one
 SELECT
   s.storage_pk,
@@ -282,6 +216,199 @@ func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTar
 	return items, nil
 }
 
+const listVersionedPathsIn = `-- name: ListVersionedPathsIn :many
+SELECT path
+FROM paths
+WHERE storage_pk = ?1
+  AND path IN (SELECT value FROM json_each(?2))
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = ?3
+      AND observation_run = ?4
+    OR version_inventory_id = ?3
+      AND version_manifest_sha256 = ?4
+  )
+`
+
+type ListVersionedPathsInParams struct {
+	StoragePk     int64       `db:"storage_pk"`
+	PathsJson     interface{} `db:"paths_json"`
+	InventoryID   []byte      `db:"inventory_id"`
+	LineageSha256 interface{} `db:"lineage_sha256"`
+}
+
+func (q *Queries) ListVersionedPathsIn(ctx context.Context, arg ListVersionedPathsInParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listVersionedPathsIn,
+		arg.StoragePk,
+		arg.PathsJson,
+		arg.InventoryID,
+		arg.LineageSha256,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVersionedPathsInRange = `-- name: ListVersionedPathsInRange :many
+SELECT path
+FROM paths
+WHERE storage_pk = ?1
+  AND path >= ?2
+  AND path < ?3
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = ?4
+      AND observation_run = ?5
+    OR version_inventory_id = ?4
+      AND version_manifest_sha256 = ?5
+  )
+`
+
+type ListVersionedPathsInRangeParams struct {
+	StoragePk     int64       `db:"storage_pk"`
+	LowerPath     string      `db:"lower_path"`
+	UpperPath     string      `db:"upper_path"`
+	InventoryID   []byte      `db:"inventory_id"`
+	LineageSha256 interface{} `db:"lineage_sha256"`
+}
+
+func (q *Queries) ListVersionedPathsInRange(ctx context.Context, arg ListVersionedPathsInRangeParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listVersionedPathsInRange,
+		arg.StoragePk,
+		arg.LowerPath,
+		arg.UpperPath,
+		arg.InventoryID,
+		arg.LineageSha256,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const materializeObservationLineage = `-- name: MaterializeObservationLineage :exec
+UPDATE paths
+SET
+  observation_run = CASE
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    THEN ?3
+    ELSE observation_run
+  END,
+  version_manifest_sha256 = CASE
+    WHEN version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+    THEN ?3
+    ELSE version_manifest_sha256
+  END
+WHERE storage_pk = ?4
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    OR version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+  )
+`
+
+type MaterializeObservationLineageParams struct {
+	InventoryID    []byte      `db:"inventory_id"`
+	LineageSha256  interface{} `db:"lineage_sha256"`
+	ManifestSha256 interface{} `db:"manifest_sha256"`
+	StoragePk      int64       `db:"storage_pk"`
+}
+
+// Writes the handle's current manifest onto every path observation of
+// inventory_id still carrying lineage_sha256 before that lineage is
+// retired (non-carrying publish, handle replacement, or detach).
+func (q *Queries) MaterializeObservationLineage(ctx context.Context, arg MaterializeObservationLineageParams) error {
+	_, err := q.db.ExecContext(ctx, materializeObservationLineage,
+		arg.InventoryID,
+		arg.LineageSha256,
+		arg.ManifestSha256,
+		arg.StoragePk,
+	)
+	return err
+}
+
+const pinPathFiguresToVersion = `-- name: PinPathFiguresToVersion :exec
+UPDATE paths
+SET
+  observation_run = CASE
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    THEN ?3
+    ELSE observation_run
+  END,
+  version_manifest_sha256 = CASE
+    WHEN version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+    THEN ?3
+    ELSE version_manifest_sha256
+  END
+WHERE storage_pk = ?4
+  AND path IN (SELECT value FROM json_each(?5))
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    OR version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+  )
+`
+
+type PinPathFiguresToVersionParams struct {
+	InventoryID    []byte      `db:"inventory_id"`
+	LineageSha256  interface{} `db:"lineage_sha256"`
+	ManifestSha256 interface{} `db:"manifest_sha256"`
+	StoragePk      int64       `db:"storage_pk"`
+	PathsJson      interface{} `db:"paths_json"`
+}
+
+func (q *Queries) PinPathFiguresToVersion(ctx context.Context, arg PinPathFiguresToVersionParams) error {
+	_, err := q.db.ExecContext(ctx, pinPathFiguresToVersion,
+		arg.InventoryID,
+		arg.LineageSha256,
+		arg.ManifestSha256,
+		arg.StoragePk,
+		arg.PathsJson,
+	)
+	return err
+}
+
 const publishFirstObservation = `-- name: PublishFirstObservation :execresult
 UPDATE paths
 SET
@@ -485,22 +612,104 @@ func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObs
 	return err
 }
 
+const rebasePathFiguresOutsideReplaced = `-- name: RebasePathFiguresOutsideReplaced :exec
+UPDATE paths
+SET
+  observation_run = CASE
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    THEN ?3
+    ELSE observation_run
+  END,
+  version_manifest_sha256 = CASE
+    WHEN version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+    THEN ?3
+    ELSE version_manifest_sha256
+  END
+WHERE storage_pk = ?4
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = ?1
+      AND observation_run = ?2
+    OR version_inventory_id = ?1
+      AND version_manifest_sha256 = ?2
+  )
+  AND path <> ?5
+  AND NOT (
+    ?6 = 'filesystem'
+      AND (
+        ?5 = ''
+        OR path >= ?5 || '/'
+          AND path < ?5 || '0'
+      )
+    OR ?6 = 'bucket'
+      AND (
+        ?5 = ''
+        OR substr(?5, -1) = '/'
+          AND substr(path, 1, length(?5)) = ?5
+      )
+  )
+  AND NOT (
+    path = ''
+    OR ?6 = 'filesystem'
+      AND ?5 >= path || '/'
+      AND ?5 < path || '0'
+    OR ?6 = 'bucket'
+      AND substr(path, -1) = '/'
+      AND substr(?5, 1, length(path)) = path
+  )
+`
+
+type RebasePathFiguresOutsideReplacedParams struct {
+	InventoryID            []byte      `db:"inventory_id"`
+	ExpectedManifestSha256 interface{} `db:"expected_manifest_sha256"`
+	ManifestSha256         interface{} `db:"manifest_sha256"`
+	StoragePk              int64       `db:"storage_pk"`
+	ReplacedPath           string      `db:"replaced_path"`
+	ResourceKind           interface{} `db:"resource_kind"`
+}
+
+// Fallback used only on the first carrying hop of a lineage (when the
+// lineage stamp still equals the replaced manifest) if an un-updated path
+// at, under, or above replaced_path must keep naming the replaced manifest
+// while unaffected paths outside replaced_path advance to manifest_sha256.
+func (q *Queries) RebasePathFiguresOutsideReplaced(ctx context.Context, arg RebasePathFiguresOutsideReplacedParams) error {
+	_, err := q.db.ExecContext(ctx, rebasePathFiguresOutsideReplaced,
+		arg.InventoryID,
+		arg.ExpectedManifestSha256,
+		arg.ManifestSha256,
+		arg.StoragePk,
+		arg.ReplacedPath,
+		arg.ResourceKind,
+	)
+	return err
+}
+
 const setInventoryHandleVersion = `-- name: SetInventoryHandleVersion :exec
 UPDATE inventory_handles
 SET
   manifest_sha256 = ?1,
-  published_at = ?2
-WHERE storage_pk = ?3
+  observation_lineage_sha256 = ?2,
+  published_at = ?3
+WHERE storage_pk = ?4
 `
 
 type SetInventoryHandleVersionParams struct {
-	ManifestSha256 string `db:"manifest_sha256"`
-	PublishedAt    string `db:"published_at"`
-	StoragePk      int64  `db:"storage_pk"`
+	ManifestSha256           string         `db:"manifest_sha256"`
+	ObservationLineageSha256 sql.NullString `db:"observation_lineage_sha256"`
+	PublishedAt              string         `db:"published_at"`
+	StoragePk                int64          `db:"storage_pk"`
 }
 
 func (q *Queries) SetInventoryHandleVersion(ctx context.Context, arg SetInventoryHandleVersionParams) error {
-	_, err := q.db.ExecContext(ctx, setInventoryHandleVersion, arg.ManifestSha256, arg.PublishedAt, arg.StoragePk)
+	_, err := q.db.ExecContext(ctx, setInventoryHandleVersion,
+		arg.ManifestSha256,
+		arg.ObservationLineageSha256,
+		arg.PublishedAt,
+		arg.StoragePk,
+	)
 	return err
 }
 

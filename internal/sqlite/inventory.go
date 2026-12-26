@@ -87,6 +87,9 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storage
 		params.FilesystemAvailableBytes = sql.NullInt64{Int64: space.AvailableBytes, Valid: true}
 		params.FilesystemMeasuredAt = sql.NullString{String: formatTime(space.MeasuredAt), Valid: true}
 	}
+	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
+		return err
+	}
 	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK, InventoryID: inventoryIDBytes(handle.InventoryID)}); err != nil {
 		return classify(err)
 	}

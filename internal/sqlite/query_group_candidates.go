@@ -123,8 +123,9 @@ func newGroupCandidateScan(extra ...any) *groupCandidateScan {
 	return scan
 }
 
-// next reads the cursor's current row as a candidate.
-func (scan *groupCandidateScan) next(rows groupCandidateRows, resourceType extid.Type) (groupCandidate, error) {
+// next reads the cursor's current row as a candidate, translating any
+// stored observation lineage stamp under lineage.
+func (scan *groupCandidateScan) next(rows groupCandidateRows, resourceType extid.Type, lineage observationLineage) (groupCandidate, error) {
 	if err := rows.Scan(scan.destinations...); err != nil {
 		return groupCandidate{}, classify(err)
 	}
@@ -132,6 +133,7 @@ func (scan *groupCandidateScan) next(rows groupCandidateRows, resourceType extid
 	if err != nil {
 		return groupCandidate{}, err
 	}
+	lineage.translateObservation(record.Observation)
 
 	return groupCandidate{Path: scan.path, RegisteredAt: record.RegisteredAt, Observation: record.Observation}, nil
 }

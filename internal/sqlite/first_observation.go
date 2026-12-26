@@ -129,7 +129,16 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 		return false, nil
 	}
 
-	params := firstObservationParams(storagePK, path, claim.Generation, record)
+	lineage, err := readObservationLineage(ctx, queries, storagePK)
+	if err != nil {
+		return false, err
+	}
+	storedRecord, err := translateWriteObservation(record, lineage)
+	if err != nil {
+		return false, err
+	}
+
+	params := firstObservationParams(storagePK, path, claim.Generation, storedRecord)
 	params.ReplaceObservation = replace
 	result, err := queries.PublishFirstObservation(ctx, params)
 	if err != nil {

@@ -151,6 +151,31 @@ func (q *Queries) GetInventoryHandleOwner(ctx context.Context, storagePk int64) 
 	return i, err
 }
 
+const getObservationLineage = `-- name: GetObservationLineage :one
+SELECT
+  s.inventory_id,
+  h.manifest_sha256,
+  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
+FROM storage_resources AS s
+JOIN inventory_handles AS h
+  ON h.storage_pk = s.storage_pk
+WHERE s.storage_pk = ?1
+  AND s.inventory_id IS NOT NULL
+`
+
+type GetObservationLineageRow struct {
+	InventoryID              []byte `db:"inventory_id"`
+	ManifestSha256           string `db:"manifest_sha256"`
+	ObservationLineageSha256 string `db:"observation_lineage_sha256"`
+}
+
+func (q *Queries) GetObservationLineage(ctx context.Context, storagePk int64) (GetObservationLineageRow, error) {
+	row := q.db.QueryRowContext(ctx, getObservationLineage, storagePk)
+	var i GetObservationLineageRow
+	err := row.Scan(&i.InventoryID, &i.ManifestSha256, &i.ObservationLineageSha256)
+	return i, err
+}
+
 const setInventoryRefreshFrom = `-- name: SetInventoryRefreshFrom :exec
 UPDATE inventory_handles
 SET
@@ -190,6 +215,7 @@ INSERT INTO inventory_handles (
   location,
   published_at,
   manifest_sha256,
+  observation_lineage_sha256,
   attached_at,
   snapshot,
   filesystem_total_bytes,
@@ -197,21 +223,23 @@ INSERT INTO inventory_handles (
   filesystem_available_bytes,
   filesystem_measured_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?
+  ?1,
+  ?2,
+  ?3,
+  ?4,
+  ?4,
+  ?5,
+  ?6,
+  ?7,
+  ?8,
+  ?9,
+  ?10
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
   location = excluded.location,
   published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
+  observation_lineage_sha256 = excluded.manifest_sha256,
   attached_at = excluded.attached_at,
   snapshot = excluded.snapshot,
   filesystem_total_bytes = excluded.filesystem_total_bytes,
