@@ -107,6 +107,23 @@ func TestAProtocolWithoutRulesIsDescribedByItsOwnNames(t *testing.T) {
 	}
 }
 
+// TestAPresetsOptionsAreItsProtocols holds each named store to options a Bucket
+// of its protocol can be added with, its words in capitals taken as they are.
+func TestAPresetsOptionsAreItsProtocols(t *testing.T) {
+	for _, protocol := range Protocols() {
+		for _, preset := range protocol.Presets {
+			for name := range preset.Options {
+				if _, ok := protocol.Option(name); !ok {
+					t.Errorf("%s: %s has no option %s", preset.Label, protocol.Name, name)
+				}
+			}
+			if _, err := source.DecodeOptions(protocol.Scheme, preset.Options); err != nil {
+				t.Errorf("%s: %v", preset.Label, err)
+			}
+		}
+	}
+}
+
 // TestAProtocolWithoutRulesIsAddressedByItsParts splits the URI of an
 // invented protocol's Bucket into its namespace, name and key, and refuses an
 // address and options its description does not have.

@@ -107,6 +107,35 @@ describe("adding a Bucket", () => {
   });
 });
 
+describe("adding a Bucket at a named store", () => {
+  it("starts from the store's options and gives the command", async () => {
+    const { posts } = renderAdd();
+    await userEvent.click(await screen.findByRole("radio", { name: "Cloudflare R2" }));
+    await userEvent.type(text("Bucket"), "logs");
+    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://ACCOUNT_ID.r2.cloudflarestorage.com");
+    expect(commands()[1]).toBe("varve storage add s3://logs --endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com --s3-region auto");
+
+    // Without its endpoint the Bucket would be one of Amazon S3's: the page still adds nothing itself.
+    await userEvent.clear(text("Endpoint URL"));
+    expect(commands()[1]).toBe("varve storage add s3://logs --endpoint-url ENDPOINT_URL --s3-region auto");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps the store for an address of its protocol, and drops its options with it", async () => {
+    renderAdd();
+    await userEvent.click(await screen.findByRole("radio", { name: "Tigris" }));
+    await userEvent.click(text("Bucket"));
+    await userEvent.paste("s3://photos");
+    expect((screen.getByRole("radio", { name: "Tigris" }) as HTMLInputElement).checked).toBe(true);
+    expect(commands()[1]).toBe("varve storage add s3://photos --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Amazon S3 or compatible" }));
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect((text("Region") as HTMLInputElement).value).toBe("");
+  });
+});
+
 describe("checking access", () => {
   const redirect = { body: { reachable: false, reason: "region_redirect", suggested_options: { region: "us-west-2" } } };
   const readable = (region?: string) => ({ body: { reachable: true, reason: null, suggested_options: region ? { region } : {} } });
@@ -185,7 +214,7 @@ describe("checking access", () => {
 
 describe("the typed Bucket", () => {
   const [s3, , azure, vercel] = protocols;
-  const draft = (overrides: Partial<BucketDraft>): BucketDraft => ({ protocol: "", address: {}, options: {}, cloudAccount: "", anonymous: false, ...overrides });
+  const draft = (overrides: Partial<BucketDraft>): BucketDraft => ({ protocol: "", preset: "", address: {}, options: {}, cloudAccount: "", anonymous: false, ...overrides });
 
   it("takes a whole address apart, and leaves other text alone", () => {
     expect(typedAddress("S3://logs", protocols)).toEqual({ protocol: "s3", address: { bucket: "logs" } });

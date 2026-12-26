@@ -109,6 +109,37 @@
           "type": "bool"
         }
       ],
+      "presets": [
+        {
+          "label": "Cloudflare R2",
+          "options": {
+            "endpoint_url": "https://ACCOUNT_ID.r2.cloudflarestorage.com",
+            "region": "auto"
+          }
+        },
+        {
+          "label": "Backblaze B2",
+          "options": {
+            "endpoint_url": "https://s3.REGION.backblazeb2.com",
+            "region": "REGION"
+          }
+        },
+        {
+          "label": "Tigris",
+          "options": {
+            "endpoint_url": "https://t3.storage.dev",
+            "path_style": false,
+            "region": "auto"
+          }
+        },
+        {
+          "label": "MinIO",
+          "options": {
+            "endpoint_url": "https://HOST:9000",
+            "region": "us-east-1"
+          }
+        }
+      ],
       "pricing_settings": [],
       "scheme": "s3"
     },
@@ -137,6 +168,7 @@
           "type": "string"
         }
       ],
+      "presets": [],
       "pricing_settings": [
         "location",
         "location_type",
@@ -174,6 +206,7 @@
           "type": "bool"
         }
       ],
+      "presets": [],
       "pricing_settings": [
         "region",
         "account_kind",
@@ -208,6 +241,7 @@
           "type": "string"
         }
       ],
+      "presets": [],
       "pricing_settings": [],
       "scheme": "vercel"
     }

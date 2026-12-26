@@ -47,6 +47,8 @@ type BucketProtocol struct {
 	// Account is the cloud whose accounts a Bucket of it can belong to,
 	// "" for a protocol whose Buckets belong to none.
 	Account CloudProvider
+	// Presets are the named stores it reads beside its own.
+	Presets []BucketPreset
 	// Pricing are the members of BucketPricing a Bucket of it can have.
 	Pricing []string
 
@@ -61,6 +63,14 @@ type BucketOption struct {
 	Flag string
 	// Required reports that a Bucket cannot do without it.
 	Required bool
+}
+
+// A BucketPreset is a named store a protocol reads, and the options a Bucket
+// there starts from, as text. A word in capitals stands for what only the
+// person adding it knows.
+type BucketPreset struct {
+	Label   string
+	Options map[string]string
 }
 
 // NamespaceInAddress is true when the namespace is part of a Bucket's
@@ -98,6 +108,7 @@ type protocolRules struct {
 	required []string
 	set      map[string]string
 	pricing  []string
+	presets  []BucketPreset
 	// check finishes a new Bucket whose address and options are valid: it
 	// refuses what only this protocol refuses, and sets its namespace and
 	// defaults.
@@ -113,7 +124,13 @@ var knownRules = []protocolRules{
 		flag:     map[string]string{OptionEndpointURL: "endpoint-url"},
 		help:     map[string]string{OptionProfile: "A profile in the AWS shared configuration, for its credentials"},
 		required: []string{OptionRegion},
-		check:    checkS3,
+		presets: []BucketPreset{
+			{"Cloudflare R2", map[string]string{OptionEndpointURL: "https://ACCOUNT_ID.r2.cloudflarestorage.com", OptionRegion: "auto"}},
+			{"Backblaze B2", map[string]string{OptionEndpointURL: "https://s3.REGION.backblazeb2.com", OptionRegion: "REGION"}},
+			{"Tigris", map[string]string{OptionEndpointURL: "https://t3.storage.dev", OptionRegion: "auto", OptionPathStyle: "false"}},
+			{"MinIO", map[string]string{OptionEndpointURL: "https://HOST:9000", OptionRegion: "us-east-1"}},
+		},
+		check: checkS3,
 	},
 	{
 		name:   "gcs",
@@ -159,7 +176,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		protocol := BucketProtocol{
 			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Address: p.Address,
 			Anonymous: p.Anonymous, Credentials: p.Credentials, SourceKind: p.SourceKind, Schema: p.Schema,
-			Account: rules.account, Pricing: rules.pricing, rules: rules,
+			Account: rules.account, Presets: rules.presets, Pricing: rules.pricing, rules: rules,
 		}
 		for _, option := range p.Options {
 			if _, set := rules.set[option.Name]; set || !requestClass(option.Class) {

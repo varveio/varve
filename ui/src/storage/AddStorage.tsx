@@ -45,7 +45,7 @@ export type StorageDraft = {
 
 type FieldErrors = { bucket?: BucketErrors; path?: string; inventoryLocation?: string };
 
-const emptyDraft: StorageDraft = { kind: "bucket", path: "", bucket: { protocol: "", address: {}, options: {}, cloudAccount: "", anonymous: false }, slug: "", contents: "none", inventoryLocation: "" };
+const emptyDraft: StorageDraft = { kind: "bucket", path: "", bucket: { protocol: "", preset: "", address: {}, options: {}, cloudAccount: "", anonymous: false }, slug: "", contents: "none", inventoryLocation: "" };
 
 /**
  * filesystemRequest sends an absolute folder path as typed, with the optional slug and the

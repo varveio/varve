@@ -5473,7 +5473,7 @@ type PricingSettingsPatch struct {
 // needs to add one: the parts of its address, its options, and what
 // pricing settings it takes. A server of another version can have others.
 //
-// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"pricing_settings":[],"scheme":"vercel"}
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
 type Protocol struct {
 	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
 	Address []ProtocolAddressPart `json:"address"`
@@ -5495,6 +5495,9 @@ type Protocol struct {
 
 	// Options The options its Buckets take, in name order.
 	Options []ProtocolOption `json:"options"`
+
+	// Presets Named stores it reads beside the one it is named for, for a client to offer; empty for none. Any other store works too.
+	Presets []ProtocolPreset `json:"presets"`
 
 	// PricingSettings The members of `PricingSettings` its Buckets take.
 	PricingSettings []string `json:"pricing_settings"`
@@ -5560,6 +5563,17 @@ type ProtocolOption struct {
 
 // ProtocolOptionType An `enum` is a string among `values`.
 type ProtocolOptionType string
+
+// ProtocolPreset A named store that a protocol reads, and the options a Bucket there starts from.
+//
+// Example: {"label":"Cloudflare R2","options":{"endpoint_url":"https://ACCOUNT_ID.r2.cloudflarestorage.com","region":"auto"}}
+type ProtocolPreset struct {
+	// Label The store's name for people.
+	Label string `json:"label"`
+
+	// Options The options that differ from the protocol's defaults. A word in capitals stands for what only the person knows, such as `ACCOUNT_ID`; a client asks for it before it sends the option.
+	Options OptionValues `json:"options"`
+}
 
 // PublicBucketEntries An unsigned live result identified by its requested URI.
 type PublicBucketEntries = URIEntries

@@ -333,6 +333,7 @@ components:
     Protocol: {$ref: components/schemas/Protocol.yaml}
     ProtocolAddressPart: {$ref: components/schemas/ProtocolAddressPart.yaml}
     ProtocolOption: {$ref: components/schemas/ProtocolOption.yaml}
+    ProtocolPreset: {$ref: components/schemas/ProtocolPreset.yaml}
     ProtocolList: {$ref: components/schemas/ProtocolList.yaml}
     BucketOptions: {$ref: components/schemas/BucketOptions.yaml}
     BucketOptionsPatch: {$ref: components/schemas/BucketOptionsPatch.yaml}

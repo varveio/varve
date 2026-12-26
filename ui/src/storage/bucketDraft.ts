@@ -6,6 +6,8 @@ import { clientSystem, shellWord, type ShellSystem } from "./marker";
 export type BucketDraft = {
   /** The name of its protocol. */
   protocol: string;
+  /** The label of the named store it is at, empty for the protocol's own. */
+  preset: string;
   /** The parts of its address by name. */
   address: Record<string, string>;
   /** Its options by name. An absent or empty one has its default. */
@@ -83,9 +85,16 @@ export function offersCloudAccount(protocol: Protocol, draft: BucketDraft) {
   return protocol.cloud_account_provider !== null && !isAnonymous(protocol, draft) && !given(protocol, draft).some((option) => option.class === "endpoint");
 }
 
-/** needsCommandLine says that the draft sets something the browser may not send. */
+/** presetOf is the named store the draft is at, if it is at one. */
+export const presetOf = (protocol: Protocol, draft: BucketDraft) => protocol.presets.find(({ label }) => label === draft.preset);
+
+/** isNeeded says that the draft cannot do without the option: no Bucket can, or its named store is told by it. */
+export const isNeeded = (option: ProtocolOption, protocol: Protocol, draft: BucketDraft) =>
+  option.required || option.class === "endpoint" && option.name in (presetOf(protocol, draft)?.options ?? {});
+
+/** needsCommandLine says that the draft sets, or its named store needs, something the browser may not send. */
 export function needsCommandLine(protocol: Protocol, draft: BucketDraft) {
-  return given(protocol, draft).some(onlyCommandLine) || Boolean(draft.cloudAccount && offersCloudAccount(protocol, draft));
+  return offeredOptions(protocol, draft).some((option) => onlyCommandLine(option) && isNeeded(option, protocol, draft)) || given(protocol, draft).some(onlyCommandLine) || Boolean(draft.cloudAccount && offersCloudAccount(protocol, draft));
 }
 
 const isAnonymous = (protocol: Protocol, draft: BucketDraft) => protocol.anonymous && draft.anonymous;
@@ -105,7 +114,7 @@ export function commandWord(text: string, missing: string, system: ShellSystem =
 
 /**
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
- * take for the draft. The address, and with `complete` each required option, has a word in
+ * take for the draft. The address, and with `complete` each option it needs, has a word in
  * capitals for a value not typed yet; a check can do without the option and suggest it.
  */
 export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
@@ -114,7 +123,7 @@ export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: bo
   for (const option of offeredOptions(protocol, draft)) {
     const value = draft.options[option.name] ?? "";
     if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
-    else if (value || (complete && option.required)) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
+    else if (value || (complete && isNeeded(option, protocol, draft))) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
   }
   if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push(`--cloud-account ${commandWord(draft.cloudAccount, "CLOUD_ACCOUNT", system)}`);
   if (isAnonymous(protocol, draft)) words.push("--anonymous");

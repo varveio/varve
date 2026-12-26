@@ -8410,7 +8410,7 @@ components:
         One protocol this server reads Buckets by, with everything a client
         needs to add one: the parts of its address, its options, and what
         pricing settings it takes. A server of another version can have others.
-      required: [name, label, scheme, address, options, anonymous, credentials, cloud_account_provider, pricing_settings]
+      required: [name, label, scheme, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
       properties:
         name:
           type: string
@@ -8433,6 +8433,13 @@ components:
           description: The options its Buckets take, in name order.
           items:
             $ref: '#/components/schemas/ProtocolOption'
+        presets:
+          type: array
+          description: >-
+            Named stores it reads beside the one it is named for, for a client
+            to offer; empty for none. Any other store works too.
+          items:
+            $ref: '#/components/schemas/ProtocolPreset'
         anonymous:
           type: boolean
           description: Whether a public Bucket can be read without credentials (`Storage.anonymous`).
@@ -8467,6 +8474,7 @@ components:
             identity: false
             costs: false
             flag: vercel-token-env
+        presets: []
         anonymous: false
         credentials: The BLOB_READ_WRITE_TOKEN environment variable
         cloud_account_provider: null
@@ -8541,6 +8549,27 @@ components:
         identity: false
         costs: true
         flag: s3-requester-pays
+    ProtocolPreset:
+      type: object
+      description: >-
+        A named store that a protocol reads, and the options a Bucket there
+        starts from.
+      required: [label, options]
+      properties:
+        label:
+          type: string
+          description: The store's name for people.
+        options:
+          allOf:
+            - $ref: '#/components/schemas/BucketOptions'
+          x-go-type: OptionValues
+          description: >-
+            The options that differ from the protocol's defaults. A word in
+            capitals stands for what only the person knows, such as
+            `ACCOUNT_ID`; a client asks for it before it sends the option.
+      example:
+        label: Cloudflare R2
+        options: {endpoint_url: 'https://ACCOUNT_ID.r2.cloudflarestorage.com', region: auto}
     ProtocolList:
       type: object
       description: Every protocol this server reads Buckets by.

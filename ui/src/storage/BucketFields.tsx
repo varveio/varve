@@ -9,7 +9,7 @@ import { CommandLineOnly } from "../components/CommandLineOnly";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
 import { Notice } from "../components/ui/region";
-import { addressPlaceholder, type BucketDraft, type BucketErrors, bucketRequest, bucketWords, hasAddress, needsCommandLine, offeredOptions, offersCloudAccount, onlyCommandLine, typedAddress } from "./bucketDraft";
+import { addressPlaceholder, type BucketDraft, type BucketErrors, bucketRequest, bucketWords, hasAddress, needsCommandLine, offeredOptions, offersCloudAccount, onlyCommandLine, presetOf, typedAddress } from "./bucketDraft";
 import { Choice } from "./Choice";
 
 type Props = { draft: BucketDraft; errors?: BucketErrors; onChange(change: Partial<BucketDraft>): void; protocol: Protocol; protocols: Protocol[] };
@@ -22,9 +22,11 @@ type Props = { draft: BucketDraft; errors?: BucketErrors; onChange(change: Parti
 export function BucketFields({ draft, errors, onChange, protocol, protocols }: Props) {
   const options = offeredOptions(protocol, draft);
   const cloudAccount = offersCloudAccount(protocol, draft);
-  const required = options.filter((option) => option.required);
-  const optional = options.filter((option) => !option.required && !onlyCommandLine(option));
-  const commandLine = options.filter((option) => !option.required && onlyCommandLine(option));
+  const preset = presetOf(protocol, draft);
+  // What a named store sets stands in sight, as what every Bucket needs does.
+  const shown = options.filter((option) => option.required || preset && option.name in preset.options);
+  const optional = options.filter((option) => !shown.includes(option) && !onlyCommandLine(option));
+  const commandLine = options.filter((option) => !shown.includes(option) && onlyCommandLine(option));
   const field = (option: ProtocolOption) => <OptionField
     error={errors?.options[option.name]}
     key={option.name}
@@ -37,7 +39,13 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
 
   return <>
     <div className="segmented">
-      {protocols.map((item) => <Choice checked={item === protocol} key={item.name} label={item.label} name="protocol" onChoose={() => onChange({ protocol: item.name, options: {}, cloudAccount: "" })} />)}
+      {protocols.flatMap((item) => [{ label: item.label, preset: "", options: {} }, ...item.presets.map(({ label, options }) => ({ label, preset: label, options }))].map((store) => <Choice
+        checked={item === protocol && store.preset === (preset?.label ?? "")}
+        key={`${item.name} ${store.preset}`}
+        label={store.label}
+        name="protocol"
+        onChoose={() => onChange({ protocol: item.name, preset: store.preset, options: store.options, cloudAccount: "" })}
+      />))}
     </div>
     {/* Keyed by place, so that the field keeps its focus when a typed scheme changes the store. */}
     {protocol.address.map((part, index) => <div className="flex flex-col gap-1" key={index}>
@@ -50,14 +58,15 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
           const { value } = event.target;
           const whole = typedAddress(value, protocols);
           if (!whole) return onChange({ address: { ...draft.address, [part.name]: value } });
-          onChange(whole.protocol === protocol.name ? whole : { ...whole, options: {}, cloudAccount: "" });
+          onChange(whole.protocol === protocol.name ? whole : { ...whole, preset: "", options: {}, cloudAccount: "" });
         }}
         spellCheck={false}
         value={draft.address[part.name] ?? ""}
       />
       {index === protocol.address.length - 1 && <p className="meta">You can also paste the whole address, such as <code>{addressPlaceholder(protocol)}</code>.</p>}
     </div>)}
-    {required.map(field)}
+    {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace each word in capitals. "}A browser session cannot point Varve at another host, so this page gives you the command to run.</p>}
+    {shown.map(field)}
     <div className="flex flex-col gap-1">
       {protocol.anonymous && <label className="add-storage-check window-choice">
         <input checked={draft.anonymous} onChange={(event) => onChange({ anonymous: event.target.checked })} type="checkbox" />
@@ -65,11 +74,11 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
       </label>}
       {!(protocol.anonymous && draft.anonymous) && <p className="meta">Credentials come from the machine that reads it. {protocol.credentials}.</p>}
     </div>
-    {optional.length > 0 && <details className="text-sm" key={`${protocol.name}-options`}>
+    {optional.length > 0 && <details className="text-sm" key={`${protocol.name}-${draft.preset}-options`}>
       <summary>More options</summary>
       <div className="add-storage-options">{optional.map(field)}</div>
     </details>}
-    {(commandLine.length > 0 || cloudAccount) && <details className="text-sm" key={`${protocol.name}-command-line`}>
+    {(commandLine.length > 0 || cloudAccount) && <details className="text-sm" key={`${protocol.name}-${draft.preset}-command-line`}>
       <summary>{endpoint ? "Another endpoint or named credentials" : commandLine.length > 0 ? "Named credentials" : "Cloud account"}</summary>
       <div className="add-storage-options">
         <p className="meta">{endpoint ? "A browser session cannot point Varve at another host or choose its credentials." : "A browser session cannot choose the cloud account or credentials Varve uses."} Enter a value to get the command.</p>
