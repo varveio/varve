@@ -43,7 +43,7 @@ If it cannot be opened as recorded, [check 7](refreshPath-checks.md#the-order-of
 ## Publish observations from the named listing
 
 Apply [the ordinary publication rules](refreshPath-publication.md#what-a-read-publishes) with nothing added.
-The read began at the named listing's `result.listing_started_at` and ended at its `result.listing_finished_at`.
+The read began at the named listing's `result.listing_started_at` and ended at its `result.listing_finished_at`. For a report, both are its `result.current_through`.
 It left something out exactly when its `result.coverage` is `truncated`.
 A one-prefix listing was to read its folder and all under it. Nothing outside that folder counts as something it left out.
 
@@ -54,7 +54,7 @@ Apply the [five rules](refreshPath-publication.md#publication-rules) in order to
 A path with an observation later than the listing’s end keeps it (`superseded`).
 
 When rule 3 applies, the listing found something at the path. The new observation's `source` is `inventory` and its `inventory_id` names this listing.
-Its `observed_at` is the listing's `result.listing_finished_at`. Its `coverage` follows rule 3 whether or not the listing records where it left something out.
+Its `observed_at` is the listing's `result.listing_finished_at`, or a report's `result.report.stated_at`. Its `coverage` follows rule 3 whether or not the listing records where it left something out.
 
 If rule 1 did not keep a later observation and the listing found nothing at the served path, apply the following rows in order.
 

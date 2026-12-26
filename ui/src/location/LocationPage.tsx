@@ -15,7 +15,7 @@ import { pathRecordQuery, registeredAutomatically } from "../explorer/legacyRows
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
 import { filesState, inventoriesHref, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { AddTagProvider } from "../paths/addTag";
-import type { AttachedRun } from "../paths/Observation";
+import { attachedRun, type AttachedRun } from "../paths/Observation";
 import { LocationBreadcrumb } from "../paths/LocationBreadcrumb";
 import { defaultMeasure, parseMeasure } from "../record/group";
 import { parseSort } from "../record/sort";
@@ -126,8 +126,7 @@ export function LocationPage({ location, now, search }: {
   // A folder's page confirms the inventory in use as a root's does, so a change of it rereads
   // every read made through the one before: no page shows figures of two inventories together.
   useInUse(location?.resource.id ?? "", storage.data?.inventory_id ?? undefined);
-  const listingEnded = inventory.data ? inventory.data.result?.listing_finished_at : undefined;
-  const run: AttachedRun | undefined = hasRun && listingEnded ? { publishedAt: listingEnded } : undefined;
+  const run: AttachedRun | undefined = hasRun ? attachedRun(inventory.data?.result) : undefined;
   const current = useQuery({ ...pathRecordQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: Boolean(location) });
   // A storage's saved views are kept on its root, which is `current` on the root's own page.
   const display = useStorageDisplay(location?.relativePath === "" ? location.resource.id : undefined);

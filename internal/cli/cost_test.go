@@ -241,17 +241,17 @@ func TestShowCost(t *testing.T) {
 		return `{"path": "mix/", "registered_at": "` + at + `"` + observation + `}`
 	}
 	unread := func(members string) standInAnswer {
-		return ok(`{"path": "mix/", "kind": "directory", "observed_at": "2026-11-24T03:10:00.000000000Z", "coverage": "truncated", ` + members + `
+		return ok(`{"path": "mix/", "kind": "directory", "observed_at": "2026-11-24T03:10:00.000000000Z", "current_through": "2026-11-24T03:10:00.000000000Z", "coverage": "truncated", ` + members + `
 			"pricing": {"service": "aws-s3", "rates_as_of": "2026-11-23"},
 			"estimated_storage_cost": {"monthly_usd": "171.600000", "billable_bytes": 7516192768}}`)
 	}
 	const observedUnread = `, "observation": {"kind": "directory", "coverage": "truncated", "unread_entries_only": 1, "source": "inventory",
-		"observed_at": "2026-11-24T03:10:00.000000000Z", "subtree": {"file_count": 18, "size_bytes": 40960}}`
+		"observed_at": "2026-11-24T03:10:00.000000000Z", "current_through": "2026-11-24T03:10:00.000000000Z", "subtree": {"file_count": 18, "size_bytes": 40960}}`
 	measured := func(at, kind string) string {
-		return registered("2026-11-29T09:07:00.000000000Z", `, "observation": {"observed_at": "`+at+`", "kind": "`+kind+`", "coverage": "full", "subtree": {"file_count": 1, "size_bytes": 3145728}}`)
+		return registered("2026-11-29T09:07:00.000000000Z", `, "observation": {"observed_at": "`+at+`", "current_through": "`+at+`", "kind": "`+kind+`", "coverage": "full", "subtree": {"file_count": 1, "size_bytes": 3145728}}`)
 	}
-	nothing := ok(`{"observed_at": "2026-11-29T09:06:00.000000000Z", "kind": null, "coverage": "full", "estimated_storage_cost": {"monthly_usd": "0.000000", "billable_bytes": 0}}`)
-	two := ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "estimated_storage_cost": {"monthly_usd": "2.000000"}}`)
+	nothing := ok(`{"observed_at": "2026-11-29T09:06:00.000000000Z", "current_through": "2026-11-29T09:06:00.000000000Z", "kind": null, "coverage": "full", "estimated_storage_cost": {"monthly_usd": "0.000000", "billable_bytes": 0}}`)
+	two := ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "current_through": "2026-11-24T03:10:00.000000000Z", "estimated_storage_cost": {"monthly_usd": "2.000000"}}`)
 	uncounted := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"path": "mix/", "reason": "not_analyzed", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
 
 	for _, tc := range []struct {
@@ -261,7 +261,7 @@ func TestShowCost(t *testing.T) {
 		args       []string
 		want       commandRun
 	}{
-		{"priced in part, with tiering", registered("2026-11-24T03:10:00.000000000Z", ""), ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "pricing": {"service": "aws-s3", "rates_as_of": "2026-11-23"},
+		{"priced in part, with tiering", registered("2026-11-24T03:10:00.000000000Z", ""), ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "current_through": "2026-11-24T03:10:00.000000000Z", "pricing": {"service": "aws-s3", "rates_as_of": "2026-11-23"},
 			"estimated_storage_cost": {"monthly_usd": "2.700000", "unpriced_objects": 1, "unpriced_bytes": 3221225472},
 			"classes": [{"storage_class": "INTELLIGENT_TIERING", "subtree": {"file_count": 1}, "estimated_storage_cost": {"monthly_usd": "2.700000", "billable_bytes": 131072}}]}`), "", nil, commandRun{
 			stdout: "Path:           archive:mix/\n" +

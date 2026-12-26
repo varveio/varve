@@ -29,10 +29,10 @@ function after(left: string, right: string) {
  * registered, or relinked, after the inventory and never refreshed, or its stored observation,
  * which found something, is newer than the inventory. It is undefined where the cost is known.
  */
-export function unlistedCost(usage: Pick<PathUsage, "kind" | "observed_at">, row: Pick<PathRow, "kind" | "observed_at" | "registered_at">): UnlistedCost | undefined {
+export function unlistedCost(usage: Pick<PathUsage, "kind" | "current_through">, row: Pick<PathRow, "kind" | "current_through" | "registered_at">): UnlistedCost | undefined {
   if (usage.kind !== null) return undefined;
-  if (row.kind === null) return row.observed_at === null && row.registered_at !== null && after(row.registered_at, usage.observed_at) ? "registered" : undefined;
-  return row.kind !== "absent" && row.observed_at !== null && after(row.observed_at, usage.observed_at) ? "measured" : undefined;
+  if (row.kind === null) return row.current_through === null && row.registered_at !== null && after(row.registered_at, usage.current_through) ? "registered" : undefined;
+  return row.kind !== "absent" && row.current_through !== null && after(row.current_through, usage.current_through) ? "measured" : undefined;
 }
 
 /** UnlistedCostNote says, as show's Cost line says, that a path's cost is not known and why, with no command, as show gives none. */

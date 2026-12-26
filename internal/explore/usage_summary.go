@@ -36,12 +36,15 @@ type Summary struct {
 	// AboveScope marks figures that only describe the imported part of the path.
 	AboveScope bool
 
-	Path                   string
-	Kind                   *EntryKind
-	Entry                  *EntryExact
-	Issue                  *storage.EntryIssue
-	InventoryID            *extid.Payload
-	ObservedAt             time.Time
+	Path        string
+	Kind        *EntryKind
+	Entry       *EntryExact
+	Issue       *storage.EntryIssue
+	InventoryID *extid.Payload
+	ObservedAt  time.Time
+	// FromReport says the figures come from a store's own report, and so are
+	// current through an earlier time than ObservedAt (storage.CurrentThrough).
+	FromReport             bool
 	Truncated              bool
 	UnreadEntries          int64
 	Subtree                storage.SummaryMeasure
@@ -554,6 +557,7 @@ func inventorySummary(path string, handle *storage.InventoryHandleRecord, result
 		Path:          path,
 		InventoryID:   handle.InventoryID,
 		ObservedAt:    handle.FinishedAt(),
+		FromReport:    handle.FromReport,
 		RowObservedAt: result.RowObservedAt,
 		Subtree:       filePatternMeasure(result.Scoped, filesystem),
 		Direct:        filePatternMeasure(result.Direct, filesystem),

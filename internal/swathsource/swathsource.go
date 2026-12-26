@@ -49,13 +49,15 @@ var (
 // inventory, opened and admitted by the caller, who closes it after the
 // lister's last call. It reads nothing live. A nested mount a partial
 // refresh recorded among its places, while held (HeldMounts), is no place
-// it could not read (mountsKept).
+// it could not read (mountsKept), and a converted report answers as a listing
+// does (reportInventory).
 func OpenInventory(dataset *reader.Dataset) (Inventory, error) {
 	inventory, err := view.Open(dataset)
 	if err != nil {
 		return nil, err
 	}
-	return mountsKept{gapInventory: inventory, mounts: HeldMounts(dataset.Metadata()), reread: rereadPlaces(dataset.Metadata())}, nil
+	metadata := dataset.Metadata()
+	return openReport(mountsKept{gapInventory: inventory, mounts: HeldMounts(metadata), reread: rereadPlaces(metadata)}, metadata), nil
 }
 
 // OpenBoundedInventory is OpenInventory with its walks and summaries

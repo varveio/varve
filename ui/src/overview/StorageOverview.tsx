@@ -199,6 +199,8 @@ function machinePageOverview(read: MachineUsage, rootID: string): PathUsage {
     storage_id: rootID,
     inventory_id: input.inventory_id,
     path: machineRelativePath(read.path),
+    // No store reports on a Filesystem, so its listing is current through its end.
+    current_through: read.observed_at,
     // A machine's usage is of its Filesystems, which hold no folder markers.
     folder_markers: 0,
     children: read.children.map((child) => child.path === null ? child : { ...child, path: machineRelativePath(child.path) }),

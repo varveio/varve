@@ -75,5 +75,6 @@ example:
     source: live
     inventory_id: null
     observed_at: '2026-11-25T16:51:10.000912000Z'
+    current_through: '2026-11-25T16:51:10.000912000Z'
     coverage: full
   warnings: []

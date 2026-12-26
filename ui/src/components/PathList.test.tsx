@@ -158,7 +158,7 @@ it("keeps a time's Swath run source and exact time in the phone facts line, plai
   const modifiedAt = "2026-08-20T09:00:00Z";
   const observedAt = "2026-08-25T10:00:00Z";
   const base = row(0, { path: "reports/q3" });
-  const truncated = { ...base, coverage: "truncated" as const, observation_source: "inventory" as const, observed_at: observedAt, stats: { ...base.stats!, modified_at: modifiedAt }, selectorRef: "work", storageName: "work", storageRef: "work" };
+  const truncated = { ...base, coverage: "truncated" as const, observation_source: "inventory" as const, observed_at: observedAt, current_through: observedAt, stats: { ...base.stats!, modified_at: modifiedAt }, selectorRef: "work", storageName: "work", storageRef: "work" };
   const columns = rowColumns({ ...display, modified: true, refreshed: true }, true, promotedTags([truncated]), true);
   const root = createRootRoute({ component: () => <TooltipProvider><ul>
     <PathListRow columns={columns} display={display} onTag={() => {}} row={truncated} terms={[]} visiblePath={truncated.path} />

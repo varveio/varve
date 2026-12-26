@@ -123,7 +123,7 @@ it("reads a registered path into the row's shape", () => {
     attributes: { "git.commit": "abc" },
     registration_method: "manual",
     observation: {
-      observed_at: "2026-11-24T03:10:00.000000000Z",
+      observed_at: "2026-11-24T03:10:00.000000000Z", current_through: "2026-11-24T03:10:00.000000000Z",
       source: "inventory",
       inventory_id: "inv_d6jd41gfctc5g3p2m7j0",
       kind: "object_and_prefix",
@@ -148,7 +148,7 @@ it("reads a registered path into the row's shape", () => {
     coverage: "truncated",
     exact: { bytes: 7, allocated_bytes: null, modified_at: null },
     stats: { bytes: 8246337208, allocated_bytes: null, count: 310, modified_at: "2026-10-02T11:00:00.000000000Z" },
-    observed_at: "2026-11-24T03:10:00.000000000Z",
+    observed_at: "2026-11-24T03:10:00.000000000Z", current_through: "2026-11-24T03:10:00.000000000Z",
     observation_source: "inventory",
     observation_run: null,
     exclusions: { budget: 3, io_error: 0, nested_mount: 0, permission_denied: 1, symlink: 2 },

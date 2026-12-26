@@ -114,6 +114,7 @@ export function row(index: number, options: RowOptions = {}): PathRow {
     coverage: observed ? index % 17 === 0 ? "truncated" : "full" : null,
     stats: observed ? stats(index) : null,
     observed_at: observed ? observedAt : null,
+    current_through: observed ? observedAt : null,
     observation_source: observed ? "live" : null,
     observation_run: null,
     exclusions: observed && index % 17 === 0 ? { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 1, io_error: 0 } : null,

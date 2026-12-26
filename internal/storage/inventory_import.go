@@ -243,6 +243,7 @@ const (
 	InventoryTooLarge           InvalidInventoryReason = "too_large"
 	InventoryOtherStorage       InvalidInventoryReason = "other_storage"
 	InventoryScoped             InvalidInventoryReason = "scoped"
+	InventorySourceTimeUnknown  InvalidInventoryReason = "source_time_unknown"
 	InventoryEndsInFuture       InvalidInventoryReason = "ends_in_future"
 	InventoryPartMissing        InvalidInventoryReason = "part_missing"
 	InventoryPartMismatch       InvalidInventoryReason = "part_mismatch"
@@ -271,6 +272,7 @@ var invalidInventoryMessages = map[InvalidInventoryReason]string{
 	InventoryDigestMismatch:     "the manifest of %s does not have the expected digest",
 	InventoryVersions:           "%s is of the versions of a bucket's objects, not of the current ones alone",
 	InventoryOtherStorage:       "%s is not of this storage",
+	InventorySourceTimeUnknown:  "%s is a converted report that does not say what time it is of",
 	InventoryScoped:             "%s is of part of the storage, not of the whole of it",
 }
 
@@ -430,12 +432,13 @@ type listingTerms struct {
 // and are made again once the rows are read. The cause
 // UseRefusedNotOneFilesystem is given as a new listing can mend it.
 func (importer *InventoryImporter) refusal(checked checkedListing, listing ImportedListing, terms listingTerms) error {
+	untimed := listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil
 	switch {
 	case terms.manifestSHA256 != "" && terms.manifestSHA256 != listing.ManifestSHA256:
 		return checked.refuse(InventoryDigestMismatch)
-	case listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil || !validSHA256(listing.ManifestSHA256):
+	case !validSHA256(listing.ManifestSHA256), untimed && listing.ReportFormat == "":
 		return checked.refuse(InventoryNotAListing)
-	case listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
+	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
 	case listing.Versions:
 		return checked.refuse(InventoryVersions)
@@ -450,6 +453,8 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 			more = map[string]any{"cause": UseRefusedNotOneFilesystem}
 		}
 		return checked.refuseMore(InventoryScoped, more)
+	case untimed:
+		return checked.refuse(InventorySourceTimeUnknown)
 	}
 
 	if said := importer.inFuture(listing); said != "" {
@@ -466,6 +471,8 @@ func (importer *InventoryImporter) inFuture(listing ImportedListing) string {
 
 	var said string
 	switch {
+	case listing.ReportFormat != "" && listing.ListingFinishedAt.After(latest):
+		said = "is of " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingFinishedAt.After(latest):
 		said = "ended at " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingStartedAt.After(latest):

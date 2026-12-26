@@ -2809,7 +2809,7 @@ components:
         | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
         | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
         | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-        | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+        | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `source_time_unknown` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
         | `UNAUTHORIZED` | 401 | No valid credential | |
         | `FORBIDDEN` | 403 | The credential does not allow this | |
         | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -3440,6 +3440,7 @@ components:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:41.192735000Z'
+          current_through: '2026-11-25T16:48:41.192735000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -3501,6 +3502,7 @@ components:
         The full rules are in spec/api/schemas/Observation.md, beside this file.
       required:
         - observed_at
+        - current_through
         - source
         - inventory_id
         - kind
@@ -3518,6 +3520,14 @@ components:
             inventory, the end of its listing, or, for a registered path
             above a folder or prefix a refresh wrote into it, the end of
             that refresh's read (`refreshPath`).
+        current_through:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: >-
+            The time these figures are current through: `observed_at`, or for what
+            comes from a store's own report the earlier time its inventory
+            gives (`InventoryResult.current_through`). Compare this, not
+            `observed_at`, to tell which of two answers is newer.
         source:
           $ref: '#/components/schemas/Source'
         inventory_id:
@@ -3567,6 +3577,7 @@ components:
           x-go-type: Exclusions
       example:
         observed_at: '2026-11-25T16:48:43.007311000Z'
+        current_through: '2026-11-25T16:48:43.007311000Z'
         source: live
         inventory_id: null
         kind: directory
@@ -4490,6 +4501,7 @@ components:
         registration_method: manual
         observation:
           observed_at: '2026-11-24T03:10:00.000000000Z'
+          current_through: '2026-11-24T03:10:00.000000000Z'
           source: inventory
           inventory_id: inv_d6jd41gfctc5g3p2m7j0
           kind: prefix
@@ -5475,12 +5487,13 @@ components:
           source: live
           inventory_id: null
           observed_at: '2026-11-25T16:51:10.000912000Z'
+          current_through: '2026-11-25T16:51:10.000912000Z'
           coverage: full
         warnings: []
     EntryListing:
       type: object
       description: Where a page of entries was read from, and when.
-      required: [source, inventory_id, observed_at, coverage]
+      required: [source, inventory_id, observed_at, current_through, coverage]
       properties:
         source:
           $ref: '#/components/schemas/Source'
@@ -5502,6 +5515,14 @@ components:
           description: >-
             When the read ended. For a live listing that is now; for an
             inventory, the end of its listing.
+        current_through:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: >-
+            The time the entries are current through: `observed_at`, or for what
+            comes from a store's own report the earlier time its inventory
+            gives (`InventoryResult.current_through`). Compare this, not
+            `observed_at`, to tell which of two answers is newer.
         coverage:
           $ref: '#/components/schemas/Coverage'
         unread_entries_only:
@@ -5527,6 +5548,7 @@ components:
         source: inventory
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         coverage: full
     EntryWarning:
       type: object
@@ -5576,7 +5598,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/UsageFigures'
         - $ref: '#/components/schemas/UsageParts'
-      required: [path, inventory_id, observed_at, folder_markers]
+      required: [path, inventory_id, observed_at, current_through, folder_markers]
       properties:
         path:
           type: string
@@ -5604,6 +5626,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: When the listing ended.
+        current_through:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: >-
+            The time the figures are current through: `observed_at`, or for what
+            comes from a store's own report the earlier time its inventory
+            gives (`InventoryResult.current_through`). Compare this, not
+            `observed_at`, to tell which of two answers is newer.
         row_observed_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -5690,6 +5720,7 @@ components:
         entry: null
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         coverage: full
         unread_entries: 0
         pricing:
@@ -7044,6 +7075,7 @@ components:
         - path
         - inventory_id
         - observed_at
+        - current_through
         - coverage
         - subtree
         - direct
@@ -7080,6 +7112,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: When the inventory's listing ended.
+        current_through:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: >-
+            The time the figures are current through: `observed_at`, or for what
+            comes from a store's own report the earlier time its inventory
+            gives (`InventoryResult.current_through`). Compare this, not
+            `observed_at`, to tell which of two answers is newer.
         coverage:
           allOf:
             - $ref: '#/components/schemas/Coverage'
@@ -7328,6 +7368,7 @@ components:
         path: atlas/2026/
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         coverage: full
         subtree:
           file_count: 310
@@ -10974,6 +11015,8 @@ components:
           unmeasured_entries: 0
           listing_started_at: '2026-11-24T02:58:07.912000000Z'
           listing_finished_at: '2026-11-24T03:10:00.000000000Z'
+          report: null
+          current_through: '2026-11-24T03:10:00.000000000Z'
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null
@@ -11120,6 +11163,28 @@ components:
         size_bytes: 844102266880
         allocated_bytes: null
         updated_at: '2026-11-26T09:20:14.000000000Z'
+    InventoryReport:
+      type: object
+      description: >-
+        A store's own report of what it holds, such as an S3 Inventory
+        report, that an inventory was converted from.
+      required: [format, stated_at]
+      properties:
+        format:
+          type: string
+          description: >-
+            What the report is, as the program that converted it names it,
+            such as `s3-inventory` or `gcs-inventory`; `unknown` when it does
+            not say. A client accepts one it does not know.
+        stated_at:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: >-
+            The time the report says it is of. It is the `observed_at` of
+            every observation read from this inventory.
+      example:
+        format: s3-inventory
+        stated_at: '2026-11-24T00:00:00.000000000Z'
     InventoryResult:
       # Measure rules: spec/api/schemas/Measure.md
       type: object
@@ -11145,6 +11210,8 @@ components:
         - unmeasured_entries
         - listing_started_at
         - listing_finished_at
+        - report
+        - current_through
         - manifest_digest
       properties:
         coverage:
@@ -11211,25 +11278,48 @@ components:
           minimum: 0
           description: The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).
         listing_started_at:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/Timestamp'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: Timestamp
           description: >-
             When the lister began to read the storage: the beginning of
             the earliest attempt from which the result keeps anything
             (`createInventory`, *Attempts* in spec/api/createInventory.md). A
             path registered at or
             after this time is never reported `absent` from this
-            inventory (`refreshPath`).
+            inventory (`refreshPath`). Null for a `report`.
         listing_finished_at:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/Timestamp'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: Timestamp
           description: >-
             When the lister finished reading the storage, which is the
             end of its last attempt. It is the `observed_at` of every
             observation read from this inventory but those of the
             registered paths above a folder or prefix a refresh wrote
             into it, which are observed when that refresh's read ended
-            (`refreshPath`).
+            (`refreshPath`). Null for a `report`.
+        report:
+          oneOf:
+            - $ref: '#/components/schemas/InventoryReport'
+            - $ref: '#/components/schemas/NullValue'
+          nullable: true
+          x-go-type: InventoryReport
+          description: >-
+            The store's own report this inventory was converted from; null
+            when a lister read the storage.
+        current_through:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: |
+            The time this inventory is current through: `listing_finished_at`,
+            or 48 hours before a report's `stated_at`.
+
+            The full rules are in spec/api/schemas/InventoryResult.md#current_through, beside this file.
         manifest_digest:
           $ref: '#/components/schemas/ManifestDigest'
         artifact_state:
@@ -11248,6 +11338,8 @@ components:
         unmeasured_entries: 0
         listing_started_at: '2026-11-24T02:58:07.912000000Z'
         listing_finished_at: '2026-11-24T03:10:00.000000000Z'
+        report: null
+        current_through: '2026-11-24T03:10:00.000000000Z'
         manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
     InventoryPage:
       type: object
@@ -12383,6 +12475,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-26T09:02:31.550012000Z'
+            current_through: '2026-11-26T09:02:31.550012000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -12533,6 +12626,7 @@ components:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:43.007311000Z'
+          current_through: '2026-11-25T16:48:43.007311000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -12589,6 +12683,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-20T09:30:01.418220000Z'
+            current_through: '2026-11-20T09:30:01.418220000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -12642,6 +12737,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-20T09:30:01.418220000Z'
+            current_through: '2026-11-20T09:30:01.418220000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -12708,6 +12804,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-25T16:48:43.007311000Z'
+            current_through: '2026-11-25T16:48:43.007311000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -12761,6 +12858,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-25T16:48:41.192735000Z'
+              current_through: '2026-11-25T16:48:41.192735000Z'
               source: live
               inventory_id: null
               kind: directory
@@ -12806,6 +12904,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-25T16:48:43.007311000Z'
+              current_through: '2026-11-25T16:48:43.007311000Z'
               source: live
               inventory_id: null
               kind: directory
@@ -12903,6 +13002,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-25T16:48:41.192735000Z'
+              current_through: '2026-11-25T16:48:41.192735000Z'
               source: live
               inventory_id: null
               kind: directory
@@ -12949,6 +13049,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-25T16:48:43.007311000Z'
+              current_through: '2026-11-25T16:48:43.007311000Z'
               source: live
               inventory_id: null
               kind: directory
@@ -12984,6 +13085,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-24T03:10:00.000000000Z'
+              current_through: '2026-11-24T03:10:00.000000000Z'
               source: inventory
               inventory_id: inv_d6jd41gfctc5g3p2m7j0
               kind: prefix
@@ -13111,6 +13213,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-24T03:10:00.000000000Z'
+              current_through: '2026-11-24T03:10:00.000000000Z'
               source: inventory
               inventory_id: inv_d6jd41gfctc5g3p2m7j0
               kind: prefix
@@ -13219,6 +13322,7 @@ components:
               registration_method: manual
               observation:
                 observed_at: '2026-11-25T16:48:43.007311000Z'
+                current_through: '2026-11-25T16:48:43.007311000Z'
                 source: live
                 inventory_id: null
                 kind: directory
@@ -13303,6 +13407,7 @@ components:
           source: live
           inventory_id: null
           observed_at: '2026-11-25T16:51:10.000912000Z'
+          current_through: '2026-11-25T16:51:10.000912000Z'
           coverage: full
         warnings: []
     EntryPageNamesOnly:
@@ -13375,6 +13480,7 @@ components:
           source: inventory
           inventory_id: inv_d6jh7c0fctc5g3p2m7n0
           observed_at: '2026-11-23T22:40:00.000000000Z'
+          current_through: '2026-11-23T22:40:00.000000000Z'
           coverage: full
         warnings:
           - code: unknown_lengths
@@ -13388,6 +13494,7 @@ components:
         entry: null
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         coverage: full
         unread_entries: 0
         pricing:
@@ -13510,6 +13617,7 @@ components:
         entry: null
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         coverage: full
         unread_entries: 0
         pricing:
@@ -13903,6 +14011,7 @@ components:
             registration_method: manual
             observation:
               observed_at: '2026-11-18T10:02:12.911340000Z'
+              current_through: '2026-11-18T10:02:12.911340000Z'
               source: live
               inventory_id: null
               kind: directory
@@ -14445,6 +14554,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-26T09:02:31.550012000Z'
+            current_through: '2026-11-26T09:02:31.550012000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -14538,6 +14648,7 @@ components:
           registration_method: manual
           observation:
             observed_at: '2026-11-24T03:10:00.000000000Z'
+            current_through: '2026-11-24T03:10:00.000000000Z'
             source: inventory
             inventory_id: inv_d6jd41gfctc5g3p2m7j0
             kind: prefix
@@ -14573,6 +14684,7 @@ components:
         source: live
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-12-02T15:20:56.152770000Z'
+        current_through: '2026-12-02T15:20:56.152770000Z'
         updated_count: 1
         unchanged_count: 0
         unchanged: []
@@ -14601,6 +14713,7 @@ components:
         source: live
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         observed_at: '2026-12-02T15:24:10.418220000Z'
+        current_through: '2026-12-02T15:24:10.418220000Z'
         updated_count: 0
         unchanged_count: 0
         unchanged: []
@@ -14752,6 +14865,8 @@ components:
             unmeasured_entries: 0
             listing_started_at: '2026-11-27T10:21:31.402551803Z'
             listing_finished_at: '2026-11-27T10:21:33.950716231Z'
+            report: null
+            current_through: '2026-11-27T10:21:33.950716231Z'
             manifest_digest: sha256:9e2b6c5a8371d4e0f9b641c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f
           error: null
           use_error: null
@@ -14792,6 +14907,8 @@ components:
             unmeasured_entries: 0
             listing_started_at: '2026-11-20T01:00:00.000000000Z'
             listing_finished_at: '2026-11-20T01:11:42.000000000Z'
+            report: null
+            current_through: '2026-11-20T01:11:42.000000000Z'
             manifest_digest: sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6
           error: null
           use_error: null
@@ -14831,6 +14948,8 @@ components:
           unmeasured_entries: 0
           listing_started_at: '2026-11-24T02:58:07.912000000Z'
           listing_finished_at: '2026-11-24T03:10:00.000000000Z'
+          report: null
+          current_through: '2026-11-24T03:10:00.000000000Z'
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null

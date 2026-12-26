@@ -24,7 +24,7 @@ const pathsURL = `/api/v1/storage/${archive.id}/paths`;
 
 function summary(extra: Partial<Summary>): Summary {
   return {
-    storage_id: archive.id, inventory_id: atlasUsage.inventory_id, path: "atlas/", observed_at: atlasUsage.observed_at,
+    storage_id: archive.id, inventory_id: atlasUsage.inventory_id, path: "atlas/", observed_at: atlasUsage.observed_at, current_through: atlasUsage.current_through,
     algorithm_version: "sample-frozen-8", candidate_count: 0, coverage: "full", abstained: false, caps: [], sampled_file_count: 320,
     subtree: atlasUsage.subtree, direct: measure(2, 1024), covered: measure(0, 0), outside: atlasUsage.subtree, outside_unnamed_count: 0,
     outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [], largest_files: [], rows: [],

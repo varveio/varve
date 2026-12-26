@@ -19,8 +19,8 @@ const measuredAfterNamed = 3
 
 // noteMeasuredAfter writes, after a table read from the inventory in use of
 // storage, the note of the registered paths that filter matches in storage
-// whose stored observation is newer than that inventory's listing, which
-// ended at listed: the table has the inventory's older figures for them, or
+// whose stored observation is newer than that inventory, which is current
+// through listed (InventoryResult.current_through): the table has the inventory's older figures for them, or
 // none. It names the first few, by path relative to scope when they are
 // under it, and says how to see the newer figure and, but on a read-only
 // server, how to list again. Nothing is asked or printed with -o tsv or
@@ -92,7 +92,9 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 	}
 	// A Timestamp has nine fractional digits, and a record kept before
 	// Varve cut instants to the microsecond holds all nine, so the first
-	// instant after listed is a nanosecond later.
+	// instant after listed is a nanosecond later. The query is of when a path
+	// was observed, which is never before what it is current through: each
+	// answer is then held to that.
 	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond))
 	text := refreshed
 	if filter.Query != nil {
@@ -111,7 +113,7 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 			return 0, nil, err
 		}
 		for _, item := range answer.Items {
-			if item.StorageID != id || ofInventory(item.Observation, storage.InventoryID) || ownFolder(item.Tags) {
+			if item.StorageID != id || item.Observation == nil || !item.Observation.CurrentThrough.After(listed) || ofInventory(item.Observation, storage.InventoryID) || ownFolder(item.Tags) {
 				continue
 			}
 			count++
@@ -164,10 +166,10 @@ func measuredAfterName(address, path string, scope *string) string {
 	return printableTarget(address)
 }
 
-// inventoryListedAt is when the listing of the inventory storage has in use
-// ended, the time of every figure read from it; ok is false when it has
+// inventoryCurrentThrough is the time the inventory storage has in use is
+// current through (InventoryResult.current_through); ok is false when it has
 // none, or the inventory has no result.
-func (s *session) inventoryListedAt(ctx context.Context, storage apiv1.Storage) (time.Time, bool, error) {
+func (s *session) inventoryCurrentThrough(ctx context.Context, storage apiv1.Storage) (time.Time, bool, error) {
 	if storage.InventoryID == nil {
 		return time.Time{}, false, nil
 	}
@@ -184,5 +186,5 @@ func (s *session) inventoryListedAt(ctx context.Context, storage apiv1.Storage) 
 		return time.Time{}, false, nil
 	}
 
-	return result.ListingFinishedAt.Time, true, nil
+	return result.CurrentThrough.Time, true, nil
 }

@@ -190,9 +190,14 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		SizeBytes:         result.SizeBytes,
 		AllocatedBytes:    result.AllocatedBytes,
 		UnmeasuredEntries: result.UnmeasuredEntries,
-		ListingStartedAt:  wire.Time{Time: *result.ListingStartedAt},
-		ListingFinishedAt: wire.Time{Time: result.ListingFinishedAt},
+		CurrentThrough:    timestamp(result.CurrentThrough()),
 		ManifestDigest:    digest,
+	}
+	if result.FromReport() {
+		shown.Report = &apiv1.InventoryReport{Format: result.ReportFormat, StatedAt: timestamp(result.ListingFinishedAt)}
+	} else {
+		shown.ListingStartedAt = optionalTimestamp(result.ListingStartedAt)
+		shown.ListingFinishedAt = optionalTimestamp(&result.ListingFinishedAt)
 	}
 	if result.SizesSummed() {
 		shown.UnsizedFiles = &result.UnsizedFiles

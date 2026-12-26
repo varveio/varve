@@ -38,6 +38,7 @@ RefreshResultRun42:
       registration_method: manual
       observation:
         observed_at: '2026-11-26T09:02:31.550012000Z'
+        current_through: '2026-11-26T09:02:31.550012000Z'
         source: live
         inventory_id: null
         kind: directory
@@ -86,6 +87,7 @@ RefreshResultFromInventory:
       registration_method: manual
       observation:
         observed_at: '2026-11-24T03:10:00.000000000Z'
+        current_through: '2026-11-24T03:10:00.000000000Z'
         source: inventory
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
         kind: prefix
@@ -121,6 +123,7 @@ RefreshResultFolderNotRegistered:
     source: live
     inventory_id: inv_d6jd41gfctc5g3p2m7j0
     observed_at: '2026-12-02T15:20:56.152770000Z'
+    current_through: '2026-12-02T15:20:56.152770000Z'
     updated_count: 1
     unchanged_count: 0
     unchanged: []
@@ -149,6 +152,7 @@ RefreshResultFolderPartial:
     source: live
     inventory_id: inv_d6jd41gfctc5g3p2m7j0
     observed_at: '2026-12-02T15:24:10.418220000Z'
+    current_through: '2026-12-02T15:24:10.418220000Z'
     updated_count: 0
     unchanged_count: 0
     unchanged: []

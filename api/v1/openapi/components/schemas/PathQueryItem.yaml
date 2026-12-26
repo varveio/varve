@@ -38,6 +38,7 @@ example:
   registration_method: manual
   observation:
     observed_at: '2026-11-24T03:10:00.000000000Z'
+    current_through: '2026-11-24T03:10:00.000000000Z'
     source: inventory
     inventory_id: inv_d6jd41gfctc5g3p2m7j0
     kind: prefix

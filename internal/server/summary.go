@@ -165,6 +165,7 @@ func livePatternReport(summary pathshape.Summary, facts explore.LiveRead, path s
 	report := patternReport(summary)
 	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
+	report.CurrentThrough = report.ObservedAt
 	report.Coverage = apiv1.CoverageFull
 	if facts.Stopped || facts.Omitted || facts.Unread > 0 {
 		report.Coverage = apiv1.CoverageTruncated
@@ -229,6 +230,7 @@ func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPat
 	report.Path = path
 	report.InventoryID = new(extid.NewInventoryID(record.ID).String())
 	report.ObservedAt = timestamp(record.Result.ListingFinishedAt)
+	report.CurrentThrough = timestamp(record.Result.CurrentThrough())
 	report.Coverage = apiv1.Coverage(record.Result.Coverage)
 	report.UnreadEntriesOnly = record.Result.UnreadEntriesOnly
 	if layouts.Stopped {

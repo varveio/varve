@@ -38,7 +38,12 @@ Where `result.unsized_files` is null, print no [note of files with no recorded l
 
 ## The Listed line
 
-Print `result.listing_started_at`, then ` to `, then `result.listing_finished_at`.
+Print `result.listing_started_at`, then ` to `, then `result.listing_finished_at`. Omit the line for a [report](#the-report-and-current-through-lines).
+
+## The Report and Current through lines
+
+For an inventory converted from a store's own report, print `result.report.format`, then ` of `, then `result.report.stated_at`, as in `Report: s3-inventory of 2026-11-24 00:00 UTC`.
+Then print `result.current_through` on the `Current through:` line. Otherwise omit both lines.
 
 ## The Artifact line
 

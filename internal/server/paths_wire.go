@@ -97,6 +97,7 @@ func observationFromRecord(record *storage.ObservationRecord) (*apiv1.Observatio
 
 	observation := &apiv1.Observation{
 		ObservedAt:        timestamp(record.ObservedAt),
+		CurrentThrough:    timestamp(record.CurrentThrough()),
 		Source:            source,
 		InventoryID:       inventoryID,
 		Kind:              kind,

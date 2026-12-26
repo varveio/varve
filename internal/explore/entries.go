@@ -146,7 +146,9 @@ type EntryPage struct {
 	Source      storage.EntrySource
 	InventoryID *extid.Payload
 	ObservedAt  time.Time
-	Truncated   bool
+	// FromReport is Summary.FromReport.
+	FromReport bool
+	Truncated  bool
 
 	// UnreadEntries is what the page's unread_entries warning counts: the
 	// entries the listing left out, apart from Truncated, which only a
@@ -312,7 +314,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	page := EntryPage{NestedMountCount: read.nestedMountCount, Source: source, ObservedAt: read.observedAt, Truncated: read.truncated, ExcludedBelow: read.excludedBelow, Items: []Entry{}}
 	if source == storage.EntrySourceInventory {
 		page.InventoryID = handle.InventoryID
-		page.ObservedAt = handle.FinishedAt()
+		page.ObservedAt, page.FromReport = handle.FinishedAt(), handle.FromReport
 	} else if page.ObservedAt.IsZero() {
 		page.ObservedAt = storage.Instant(s.now())
 	}

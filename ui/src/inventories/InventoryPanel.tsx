@@ -397,7 +397,7 @@ function ResultLine({ inventory, kind }: { inventory: Inventory; kind: StorageKi
     <> · <span className="inventory-number" title={sizeFacts(kind, size, onDisk)}>{kind === "bucket" ? size : onDisk}</span></>
     {kind === "filesystem" && <span className="phone-facts"> · {apparentSizeFact(size)}</span>}
     {result.coverage === "truncated" && " · partial listing"}
-    <span className="meta"> · observed through <RelativeTime value={result.listing_finished_at} /></span>
+    <span className="meta"> · {result.report ? "current" : "observed"} through <RelativeTime value={result.current_through} /></span>
   </div>;
 }
 
@@ -415,6 +415,7 @@ function InventoryFacts({ inventory, location }: { inventory: Inventory; locatio
   const result = inventory.result;
   // An import's finished_at repeats its import time; the listing's own end is in its result.
   const listingEnded = committed ? result?.listing_finished_at : undefined;
+  const report = result?.report;
   return <p className="meta inventory-facts">
     <code className="inventory-id">{inventory.id}</code>
     <> · {inventory.origin}</>
@@ -426,6 +427,7 @@ function InventoryFacts({ inventory, location }: { inventory: Inventory; locatio
     {attempt !== null && attempt > 1 && <> · attempt {attempt}</>}
     {!committed && finished && <> · ended <RelativeTime value={finished} /></>}
     {listingEnded && <> · listing ended <RelativeTime value={listingEnded} /></>}
+    {report && <> · {report.format} report of <RelativeTime value={report.stated_at} /></>}
   </p>;
 }
 

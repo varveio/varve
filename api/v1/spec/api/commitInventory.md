@@ -63,13 +63,14 @@ Steps in order (first failure returns `INVALID_INVENTORY` with that `reason`):
 7. `too_large` — Combined manifest and part sizes exceed `max_bytes` or the location limit (`details.limit_bytes`).
 8. `other_storage` — Manifest does not match this [Bucket](#match-the-storage) or [Filesystem](commitInventory-prefix.md#place-the-filesystem-folder).
 9. `scoped` — Manifest covers only part of the storage: refused for `origin: client`, and refused for `origin: imported` unless it is [one recordable folder or key prefix](commitInventory-prefix.md#a-listing-of-one-prefix-imported) (`cause: not_one_filesystem` when a Filesystem folder lacks only the single-filesystem filter).
-10. `ends_in_future` — Listing start, end, or publication time is >5 minutes ahead of the server's clock (microsecond-truncated; message names the offending time, precedence: end, start, publication).
-11. `part_missing` — A named part is absent (`details.part`).
-12. `not_a_regular_file` — A part or ancestor is a link or special file (`details.part`).
-13. `part_mismatch` — Part size differs, object changed mid-read, or (for copies) SHA-256 differs (`details.part`).
-14. `index_too_large` — Key indexes exceed the per-read memory limit.
-15. `not_a_listing` — A part fails Swath schema, footer, page, or key-boundary checks, or disagrees with the manifest.
-16. `other_storage` or `scoped` — Row device IDs disagree with [Filesystem folder placement](commitInventory-prefix.md#place-the-filesystem-folder).
+10. `source_time_unknown` — A converted [store report](schemas/InventoryResult.md#report) does not say what time it is of.
+11. `ends_in_future` — Listing start, end, or publication time is >5 minutes ahead of the server's clock (microsecond-truncated; message names the offending time, precedence: end, start, publication). For a report, the time it states stands for its start and end.
+12. `part_missing` — A named part is absent (`details.part`).
+13. `not_a_regular_file` — A part or ancestor is a link or special file (`details.part`).
+14. `part_mismatch` — Part size differs, object changed mid-read, or (for copies) SHA-256 differs (`details.part`).
+15. `index_too_large` — Key indexes exceed the per-read memory limit.
+16. `not_a_listing` — A part fails Swath schema, footer, page, or key-boundary checks, or disagrees with the manifest.
+17. `other_storage` or `scoped` — Row device IDs disagree with [Filesystem folder placement](commitInventory-prefix.md#place-the-filesystem-folder).
 
 ### An address the server takes
 
@@ -81,6 +82,7 @@ Steps in order (first failure returns `INVALID_INVENTORY` with that `reason`):
 
 A valid Swath manifest within the server's part-count and manifest-size limits.
 Each part has a non-negative size and a relative path inside the listing; start time is at most 5 minutes after end time.
+A listing `swath import` converted from a store's own report is taken as well. It records no start and end, and the time it states takes their place.
 For copied listings, each part also has a SHA-256, each path passes [`uploadDropOffFile`](uploadDropOffFile.md#the-name) naming rules, and no two paths differ only by ASCII letter case.
 A Filesystem listing's root must be the Filesystem's `path` or a folder placed inside it (for another machine's Filesystem, its `path` itself).
 
@@ -164,7 +166,7 @@ On `varve serve`, an `in_place` listing inside a Bucket whose `reader` is now `c
 ## Its use
 
 Unless `use: false`, the commit attempts to put the inventory in use using [`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id) checks.
-Exception: while the storage has a whole-storage inventory in use, a commit does not replace it with an imported listing that covers a single prefix, or whose `listing_finished_at` is before that inventory's.
+Exception: while the storage has a whole-storage inventory in use, a commit does not replace it with an imported listing that covers a single prefix, or whose [`current_through`](schemas/InventoryResult.md#current_through) is before that inventory's.
 Such a listing is recorded without attempting activation or altering `use_error`, and [`updateStorage`](updateStorage.md) can put it in use.
 A `location` repeat follows the same rules as the first commit; a `handle` repeat never changes state.
 

@@ -139,7 +139,7 @@ function InventoryRow({ item, storage }: { item: Inventory; storage: StorageName
     <TableCell className="contents-number" data-label="Listed size" title={result ? sizeFacts(bucket ? "bucket" : "filesystem", sizeLabel(result.size_bytes, bound), listed) : undefined}>{listed}{result && !bucket && <span className="phone-facts"> · {apparentSizeFact(sizeLabel(result.size_bytes, bound))}</span>}</TableCell>
     <TableCell className="contents-number" data-label="On disk">{formatBytes(item.stored_bytes ?? null)}</TableCell>
     <TableCell data-label="Origin">{item.origin}</TableCell>
-    <TableCell data-label="Observed through">{result ? <RelativeTime value={result.listing_finished_at} /> : "—"}</TableCell>
+    <TableCell data-label="Observed through">{result ? <RelativeTime value={result.current_through} /> : "—"}</TableCell>
     <TableCell data-label="ID"><code className="inventory-id">{item.id}</code></TableCell>
   </TableRow>;
 }

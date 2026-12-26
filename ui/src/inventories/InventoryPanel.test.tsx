@@ -801,7 +801,7 @@ describe("a Filesystem whose machine page was read before another inventory came
       if (path === `/api/v1/storage/${work.id}/paths`) return Response.json(page([]));
       if (path === `/api/v1/storage/${work.id}/entries`) {
         const entry = v1Entry({ path: "runs/log", type: "file", listing_exact: { bytes: sizes[id].logical, allocated_bytes: sizes[id].fileAllocated, modified_at: null } }, "runs/");
-        return Response.json({ items: [entry], total: 1, next_cursor: null, listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-26T09:30:00.000000000Z", coverage: "full" }, warnings: [] });
+        return Response.json({ items: [entry], total: 1, next_cursor: null, listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-26T09:30:00.000000000Z", current_through: "2026-11-26T09:30:00.000000000Z", coverage: "full" }, warnings: [] });
       }
       if (path === collection) return Response.json(page(new URLSearchParams(url.split("?")[1]).has("status") ? [] : [{ ...workInUse, id }]));
       if (path.startsWith(`${collection}/`)) return Response.json({ ...workInUse, id });
@@ -864,7 +864,7 @@ function serveBrowse(inUse: () => string, sizes: Record<string, number>) {
 
     const id = inUse();
     const entry = v1Entry({ path: "runs/log", type: "object", listing_exact: { bytes: sizes[id], modified_at: null } }, "runs/");
-    return Response.json({ items: [entry], total: 1, next_cursor: null, listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-26T09:30:00.000000000Z", coverage: "full" }, warnings: [] });
+    return Response.json({ items: [entry], total: 1, next_cursor: null, listing: { source: "inventory", inventory_id: id, observed_at: "2026-11-26T09:30:00.000000000Z", current_through: "2026-11-26T09:30:00.000000000Z", coverage: "full" }, warnings: [] });
   }));
 }
 

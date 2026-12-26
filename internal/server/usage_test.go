@@ -142,13 +142,14 @@ func TestGetUsageOfABucket(t *testing.T) {
 	}
 	prefix := apiv1.EntryKindPrefix
 	want := apiv1.PathUsage{
-		StorageID:   bucket.String(),
-		Path:        "atlas/",
-		Kind:        &prefix,
-		InventoryID: new(extid.NewInventoryID(inventory).String()),
-		ObservedAt:  wire.Time{Time: finished},
-		Subtree:     measure(5, 9124),
-		Coverage:    apiv1.CoverageFull,
+		StorageID:      bucket.String(),
+		Path:           "atlas/",
+		Kind:           &prefix,
+		InventoryID:    new(extid.NewInventoryID(inventory).String()),
+		ObservedAt:     wire.Time{Time: finished},
+		CurrentThrough: wire.Time{Time: finished},
+		Subtree:        measure(5, 9124),
+		Coverage:       apiv1.CoverageFull,
 		Pricing: &apiv1.StoragePricing{
 			Service: "aws-s3", Region: region, Dimensions: map[string]string{},
 			Currency:   apiv1.StoragePricingCurrencyUSD,

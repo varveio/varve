@@ -18,7 +18,7 @@ export function rootUsage(
     kind: null,
     entry: null,
     inventory_id: inventoryID,
-    observed_at: observedAt,
+    observed_at: observedAt, current_through: observedAt,
     coverage: "full",
     unread_entries: 0,
     pricing: null,

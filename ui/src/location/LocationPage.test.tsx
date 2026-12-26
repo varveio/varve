@@ -283,7 +283,7 @@ it.each([
       [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, attributes: { "ui.view.big": JSON.stringify({ title: "Big", query: "view=paths&sort=-size" }) } },
       [`/api/v1/storage/${archive.id}/paths`]: page([]),
       [`/api/v1/storage/${archive.id}/usage`]: atlasUsage,
-      [`/api/v1/storage/${archive.id}/entries`]: { ...page([]), warnings: [], listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", coverage: "full" } },
+      [`/api/v1/storage/${archive.id}/entries`]: { ...page([]), warnings: [], listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" } },
       "/api/v1/paths/query": { ...page([]), total },
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -426,7 +426,7 @@ function openAtlas(query: string, shape?: { items: ReturnType<typeof v1Entry>[];
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const rootRow = { ...archiveRoot, tags: { project: "atlas" }, effective_tags: { project: { value: "atlas", inherited: false, inherited_from: null } } };
   const entries = {
-    listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", coverage: "full" },
+    listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" },
     pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" },
     items: shape?.items ?? [
       v1Entry({ path: "atlas/2026/", listing_stats: { count: 310, bytes: 8246337208 } }, "atlas/"),

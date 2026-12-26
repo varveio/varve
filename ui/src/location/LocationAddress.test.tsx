@@ -149,7 +149,7 @@ it("keeps the Registered paths rows of a page opened by its ID on that ID", asyn
 });
 
 const attached = { location: "/record/inventories/run", manifest_sha256: "a".repeat(64), published_at: "2026-11-09T10:05:00Z", attached_at: "2026-11-09T10:06:00Z", refresh_from: "live", inventory_id: "inv_00000000000000000001" };
-const liveRoot = { storage_id: filesystemID, path: "", registered: true, registered_at: null, description: null, attributes: {}, tags: {}, kind: "directory", exact: null, coverage: "full", stats: { bytes: 2048, count: 2, modified_at: null }, observed_at: "2026-11-10T00:00:00Z", observation_source: "live", observation_run: null, exclusions: { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 0 } };
+const liveRoot = { storage_id: filesystemID, path: "", registered: true, registered_at: null, description: null, attributes: {}, tags: {}, kind: "directory", exact: null, coverage: "full", stats: { bytes: 2048, count: 2, modified_at: null }, observed_at: "2026-11-10T00:00:00Z", current_through: "2026-11-10T00:00:00Z", observation_source: "live", observation_run: null, exclusions: { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 0 } };
 
 /**
  * renderRoot opens a Filesystem's root with an inventory attached, its own read answering `root`,

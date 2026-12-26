@@ -670,8 +670,8 @@ func TestDuViewWritesTheNoteItCounted(t *testing.T) {
 		]`)
 	routes := duRoutes(usage)
 	routes["POST /api/v1/paths/query"] = []standInAnswer{
-		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}], "next_cursor": null, "total": 1}`),
-		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}, {"storage_id": "` + duWorkID + `", "path": "proj/run-2"}], "next_cursor": null, "total": 2}`),
+		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1", "observation": {"current_through": "2999-01-01T00:00:00Z"}}], "next_cursor": null, "total": 1}`),
+		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1", "observation": {"current_through": "2999-01-01T00:00:00Z"}}, {"storage_id": "` + duWorkID + `", "path": "proj/run-2", "observation": {"current_through": "2999-01-01T00:00:00Z"}}], "next_cursor": null, "total": 2}`),
 	}
 	server, stand := serveRoutes(t, routes)
 

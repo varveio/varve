@@ -262,11 +262,8 @@ func (input usageListing) keyReadFinish(key []byte) *time.Time {
 	if i < len(ranges) && bytes.Compare(ranges[i].StartKey, key) <= 0 {
 		return new(storage.Instant(ranges[i].ListingFinishedAt))
 	}
-	if input.metadata.Coverage != nil {
-		return storage.InstantPtr(input.metadata.Coverage.ListingFinishedAt)
-	}
-
-	return nil
+	_, finished := swathsource.ReadTimes(input.metadata)
+	return storage.InstantPtr(finished)
 }
 
 // scopedUsageScan intersects usage report scan prefixes with the listing's

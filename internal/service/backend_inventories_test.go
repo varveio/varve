@@ -147,6 +147,8 @@ func TestImportRecordsACopy(t *testing.T) {
 			"unmeasured_entries":  float64(0),
 			"listing_started_at":  "2026-11-18T00:59:56.838354000Z",
 			"listing_finished_at": "2026-11-18T00:59:56.869375000Z",
+			"report":              nil,
+			"current_through":     "2026-11-18T00:59:56.869375000Z",
 			"manifest_digest":     manifestDigest(t, listing),
 		},
 	}

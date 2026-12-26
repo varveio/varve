@@ -28,6 +28,7 @@ PathRun42:
     registration_method: manual
     observation:
       observed_at: '2026-11-25T16:48:43.007311000Z'
+      current_through: '2026-11-25T16:48:43.007311000Z'
       source: live
       inventory_id: null
       kind: directory
@@ -84,6 +85,7 @@ PathWriteResultRegistered:
       registration_method: manual
       observation:
         observed_at: '2026-11-20T09:30:01.418220000Z'
+        current_through: '2026-11-20T09:30:01.418220000Z'
         source: live
         inventory_id: null
         kind: directory
@@ -137,6 +139,7 @@ PathWriteResultRepeat:
       registration_method: manual
       observation:
         observed_at: '2026-11-20T09:30:01.418220000Z'
+        current_through: '2026-11-20T09:30:01.418220000Z'
         source: live
         inventory_id: null
         kind: directory
@@ -203,6 +206,7 @@ PathWriteResultEdited:
       registration_method: manual
       observation:
         observed_at: '2026-11-25T16:48:43.007311000Z'
+        current_through: '2026-11-25T16:48:43.007311000Z'
         source: live
         inventory_id: null
         kind: directory
@@ -256,6 +260,7 @@ PathPageUnderAtlas:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:41.192735000Z'
+          current_through: '2026-11-25T16:48:41.192735000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -301,6 +306,7 @@ PathPageUnderAtlas:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:43.007311000Z'
+          current_through: '2026-11-25T16:48:43.007311000Z'
           source: live
           inventory_id: null
           kind: directory

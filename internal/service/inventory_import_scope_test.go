@@ -227,6 +227,61 @@ func TestOlderImportKeepsTheListingInUse(t *testing.T) {
 	}
 }
 
+// TestImportedReportIsCurrentThroughAnEarlierTime imports a store's own report,
+// copied and left in place: it states one time, no lister's, is current through
+// 48 hours before it, holds everything its source gave, and takes no live
+// refresh.
+func TestImportedReportIsCurrentThroughAnEarlierTime(t *testing.T) {
+	const stated, through = "2026-11-24T00:00:00.000000000Z", "2026-11-22T00:00:00.000000000Z"
+	report := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.MakeReport(t, report, "gcs-inventory", stated)
+	swathtest.ServeS3(t, report)
+
+	for _, location := range []string{report, "s3://datasets/run/"} {
+		record, id := scopedImportBucket(t)
+		if _, err := record.Register(t.Context(), id, apiv1.CreatePathRequest{Path: "a/", Refresh: new(false)}); err != nil {
+			t.Fatal(err)
+		}
+		imported, err := record.ImportListing(t.Context(), id, swathtest.Import{Location: location})
+		if err != nil {
+			t.Fatalf("import of %s = %v", location, err)
+		}
+		inventory := imported.Inventory
+		if !inventory.InUse || inventory.Refreshable {
+			t.Errorf("%s: in_use %t, refreshable %t, want in use and not refreshable", location, inventory.InUse, inventory.Refreshable)
+		}
+		result := inventory.Result
+		if result.Coverage != apiv1.CoverageFull || result.ListingStartedAt != nil || result.ListingFinishedAt != nil || result.Report == nil {
+			t.Fatalf("%s: result = %+v, want a report, full, with no listing times", location, result)
+		}
+		if got := swathtest.AsJSON(t, result.Report); got != `{"format":"gcs-inventory","stated_at":"`+stated+`"}` {
+			t.Errorf("%s: report = %s", location, got)
+		}
+		wantTimes := func(what string, observed, current wire.Time) {
+			t.Helper()
+			if got := swathtest.AsJSON(t, []wire.Time{observed, current}); got != `["`+stated+`","`+through+`"]` {
+				t.Errorf("%s: %s observed_at and current_through = %s, want %s and %s", location, what, got, stated, through)
+			}
+		}
+		wantTimes("result", result.Report.StatedAt, result.CurrentThrough)
+		path, err := record.Path(t.Context(), id, "a/")
+		if err != nil || path.Observation == nil || path.Observation.Coverage != apiv1.CoverageFull {
+			t.Fatalf("%s: a/ = (%+v, %v), want a full observation", location, path, err)
+		}
+		wantTimes("observation", path.Observation.ObservedAt, path.Observation.CurrentThrough)
+		entries, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{})
+		if err != nil || entries.Listing.Coverage != apiv1.CoverageFull {
+			t.Fatalf("%s: entries = (%+v, %v), want full", location, entries.Listing, err)
+		}
+		wantTimes("entries", entries.Listing.ObservedAt, entries.Listing.CurrentThrough)
+		usage, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{})
+		if err != nil || usage.Coverage != apiv1.CoverageFull {
+			t.Fatalf("%s: usage = (%+v, %v), want full", location, usage.Coverage, err)
+		}
+		wantTimes("usage", usage.ObservedAt, usage.CurrentThrough)
+	}
+}
+
 func TestDefaultScopedImportDoesNotPrepareUseWithWholeSelected(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	whole := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))

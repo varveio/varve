@@ -16,7 +16,7 @@ export const pathRun42 = {
   attributes: { "git.commit": "a1b2c3d", seed: 7, complete: true },
   registration_method: "manual",
   observation: {
-    observed_at: "2026-11-25T16:48:43.007311250Z",
+    observed_at: "2026-11-25T16:48:43.007311250Z", current_through: "2026-11-25T16:48:43.007311250Z",
     source: "live",
     inventory_id: null,
     kind: "directory",

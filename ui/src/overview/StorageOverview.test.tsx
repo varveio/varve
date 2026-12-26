@@ -2081,7 +2081,7 @@ it("ends the last bar's link at the listing's end, so it counts the files the ba
     { start: "2026-10-01T00:00:00Z", end: "2026-11-01T00:00:00Z", subtree: measure(4, 400) },
     { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z", subtree: measure(6, 600) },
   ];
-  renderAnalyzed({ timeline: { resolution: "month", bins, older: measure(0, 0), undated_count: 1 } }, {}, { ...tenFiles, observed_at: "2026-11-24T03:10:00Z" });
+  renderAnalyzed({ timeline: { resolution: "month", bins, older: measure(0, 0), undated_count: 1 } }, {}, { ...tenFiles, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z" });
 
   const columns = await screen.findByRole("group", { name: "Files by month of last modification" });
   const query = (name: RegExp) => new URL(within(columns).getByRole("link", { name }).getAttribute("href") ?? "", "http://test").searchParams.get("o.q");

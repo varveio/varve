@@ -53,7 +53,7 @@ type Observation = components["schemas"]["Observation"];
 /** directory is what a full refresh of a folder found. */
 export function directory(sizeBytes: number, fileCount: number): Observation {
   return {
-    observed_at: "2026-11-25T16:48:41.192735911Z",
+    observed_at: "2026-11-25T16:48:41.192735911Z", current_through: "2026-11-25T16:48:41.192735911Z",
     source: "live",
     inventory_id: null,
     kind: "directory",

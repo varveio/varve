@@ -197,9 +197,10 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 		Whole:          wholeScope(metadata.Scope),
 	}
 	read.OfStorage, read.StorageMatch = listsStorage(source, metadata)
-	if coverage := metadata.Coverage; coverage != nil {
-		read.ListingStartedAt = recordableTime(coverage.ListingStartedAt)
-		read.ListingFinishedAt = recordableTime(coverage.ListingFinishedAt)
+	started, finished := swathsource.ReadTimes(metadata)
+	read.ListingStartedAt, read.ListingFinishedAt = recordableTime(started), recordableTime(finished)
+	read.ReportFormat = swathsource.ReportFormat(metadata)
+	if metadata.Coverage != nil {
 		read.PublishedAt = recordableTime(metadata.PublishedAt)
 	}
 

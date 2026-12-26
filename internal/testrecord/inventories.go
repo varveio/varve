@@ -38,6 +38,7 @@ var inventoryRules = []rule{
 	{"ReceivedUseRefused", testReceivedUseRefused, core},
 	{"UseNotFinished", testUseNotFinished, core},
 	{"ImportUseSkipped", testImportUseSkipped, core},
+	{"ReportFreshness", testReportFreshness, core},
 	{"SurplusOfEachOrigin", testSurplusOfEachOrigin, core},
 	{"RetentionKeepsImported", testRetentionKeepsImported, core},
 	{"Retention", testRetention, core},
@@ -1255,6 +1256,63 @@ func noFolders(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolde
 // listingResult is what a completed listing of manifest n found.
 func listingResult(n, minutes int) *storage.InventoryResult {
 	return &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: new(int64(2)), SizeBytes: new(int64(20)), ListingFinishedAt: at(minutes), ManifestSHA256: manifest(n)}
+}
+
+// testReportFreshness puts in use a store's report, which is current through 48
+// hours before the time it states (InventoryResult.current_through). An
+// observation or a registration is held to that earlier time: one of the same
+// time gives way to the report's figure, and one a minute later stays. What
+// the report wrote is in turn older than a live figure of its stated time,
+// also once the report is deleted.
+func testReportFreshness(t *testing.T, s *suite) {
+	const through, stated = 100, 100 + 48*60
+	r := newRecord(t, s)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	for _, path := range []string{"live-same/", "live-later/"} {
+		r.register(lake, path, storage.RegisterPathInput{}, at(1))
+	}
+	r.observe(lake, "live-same/", subtree(observation.KindPrefix, through, 5, 50, nil, 0))
+	r.observe(lake, "live-later/", subtree(observation.KindPrefix, through+1, 5, 50, nil, 0))
+	r.register(lake, "gone-before/", storage.RegisterPathInput{}, at(through-1))
+	r.register(lake, "gone-since/", storage.RegisterPathInput{}, at(through))
+
+	row := r.committed(lake, storage.OriginImported, 1, stated)
+	row.Result.ListingStartedAt, row.Result.ReportFormat = new(at(stated)), "s3-inventory"
+	report, _ := r.receive(row)
+	if got := r.readInventory(report.ID).Result; !got.FromReport() || !got.CurrentThrough().Equal(at(through)) {
+		t.Errorf("the report reads %s, want it current through %v", format(got), at(through))
+	}
+	use := useOf(lake, report, stated)
+	use.Read.FromReport = true
+	found := subtree(observation.KindPrefix, stated, 1, 10, nil, 0)
+	use.Read.Found["live-same/"], use.Read.Found["live-later/"] = found, found
+	for _, path := range []string{"live-same/", "live-later/", "gone-before/", "gone-since/"} {
+		use.Read.Captured[path] = true
+	}
+	if result, _, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(stated), ""); err != nil || !result.Changed {
+		t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want it put in use", format(result), err)
+	}
+
+	for path, want := range map[string]int64{"live-same/": 1, "live-later/": 5} {
+		if got := r.observation(lake, path); got == nil || got.Stats == nil || got.Stats.Count != want {
+			t.Errorf("%s = %s, want %d files", path, format(got), want)
+		}
+	}
+	if got := r.observation(lake, "gone-before/"); got == nil || got.Kind != observation.KindAbsent {
+		t.Errorf("gone-before/ = %s, want absent", format(got))
+	}
+	if got := r.observation(lake, "gone-since/"); got != nil {
+		t.Errorf("gone-since/ = %s, want none: it was registered when the report no longer speaks", format(got))
+	}
+
+	listing, _ := r.external(lake, "gs://inventories/lake/", 2, through+1)
+	r.use(lake, listing, through+1)
+	if _, _, err := r.store.DeleteInventory(r.ctx(), report.ID, ""); err != nil {
+		t.Fatalf("DeleteInventory of the report = %v", err)
+	}
+	if got := r.observation(lake, "live-same/"); got == nil || !got.ObservedAt.Equal(at(stated)) || !got.CurrentThrough().Equal(at(through)) {
+		t.Errorf("live-same/ after the report is deleted = %s, want observed at %v and current through %v", format(got), at(stated), at(through))
+	}
 }
 
 // testListingSettlement settles managed listings (SettleListing): a

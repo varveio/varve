@@ -186,7 +186,7 @@ it("uses the navigable fact precedence, the figures in the header line and About
     kind: "directory",
     coverage: "truncated",
     stats: { count: 5, bytes: 1024, modified_at: "2026-08-23T12:00:00Z" },
-    observed_at: "2026-08-24T12:00:00Z",
+    observed_at: "2026-08-24T12:00:00Z", current_through: "2026-08-24T12:00:00Z",
   }));
 
   renderExplorer({ relativePath: "runs/current" });
@@ -200,9 +200,9 @@ it("uses the navigable fact precedence, the figures in the header line and About
 
 it("says the refresh's facts in the header line, the same on every view, and opens the inventory's details from it", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-11-10T15:00:00Z").valueOf());
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   let inventory = true;
-  const measured = pathRow({ path: "", kind: "directory", coverage: "full", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-11-08T15:00:00Z", observation_source: "inventory" });
+  const measured = pathRow({ path: "", kind: "directory", coverage: "full", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-11-08T15:00:00Z", current_through: "2026-11-08T15:00:00Z", observation_source: "inventory" });
   const overview = rootUsage(filesystemID, { file_count: 1261692, size_bytes: 116 * 1024 ** 3 }, "inv_00000000000000000001", run.publishedAt);
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = String(input);
@@ -263,8 +263,8 @@ it("offers the page's Registered card's tag editor where the card can add a tag,
 });
 
 it("says a listed root has no total yet, names no unread count and reads nothing for one, and has no badge", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  const listing = { source: "inventory", observed_at: run.publishedAt, coverage: "full" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
+  const listing = { source: "inventory", observed_at: run.publishedAt, current_through: run.publishedAt, coverage: "full" };
   const reads: string[] = [];
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = String(input);
@@ -287,7 +287,7 @@ it("says a listed root has no total yet, names no unread count and reads nothing
 });
 
 it("keeps Browse's unread note on its listing's line, the one place a listing tells it, and the header plain", async () => {
-  const listing = { source: "inventory", observed_at: "2026-11-09T20:00:00Z", coverage: "truncated" };
+  const listing = { source: "inventory", observed_at: "2026-11-09T20:00:00Z", current_through: "2026-11-09T20:00:00Z", coverage: "truncated" };
   const measured = pathRow({ path: "", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: listing.observed_at, observation_source: "inventory", exclusions: { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 18 } });
   stubFetch(vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(String(input).includes("/children")
     ? { ...children([child("a", { type: "directory" })]), listing, warnings: [{ code: "unread_entries", count: 17 }] }
@@ -309,7 +309,7 @@ it("says once in a refresh's result what it could not open, its count opening th
     const url = String(input);
     if (url.endsWith("/refresh")) return Response.json({ scope: pathRow({ path: "runs", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, exclusions }), updated_prefix_count: 1, unchanged_prefix_count: 0, unchanged_samples: [] });
     if (url.includes("/children")) return Response.json(children());
-    return Response.json(pathRow({ path: "runs", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-08-24T12:00:00Z", exclusions }));
+    return Response.json(pathRow({ path: "runs", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-08-24T12:00:00Z", current_through: "2026-08-24T12:00:00Z", exclusions }));
   }));
 
   renderExplorer({ relativePath: "runs" });
@@ -334,7 +334,7 @@ it("says once in a refresh's result what it could not open, its count opening th
 it("tells no read gaps when the refresh kept a newer observation of the path pressed", async () => {
   const user = userEvent.setup();
   const exclusions = { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 6 };
-  const kept = pathRow({ path: "runs", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-08-24T12:00:00Z", exclusions });
+  const kept = pathRow({ path: "runs", kind: "directory", coverage: "truncated", stats: { count: 5, bytes: 1024, modified_at: null }, observed_at: "2026-08-24T12:00:00Z", current_through: "2026-08-24T12:00:00Z", exclusions });
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = String(input);
     // The receipt's scope is the observation an earlier read wrote; this refresh wrote none there.
@@ -356,7 +356,7 @@ it("uses exact leaf facts and omits the invented entry count", async () => {
     kind: "file",
     exact: { bytes: 512, modified_at: "2026-08-25T10:00:00Z" },
     coverage: "full",
-    observed_at: "2026-08-25T11:00:00Z",
+    observed_at: "2026-08-25T11:00:00Z", current_through: "2026-08-25T11:00:00Z",
   }));
 
   renderExplorer({ relativePath: "runs/result.json" });
@@ -507,7 +507,7 @@ it("keeps a page opened by its ID linking by that ID, while each row copies the 
 });
 
 it("shows only the absent badge for a fully observed absent path", async () => {
-  mockReads(pathRow({ kind: "absent", coverage: "full", observed_at: "2026-08-25T11:00:00Z" }));
+  mockReads(pathRow({ kind: "absent", coverage: "full", observed_at: "2026-08-25T11:00:00Z", current_through: "2026-08-25T11:00:00Z" }));
 
   renderExplorer();
 
@@ -525,7 +525,7 @@ it("keeps exact evidence in one collapsed disclosure", async () => {
     exact: { bytes: 256, modified_at: "2026-08-25T09:00:00Z" },
     coverage: "truncated",
     stats: { count: 3, bytes: 4096, modified_at: "2026-08-25T08:00:00Z" },
-    observed_at: "2026-08-25T10:00:00Z",
+    observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     exclusions: { permission_denied: 0, nested_mount: 0, symlink: 2, budget: 1, io_error: 0 },
   }));
 
@@ -560,7 +560,7 @@ it("qualifies an inventory observation time as the Swath run's in Refresh detail
     kind: "prefix",
     coverage: "full",
     stats: { count: 3, bytes: 4096, modified_at: null },
-    observed_at: "2026-08-25T10:00:00Z",
+    observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     observation_source: "inventory",
     observation_run: "a".repeat(64),
     exclusions: { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 0 },
@@ -723,7 +723,7 @@ it("says unreadable across the figures of a row the listing could not read, and 
 it("marks a registered row with a bookmark that opens its details, offers Register on another, named by its path on the machine, and registration leaves the listing figures alone", async () => {
   let registered = false;
   const logs = () => registered
-    ? child("logs", { registered: true, type: "directory", kind: "directory", coverage: "full", stats: { count: 3, bytes: 2048, modified_at: "2026-08-24T12:00:00Z" }, observed_at: "2026-08-25T10:00:00Z" })
+    ? child("logs", { registered: true, type: "directory", kind: "directory", coverage: "full", stats: { count: 3, bytes: 2048, modified_at: "2026-08-24T12:00:00Z" }, observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z" })
     : child("logs", { type: "directory" });
   const fetcher = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -766,7 +766,7 @@ it("separates provider facts from Varve's registration in Contents", async () =>
       kind: "directory",
       coverage: "truncated",
       stats: { count: 8, bytes: 2048, modified_at: "2026-08-24T12:00:00Z" },
-      observed_at: "2026-08-25T10:00:00Z",
+      observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     }),
     child("raw.csv", { listing_exact: { bytes: 0, modified_at: "2026-08-25T11:00:00Z" } }),
     child("summary.txt", {
@@ -776,7 +776,7 @@ it("separates provider facts from Varve's registration in Contents", async () =>
       kind: "file",
       exact: { bytes: 30, allocated_bytes: 8192, modified_at: null },
       listing_exact: { bytes: 25, allocated_bytes: 4096, modified_at: "2026-08-25T09:00:00Z" },
-      observed_at: "2026-08-25T08:00:00Z",
+      observed_at: "2026-08-25T08:00:00Z", current_through: "2026-08-25T08:00:00Z",
       observation_source: "inventory",
     }),
   ]);
@@ -829,7 +829,7 @@ it("sizes, counts and dates folders from the inventory's totals, and leaves what
       kind: "prefix",
       coverage: "full",
       stats: { count: 1, bytes: 1, modified_at: "2026-08-24T12:00:00Z" },
-      observed_at: "2026-08-25T10:00:00Z",
+      observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     }),
     child("projects/", { storage_id: bucketID, type: "prefix" }),
     child("undated/", {
@@ -840,7 +840,7 @@ it("sizes, counts and dates folders from the inventory's totals, and leaves what
       kind: "prefix",
       coverage: "full",
       stats: { count: 1, bytes: 1, modified_at: "2026-08-24T12:00:00Z" },
-      observed_at: "2026-08-25T10:00:00Z",
+      observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     }),
   ]);
 
@@ -876,7 +876,7 @@ function servePricedRows(priced: boolean, truncated = false, unread?: number) {
     const url = new URL(String(input), "http://varve.test");
     if (!url.pathname.includes("/children")) return Response.json(pathRow({ storage_id: bucketID }));
     if (url.searchParams.get("view") === "registered") return Response.json(children());
-    const listing = { coverage: truncated ? "truncated" : "full", observed_at: "2026-11-21T00:00:00Z", source: "inventory" };
+    const listing = { coverage: truncated ? "truncated" : "full", observed_at: "2026-11-21T00:00:00Z", current_through: "2026-11-21T00:00:00Z", source: "inventory" };
     return Response.json({ ...children(rows(priced)), listing, ...(priced ? { pricing } : {}) });
   });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -915,7 +915,7 @@ it("marks a folder's figures under a truncated listing as ls -c does, and keeps 
 it("says an empty page of a truncated listing lists nothing, not that the level is empty", async () => {
   for (const coverage of ["full", "truncated"]) {
     stubFetch(vi.fn(async (input: string | URL | Request) => Response.json(
-      String(input).includes("/children") ? { ...children([]), listing: { coverage, observed_at: "2026-11-21T00:00:00Z", source: "inventory" } } : pathRow(),
+      String(input).includes("/children") ? { ...children([]), listing: { coverage, observed_at: "2026-11-21T00:00:00Z", current_through: "2026-11-21T00:00:00Z", source: "inventory" } } : pathRow(),
     )));
     renderExplorer({ search: { view: "contents" } });
     const heading = await screen.findByRole("heading", { name: /^No files/ });
@@ -931,7 +931,7 @@ it("marks both sizes of a Filesystem folder under a truncated listing, and the f
     if (url.pathname.includes("/prefixes/d")) return Response.json({ error: { code: "PATH_NOT_REGISTERED", message: "not registered" } }, { status: 404 });
     if (!url.pathname.includes("/children")) return Response.json(pathRow());
     if (url.searchParams.get("view") === "registered") return Response.json(children());
-    return Response.json({ ...children([child("d", { type: "directory", navigable: true, listing_stats: { count: 1, bytes: 10_092_544, allocated_bytes: 3_276_800, modified_at: null } })]), listing: { coverage: "truncated", observed_at: "2026-11-21T00:00:00Z", source: "inventory" } });
+    return Response.json({ ...children([child("d", { type: "directory", navigable: true, listing_stats: { count: 1, bytes: 10_092_544, allocated_bytes: 3_276_800, modified_at: null } })]), listing: { coverage: "truncated", observed_at: "2026-11-21T00:00:00Z", current_through: "2026-11-21T00:00:00Z", source: "inventory" } });
   }));
   renderExplorer({ search: { view: "contents" } });
 
@@ -964,7 +964,7 @@ it.each([
     if (url.searchParams.get("view") === "registered") return Response.json(children());
     return Response.json({ ...children([
       child("data", { storage_id: storageID, type, ...(exact ? { listing_exact: measured } : { listing_stats: { ...measured, count: 1 } }) }),
-    ]), listing: { coverage, observed_at: "2026-11-21T00:00:00Z", source: "inventory" } });
+    ]), listing: { coverage, observed_at: "2026-11-21T00:00:00Z", current_through: "2026-11-21T00:00:00Z", source: "inventory" } });
   });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const response = await wire(input, init);
@@ -998,7 +998,7 @@ it.each([
       child("beside", { type: "directory", listing_stats: { ...facts, count: 1 } }),
       child("exact.csv", { listing_exact: facts }),
       child("mnt", { type: "directory", issue: "nested_mount", navigable: false }),
-    ]), listing: { nested_mount_count: 1, coverage, observed_at: "2026-11-21T00:00:00Z", source: "inventory" } });
+    ]), listing: { nested_mount_count: 1, coverage, observed_at: "2026-11-21T00:00:00Z", current_through: "2026-11-21T00:00:00Z", source: "inventory" } });
   });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const response = await wire(input, init);
@@ -1069,8 +1069,8 @@ it("shows a priced object and a dash for an uncounted prefix on live Contents", 
 it("says in the scope strip where the folder is, how many entries it holds and where the listing came from", async () => {
   vi.spyOn(Date, "now").mockReturnValue(new Date("2026-10-06T12:00:00Z").valueOf());
   const listings = [
-    [{ coverage: "full", observed_at: "2026-10-06T12:00:00Z", source: "live" }, "In work · 1 entry, 0 registered · read live, just now"],
-    [{ coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" }, "In work · 1 entry, 0 registered · inventory of 18 Sep 2026, 09:00 UTC"],
+    [{ coverage: "full", observed_at: "2026-10-06T12:00:00Z", current_through: "2026-10-06T12:00:00Z", source: "live" }, "In work · 1 entry, 0 registered · read live, just now"],
+    [{ coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" }, "In work · 1 entry, 0 registered · inventory of 18 Sep 2026, 09:00 UTC"],
   ] as const;
   for (const [listing, line] of listings) {
     stubFetch(vi.fn(async (input: string | URL | Request) => new Response(
@@ -1105,8 +1105,8 @@ function namedChildren(from: number, count: number, allocated_bytes?: number) {
 it("renders the first 50 contents rows at once and loads later pages on request", async () => {
   const user = userEvent.setup();
   const requests = mockContentsPages({
-    "": { items: namedChildren(0, 50), total: null, next_cursor: "page-2", listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" }, warnings: [{ code: "unknown_lengths", count: 2 }] },
-    "page-2": { items: namedChildren(50, 10), total: null, next_cursor: null, listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" }, warnings: [{ code: "unknown_lengths", count: 3 }] },
+    "": { items: namedChildren(0, 50), total: null, next_cursor: "page-2", listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" }, warnings: [{ code: "unknown_lengths", count: 2 }] },
+    "page-2": { items: namedChildren(50, 10), total: null, next_cursor: null, listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" }, warnings: [{ code: "unknown_lengths", count: 3 }] },
   });
 
   renderExplorer({ search: { view: "contents" } });
@@ -1131,7 +1131,7 @@ it("renders the first 50 contents rows at once and loads later pages on request"
 
 it("reads the level again and goes on when Load more meets a cursor of an earlier inventory version", async () => {
   const user = userEvent.setup();
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   const cursors: (string | null)[] = [];
   let refreshed = false;
   stubFetch(vi.fn(async (input: string | URL | Request) => {
@@ -1172,7 +1172,7 @@ it("heads a Filesystem's root with no badge, Refresh on the title row, and its s
   const user = userEvent.setup();
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  mockReads(pathRow({ kind: "directory", coverage: "full", stats: { count: 2, bytes: 1024, modified_at: null }, observed_at: "2026-08-25T10:00:00Z" }));
+  mockReads(pathRow({ kind: "directory", coverage: "full", stats: { count: 2, bytes: 1024, modified_at: null }, observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z" }));
   renderExplorer({ resource: { id: filesystemID, slug: null, locator: "file:///people/alice", mountedAt: { machine: "devbox", path: "/people/alice" } }, stableHref: `/s/${filesystemID}` });
 
   const refresh = await screen.findByRole("button", { name: "Refresh" });
@@ -1253,7 +1253,7 @@ it("names an Azure container and its storage account beside the cloud account, a
 });
 
 it("offers List live beside an attached inventory for an S3 bucket and an Azure container alike", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (!url.pathname.includes("/children")) return new Response(JSON.stringify(pathRow({ storage_id: bucketID })), { status: 200 });
@@ -1281,7 +1281,7 @@ it("heads the location with its name and actions, then the Registered card with 
     kind: "directory",
     coverage: "truncated",
     stats: { count: 2, bytes: 1024, modified_at: null },
-    observed_at: "2026-08-25T10:00:00Z",
+    observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
   }));
 
   renderExplorer({ relativePath: "runs" });
@@ -1418,7 +1418,7 @@ it("shows next-level registered paths as rows and unregistered intermediate fold
 });
 
 it("lists Browse rows with the registered-path list's columns, sorts, and tag filters", async () => {
-  const directory = (bytes: number, count: number) => ({ kind: "directory", coverage: "full", stats: { bytes, allocated_bytes: count * 1024, count, modified_at: null }, observed_at: "2026-08-24T08:00:00Z" });
+  const directory = (bytes: number, count: number) => ({ kind: "directory", coverage: "full", stats: { bytes, allocated_bytes: count * 1024, count, modified_at: null }, observed_at: "2026-08-24T08:00:00Z", current_through: "2026-08-24T08:00:00Z" });
   mockReads(pathRow(), [
     child("big", { registered: true, ...directory(4096, 7), tags: { lifecycle: { value: "durable", inherited_from: null } } }),
     child("small", { registered: true, ...directory(10, 1) }),
@@ -1626,7 +1626,7 @@ it("refreshes only from the explicit current-path action and renders its receipt
 });
 
 it("reads a Bucket path live on Refresh when an inventory is in use, and recalculates at the root", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   const bodies = stubRefresh("runs/");
 
   renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, provider: "s3", slug: "archive" }, run });
@@ -1650,7 +1650,7 @@ it("reads a Bucket path live on Refresh when an inventory is in use, and recalcu
 });
 
 it("says a root's refresh started a listing of the whole storage with its inventory", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   stubRefresh("");
   const served = globalThis.fetch;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => String(input) === `/api/v1/storage/${bucketID}/inventories` && init?.method === "POST"
@@ -1665,7 +1665,7 @@ it("says a root's refresh started a listing of the whole storage with its invent
 });
 
 it("refreshes a listable Bucket path from its inventory when its live listing is off", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   stubRefresh("runs/");
   const wire = vi.fn(globalThis.fetch);
   vi.stubGlobal("fetch", wire);
@@ -1679,7 +1679,7 @@ it("refreshes a listable Bucket path from its inventory when its live listing is
 });
 
 it("reads the inventory on Refresh below the root where the server does not read the storage live, whatever the storage allows", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   stubRefresh("runs/");
 
   renderExplorer({ kind: "bucket", relativePath: "runs/", resource: { id: bucketID, live_listing: true, liveSupported: false, provider: "s3", slug: "archive" }, run });
@@ -1695,7 +1695,7 @@ it("reads the inventory on Refresh below the root where the server does not read
 });
 
 it("reads a Filesystem path live on Refresh when an inventory is in use, and lists the whole disk at the root", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   const bodies = stubRefresh("runs");
 
   renderExplorer({ relativePath: "runs", run });
@@ -1719,8 +1719,8 @@ it("reads a Filesystem path live on Refresh when an inventory is in use, and lis
 });
 
 it("says at a Bucket's root with a newer inventory in use that Refresh lists the whole bucket again", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
-  mockReads(pathRow({ storage_id: bucketID, kind: "prefix", coverage: "full", observed_at: "2026-11-01T00:00:00Z", observation_source: "live", stats: { bytes: 1024, count: 2, modified_at: null } }));
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
+  mockReads(pathRow({ storage_id: bucketID, kind: "prefix", coverage: "full", observed_at: "2026-11-01T00:00:00Z", current_through: "2026-11-01T00:00:00Z", observation_source: "live", stats: { bytes: 1024, count: 2, modified_at: null } }));
 
   renderExplorer({ kind: "bucket", relativePath: "", resource: { id: bucketID, inventory_id: "inv_d6jd41gfctc5g3p2m7k0", provider: "s3", slug: "archive" }, run });
 
@@ -1767,7 +1767,7 @@ it("measures only the registered Filesystem path below the root", async () => {
 });
 
 it("offers a Filesystem on another machine Refresh from its inventory only, and none without one", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   const resource = { id: filesystemID, machine: "workstation", slug: "work" };
   const bodies = stubRefresh("runs");
 
@@ -1790,7 +1790,7 @@ it("offers a Filesystem on another machine Refresh from its inventory only, and 
 });
 
 it("refreshes an Azure container as any Bucket: its root by a new listing, below it from the inventory while live listing is off", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   const resource = { id: bucketID, provider: "azblob" as const, slug: "photos", storage_account: "mediastore", live_listing: false };
   stubRefresh("");
 
@@ -1808,7 +1808,7 @@ it("refreshes an Azure container as any Bucket: its root by a new listing, below
 });
 
 it("shows the server's reason when the inventory in use cannot feed a refresh", async () => {
-  const run = { publishedAt: "2026-11-09T20:00:00Z" };
+  const run = { publishedAt: "2026-11-09T20:00:00Z", currentThrough: "2026-11-09T20:00:00Z" };
   const reason = "coverage.unreadable: 12 entries could not be read";
   const refusal = { error: { code: "INVALID_REQUEST", message: `attached Swath inventory cannot feed a refresh: ${reason}; it is browsed only`, details: { reasons: [reason] } } };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
@@ -2129,7 +2129,7 @@ it("offers no live listing for a Filesystem on another machine and says why", as
 });
 
 it("asks no count of the registered paths under a registered folder: no row has a request of its own", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   const asked: unknown[] = [];
   stubFetch(vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://varve.test");
@@ -2151,7 +2151,7 @@ it("asks no count of the registered paths under a registered folder: no row has 
 });
 
 it("keeps registered paths the listing did not return as Record only rows once the level is loaded", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (!url.pathname.includes("/children")) return new Response(JSON.stringify(pathRow()), { status: 200 });
@@ -2177,7 +2177,7 @@ it("keeps registered paths the listing did not return as Record only rows once t
 });
 
 it("claims nothing about unlisted registered paths while more of the level remains to load", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (!url.pathname.includes("/children")) return new Response(JSON.stringify(pathRow()), { status: 200 });
@@ -2193,7 +2193,7 @@ it("claims nothing about unlisted registered paths while more of the level remai
 });
 
 it("opens a listed row in the inspector from a click on the row", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" };
   stubFetch(vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {
@@ -2494,10 +2494,10 @@ const volumeFilesystems = [
 
 /** volumeRoots are each volume's own root as its last refresh measured it: whole, a lower bound, never, and whole. */
 const volumeRoots: Record<string, Record<string, unknown>> = {
-  [workID]: pathRow({ storage_id: workID, kind: "directory", coverage: "full", stats: { bytes: 157 * GiB, allocated_bytes: 149 * GiB, count: 1000, modified_at: null }, observed_at: "2026-11-20T00:00:00Z" }),
-  [dataID]: pathRow({ storage_id: dataID, kind: "directory", coverage: "truncated", stats: { bytes: 3 * GiB, allocated_bytes: 2 * GiB, count: 40, modified_at: null }, observed_at: "2026-11-20T00:00:00Z" }),
+  [workID]: pathRow({ storage_id: workID, kind: "directory", coverage: "full", stats: { bytes: 157 * GiB, allocated_bytes: 149 * GiB, count: 1000, modified_at: null }, observed_at: "2026-11-20T00:00:00Z", current_through: "2026-11-20T00:00:00Z" }),
+  [dataID]: pathRow({ storage_id: dataID, kind: "directory", coverage: "truncated", stats: { bytes: 3 * GiB, allocated_bytes: 2 * GiB, count: 40, modified_at: null }, observed_at: "2026-11-20T00:00:00Z", current_through: "2026-11-20T00:00:00Z" }),
   [cacheID]: pathRow({ storage_id: cacheID }),
-  [aliceID]: pathRow({ storage_id: aliceID, kind: "directory", coverage: "full", stats: { bytes: 157 * GiB, count: 9, modified_at: null }, observed_at: "2026-11-20T00:00:00Z" }),
+  [aliceID]: pathRow({ storage_id: aliceID, kind: "directory", coverage: "full", stats: { bytes: 157 * GiB, count: 9, modified_at: null }, observed_at: "2026-11-20T00:00:00Z", current_through: "2026-11-20T00:00:00Z" }),
 };
 
 /** folder is a listed folder whose own inventory totals are `bytes` in `count` files. */
@@ -2775,8 +2775,8 @@ it("explains a file opened as contents instead of showing the server error", asy
   const refusal = (message: string) => ({ error: { code: "INVALID_PATH", details: { path }, message, request_id: null } });
   const fileEntry = { allocated_bytes: 4096, last_modified_at: "2026-11-30T06:48:22.193423000Z", size_bytes: 3 };
   // Each case keeps its own probe's times: only a read begun after registration can report `absent`.
-  const fileTimes = { observed_at: "2026-11-30T07:17:47.708234081Z", registered_at: "2026-11-30T07:17:47.683939495Z" };
-  const absentTimes = { observed_at: "2026-11-30T07:10:28.544672088Z", registered_at: "2026-11-30T07:10:28.519986005Z" };
+  const fileTimes = { observed_at: "2026-11-30T07:17:47.708234081Z", current_through: "2026-11-30T07:17:47.708234081Z", registered_at: "2026-11-30T07:17:47.683939495Z" };
+  const absentTimes = { observed_at: "2026-11-30T07:10:28.544672088Z", current_through: "2026-11-30T07:10:28.544672088Z", registered_at: "2026-11-30T07:10:28.519986005Z" };
   const registeredPath = (kind: string, entry: typeof fileEntry | null, times: typeof fileTimes) => ({
     attributes: {},
     description: null,
@@ -2941,7 +2941,7 @@ it("names where a Mac's boot Data volume is shown and where it is scanned in its
 });
 
 it("reads one folder live on a press and restores its inventory sort at the same address", async () => {
-  const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
+  const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" } } });
   const { router } = renderExplorer({ search: { source: "live", sort: "-size", view: "contents" } });
   await screen.findByRole("table", { name: "Files" });
   const address = router.state.location.href;
@@ -2972,7 +2972,7 @@ it("shows a live listing's sort on its column, and sorts it from the headers wit
 });
 
 it("appends each next live page to the ones read, counts them together and shows a repeated entry once", async () => {
-  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z" };
+  const listing = { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z" };
   const requests = mockContentsPages({
     "": { items: namedChildren(0, 50), total: 120, next_cursor: "page-2", listing },
     // The level is read anew for this page, and entry-049 moved past the cursor in between.
@@ -2996,8 +2996,8 @@ it("appends each next live page to the ones read, counts them together and shows
 it("takes the coverage of every page read, as ls -c joins them: a later truncated page makes the listing truncated", async () => {
   for (const source of ["inventory", "live"] as const) {
     mockContentsPages({
-      "": { items: namedChildren(0, 50, 4096), total: 60, next_cursor: "page-2", listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source } },
-      "page-2": { items: namedChildren(50, 10), total: 60, next_cursor: null, listing: { coverage: "truncated", observed_at: "2026-09-18T09:01:00Z", source } },
+      "": { items: namedChildren(0, 50, 4096), total: 60, next_cursor: "page-2", listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source } },
+      "page-2": { items: namedChildren(50, 10), total: 60, next_cursor: null, listing: { coverage: "truncated", observed_at: "2026-09-18T09:01:00Z", current_through: "2026-09-18T09:01:00Z", source } },
     });
     renderExplorer({ search: { view: "contents" } });
     if (source === "live") fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
@@ -3016,7 +3016,7 @@ it("takes the coverage of every page read, as ls -c joins them: a later truncate
 }, 15_000);
 
 it("steps Back from a live listing to the inventory of the same folder", async () => {
-  const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
+  const requests = mockContentsPages({ "": { ...children([child("reports")]), listing: { observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" } } });
   const { router } = renderExplorer({ search: { view: "contents" } });
   await screen.findByText(/^inventory of /);
   const address = router.state.location.href;
@@ -3039,7 +3039,7 @@ it("reads storage again on each press of List this folder live, never from the r
     sources.push(url.searchParams.get("source"));
     // The second live read finds the folder changed.
     const name = sources.filter((source) => source === "live").length === 2 ? "later" : "reports";
-    return new Response(JSON.stringify({ ...children([child(name)]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } }), { status: 200 });
+    return new Response(JSON.stringify({ ...children([child(name)]), listing: { observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" } }), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" } });
   await screen.findByText(/^inventory of /);
@@ -3069,7 +3069,7 @@ it("registers a row of a live listing without reading storage again", async () =
       return new Response(JSON.stringify(children(registered ? [child("logs", { registered: true })] : [])), { status: 200 });
     }
     if (url.searchParams.get("source") === "live") live.push(url);
-    return new Response(JSON.stringify({ ...children([child("logs", { type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z" } }), { status: 200 });
+    return new Response(JSON.stringify({ ...children([child("logs", { type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z" } }), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" } });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
@@ -3091,7 +3091,7 @@ it("keeps registered paths as Record only rows in a live listing opened from Ove
     if (url.searchParams.get("view") === "registered") {
       return new Response(JSON.stringify(children([child("reports", { registered: true }), child("gone", { registered: true })])), { status: 200 });
     }
-    return new Response(JSON.stringify({ ...children([child("reports", { navigable: true, type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z" } }), { status: 200 });
+    return new Response(JSON.stringify({ ...children([child("reports", { navigable: true, type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z" } }), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" }, inventoryView: (controls) => <section aria-label="Overview">{controls}</section> });
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
@@ -3103,7 +3103,7 @@ it("keeps registered paths as Record only rows in a live listing opened from Ove
 });
 
 it("shows a file named like a raw key's Base64 beside the raw key it spells", async () => {
-  mockContentsPages({ "": { ...children([child("gA=="), child("\uFFFD", { key_base64: "gA==" })]), listing: { observed_at: "2026-09-18T09:00:00Z", coverage: "full" } } });
+  mockContentsPages({ "": { ...children([child("gA=="), child("\uFFFD", { key_base64: "gA==" })]), listing: { observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" } } });
   renderExplorer({ search: { view: "contents" } });
   await screen.findByText(/^inventory of /);
 
@@ -3112,7 +3112,7 @@ it("shows a file named like a raw key's Base64 beside the raw key it spells", as
 });
 
 it("drops the file a raw key's Base64 spells when a reread no longer lists it, keeping the raw key", async () => {
-  const listing = { observed_at: "2026-09-18T09:00:00Z", coverage: "full" };
+  const listing = { observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" };
   const pages = { "": { ...children([child("gA=="), child("\uFFFD", { key_base64: "gA==" })]), listing } };
   mockContentsPages(pages);
   const { queryClient } = renderExplorer({ search: { view: "contents" } });
@@ -3137,7 +3137,7 @@ it("keeps registered paths a live listing did not return as Record only rows onc
     if (url.searchParams.get("view") === "registered") {
       return new Response(JSON.stringify(children([child("reports", { registered: true }), child("gone", { registered: true })])), { status: 200 });
     }
-    return new Response(JSON.stringify({ ...children([child("reports", { navigable: true, type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z" } }), { status: 200 });
+    return new Response(JSON.stringify({ ...children([child("reports", { navigable: true, type: "directory" })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z" } }), { status: 200 });
   }));
   renderExplorer();
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
@@ -3154,9 +3154,9 @@ it("adds a listed Filesystem entry's apparent size as a column from the Columns 
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {
       if (url.searchParams.get("view") === "registered") return new Response(JSON.stringify(children()), { status: 200 });
-      return new Response(JSON.stringify({ ...children([child("sparse.bin", { listing_exact: { bytes: 209_715_200, allocated_bytes: 16_384, modified_at: null } })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
+      return new Response(JSON.stringify({ ...children([child("sparse.bin", { listing_exact: { bytes: 209_715_200, allocated_bytes: 16_384, modified_at: null } })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
     }
-    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 1, bytes: 209_715_200, allocated_bytes: 16_384, modified_at: null } })), { status: 200 });
+    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", current_through: "2026-09-18T10:00:00Z", stats: { count: 1, bytes: 209_715_200, allocated_bytes: 16_384, modified_at: null } })), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" } });
 
@@ -3180,10 +3180,10 @@ it("states space on disk beside the size of a listed file and of a registered fo
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {
       if (url.searchParams.get("view") === "registered") return new Response(JSON.stringify(children()), { status: 200 });
-      return new Response(JSON.stringify({ ...children([child("one-byte.dat", { listing_exact: { bytes: 1, allocated_bytes: 4096, modified_at: null } })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
+      return new Response(JSON.stringify({ ...children([child("one-byte.dat", { listing_exact: { bytes: 1, allocated_bytes: 4096, modified_at: null } })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
     }
     if (url.pathname.includes("/prefixes/one-byte.dat")) return new Response(JSON.stringify({ error: { code: "PATH_NOT_REGISTERED", message: "not registered" } }), { status: 404 });
-    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 2048, allocated_bytes: 12288, modified_at: null } })), { status: 200 });
+    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", current_through: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 2048, allocated_bytes: 12288, modified_at: null } })), { status: 200 });
   }));
   const user = userEvent.setup();
   renderExplorer({ search: { view: "contents" } });
@@ -3211,9 +3211,9 @@ it("shows a listed Filesystem entry's two sizes in its Size cell, labeled, and a
       return new Response(JSON.stringify({ ...children([
         child("one-byte.dat", { listing_exact: { bytes: 1, allocated_bytes: 4096, modified_at: null } }),
         child("reports", { type: "directory", listing_stats: { count: 3, bytes: 2048, allocated_bytes: null, modified_at: null } }),
-      ]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
+      ]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
     }
-    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 2049, allocated_bytes: 4096, modified_at: null } })), { status: 200 });
+    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", current_through: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 2049, allocated_bytes: 4096, modified_at: null } })), { status: 200 });
   }));
   renderExplorer({ search: { view: "contents" } });
 
@@ -3231,9 +3231,9 @@ it("shows a listed Filesystem folder's known space on disk when its length is un
       if (url.searchParams.get("view") === "registered") return new Response(JSON.stringify(children()), { status: 200 });
       return new Response(JSON.stringify({ ...children([
         child("reports", { type: "directory", listing_stats: { count: 3, bytes: 0, allocated_bytes: 4096, modified_at: null } }),
-      ]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
+      ]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" } }), { status: 200 });
     }
-    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 0, allocated_bytes: 4096, modified_at: null } })), { status: 200 });
+    return new Response(JSON.stringify(pathRow({ kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", current_through: "2026-09-18T10:00:00Z", stats: { count: 3, bytes: 0, allocated_bytes: 4096, modified_at: null } })), { status: 200 });
   }));
   // The fixture rows cannot state an unknown length, so the listing's is cleared on the wire.
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -3256,7 +3256,7 @@ it("leaves the tags an unregistered entry inherits off its row and shows them, r
     const url = new URL(String(input), "http://varve.test");
     if (url.pathname.includes("/children")) {
       if (url.searchParams.get("view") === "registered") return Response.json(children());
-      return Response.json({ ...children([child("one-byte.dat", { listing_exact: { bytes: 1, modified_at: null }, effective_tags: inherited })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", source: "inventory" } });
+      return Response.json({ ...children([child("one-byte.dat", { listing_exact: { bytes: 1, modified_at: null }, effective_tags: inherited })]), listing: { coverage: "full", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", source: "inventory" } });
     }
     if (url.pathname.includes("/prefixes/one-byte.dat")) return Response.json({ error: { code: "PATH_NOT_REGISTERED", message: "not registered" } }, { status: 404 });
     return Response.json(pathRow());
@@ -3275,7 +3275,7 @@ it("leaves the tags an unregistered entry inherits off its row and shows them, r
 });
 
 it("shows no retained folder figures in a live listing", async () => {
-  mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", stats: { count: 8, bytes: 2048, modified_at: "2026-09-18T09:00:00Z" } })]);
+  mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-18T10:00:00Z", current_through: "2026-09-18T10:00:00Z", stats: { count: 8, bytes: 2048, modified_at: "2026-09-18T09:00:00Z" } })]);
   renderExplorer();
   fireEvent.click(await screen.findByRole("button", { name: "List this folder live" }));
   expect(await screen.findByText("To see folder totals here, use a saved listing.")).toBeTruthy();
@@ -3290,20 +3290,20 @@ it("lets the source line wrap at phone width, and says a row's newer refresh in 
   const phone = /@media \(max-width: 599px\) \{\n {2}\.contents-table \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
   expect(phone).toContain(".contents-source-end { flex-wrap: wrap; white-space: normal; }");
 
-  mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", listing_stats: { count: 1, bytes: 25, modified_at: null }, stats: { count: 8, bytes: 2048, modified_at: null } })]);
+  mockReads(pathRow(), [child("reports", { registered: true, type: "directory", kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", listing_stats: { count: 1, bytes: 25, modified_at: null }, stats: { count: 8, bytes: 2048, modified_at: null } })]);
   renderExplorer({ search: { view: "contents" } });
   const note = await screen.findByRole("button", { name: "Newer refresh of this path" });
   expect(note.closest(".contents-note")?.closest("td")?.classList.contains("contents-about")).toBe(true);
 });
 
 it("opens a loaded newer descendant beside its unchanged inventory figure", async () => {
-  const measured = child("reports/daily", { registered: true, kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", stats: { count: 8, bytes: 2048, allocated_bytes: 8192, modified_at: null } });
+  const measured = child("reports/daily", { registered: true, kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", stats: { count: 8, bytes: 2048, allocated_bytes: 8192, modified_at: null } });
   stubFetch(async (input) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.searchParams.get("view") === "registered") return Response.json(children([measured]));
     if (url.searchParams.get("view") === "contents") return Response.json({
       ...children([child("reports", { type: "directory", listing_stats: { count: 1, bytes: 25, allocated_bytes: 4096, modified_at: null } })]),
-      listing: { source: "inventory", observed_at: "2026-09-18T09:00:00Z", coverage: "full" },
+      listing: { source: "inventory", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" },
     });
     return Response.json(pathRow({ ...measured }));
   });
@@ -3316,16 +3316,16 @@ it("opens a loaded newer descendant beside its unchanged inventory figure", asyn
 });
 
 it("marks a listed row whose own measurement is newer than the listing, beside its unchanged inventory figure", async () => {
-  const measured = { registered: true, kind: "directory" as const, coverage: "full" as const, observed_at: "2026-09-19T09:00:00Z", stats: { count: 3, bytes: 5242880, allocated_bytes: 8192, modified_at: null } };
+  const measured = { registered: true, kind: "directory" as const, coverage: "full" as const, observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", stats: { count: 3, bytes: 5242880, allocated_bytes: 8192, modified_at: null } };
   stubFetch(async (input) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.searchParams.get("view") === "registered") return Response.json(children([]));
     if (url.searchParams.get("view") === "contents") return Response.json({
       ...children([
         child("run-1", { ...measured, type: "directory", listing_stats: { count: 1, bytes: 25, allocated_bytes: 4096, modified_at: null } }),
-        child("run-0", { ...measured, observed_at: "2026-09-17T09:00:00Z", type: "directory", listing_stats: { count: 1, bytes: 25, allocated_bytes: 4096, modified_at: null } }),
+        child("run-0", { ...measured, observed_at: "2026-09-17T09:00:00Z", current_through: "2026-09-17T09:00:00Z", type: "directory", listing_stats: { count: 1, bytes: 25, allocated_bytes: 4096, modified_at: null } }),
       ]),
-      listing: { source: "inventory", observed_at: "2026-09-18T09:00:00Z", coverage: "full" },
+      listing: { source: "inventory", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" },
     });
     return Response.json(pathRow());
   });
@@ -3340,7 +3340,7 @@ it("marks a listed row whose own measurement is newer than the listing, beside i
 
 it("marks no newer refresh on a row whose measurement a refresh wrote into the inventory listed", async () => {
   const listed = "inv_d6jd41gfctc5g3p2m7j0";
-  const measured = { registered: true, kind: "directory" as const, coverage: "full" as const, observed_at: "2026-09-19T09:00:00Z", stats: { count: 3, bytes: 5242880, modified_at: null } };
+  const measured = { registered: true, kind: "directory" as const, coverage: "full" as const, observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", stats: { count: 3, bytes: 5242880, modified_at: null } };
   stubFetch(async (input) => {
     const url = new URL(String(input), "http://varve.test");
     if (url.searchParams.get("view") === "registered") return Response.json(children([]));
@@ -3349,7 +3349,7 @@ it("marks no newer refresh on a row whose measurement a refresh wrote into the i
         child("run-1", { ...measured, observation_inventory_id: listed, type: "directory", listing_stats: { count: 3, bytes: 5242880, modified_at: null } }),
         child("run-2", { ...measured, observation_inventory_id: "inv_00000000000000000000", type: "directory", listing_stats: { count: 1, bytes: 25, modified_at: null } }),
       ]),
-      listing: { source: "inventory", inventory_id: listed, observed_at: "2026-09-18T09:00:00Z", coverage: "full" },
+      listing: { source: "inventory", inventory_id: listed, observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" },
     });
     return Response.json(pathRow());
   });
@@ -3379,7 +3379,7 @@ it("names what refreshing a registered path updated", async () => {
 });
 
 it("explains missing folder totals once when Browse reaches the multi-name limit", async () => {
-  const listing = { source: "inventory", observed_at: "2026-11-09T20:00:00Z", coverage: "full" };
+  const listing = { source: "inventory", observed_at: "2026-11-09T20:00:00Z", current_through: "2026-11-09T20:00:00Z", coverage: "full" };
   stubFetch(vi.fn(async (input: string | URL | Request) => Response.json(String(input).includes("/children")
     ? { ...children([child("empty", { type: "directory" }), child("holds-links", { type: "directory" })]), listing, warnings: [{ code: "multi_name_limit", count: 2 }] }
     : pathRow({ path: "" }))));
@@ -3424,7 +3424,7 @@ function renderImportedTree(path: string) {
       return Response.json({
         items: [{ path: "lab", display_name: "lab", kind: "directory", entry: null, subtree: { ...subtree, last_modified_at: null }, registration: null, issue: null }],
         total: null, next_cursor: null, warnings: [],
-        listing: { source: "inventory", inventory_id: inventoryID, observed_at: observedAt, coverage: "truncated" },
+        listing: { source: "inventory", inventory_id: inventoryID, observed_at: observedAt, current_through: observedAt, coverage: "truncated" },
       });
     }
 
@@ -3459,7 +3459,7 @@ it("links to the imported prefix from an outside path without showing a total or
 it("lists a Bucket level too large to sort by size by name, and sizes a prefix the listing left unsized on request", async () => {
   const user = userEvent.setup();
   const entry = { raw_key: null, issue: null, raw_link_target: null, registration: null, effective_tags: {} };
-  const listing = { source: "inventory", inventory_id: "inv_d6jf8q0fctc5g3p2m7k0", observed_at: "2026-09-18T09:00:00Z", coverage: "full" } as const;
+  const listing = { source: "inventory", inventory_id: "inv_d6jf8q0fctc5g3p2m7k0", observed_at: "2026-09-18T09:00:00Z", current_through: "2026-09-18T09:00:00Z", coverage: "full" } as const;
   const prefix = (name: string) => ({ ...entry, path: name, display_name: name, kind: "prefix" as const, entry: null, subtree: null });
   const pages: Record<string, EntryPage> = {
     "": {

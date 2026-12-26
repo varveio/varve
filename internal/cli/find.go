@@ -745,7 +745,7 @@ func (s *session) noteGroupsMeasuredAfter(ctx context.Context, filter apiv1.Path
 		if err != nil {
 			return err
 		}
-		listed, ok, err := s.inventoryListedAt(ctx, *storage)
+		listed, ok, err := s.inventoryCurrentThrough(ctx, *storage)
 		if err != nil {
 			return err
 		}

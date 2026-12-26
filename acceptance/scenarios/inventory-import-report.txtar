@@ -1,0 +1,87 @@
+# A store's own report, converted by swath import, is an inventory that is
+# current through 48 hours before the time it states. It says so, takes no
+# live refresh, does not call a path registered since absent, and does not
+# replace a listing that is newer by that measure.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+exec python3 report.py 2026-11-26T00:00:00Z report
+varve swath import s3-inventory report -o converted
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1
+varve register sample:gone/ --no-refresh
+varve register sample:lab/ --no-refresh
+
+varve inventory import sample converted
+stdout '^inv_[0-9a-v]{19}[0g] completed \(3 files, 20 B\), in use$'
+stdout '^Refreshable: +no$'
+stdout '^Coverage: +full$'
+stdout '^Report: +s3-inventory of 2026-11-26 00:00 UTC$'
+stdout '^Current through: +2026-11-24 00:00 UTC$'
+! stdout '^Listed:'
+
+varve show sample:lab/ -o json
+stdin stdout
+exec jq -e '.observation | .observed_at == "2026-11-26T00:00:00.000000000Z" and .current_through == "2026-11-24T00:00:00.000000000Z" and .subtree.file_count == 2' -
+varve show sample:gone/
+stdout '^Path measured: +never$'
+varve du sample:
+stdout '^Inventory as of 2026-11-26 00:00 UTC · '
+
+# A listing of 2026-11-25 is newer than that report, and replaces it.
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+varve inventory import sample listing
+stdout '^inv_[0-9a-v]{19}[0g] completed \(12 files, 327.8 KiB\), in use$'
+varve inventory import sample converted
+stdout '^In use: +no$'
+
+# A report that states no time cannot be dated.
+exec python3 untimed.py converted/manifest.json
+! varve inventory import sample converted
+status 1
+empty stdout
+stderr '^error: .* is a converted report that does not say what time it is of$'
+
+-- report.py --
+"""Writes an S3 Inventory report of fixture-bucket, stated at the time given."""
+import csv
+import datetime
+import gzip
+import hashlib
+import io
+import json
+import pathlib
+import sys
+
+stated = datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+folder = pathlib.Path(sys.argv[2])
+(folder / "data").mkdir(parents=True)
+
+rows = io.StringIO()
+writer = csv.writer(rows, quoting=csv.QUOTE_ALL, lineterminator="\n")
+for key, size in ("lab/a.txt", 4), ("lab/b.txt", 6), ("raw/c.bin", 10):
+    writer.writerow(["fixture-bucket", key, size, "2026-11-20T09:12:44.000Z", "STANDARD"])
+part = gzip.compress(rows.getvalue().encode())
+(folder / "data/part.csv.gz").write_bytes(part)
+
+(folder / "manifest.json").write_text(json.dumps({
+    "sourceBucket": "fixture-bucket",
+    "destinationBucket": "arn:aws:s3:::example-reports",
+    "version": "2016-11-30",
+    "creationTimestamp": str(int(stated.timestamp() * 1000)),
+    "fileFormat": "CSV",
+    "fileSchema": "Bucket, Key, Size, LastModifiedDate, StorageClass",
+    "files": [{"key": "data/part.csv.gz", "size": len(part), "MD5checksum": hashlib.md5(part).hexdigest()}],
+}))
+-- untimed.py --
+"""Takes the time out of a converted report's manifest."""
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+manifest = json.loads(path.read_text())
+del manifest["extensions"]["swath"]["source_time"]
+path.write_text(json.dumps(manifest))

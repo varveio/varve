@@ -577,7 +577,7 @@ it("opens the Overview of the Filesystem at / from the root's line", async () =>
 it("keeps the root line's figures plain, and leaves what the listing could not read to Files' own line", async () => {
   browse.real = true;
   const exclusions = { permission_denied: 0, nested_mount: 5, symlink: 0, over_budget: 0, io_error: 6 };
-  const listing = { source: "inventory", inventory_id: rootInventory.id, observed_at: rootInventory.result.listing_finished_at, coverage: "truncated" } as const;
+  const listing = { source: "inventory", inventory_id: rootInventory.id, observed_at: rootInventory.result.listing_finished_at, current_through: rootInventory.result.current_through, coverage: "truncated" } as const;
   renderStory("/s/devbox?view=inside", {
     roots: { [ROOT]: measuredRoot(ROOT, 2048, { source: "inventory", inventory_id: rootInventory.id, coverage: "truncated", exclusions }) },
     entries: { [ROOT]: { path: "", items: [], total: 0, next_cursor: null, hidden_automatic_count: 0, listing, warnings: [{ code: "unread_entries", count: 5 }] } },

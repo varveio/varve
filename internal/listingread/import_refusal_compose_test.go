@@ -104,24 +104,27 @@ var listingFaults = []listingFault{
 			extension["scope"] = map[string]any{"kind": "prefix", "prefix": "a"}
 		})
 	}, "scoped", nil},
-	{10, "published in the future", func(t *testing.T, listing *faultyListing) {
+	{10, "a store's report of no stated time", func(t *testing.T, listing *faultyListing) {
+		swathtest.MakeReport(t, listing.directory, "s3-inventory", "")
+	}, "source_time_unknown", nil},
+	{11, "published in the future", func(t *testing.T, listing *faultyListing) {
 		listing.extension(t, func(extension map[string]any) { extension["published_at"] = "2099-01-01T00:00:00Z" })
 	}, "ends_in_future", nil},
-	{11, "a part that is missing", func(t *testing.T, listing *faultyListing) {
+	{12, "a part that is missing", func(t *testing.T, listing *faultyListing) {
 		if err := os.Remove(filepath.Join(listing.directory, "data", "part-00001.parquet")); err != nil {
 			t.Fatal(err)
 		}
 	}, "part_missing", map[string]any{"part": "data/part-00001.parquet"}},
-	{12, "a part that is a link", func(t *testing.T, listing *faultyListing) {
+	{13, "a part that is a link", func(t *testing.T, listing *faultyListing) {
 		linkAside(t, listing.directory, filepath.Join("data", "part-00001.parquet"))
 	}, "not_a_regular_file", map[string]any{"part": "data/part-00001.parquet"}},
-	{13, "a part of another size", func(t *testing.T, listing *faultyListing) {
+	{14, "a part of another size", func(t *testing.T, listing *faultyListing) {
 		if err := os.Truncate(filepath.Join(listing.directory, "data", "part-00001.parquet"), 1); err != nil {
 			t.Fatal(err)
 		}
 	}, "part_mismatch", map[string]any{"part": "data/part-00001.parquet"}},
 	// Every footer of a listing in a folder is read before any key index.
-	{15, "a part that is no Parquet file", func(t *testing.T, listing *faultyListing) {
+	{16, "a part that is no Parquet file", func(t *testing.T, listing *faultyListing) {
 		path := filepath.Join(listing.directory, "data", "part-00000.parquet")
 		info, err := os.Stat(path)
 		if err != nil {
@@ -136,10 +139,10 @@ var listingFaults = []listingFault{
 			manifest["parts"].([]any)[0].(map[string]any)["sha256"] = hex.EncodeToString(sum[:])
 		})
 	}, "not_a_listing", nil},
-	{14, "key indexes past the memory", func(_ *testing.T, listing *faultyListing) {
+	{15, "key indexes past the memory", func(_ *testing.T, listing *faultyListing) {
 		listing.index = 1
 	}, "index_too_large", nil},
-	{15, "a part with another first key", func(t *testing.T, listing *faultyListing) {
+	{16, "a part with another first key", func(t *testing.T, listing *faultyListing) {
 		swathtest.EditManifest(t, listing.directory, func(manifest map[string]any) {
 			second := manifest["parts"].([]any)[1].(map[string]any)
 			second["min_key_base64"] = second["max_key_base64"]
@@ -215,6 +218,9 @@ func TestImportGivesTheReasonOfEachCheck(t *testing.T) {
 func TestImportRefusesForTheEarlierCheck(t *testing.T) {
 	for i, earlier := range listingFaults {
 		for _, later := range listingFaults[i+1:] {
+			if earlier.name == "began after it ended" && later.reason == "source_time_unknown" {
+				continue // a report has one time, and no listing's
+			}
 			t.Run(earlier.name+" and "+later.name, func(t *testing.T) { wantFaultRefused(t, earlier, later, earlier) })
 		}
 	}
@@ -224,7 +230,7 @@ func TestImportRefusesForTheEarlierCheck(t *testing.T) {
 // another size and whose second is missing: each part has all its checks
 // before the next, in the order the manifest names them.
 func TestImportRefusesTheEarlierPart(t *testing.T) {
-	first := listingFault{13, "", func(t *testing.T, listing *faultyListing) {
+	first := listingFault{14, "", func(t *testing.T, listing *faultyListing) {
 		if err := os.Truncate(filepath.Join(listing.directory, "data", "part-00000.parquet"), 1); err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +244,7 @@ func TestImportRefusesTheEarlierPart(t *testing.T) {
 // TestImportTakesAListingOf64GiB passes the byte limit with a listing of
 // exactly it, and is refused for the part whose stated size is not its own.
 func TestImportTakesAListingOf64GiB(t *testing.T) {
-	exact := listingFault{13, "", func(t *testing.T, listing *faultyListing) {
+	exact := listingFault{14, "", func(t *testing.T, listing *faultyListing) {
 		stateListingBytes(t, listing.directory, 68_719_476_736)
 	}, "part_mismatch", map[string]any{"part": "data/part-00000.parquet"}}
 	wantFaultRefused(t, exact, exact)
