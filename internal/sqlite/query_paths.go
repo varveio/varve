@@ -302,7 +302,7 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, stora
 // drainGroupMembers has no transaction handle by design: it must exhaust
 // and close the candidate cursor before the caller issues another
 // statement.
-func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, lineage observationLineage, filter storage.GroupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
+func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, lineage storage.ObservationLineage, filter storage.GroupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)

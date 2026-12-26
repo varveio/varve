@@ -28,19 +28,12 @@ func coreOf(groups []group) []string {
 // skippableWhole are the whole rules outside the core that a lack may skip.
 var skippableWhole = []string{
 	"Machines/OwnMachineCreated",
-	"Metadata/Machine",
-	"Queries/Path",
 }
 
 // leftOut are the parts of core rules a lack leaves out.
 var leftOut = []string{
 	"Filesystems/ReadsAgree/Locators",
 	"Filesystems/Order/Locators",
-	"Metadata/TagPages/ListTagKeyPage/LeaveOutOwn",
-	"Metadata/TagPages/ListTagValuePage/LeaveOutOwn",
-	"Queries/Groups/Filtered",
-	"Queries/Groups/UnfilteredCondition",
-	"Queries/Groups/UnfilteredTagsAndCondition",
 }
 
 // checkCore fails t unless the suite's core is closed: every non-core rule

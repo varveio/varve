@@ -155,6 +155,72 @@ func TestNewPlanTableClampsNonPositiveMax(t *testing.T) {
 	}
 }
 
+// TestPlanTableEmptyAndLatestExpiry verifies Empty and LatestExpiry across
+// insertion, out-of-order expiries, undo of the latest plan, draining back to
+// empty, and retaining an ended cutoff after eviction and undo.
+func TestPlanTableEmptyAndLatestExpiry(t *testing.T) {
+	noon := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	t1 := noon
+	t2 := noon.Add(time.Hour)
+	t3 := noon.Add(2 * time.Hour)
+
+	table := server.NewPlanTable(4)
+	if !table.Empty() || !table.LatestExpiry().IsZero() {
+		t.Fatalf("fresh table: Empty=%v LatestExpiry=%v, want true and zero", table.Empty(), table.LatestExpiry())
+	}
+
+	undo1, err := table.Use(t.Context(), server.PlanUse{ID: [32]byte{1}, ExpiresAt: t1})
+	if err != nil {
+		t.Fatalf("Use(1) = %v", err)
+	}
+	if table.Empty() || !table.LatestExpiry().Equal(t1) {
+		t.Errorf("after Use(t1): Empty=%v LatestExpiry=%v, want false and %v", table.Empty(), table.LatestExpiry(), t1)
+	}
+
+	undo3, err := table.Use(t.Context(), server.PlanUse{ID: [32]byte{3}, ExpiresAt: t3})
+	if err != nil {
+		t.Fatalf("Use(3) = %v", err)
+	}
+	undo2, err := table.Use(t.Context(), server.PlanUse{ID: [32]byte{2}, ExpiresAt: t2})
+	if err != nil {
+		t.Fatalf("Use(2) = %v", err)
+	}
+	if !table.LatestExpiry().Equal(t3) {
+		t.Errorf("after Use(t3, t2): LatestExpiry=%v, want %v", table.LatestExpiry(), t3)
+	}
+
+	// Giving back the latest plan recalculates LatestExpiry to t2.
+	undo3()
+	if table.Empty() || !table.LatestExpiry().Equal(t2) {
+		t.Errorf("after undo(t3): Empty=%v LatestExpiry=%v, want false and %v", table.Empty(), table.LatestExpiry(), t2)
+	}
+
+	// Giving back all remaining plans without eviction returns to empty/zero.
+	undo2()
+	undo1()
+	if !table.Empty() || !table.LatestExpiry().IsZero() {
+		t.Errorf("after undoing all plans: Empty=%v LatestExpiry=%v, want true and zero", table.Empty(), table.LatestExpiry())
+	}
+
+	// After an eviction sets ended, undoing the remaining plan keeps the table
+	// non-empty with LatestExpiry equal to the ended cutoff.
+	bounded := server.NewPlanTable(1)
+	if _, err := bounded.Use(t.Context(), server.PlanUse{ID: [32]byte{1}, ExpiresAt: t1}); err != nil {
+		t.Fatalf("bounded Use(1) = %v", err)
+	}
+	undoEvictor, err := bounded.Use(t.Context(), server.PlanUse{ID: [32]byte{2}, ExpiresAt: t2})
+	if err != nil {
+		t.Fatalf("bounded Use(2) = %v", err)
+	}
+	if bounded.Empty() || !bounded.LatestExpiry().Equal(t2) {
+		t.Errorf("after eviction: Empty=%v LatestExpiry=%v, want false and %v", bounded.Empty(), bounded.LatestExpiry(), t2)
+	}
+	undoEvictor()
+	if bounded.Empty() || !bounded.LatestExpiry().Equal(t1) {
+		t.Errorf("after undoing evictor: Empty=%v LatestExpiry=%v, want false and %v", bounded.Empty(), bounded.LatestExpiry(), t1)
+	}
+}
+
 // lostUses is a PlanUses whose answer is lost once it took the plan.
 type lostUses struct {
 	server.PlanUses

@@ -5,13 +5,11 @@ package testrecord
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -28,7 +26,7 @@ var queryRules = []rule{
 	{"GroupsInventoryInUse", testGroupsInventoryInUse, core},
 	{"ListPaths", testListPaths, core},
 	{"PageTags", testQueryPageTags, core},
-	{"Path", testQueryPath, skippable},
+	{"Path", testQueryPath, core},
 }
 
 // queryRow is one registered path of queryRecord as the query tests write
@@ -161,26 +159,6 @@ func (q queryRecord) query(request storage.PathQuery) storage.PathQueryResult {
 		request.Limit = 100
 	}
 	result, err := q.store.QueryPaths(q.ctx(), request)
-	if err != nil {
-		q.t.Fatalf("QueryPaths = %v", err)
-	}
-	return result
-}
-
-// withoutMembers runs request, a grouped query of which the store answers
-// no members, for its page and total: of a store that refuses it,
-// NOT_IMPLEMENTED, those of the same query with no groups.
-func (q queryRecord) withoutMembers(request storage.PathQuery) storage.PathQueryResult {
-	q.t.Helper()
-	if request.Limit == 0 {
-		request.Limit = 100
-	}
-	result, err := q.store.QueryPaths(q.ctx(), request)
-	var refused *apierr.Error
-	if errors.As(err, &refused) && refused.Code() == apierr.CodeNotImplemented {
-		request.GroupKeys, request.GroupAttributes, request.GroupUnfilteredKeys, request.Summary = nil, nil, nil, false
-		return q.query(request)
-	}
 	if err != nil {
 		q.t.Fatalf("QueryPaths = %v", err)
 	}
@@ -649,9 +627,6 @@ func (q queryRecord) member(row queryRow, keys, attributes []string) storage.Gro
 // alone, as members of its group only (GroupOnly). A grouped query's page
 // holds the rows it matches, as one that is not grouped does, and no
 // storage of a member has an inventory in use.
-//
-// Of a store with NoGroupsUnderCondition a query with a condition that is
-// checked row by row is asserted without its members, by its page and total.
 func testQueryGroups(t *testing.T, s *suite) {
 	q := newQueryRecord(t, s)
 	team := []string{"team"}
@@ -690,36 +665,30 @@ func testQueryGroups(t *testing.T, s *suite) {
 		{"SelectedCondition", storage.PathQuery{GroupKeys: team, Filter: storage.PathFilter{StorageIDs: []extid.StorageID{q.disk}, Condition: aboveOne}},
 			[]string{"disk a", "disk b"}, nil, nil},
 	} {
-		noMembers := storage.UnselectedCondition(test.query.Filter.Condition) != nil && s.skipPart(t, test.name, NoGroupsUnderCondition)
 		if test.page == nil && !test.query.SkipItems {
 			test.page = test.want
 		}
-		var result storage.PathQueryResult
-		if noMembers {
-			result = q.withoutMembers(test.query)
-		} else {
-			result = q.query(test.query)
-			var want []storage.GroupMember
-			for _, row := range queryRows {
-				if name := row.storage + " " + row.path; slices.Contains(test.want, name) || slices.Contains(test.only, name) {
-					want = append(want, q.member(row, test.query.GroupKeys, test.query.GroupAttributes))
-				}
+		result := q.query(test.query)
+		var want []storage.GroupMember
+		for _, row := range queryRows {
+			if name := row.storage + " " + row.path; slices.Contains(test.want, name) || slices.Contains(test.only, name) {
+				want = append(want, q.member(row, test.query.GroupKeys, test.query.GroupAttributes))
 			}
-			name := func(member storage.GroupMember) string {
-				return q.name(storage.PathRecord{StorageID: member.StorageID.Owner(), Path: member.Path})
-			}
-			wantSameSet(t, test.name+" members", result.GroupMembers, want, name)
-			var only []string
-			for index, member := range result.GroupMembers {
-				if group, ok := result.GroupOnly[index]; ok {
-					if group != "team" {
-						t.Errorf("%s: %s is a member of %q alone, want team", test.name, name(member), group)
-					}
-					only = append(only, name(member))
-				}
-			}
-			wantSameSet(t, test.name+" members of team alone", only, test.only, func(name string) string { return name })
 		}
+		name := func(member storage.GroupMember) string {
+			return q.name(storage.PathRecord{StorageID: member.StorageID.Owner(), Path: member.Path})
+		}
+		wantSameSet(t, test.name+" members", result.GroupMembers, want, name)
+		var only []string
+		for index, member := range result.GroupMembers {
+			if group, ok := result.GroupOnly[index]; ok {
+				if group != "team" {
+					t.Errorf("%s: %s is a member of %q alone, want team", test.name, name(member), group)
+				}
+				only = append(only, name(member))
+			}
+		}
+		wantSameSet(t, test.name+" members of team alone", only, test.only, func(name string) string { return name })
 		wantSameSet(t, test.name+" page", q.names(result.Records), test.page, func(name string) string { return name })
 		if !test.query.SkipItems && result.Total != int64(len(test.want)) || len(result.InventoryInUse) != 0 {
 			t.Errorf("%s: total %d with inventories in use %s, want %d and none", test.name, result.Total, format(result.InventoryInUse), len(test.want))
@@ -810,7 +779,6 @@ func testQueryPageTags(t *testing.T, s *suite) {
 // not a sibling whose name begins with the path's, and a path with nothing
 // under it alone.
 func testQueryPath(t *testing.T, s *suite) {
-	s.needs(t, NoQueryByPath)
 	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	for _, path := range []string{"runs/42", "runs/42/x", "runs/42-old", "runs/420"} {

@@ -25,7 +25,7 @@ var metadataRules = []rule{
 	{"TagsForPaths", testTagsForPaths, core},
 	{"TagPages", testTagPages, core},
 	{"UsageRegistrations", testUsageRegistrations, core},
-	{"Machine", testMachineMetadata, skippable},
+	{"Machine", testMachineMetadata, core},
 	{"AttributeLimit", testAttributeLimit, core},
 	{"AttributeNUL", testAttributeNUL, core},
 }
@@ -333,8 +333,7 @@ func testTagsForPaths(t *testing.T, s *suite) {
 // pages of at most the limit's number, as wantPage has them, the total of
 // every page, a key's paths counted apart from its distinct values, and
 // the tags of Varve's own paths left out when asked. Those are read twice:
-// before the record has such a path (NothingOwn), which no lack skips, and
-// with one.
+// before the record has such a path (NothingOwn), and with one.
 func testTagPages(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
@@ -392,9 +391,6 @@ func testTagPages(t *testing.T, s *suite) {
 			{Key: "team", PathCount: 4, ValueCount: 3},
 		}},
 	} {
-		if test.query.LeaveOutOwn && s.skipPart(t, "ListTagKeyPage/"+test.name, NoTagPagesWithoutOwn) {
-			continue
-		}
 		query := test.query
 		got := readPages(t, len(test.want), func(int) ([]storage.TagKeyCount, bool) {
 			page, err := r.store.ListTagKeyPage(r.ctx(), query)
@@ -418,9 +414,6 @@ func testTagPages(t *testing.T, s *suite) {
 		{"Every", storage.TagListQuery{Limit: 1}, []storage.TagValueCount{{Value: "Ops", PathCount: 1}, {Value: "data", PathCount: 1}, {Value: "ops", PathCount: 2}, {Value: "varve", PathCount: 1}}},
 		{"LeaveOutOwn", storage.TagListQuery{Limit: 2, LeaveOutOwn: true}, []storage.TagValueCount{{Value: "Ops", PathCount: 1}, {Value: "data", PathCount: 1}, {Value: "ops", PathCount: 2}}},
 	} {
-		if test.query.LeaveOutOwn && s.skipPart(t, "ListTagValuePage/"+test.name, NoTagPagesWithoutOwn) {
-			continue
-		}
 		query := test.query
 		got := readPages(t, len(test.want), func(int) ([]storage.TagValueCount, bool) {
 			page, err := r.store.ListTagValuePage(r.ctx(), "team", query)
@@ -535,7 +528,6 @@ func testUsageRegistrations(t *testing.T, s *suite) {
 // (NearestRegisteredAncestor), since a machine has no other. Each read is
 // checked whatever the others answer.
 func testMachineMetadata(t *testing.T, s *suite) {
-	s.needs(t, NoMachinePathReads)
 	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
 	machine := extid.NewMachineID(host.ID).Owner()

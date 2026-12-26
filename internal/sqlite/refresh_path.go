@@ -216,18 +216,16 @@ func writePathPublications(ctx context.Context, queries *sqlcgen.Queries, resour
 
 // writePathPublicationsWithLineage writes publications under lineage,
 // validating and translating every publication before writing any row.
-func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication, lineage observationLineage) error {
+func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication, lineage storage.ObservationLineage) error {
 	if err := storage.CheckPublications(resource, publications); err != nil {
 		return err
 	}
 
 	params := make([]sqlcgen.PublishPathObservationParams, len(publications))
 	for index, publication := range publications {
-		translated, err := translateWriteObservation(publication.Record, lineage)
-		if err != nil {
+		if err := lineage.TranslateWriteObservation(&publication.Record); err != nil {
 			return err
 		}
-		publication.Record = translated
 		params[index] = pathObservationParams(storagePK, publication)
 	}
 

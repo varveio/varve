@@ -7,115 +7,30 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
 
-// observationLineage maps between the logical manifest of a storage's
-// inventory in use and the stored observation stamp
-// (inventory_handles.observation_lineage_sha256) written on paths rows
-// that belong to that version.
-type observationLineage struct {
-	inventoryID extid.Payload
-	manifest    string
-	lineage     string
-	active      bool
-}
-
 // readObservationLineage returns the active observation lineage of storagePK,
 // or an inactive zero value when the storage has no inventory handle in use.
-func readObservationLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) (observationLineage, error) {
+func readObservationLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) (storage.ObservationLineage, error) {
 	row, err := queries.GetObservationLineage(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
-		return observationLineage{}, nil
+		return storage.ObservationLineage{}, nil
 	}
 	if err != nil {
-		return observationLineage{}, classify(err)
+		return storage.ObservationLineage{}, classify(err)
 	}
 	id, err := optionalInventoryID(row.InventoryID)
 	if err != nil {
-		return observationLineage{}, err
+		return storage.ObservationLineage{}, err
 	}
 	if id == nil {
-		return observationLineage{}, nil
+		return storage.ObservationLineage{}, nil
 	}
-	return observationLineage{
-		inventoryID: *id,
-		manifest:    row.ManifestSha256,
-		lineage:     row.ObservationLineageSha256,
-		active:      true,
-	}, nil
-}
-
-// readStamp translates a stored observation stamp of inventoryID back to
-// the handle's current manifest when it names the active lineage.
-func (l observationLineage) readStamp(inventoryID extid.Payload, stored string) string {
-	if l.active && inventoryID == l.inventoryID && stored == l.lineage {
-		return l.manifest
-	}
-	return stored
-}
-
-// translateObservation translates any stored lineage stamp on obs to the
-// handle's current manifest.
-func (l observationLineage) translateObservation(obs *storage.ObservationRecord) {
-	if obs == nil || !l.active {
-		return
-	}
-	if obs.Source == storage.ObservationSourceInventory && obs.InventoryID != nil && obs.Run != "" {
-		obs.Run = l.readStamp(*obs.InventoryID, obs.Run)
-	}
-	if obs.WrittenInto != nil {
-		obs.WrittenInto.ManifestSHA256 = l.readStamp(obs.WrittenInto.InventoryID, obs.WrittenInto.ManifestSHA256)
-	}
-}
-
-// writeStamp maps a logical manifest stamp being written for inventoryID
-// to the stored stamp for paths. A write naming the current version of the
-// inventory in use stores the active lineage stamp so future carrying
-// versions advance it in O(1). A write naming a replaced version that
-// collides with the active lineage stamp is refused with
-// storage.ErrInventoryVersionChanged so a late writer cannot spoof the
-// current version.
-func (l observationLineage) writeStamp(inventoryID extid.Payload, manifest string) (string, error) {
-	if !l.active || inventoryID != l.inventoryID {
-		return manifest, nil
-	}
-	if manifest == l.manifest {
-		return l.lineage, nil
-	}
-	if manifest == l.lineage {
-		return "", storage.ErrInventoryVersionChanged
-	}
-	return manifest, nil
-}
-
-// translateWriteObservation returns a copy of record whose version stamp
-// is translated for storage under l.
-func translateWriteObservation(record storage.ObservationRecord, l observationLineage) (storage.ObservationRecord, error) {
-	if !l.active {
-		return record, nil
-	}
-	if record.Source == storage.ObservationSourceInventory && record.InventoryID != nil && record.Run != "" {
-		stamp, err := l.writeStamp(*record.InventoryID, record.Run)
-		if err != nil {
-			return storage.ObservationRecord{}, err
-		}
-		record.Run = stamp
-	}
-	if record.WrittenInto != nil {
-		stamp, err := l.writeStamp(record.WrittenInto.InventoryID, record.WrittenInto.ManifestSHA256)
-		if err != nil {
-			return storage.ObservationRecord{}, err
-		}
-		written := *record.WrittenInto
-		written.ManifestSHA256 = stamp
-		record.WrittenInto = &written
-	}
-	return record, nil
+	return storage.NewObservationLineage(*id, row.ManifestSha256, row.ObservationLineageSha256), nil
 }
 
 // materializeObservationLineage writes the active handle's current
@@ -131,18 +46,18 @@ func materializeObservationLineage(ctx context.Context, queries *sqlcgen.Queries
 	return materializeLineage(ctx, queries, storagePK, lineage)
 }
 
-// materializeLineage writes l.manifest onto every path row of storagePK
-// naming l.inventoryID at l.lineage when l is active and l.lineage differs
-// from l.manifest.
-func materializeLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, l observationLineage) error {
-	if !l.active || l.lineage == l.manifest {
+// materializeLineage writes l.Manifest() onto every path row of storagePK
+// naming l.InventoryID() at l.Lineage() when l needs materialization.
+func materializeLineage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, l storage.ObservationLineage) error {
+	if !l.NeedsMaterialize() {
 		return nil
 	}
+	invID := l.InventoryID()
 	err := queries.MaterializeObservationLineage(ctx, sqlcgen.MaterializeObservationLineageParams{
-		ManifestSha256: l.manifest,
+		ManifestSha256: l.Manifest(),
 		StoragePk:      storagePK,
-		InventoryID:    l.inventoryID[:],
-		LineageSha256:  l.lineage,
+		InventoryID:    invID[:],
+		LineageSha256:  l.Lineage(),
 	})
 	return classify(err)
 }
@@ -221,12 +136,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 	if err != nil {
 		return storage.PathRefreshResult{}, err
 	}
-	writeLineage := observationLineage{
-		inventoryID: update.Expected.InventoryID,
-		manifest:    update.ManifestSHA256,
-		lineage:     targetLineage,
-		active:      true,
-	}
+	writeLineage := storage.NewObservationLineage(update.Expected.InventoryID, update.ManifestSHA256, targetLineage)
 
 	if err := writePathPublicationsWithLineage(ctx, queries, id.Type, storagePK, settled.Publications, writeLineage); err != nil {
 		return storage.PathRefreshResult{}, err
@@ -361,16 +271,15 @@ func prepareObservationLineage(
 	id extid.StorageID,
 	storagePK int64,
 	update storage.InventoryVersionUpdate,
-	current observationLineage,
+	current storage.ObservationLineage,
 	readPubs []storage.PathPublication,
 	ancestorPubs []storage.PathPublication,
 ) (string, error) {
-	replaced := update.ReplacedPath()
-	if !update.KeepsOthers || replaced == "" || !current.active {
+	if action, target := storage.PlanLineageUpdate(current, update, 0); action == storage.LineageMaterialize {
 		if err := materializeLineage(ctx, queries, storagePK, current); err != nil {
 			return "", err
 		}
-		return update.ManifestSHA256, nil
+		return target, nil
 	}
 
 	written := make(map[string]bool, len(readPubs)+len(ancestorPubs))
@@ -381,37 +290,44 @@ func prepareObservationLineage(
 		written[pub.Path] = true
 	}
 
-	unupdated, err := unupdatedAroundReplaced(ctx, queries, id, storagePK, update.Expected.InventoryID, current.lineage, replaced, written)
+	replaced := update.ReplacedPath()
+	unupdated, err := unupdatedAroundReplaced(ctx, queries, id, storagePK, update.Expected.InventoryID, current.Lineage(), replaced, written)
 	if err != nil {
 		return "", err
 	}
-	if len(unupdated) == 0 {
-		return current.lineage, nil
-	}
-	if current.lineage != update.Expected.ManifestSHA256 {
+	action, target := storage.PlanLineageUpdate(current, update, len(unupdated))
+	switch action {
+	case storage.LineageCarry:
+		return target, nil
+	case storage.LineagePinUnupdated:
 		if err := queries.PinPathFiguresToVersion(ctx, sqlcgen.PinPathFiguresToVersionParams{
 			ManifestSha256: update.Expected.ManifestSHA256,
 			StoragePk:      storagePK,
 			PathsJson:      jsonArgument(unupdated),
 			InventoryID:    update.Expected.InventoryID[:],
-			LineageSha256:  current.lineage,
+			LineageSha256:  current.Lineage(),
 		}); err != nil {
 			return "", classify(err)
 		}
-		return current.lineage, nil
+		return target, nil
+	case storage.LineageRebaseOutside:
+		if err := queries.RebasePathFiguresOutsideReplaced(ctx, sqlcgen.RebasePathFiguresOutsideReplacedParams{
+			ManifestSha256:         update.ManifestSHA256,
+			StoragePk:              storagePK,
+			InventoryID:            update.Expected.InventoryID[:],
+			ExpectedManifestSha256: update.Expected.ManifestSHA256,
+			ReplacedPath:           replaced,
+			ResourceKind:           resourceKind(id),
+		}); err != nil {
+			return "", classify(err)
+		}
+		return target, nil
+	default: // storage.LineageMaterialize
+		if err := materializeLineage(ctx, queries, storagePK, current); err != nil {
+			return "", err
+		}
+		return target, nil
 	}
-
-	if err := queries.RebasePathFiguresOutsideReplaced(ctx, sqlcgen.RebasePathFiguresOutsideReplacedParams{
-		ManifestSha256:         update.ManifestSHA256,
-		StoragePk:              storagePK,
-		InventoryID:            update.Expected.InventoryID[:],
-		ExpectedManifestSha256: update.Expected.ManifestSHA256,
-		ReplacedPath:           replaced,
-		ResourceKind:           resourceKind(id),
-	}); err != nil {
-		return "", classify(err)
-	}
-	return update.ManifestSHA256, nil
 }
 
 // unupdatedAroundReplaced lists registered paths at, under, or above
@@ -453,18 +369,9 @@ func unupdatedAroundReplaced(
 	add(atAndAbove)
 
 	// Indexed range scan strictly under replaced.
-	var lower, upper string
-	switch id.Type {
-	case extid.Filesystem:
-		lower = replaced + "/"
-		upper = replaced + "0"
-	case extid.Bucket:
-		if strings.HasSuffix(replaced, "/") {
-			lower, upper = prefixRange(replaced)
-		}
-	}
-	if lower != "" {
-		under, err := queries.ListVersionedPathsInRange(ctx, sqlcgen.ListVersionedPathsInRangeParams{
+	if under := storage.PrefixUnder(id.Type, replaced); under != nil {
+		lower, upper := prefixRange(*under)
+		underPaths, err := queries.ListVersionedPathsInRange(ctx, sqlcgen.ListVersionedPathsInRangeParams{
 			StoragePk:     storagePK,
 			LowerPath:     lower,
 			UpperPath:     upper,
@@ -474,7 +381,7 @@ func unupdatedAroundReplaced(
 		if err != nil {
 			return nil, classify(err)
 		}
-		add(under)
+		add(underPaths)
 	}
 	return unupdated, nil
 }

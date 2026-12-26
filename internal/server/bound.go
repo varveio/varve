@@ -76,7 +76,7 @@ func (limits HandlerLimits) life() handlerLife {
 	if limits.SendAllowance != 0 {
 		uploads.sendAllowance = limits.SendAllowance
 	}
-	return handlerLife{planKey: newPlanKey(), planUses: newPlanTable(maxUsedPlans), uploads: uploads}
+	return handlerLife{planKey: newPlanKey(), planUses: NewPlanTable(maxUsedPlans), uploads: uploads}
 }
 
 // NewLimitedBoundHandler is NewBoundHandler with the limits a host

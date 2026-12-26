@@ -48,10 +48,11 @@ var (
 // keeps (api/v1/spec/api/beginPathRefresh.md#the-refresh-plan).
 const maxUsedPlans = 1 << 18
 
-// planTable is the PlanUses of one handler's plans, in its memory. It keeps
-// at most max used plans, at least one: past that, it ends the plans that
-// expire first.
-type planTable struct {
+// PlanTable is an in-memory PlanUses bounded to at most max used plans (at
+// least one). Past that bound, it ends the plans that expire first and refuses
+// any plan expiring at or before the latest ended expiry. It is safe for
+// concurrent use.
+type PlanTable struct {
 	mu   sync.Mutex
 	max  int
 	used map[[sha256.Size]byte]struct{}
@@ -64,14 +65,20 @@ type planTable struct {
 	ended time.Time
 }
 
-func newPlanTable(max int) *planTable {
+var _ PlanUses = (*PlanTable)(nil)
+
+// NewPlanTable returns a PlanTable that keeps at most max used plans, clamped
+// to at least one.
+func NewPlanTable(max int) *PlanTable {
 	if max < 1 {
 		max = 1
 	}
-	return &planTable{max: max, used: map[[sha256.Size]byte]struct{}{}}
+	return &PlanTable{max: max, used: map[[sha256.Size]byte]struct{}{}}
 }
 
-func (table *planTable) Check(_ context.Context, plan PlanUse) error {
+// Check reports whether plan is already used (ErrPlanUsed) or ended early
+// (ErrPlanEnded) without recording it.
+func (table *PlanTable) Check(_ context.Context, plan PlanUse) error {
 	table.mu.Lock()
 	defer table.mu.Unlock()
 	if !plan.ExpiresAt.After(table.ended) {
@@ -83,7 +90,10 @@ func (table *planTable) Check(_ context.Context, plan PlanUse) error {
 	return nil
 }
 
-func (table *planTable) Use(_ context.Context, plan PlanUse) (func(), error) {
+// Use records plan as used and returns an undo function that gives it back
+// unless the table has already ended it. It refuses an already-used plan with
+// ErrPlanUsed and an ended plan with ErrPlanEnded.
+func (table *PlanTable) Use(_ context.Context, plan PlanUse) (func(), error) {
 	table.mu.Lock()
 	defer table.mu.Unlock()
 	if !plan.ExpiresAt.After(table.ended) {
@@ -107,8 +117,34 @@ func (table *planTable) Use(_ context.Context, plan PlanUse) (func(), error) {
 	return func() { table.giveBack(taken) }, nil
 }
 
+// Empty reports whether the table currently holds no used plans and no ended
+// cutoff. A caller deciding to discard an empty table must synchronize against
+// concurrent Use calls across Empty and the discard so no refusal is lost.
+func (table *PlanTable) Empty() bool {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	return len(table.used) == 0 && table.ended.IsZero()
+}
+
+// LatestExpiry returns the latest expiry time among the table's used plans and
+// its ended cutoff, or the zero time when the table is empty. Once the current
+// time is past LatestExpiry, every plan currently tracked by the table has
+// already expired; a caller discarding the table must synchronize against
+// concurrent Use calls across LatestExpiry and the discard.
+func (table *PlanTable) LatestExpiry() time.Time {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	latest := table.ended
+	for _, held := range table.byExpiry {
+		if held.ExpiresAt.After(latest) {
+			latest = held.ExpiresAt
+		}
+	}
+	return latest
+}
+
 // giveBack removes plan, unless the table let it go.
-func (table *planTable) giveBack(plan *usedPlan) {
+func (table *PlanTable) giveBack(plan *usedPlan) {
 	table.mu.Lock()
 	defer table.mu.Unlock()
 	if plan.index < 0 {
