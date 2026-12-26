@@ -42,7 +42,7 @@ import (
 //	                ls --sort size asks for)
 //
 // The usage folder limits are chosen from what it measures
-// (explore.DefaultUsageFolderLimit, readOnlyUsage).
+// (explore.DefaultUsageFolderLimit, compose.BoundedUsageLimits).
 func TestUsageReadMemory(t *testing.T) {
 	step, rest, _ := strings.Cut(os.Getenv("VARVE_USAGE_MEMORY"), ":")
 	argument, home, _ := strings.Cut(rest, ":")
@@ -118,10 +118,7 @@ func readManyFolders(t *testing.T, home, shape string) {
 	if !ok {
 		t.Fatalf("no shape %q", shape)
 	}
-	previous := readOnlyUsage
-	readOnlyUsage = explore.UsageLimits{Rows: explore.DefaultUsageReadLimit, Folders: 10_000_000}
-	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), Home(filepath.Join(home, "home")), server.BuildStamp{Version: "test"}, nil)
+	readOnly, err := openReadOnlyServerWith(t.Context(), Home(filepath.Join(home, "home")), server.BuildStamp{Version: "test"}, nil, explore.UsageLimits{Rows: explore.DefaultUsageReadLimit, Folders: 10_000_000})
 	if err != nil {
 		t.Fatal(err)
 	}

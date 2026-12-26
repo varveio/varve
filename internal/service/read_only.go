@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/compose"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -26,6 +27,10 @@ import (
 // record. logger, when not nil, receives the record's diagnostics, as
 // OpenStampedServer's does. The caller calls Close once, on every path out.
 func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
+	return openReadOnlyServerWith(ctx, home, build, logger, compose.BoundedUsageLimits)
+}
+
+func openReadOnlyServerWith(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger, usage explore.UsageLimits) (*Server, error) {
 	store, exists, err := sqlite.OpenReadOnly(ctx, home.DatabasePath())
 	if err != nil {
 		return nil, err
@@ -35,7 +40,7 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 		return nil, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 
-	return readOnlyServer(build, composeReadOnly(store, home, build.Version, logger)), nil
+	return readOnlyServer(build, composeReadOnlyWith(store, home, build.Version, readOnlyOptionsWith(logger, usage))), nil
 }
 
 // composeReadOnly builds a composition for a read-only server, which reads no
@@ -78,7 +83,10 @@ func composeReadOnlyWith(store *sqlite.Store, home Home, version string, options
 // readOnlyOptions are how a read-only server builds its reads, logging to
 // logger, which may be nil.
 func readOnlyOptions(logger *slog.Logger) listingread.Options {
-	usage := readOnlyUsage
+	return readOnlyOptionsWith(logger, compose.BoundedUsageLimits)
+}
+
+func readOnlyOptionsWith(logger *slog.Logger, usage explore.UsageLimits) listingread.Options {
 	return listingread.Options{
 		Logger:    logger,
 		OpenLive:  compose.RefuseLive(server.ErrLiveReadOnly),
@@ -91,11 +99,6 @@ func readOnlyOptions(logger *slog.Logger) listingread.Options {
 		SortEntries: int64(usage.Folders),
 	}
 }
-
-// readOnlyUsage bounds the usage reports a read-only server reads, and the
-// levels it sorts by anything but name (compose.BoundedUsageLimits). A
-// package variable so tests in this package can narrow or widen the bound.
-var readOnlyUsage = compose.BoundedUsageLimits
 
 // readOnlyServer serves the reads of record read-only, with none of its
 // writers, and keeps its answers while the record's data_version stays as

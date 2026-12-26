@@ -211,16 +211,14 @@ func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
 // answer, so that no note says its files are left out, and as uncounted
 // where no path of the answer adds them.
 func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
-	record := newBucketRecord(t, map[string]testobjectstore.Object{"a.dat": {Size: 10}, "b/y.dat": {Size: 20}})
-	record.count(t)
 	// Past the limit the root is not read again, and b/ holds its newest
 	// object.
-	withScanLimit(t, 0)
+	record := newBucketRecordWithLimits(t, scanLimits(0), map[string]testobjectstore.Object{"a.dat": {Size: 10}, "b/y.dat": {Size: 20}})
+	record.count(t)
 	record.Register(t, "b/")
 	if _, ok := ownCounts(record.storedRows(t))["b/"]; ok {
 		t.Fatal("b/ has own totals; want a registration that could not count them")
 	}
-	defaultScanLimits()
 
 	for _, test := range []struct {
 		scope           string
