@@ -45,7 +45,7 @@ func seedHome(t *testing.T) (service.Home, string) {
 		}
 	}
 
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, version)
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), home, version, testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ type run struct {
 
 func execute(ctx context.Context, connect cli.Connect, args ...string) run {
 	var stdout, stderr bytes.Buffer
-	status := cli.Run(ctx, cli.New(connect, connect, &stdout, &stderr, cli.BuildInfo{}, cli.Runners{}), args)
+	status := cli.Run(ctx, cli.NewWith(connect, connect, &stdout, &stderr, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: everyFolderIsAMount}), args)
 	return run{status: status, stdout: stdout.String(), stderr: stderr.String()}
 }
 
@@ -88,7 +88,7 @@ func execute(ctx context.Context, connect cli.Connect, args ...string) run {
 // a real HTTP listener.
 func connectTo(t *testing.T, home service.Home, remote bool) cli.Connect {
 	t.Helper()
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, version)
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), home, version, testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestRecordLines(t *testing.T) {
 	for _, name := range []string{"binary", "http"} {
 		t.Run(name, func(t *testing.T) {
 			home, _ := seedHome(t)
-			connect := connectLocal
+			connect := connectLocalWith(testServiceOptions())
 			switch name {
 			case "binary":
 				t.Setenv("VARVE_HOME", string(home))
@@ -174,18 +174,19 @@ func TestFirstReadingThatFails(t *testing.T) {
 	home, root := seedHome(t)
 	t.Setenv("VARVE_HOME", string(home))
 	ctx := t.Context()
+	connect := connectLocalWith(testServiceOptions())
 	testtemp.DirectoryLink(t, "atlas", filepath.Join(root, "lab", "link"))
 
-	linked := execute(ctx, connectLocal, "register", "work:lab/link/runs", "-o", "json")
+	linked := execute(ctx, connect, "register", "work:lab/link/runs", "-o", "json")
 	expect(t, linked, 1, `^$`, `"code": "INVALID_PATH"`)
-	unregistered := execute(ctx, connectLocal, "show", "work:lab/link/runs")
+	unregistered := execute(ctx, connect, "show", "work:lab/link/runs")
 	expect(t, unregistered, 1, `^$`, `(^|\s)work:lab/link/runs is not registered`)
 
 	if !testtemp.IsRoot() {
 		t.Run("unreadable descendant", func(t *testing.T) {
 			closed := filepath.Join(root, "lab", "atlas", "runs")
 			testtemp.UnreadableTree(t, closed, filepath.Join(closed, "42"))
-			unreadable := execute(ctx, connectLocal, "register", "work:lab/atlas/runs/42", "-o", "json")
+			unreadable := execute(ctx, connect, "register", "work:lab/atlas/runs/42", "-o", "json")
 			expect(t, unreadable, 0, `"outcome": "failed"`, `^$`)
 		})
 	}
@@ -193,10 +194,10 @@ func TestFirstReadingThatFails(t *testing.T) {
 	if err := os.RemoveAll(root); err != nil {
 		t.Fatal(err)
 	}
-	gone := execute(ctx, connectLocal, "register", "work:lab/atlas", "-o", "json")
+	gone := execute(ctx, connect, "register", "work:lab/atlas", "-o", "json")
 	expect(t, gone, 0, `"code": "STORAGE_UNREACHABLE"`, `^$`)
 	expect(t, gone, 0, `"reason": "not_a_mount"`, `^$`)
-	shown := execute(ctx, connectLocal, "show", "work:lab/atlas")
+	shown := execute(ctx, connect, "show", "work:lab/atlas")
 	expect(t, shown, 0, `(?m)^Path measured: +never$`, `^$`)
 }
 
@@ -207,14 +208,15 @@ func TestShowEscapesFormatCharacters(t *testing.T) {
 	home, _ := seedHome(t)
 	t.Setenv("VARVE_HOME", string(home))
 	ctx := t.Context()
+	connect := connectLocalWith(testServiceOptions())
 
-	registered := execute(ctx, connectLocal, "register", "work:lab/atlas", "--no-refresh", "--description", "safe\u202etxt.exe")
+	registered := execute(ctx, connect, "register", "work:lab/atlas", "--no-refresh", "--description", "safe\u202etxt.exe")
 	expect(t, registered, 0, `^Registered`, `^$`)
-	shown := execute(ctx, connectLocal, "show", "work:lab/atlas")
+	shown := execute(ctx, connect, "show", "work:lab/atlas")
 	expect(t, shown, 0, `(?m)^Description: +safe\\u\{202E\}txt\.exe$`, `^$`)
-	shown = execute(ctx, connectLocal, "show", "work:lab/atlas", "-o", "json")
+	shown = execute(ctx, connect, "show", "work:lab/atlas", "-o", "json")
 	expect(t, shown, 0, `"description": "safe\x{202e}txt\.exe"`, `^$`)
-	missing := execute(ctx, connectLocal, "show", "work:lab/\u202eatlas")
+	missing := execute(ctx, connect, "show", "work:lab/\u202eatlas")
 	expect(t, missing, 1, `^$`, `(^|\s)work:lab/\\u\{202E\}atlas is not registered`)
 }
 

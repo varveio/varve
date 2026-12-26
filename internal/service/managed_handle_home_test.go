@@ -23,7 +23,7 @@ func TestAMovedHomeReadsItsManagedListingInUse(t *testing.T) {
 	defer cancel()
 	parent := t.TempDir()
 	first := Home(filepath.Join(parent, "first"))
-	backend, closeRecord, err := OpenBackend(ctx, first, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, first, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,8 @@ func TestVarveMachineStorageAddChecksTheMountItFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The folder is found on disk0; its top, opened next, is on another mount.
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := disksHost(disks)
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		if directory == disks[0] {
 			return mounts.Location{Point: disks[0], Mount: "swapped"}, nil
 		}
@@ -39,17 +40,17 @@ func TestVarveMachineStorageAddChecksTheMountItFound(t *testing.T) {
 			return mounts.Location{Point: disks[0], Path: filepath.ToSlash(relative), Mount: "disk0"}, nil
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
+	}
 	t.Setenv(machineVariable, "devbox")
 
-	run := runAgainst(t, listener, "storage", "add", lab, "--slug", "work", "--write-marker")
+	run := runAgainstOn(t, h, listener, "storage", "add", lab, "--slug", "work", "--write-marker")
 	if run.exit != 1 || !strings.Contains(run.stderr, "the mounts changed") {
 		t.Errorf("storage add of a folder whose mount changed = %+v, want the refusal", run)
 	}
-	if listed := runAgainst(t, listener, "storage", "list"); strings.Contains(listed.stdout, "work") {
+	if listed := runAgainstOn(t, h, listener, "storage", "list"); strings.Contains(listed.stdout, "work") {
 		t.Errorf("storage list after the refusal = %+v, want nothing added", listed)
 	}
-	if absent := runAgainst(t, listener, "machine", "show", "devbox"); absent.exit != 1 {
+	if absent := runAgainstOn(t, h, listener, "machine", "show", "devbox"); absent.exit != 1 {
 		t.Errorf("machine show devbox after the refusal = %+v, want no machine created", absent)
 	}
 	if _, err := os.Stat(filepath.Join(disks[0], localfs.MarkerName)); err == nil {
@@ -63,6 +64,7 @@ func TestVarveMachineStorageAddChecksTheMountItFound(t *testing.T) {
 // created.
 func TestVarveMachineStorageAddChecksTheMountBeforeItsMarker(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -71,7 +73,7 @@ func TestVarveMachineStorageAddChecksTheMountBeforeItsMarker(t *testing.T) {
 		{"machine", "add", "far"},
 		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
 	} {
-		if run := runAgainst(t, listener, args...); run.exit != 0 {
+		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
 			t.Fatalf("%v = %+v", args, run)
 		}
 	}
@@ -90,7 +92,8 @@ func TestVarveMachineStorageAddChecksTheMountBeforeItsMarker(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The folder is found on disk0; its top, opened next, is not.
-		restore := localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		swapped := h
+		swapped.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 			if directory == disks[0] {
 				return top, nil
 			}
@@ -98,16 +101,15 @@ func TestVarveMachineStorageAddChecksTheMountBeforeItsMarker(t *testing.T) {
 				return mounts.Location{Point: disks[0], Path: filepath.ToSlash(relative), Mount: "disk0"}, nil
 			}
 			return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-		})
-		run := runAgainst(t, listener, "storage", "add", lab, "--slug", "work", "-o", "json")
-		restore()
+		}
+		run := runAgainstOn(t, swapped, listener, "storage", "add", lab, "--slug", "work", "-o", "json")
 		if run.exit != 1 || !strings.Contains(run.stderr, `"code": "UNAVAILABLE"`) || !strings.Contains(run.stderr, "the mounts changed") {
 			t.Errorf("storage add of a folder whose mount changed to %s = %+v, want the mounts changed", name, run)
 		}
-		if listed := runAgainst(t, listener, "storage", "list", "-o", "json"); listed.exit != 0 || strings.Contains(listed.stdout, `"work"`) {
+		if listed := runAgainstOn(t, h, listener, "storage", "list", "-o", "json"); listed.exit != 0 || strings.Contains(listed.stdout, `"work"`) {
 			t.Errorf("storage list after the refusal = %+v, want it to succeed without work", listed)
 		}
-		if absent := runAgainst(t, listener, "machine", "show", "devbox"); absent.exit != 1 {
+		if absent := runAgainstOn(t, h, listener, "machine", "show", "devbox"); absent.exit != 1 {
 			t.Errorf("machine show devbox after the refusal = %+v, want no machine created", absent)
 		}
 		_ = os.Remove(marker)
@@ -119,6 +121,7 @@ func TestVarveMachineStorageAddChecksTheMountBeforeItsMarker(t *testing.T) {
 // measures anything.
 func TestVarveMachineStorageAddRecoversWithoutMeasuring(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -133,7 +136,7 @@ func TestVarveMachineStorageAddRecoversWithoutMeasuring(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ := proxied(t, listener, lost)
-	run := runAgainst(t, front, "storage", "add", lab, "--slug", "work", "--no-refresh")
+	run := runAgainstOn(t, h, front, "storage", "add", lab, "--slug", "work", "--no-refresh")
 	if run.exit != 1 || !strings.Contains(run.stderr, "varve show work:lab") || strings.Contains(run.stderr, "varve refresh") ||
 		!strings.Contains(run.stderr, "varve register work:lab --no-refresh") {
 		t.Errorf("storage add --no-refresh whose registration was lost = %+v, want steps that measure nothing", run)
@@ -147,6 +150,7 @@ func TestVarveMachineStorageAddRecoversWithoutMeasuring(t *testing.T) {
 // below the top before any write.
 func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	for _, folder := range []string{"lab", "more", "quiet"} {
 		if err := os.Mkdir(filepath.Join(disks[0], folder), 0o755); err != nil {
 			t.Fatal(err)
@@ -160,20 +164,20 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 	}
 	t.Setenv(machineVariable, "devbox")
 
-	refused := runAgainst(t, listener, "storage", "add", filepath.Join(disks[1], "deep"), "--mount-only")
+	refused := runAgainstOn(t, h, listener, "storage", "add", filepath.Join(disks[1], "deep"), "--mount-only")
 	if refused.exit != 1 || !strings.Contains(refused.stderr, "is not the top of a mount") {
 		t.Errorf("storage add --mount-only of a folder below the top = %+v", refused)
 	}
-	if absent := runAgainst(t, listener, "machine", "show", "devbox"); absent.exit != 1 {
+	if absent := runAgainstOn(t, h, listener, "machine", "show", "devbox"); absent.exit != 1 {
 		t.Errorf("machine show devbox after a refused add = %+v, want no machine created", absent)
 	}
 
-	added := runAgainst(t, listener, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "work", "-o", "json")
+	added := runAgainstOn(t, h, listener, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "work", "-o", "json")
 	var result apiv1.CreateStorageResult
 	if err := json.Unmarshal([]byte(added.stdout), &result); err != nil || added.exit != 0 {
 		t.Fatalf("storage add of a folder = %+v: %v", added, err)
 	}
-	devbox := decoded[apiv1.Machine](t, runAgainst(t, listener, "machine", "show", "devbox", "-o", "json"))
+	devbox := decoded[apiv1.Machine](t, runAgainstOn(t, h, listener, "machine", "show", "devbox", "-o", "json"))
 	settings := result.Storage.Filesystem
 	if settings == nil {
 		t.Fatalf("storage add answered %+v, want a Filesystem", result.Storage)
@@ -187,7 +191,7 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 		t.Errorf("registration_result = %+v, want lab measured here with its one file", registration)
 	}
 
-	again := runAgainst(t, listener, "storage", "add", filepath.Join(disks[0], "more"))
+	again := runAgainstOn(t, h, listener, "storage", "add", filepath.Join(disks[0], "more"))
 	if again.exit != 0 || !strings.HasPrefix(again.stdout, "Filesystem work is already added\n") || !strings.Contains(again.stdout, "work:more") {
 		t.Errorf("storage add of another folder of the disk = %+v", again)
 	}
@@ -202,7 +206,7 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ := proxied(t, listener, capture)
-	quiet := runAgainst(t, front, "storage", "add", filepath.Join(disks[0], "quiet"), "--no-refresh", "-o", "json")
+	quiet := runAgainstOn(t, h, front, "storage", "add", filepath.Join(disks[0], "quiet"), "--no-refresh", "-o", "json")
 	unmeasured := decoded[apiv1.CreateStorageResult](t, quiet).RegistrationResult
 	if quiet.exit != 0 || unmeasured == nil || unmeasured.Registration == nil || unmeasured.Registration.Path != "quiet" ||
 		unmeasured.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || unmeasured.Registration.Observation != nil {
@@ -217,7 +221,7 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 	if err := json.Unmarshal([]byte(registered), &sent); err != nil || sent.Refresh == nil || *sent.Refresh {
 		t.Errorf("storage add --no-refresh sent refresh %v: %v, want false", sent.Refresh, err)
 	}
-	conflict := runAgainst(t, listener, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "other")
+	conflict := runAgainstOn(t, h, listener, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "other")
 	if conflict.exit != 1 || !strings.Contains(conflict.stderr, "work") {
 		t.Errorf("storage add with another slug = %+v, want the conflict", conflict)
 	}
@@ -227,6 +231,7 @@ func TestVarveMachineStorageAddOfAFolder(t *testing.T) {
 // same mount after it was checked. The registration stands, unmeasured.
 func TestVarveMachineStorageAddMeasuresTheDiskItChecked(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -247,7 +252,7 @@ func TestVarveMachineStorageAddMeasuresTheDiskItChecked(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ := proxied(t, listener, swap)
-	added := runAgainst(t, front, "storage", "add", lab, "--slug", "work", "-o", "json")
+	added := runAgainstOn(t, h, front, "storage", "add", lab, "--slug", "work", "-o", "json")
 	registration := decoded[apiv1.CreateStorageResult](t, added).RegistrationResult
 	if registration == nil || registration.Registration == nil || registration.Registration.Observation != nil ||
 		registration.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || registration.Refresh.Error == nil ||
@@ -262,6 +267,7 @@ func TestVarveMachineStorageAddMeasuresTheDiskItChecked(t *testing.T) {
 // refused, the step registers the folder.
 func TestVarveMachineStorageAddRecoversItsRegistration(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	for _, folder := range []string{"lab", "more"} {
 		if err := os.Mkdir(filepath.Join(disks[0], folder), 0o755); err != nil {
 			t.Fatal(err)
@@ -277,12 +283,12 @@ func TestVarveMachineStorageAddRecoversItsRegistration(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ := proxied(t, listener, lost)
-	run := runAgainst(t, front, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "work")
+	run := runAgainstOn(t, h, front, "storage", "add", filepath.Join(disks[0], "lab"), "--slug", "work")
 	if run.exit != 1 || !strings.Contains(run.stderr, "work was added; whether its folder lab is registered is not known") ||
 		!strings.Contains(run.stderr, "varve show work:lab") || !strings.Contains(run.stderr, "varve refresh work:lab") {
 		t.Errorf("storage add whose registration was lost = %+v", run)
 	}
-	if measured := runAgainst(t, listener, "refresh", "work:lab"); measured.exit != 0 {
+	if measured := runAgainstOn(t, h, listener, "refresh", "work:lab"); measured.exit != 0 {
 		t.Errorf("refresh work:lab, the step = %+v", measured)
 	}
 
@@ -296,7 +302,7 @@ func TestVarveMachineStorageAddRecoversItsRegistration(t *testing.T) {
 		forward.ServeHTTP(w, r)
 	}
 	front, _ = proxied(t, listener, refuse)
-	refused := runAgainst(t, front, "storage", "add", filepath.Join(disks[0], "more"))
+	refused := runAgainstOn(t, h, front, "storage", "add", filepath.Join(disks[0], "more"))
 	if refused.exit != 1 || !strings.Contains(refused.stderr, "work was added; its folder more is not registered") ||
 		!strings.Contains(refused.stderr, "varve register work:more") {
 		t.Errorf("storage add whose registration was refused = %+v", refused)
@@ -316,7 +322,8 @@ func TestVarveMachineStorageAddByTheMountsOwnPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := disksHost(disks)
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		for prefix, within := range map[string]string{disks[0]: "", alias: "Users"} {
 			relative, err := filepath.Rel(prefix, directory)
 			if err != nil || strings.HasPrefix(relative, "..") {
@@ -325,8 +332,7 @@ func TestVarveMachineStorageAddByTheMountsOwnPath(t *testing.T) {
 			return mounts.Location{Point: disks[0], Path: strings.Trim(filepath.ToSlash(filepath.Join(within, relative)), "./"), Mount: "disk0"}, nil
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
-	h := disksHost(disks)
+	}
 	t.Setenv(machineVariable, "devbox")
 	h.bootDisk = macBootDisk{point: disks[0], unreadable: true}
 	refused := runAgainstOn(t, h, listener, "storage", "add", filepath.Join(alias, "lab"), "-o", "json")

@@ -87,7 +87,7 @@ func TestAHomeReachedThroughASymlinkReadsItsListingFollowingNoLinkBelow(t *testi
 	testtemp.Symlink(t, resolved, link)
 
 	home := Home(link)
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

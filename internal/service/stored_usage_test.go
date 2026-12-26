@@ -463,7 +463,7 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 		t.Fatal(err)
 	}
 	wrapped := &interleavedStore{Store: store}
-	record := composeOverWithLimits(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{
+	record := composeOverWithLimits(store, wrapped, testMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{
 		Usage: &explore.UsageLimits{Rows: 0, Folders: explore.UsageFolderLimit},
 	}, new(int64(0)))
 	backend := record.backend()

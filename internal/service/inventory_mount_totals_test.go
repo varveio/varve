@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -97,7 +98,7 @@ func TestLiveFilesystemEntriesMountCount(t *testing.T) {
 		backend := record.backend
 		backend.Explore = teststorage.NewExplore(record.store, explore.Readers{
 			Children: unclassifiableFilesystemChildren{},
-			Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+			Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 		}, nil)
 		live := v1Over(t, backend, record.home)
 		response, err := live.Client.ListEntriesWithResponse(t.Context(), id, params)

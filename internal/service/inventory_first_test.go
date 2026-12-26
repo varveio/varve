@@ -33,7 +33,7 @@ func TestEntriesDefaultInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{OpenLive: func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+			record := composeOver(store, store, testMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{OpenLive: func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 				t.Error("opened a live lister")
 				return nil, errors.New("unexpected live listing")
 			}})

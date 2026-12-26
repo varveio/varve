@@ -22,7 +22,6 @@ import (
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
@@ -433,11 +432,11 @@ func TestRunExplicitListenDoesNotFallBack(t *testing.T) {
 // not without one, refuses another v1 route, and a request it passes is
 // not marked local.
 func TestRunBridgesTheV1PathRoute(t *testing.T) {
-	restore := localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
+	backend, closeClient, err := service.OpenBackendWith(context.Background(), service.Home(t.TempDir()), "1", service.Options{
+		MountLocator: func(_ context.Context, directory string) (mounts.Location, error) {
+			return mounts.Location{Point: directory}, nil
+		},
 	})
-	defer restore()
-	backend, closeClient, err := service.OpenBackend(context.Background(), service.Home(t.TempDir()), "1")
 	if err != nil {
 		t.Fatal(err)
 	}

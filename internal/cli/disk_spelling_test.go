@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
 )
@@ -78,16 +77,16 @@ func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(root)
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+
+	home := service.Home(filepath.Join(t.TempDir(), "home"))
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
-
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	h := thisHost()
+	}
 	run := func(args ...string) (string, string, int) {
 		return recordSessionOn(t, h, home)(args...)
 	}

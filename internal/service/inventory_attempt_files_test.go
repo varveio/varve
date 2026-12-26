@@ -65,7 +65,7 @@ func TestAReadOnlyRecordSettlesAListingNoProcessCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	backend, closeRead, err := OpenReadBackend(t.Context(), record.home, "test")
+	backend, closeRead, err := OpenReadBackendWith(t.Context(), record.home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestAReadOnlyRecordSettlesAListingNoProcessCarries(t *testing.T) {
 	}
 
 	missing := Home(filepath.Join(t.TempDir(), "home"))
-	empty, closeEmpty, err := OpenReadBackend(t.Context(), missing, "test")
+	empty, closeEmpty, err := OpenReadBackendWith(t.Context(), missing, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

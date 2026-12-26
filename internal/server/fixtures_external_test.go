@@ -4,6 +4,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,11 +14,20 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/sqlite"
 )
+
+func testServiceOptions() service.Options {
+	return service.Options{
+		MountLocator: func(_ context.Context, directory string) (mounts.Location, error) {
+			return mounts.Location{Point: directory}, nil
+		},
+	}
+}
 
 // decodeRefusal is the refusal in the body of response, which it closes, and
 // the zero one when the body holds none.
@@ -44,7 +54,7 @@ func openRefreshHandler(t *testing.T) http.Handler {
 
 func openTestBackend(t *testing.T) server.Backend {
 	t.Helper()
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test", testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

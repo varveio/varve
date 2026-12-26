@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/testtemp"
@@ -50,7 +49,8 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 	// The mount point is disk, or the one a case
 	// names; a case names "" for a platform with no mount lookup.
 	point := disk
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		if point == "" {
 			return mounts.Location{}, mounts.ErrNoLookup
 		}
@@ -59,7 +59,7 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 			relative = ""
 		}
 		return mounts.Location{Point: point, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
 	const disks = "  to see this machine's disks: varve machine mounts\n"
 	const retry = "  to read it live: retry your command\n  optional, for faster repeat or offline reads: varve inventory create SLUG\n"
@@ -71,7 +71,7 @@ func TestNotInAFilesystemStepRunsAsPrinted(t *testing.T) {
 			"  to read a public Bucket once: varve " + command + " --anonymous s3://1000genomes\n"
 	}
 
-	run := recordSession(t, service.Home(filepath.Join(t.TempDir(), "home")))
+	run := recordSessionOn(t, h, service.Home(filepath.Join(t.TempDir(), "home")))
 	for _, c := range []struct {
 		name   string
 		point  string

@@ -16,8 +16,8 @@ import (
 )
 
 // TestOpenBackendAddsAndMovesAFilesystem adds and moves Filesystems through
-// the production backend. This test binary takes every folder as the top
-// of its own mount (TestMain), so the disk touched is temporary folders.
+// the production backend, configured to take every folder as the top of its
+// own mount (testOptions), so the disk touched is temporary folders.
 // The Filesystem that holds the home gets Varve's own folders; a marker is
 // written only when asked, and a move writes none.
 func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
@@ -32,7 +32,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 		}
 	}
 	home := Home(filepath.Join(dir, "home"))
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestOpenBackendRepeatedAddRegistersTheOwnPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, closeRecord, err := OpenBackend(t.Context(), Home(filepath.Join(dir, "home")), "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), Home(filepath.Join(dir, "home")), "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

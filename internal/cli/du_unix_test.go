@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
 )
@@ -53,15 +52,16 @@ func TestDuLiveAnswersAnUnreadableFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
-	run := recordSession(t, service.Home(filepath.Join(t.TempDir(), "home")))
+	run := recordSessionOn(t, h, service.Home(filepath.Join(t.TempDir(), "home")))
 	if _, stderr, status := run("storage", "add", root, "--slug", "work", "--no-refresh"); status != 0 {
 		t.Fatalf("storage add: exit %d, stderr %q", status, stderr)
 	}

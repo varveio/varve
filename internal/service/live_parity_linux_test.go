@@ -116,7 +116,7 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 				t.Fatal(err)
 			}
 			armed, swapped := false, false
-			restore := localfs.UseMountLocator(func(ctx context.Context, path string) (mounts.Location, error) {
+			record := openV1RecordWith(t, Options{MountLocator: func(ctx context.Context, path string) (mounts.Location, error) {
 				if armed && path == root && !swapped {
 					if err := os.Rename(root, root+"-held"); err != nil {
 						return mounts.Location{}, err
@@ -127,9 +127,7 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 					swapped = true
 				}
 				return swathtest.EveryFolderIsAMount(ctx, path)
-			})
-			t.Cleanup(restore)
-			record := openV1Record(t)
+			}})
 			disk := record.AddFilesystem(t, root)
 			if swathtest.FilesystemSettings(t, disk).Path != root {
 				t.Fatal("the mounted fixture was not selected")

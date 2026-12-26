@@ -20,29 +20,31 @@ import (
 // ignoringCaseSpellTop behaves like localfs.SpellTop on a case-insensitive
 // disk, opening root before checking its mount and marker so any swap at root
 // during the check leaves the walk on the accepted directory.
-func ignoringCaseSpellTop(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
-	dir, err := os.Open(root)
-	if err != nil {
-		return path
-	}
-	defer dir.Close()
-
-	top, err := markerDisk().ReadTop(ctx, root)
-	if err != nil || !accept(top) {
-		return path
-	}
-	entries, err := dir.ReadDir(-1)
-	if err != nil {
-		return path
-	}
-	parts := strings.Split(path, "/")
-	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), parts[0]) {
-			parts[0] = entry.Name()
-			break
+func ignoringCaseSpellTop(disk localfs.MarkerDisk) func(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
+	return func(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
+		dir, err := os.Open(root)
+		if err != nil {
+			return path
 		}
+		defer dir.Close()
+
+		top, err := disk.ReadTop(ctx, root)
+		if err != nil || !accept(top) {
+			return path
+		}
+		entries, err := dir.ReadDir(-1)
+		if err != nil {
+			return path
+		}
+		parts := strings.Split(path, "/")
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), parts[0]) {
+				parts[0] = entry.Name()
+				break
+			}
+		}
+		return strings.Join(parts, "/")
 	}
-	return strings.Join(parts, "/")
 }
 
 // TestVarveMachineSpellsFromTheDiskItChecked puts another disk at the
@@ -51,6 +53,7 @@ func ignoringCaseSpellTop(ctx context.Context, root string, accept func(storage.
 // command goes on.
 func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	if err := os.Mkdir(filepath.Join(disks[0], "lAb"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +61,7 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 		{"machine", "add", "far"},
 		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
 	} {
-		if run := runAgainst(t, listener, args...); run.exit != 0 {
+		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
 			t.Fatalf("%v = %+v", args, run)
 		}
 	}
@@ -67,14 +70,14 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 
 	// While work's top is looked at, another disk takes its place: its own
 	// folder Lab, and another Filesystem's marker.
 	var swap, stall atomic.Bool
-	t.Cleanup(localfs.UseMountLocator(func(ctx context.Context, directory string) (mounts.Location, error) {
+	h.locateMount = func(ctx context.Context, directory string) (mounts.Location, error) {
 		if directory == disks[0] && swap.CompareAndSwap(true, false) {
 			if err := os.Rename(disks[0], disks[0]+".old"); err == nil {
 				_ = os.MkdirAll(filepath.Join(disks[0], "Lab"), 0o755)
@@ -93,12 +96,12 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 			}
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
+	}
 
-	h := thisHost()
-	h.spellTop = ignoringCaseSpellTop
+	swapHost := h
+	swapHost.spellTop = ignoringCaseSpellTop(swapHost.markerDisk())
 	swap.Store(true)
-	if run := runAgainstOn(t, h, listener, "register", "work:LAB", "--no-refresh"); run.exit != 0 || !strings.Contains(run.stdout, "work:lAb") {
+	if run := runAgainstOn(t, swapHost, listener, "register", "work:LAB", "--no-refresh"); run.exit != 0 || !strings.Contains(run.stdout, "work:lAb") {
 		t.Errorf("register work:LAB while another disk took work's place = %+v, want work:lAb, as the disk checked spells it", run)
 	}
 
@@ -110,7 +113,7 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 	}
 	stall.Store(true)
 	start := time.Now()
-	run := runAgainst(t, listener, "register", "work:LAB/Deep", "--no-refresh")
+	run := runAgainstOn(t, h, listener, "register", "work:LAB/Deep", "--no-refresh")
 	if elapsed := time.Since(start); run.exit != 0 || !strings.Contains(run.stdout, "work:LAB/Deep") || elapsed > 3500*time.Millisecond {
 		t.Errorf("register work:LAB/Deep while work's disk does not answer = %+v after %s, want it as typed within the spelling's two seconds", run, elapsed)
 	}
@@ -120,6 +123,7 @@ func TestVarveMachineSpellsFromTheDiskItChecked(t *testing.T) {
 // Filesystem's, with another Filesystem's marker, leaves the path as typed.
 func TestVarveMachineSpellsOnlyByItsDisk(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	for _, folder := range []string{"atlas", "lab"} {
 		if err := os.Mkdir(filepath.Join(disks[0], folder), 0o755); err != nil {
 			t.Fatal(err)
@@ -129,17 +133,16 @@ func TestVarveMachineSpellsOnlyByItsDisk(t *testing.T) {
 		{"machine", "add", "far"},
 		{"storage", "add", disks[1], "--machine", "far", "--slug", "remote", "--write-marker"},
 	} {
-		if run := runAgainst(t, listener, args...); run.exit != 0 {
+		if run := runAgainstOn(t, h, listener, args...); run.exit != 0 {
 			t.Fatalf("%v = %+v", args, run)
 		}
 	}
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 
-	h := thisHost()
-	h.spellTop = ignoringCaseSpellTop
+	h.spellTop = ignoringCaseSpellTop(h.markerDisk())
 	if run := runAgainstOn(t, h, listener, "register", "work:ATLAS", "--no-refresh"); run.exit != 0 || !strings.Contains(run.stdout, "work:atlas") {
 		t.Errorf("register work:ATLAS on work's disk = %+v, want work:atlas", run)
 	}

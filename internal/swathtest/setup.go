@@ -9,22 +9,18 @@ import (
 	"os"
 	"strings"
 
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
 // Setup prepares the process of a test binary of the listing readers, from
-// its TestMain before any test runs. Every folder is the top of a mount of
-// its own (EveryFolderIsAMount), as a test folder is a temporary folder and
-// a test that adds a Filesystem takes it as the Filesystem's top. Every
-// host resolves but those of .invalid (FixtureHosts). AWS_CA_BUNDLE is
-// unset, as a CA bundle from the machine's environment makes the SDK refuse
-// the client of a fixture that serves S3 over plain HTTP. The temporary
-// folder is resolved (testtemp.Resolve).
+// its TestMain before any test runs. Every host resolves but those of
+// .invalid (FixtureHosts). AWS_CA_BUNDLE is unset, as a CA bundle from the
+// machine's environment makes the SDK refuse the client of a fixture that
+// serves S3 over plain HTTP. The temporary folder is resolved
+// (testtemp.Resolve).
 func Setup() {
-	localfs.UseMountLocator(EveryFolderIsAMount)
 	swathsource.UseHostLookup(FixtureHosts)
 	os.Unsetenv("AWS_CA_BUNDLE")
 	testtemp.Resolve()
