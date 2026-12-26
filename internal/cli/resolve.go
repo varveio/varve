@@ -433,7 +433,7 @@ func (s *session) pathByMarker(ctx context.Context, path string) (location, erro
 // markedPath is pathByMarker with the top of the mount whose marker placed the
 // path.
 func (s *session) markedPath(ctx context.Context, path string) (location, storage.TopMarker, error) {
-	disk := markerDisk()
+	disk := s.app.markerDisk()
 	place, err := localfs.LocatePath(ctx, path, disk.Locate)
 	if ctx.Err() != nil {
 		return location{}, storage.TopMarker{}, ctx.Err()
@@ -489,14 +489,14 @@ func (s *session) diskSpelling(ctx context.Context, at location) (string, error)
 	spelled := at.path
 	switch {
 	case at.diskRoot != "":
-		spelled = s.app.spellPath(ctx, at.diskRoot, id, at.path)
+		spelled = s.app.spellPathWith(ctx, at.diskRoot, id, at.path)
 	case settings == nil || !filepath.IsAbs(settings.Path):
 	case s.endpoint == "":
 		if own, ok := s.recordMachine(ctx); ok && settings.MachineID == own {
 			if !settings.MarkerRequired {
 				id = ""
 			}
-			spelled = s.app.spellPath(ctx, settings.Path, id, at.path)
+			spelled = s.app.spellPathWith(ctx, settings.Path, id, at.path)
 		}
 	default:
 		named, err := s.namedMachine(ctx)
@@ -505,8 +505,8 @@ func (s *session) diskSpelling(ctx context.Context, at location) (string, error)
 		}
 		if named.holds(settings.MachineID) {
 			// Only a disk that a read would take spells the path.
-			spelled = s.app.spellTop(ctx, settings.Path, func(top storage.TopMarker) bool {
-				disk, _ := checkTop(*at.storage, &top, true)
+			spelled = s.app.spellTopWith(ctx, settings.Path, func(top storage.TopMarker) bool {
+				disk, _ := s.app.checkTop(*at.storage, &top, true)
 				return disk != nil
 			}, at.path)
 		}
@@ -785,7 +785,7 @@ func (s *session) afterAddSteps(directoryBucket bool) []step {
 // the mount cannot be looked up, storage add cannot add the disk, and the
 // step says so instead of naming it.
 func addDiskStep(ctx context.Context, h host, folder string) step {
-	place, err := localfs.LocatePath(ctx, folder, localfs.OpenedMountLocator())
+	place, err := localfs.LocatePath(ctx, folder, h.openedMountLocator())
 	if err != nil || !place.Located {
 		return step{"storage add cannot add its disk", "the mount it is on cannot be looked up on this machine"}
 	}

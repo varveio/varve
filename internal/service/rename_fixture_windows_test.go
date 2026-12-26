@@ -20,7 +20,7 @@ func recordForHomeSwap(t *testing.T) (*v1Record, Home, string) {
 		t.Fatal(err)
 	}
 
-	backend, closeRecord, err := OpenBackend(t.Context(), Home(t.TempDir()), "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), Home(t.TempDir()), "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

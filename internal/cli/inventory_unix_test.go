@@ -18,7 +18,6 @@ import (
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
@@ -30,12 +29,14 @@ import (
 func openWorkInventoryRecord(t *testing.T, root string) (service.Home, server.Backend, *httptest.Server, extid.StorageID) {
 	t.Helper()
 	t.Setenv("VARVE_OUTPUT", "")
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
-	}))
-
 	home := service.Home(t.TempDir())
-	backend := (&testRecord{home: home}).open(t)
+	record := &testRecord{
+		home: home,
+		locateMount: func(_ context.Context, directory string) (mounts.Location, error) {
+			return mounts.Location{Point: directory}, nil
+		},
+	}
+	backend := record.open(t)
 	handler := service.NewAPIHandler(backend)
 	listener := httptest.NewServer(handler)
 	t.Cleanup(listener.Close)

@@ -51,6 +51,8 @@ type clientDisk struct {
 	top     storage.TopMarker
 	// required is whether the top must hold the Filesystem's marker.
 	required bool
+	// markers reads mount tops and markers on this host.
+	markers localfs.MarkerDisk
 }
 
 // diskRefusal is why this machine does not read the disk of a Filesystem of
@@ -86,7 +88,7 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 
 	var found *storage.TopMarker
 	if absolute {
-		top, err := markerDisk().ReadTop(ctx, settings.Path)
+		top, err := s.app.markerDisk().ReadTop(ctx, settings.Path)
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
@@ -94,7 +96,7 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 			found = &top
 		}
 	}
-	disk, refusal := checkTop(named, found, mine)
+	disk, refusal := s.app.checkTop(named, found, mine)
 	return disk, refusal, nil
 }
 
@@ -102,13 +104,13 @@ func (s *session) clientDiskFor(ctx context.Context, named apiv1.Storage) (*clie
 // is whether named is of the machine VARVE_MACHINE names. Only such a disk is
 // read without a marker, and only when one is not required. Only for such a
 // disk does a nil disk come with a refusal.
-func checkTop(named apiv1.Storage, top *storage.TopMarker, mine bool) (*clientDisk, *diskRefusal) {
+func (h host) checkTop(named apiv1.Storage, top *storage.TopMarker, mine bool) (*clientDisk, *diskRefusal) {
 	settings := named.Filesystem
 	required := !mine || settings.MarkerRequired
 	reason := topUnreachable(top, string(named.ID), required)
 	switch {
 	case reason == "":
-		return &clientDisk{storage: named, path: settings.Path, top: *top, required: required}, nil
+		return &clientDisk{storage: named, path: settings.Path, top: *top, required: required, markers: h.markerDisk()}, nil
 	case mine:
 		refusal := &diskRefusal{storage: named, reason: reason}
 		if top != nil {
@@ -173,7 +175,7 @@ func (s *session) markerStep(ctx context.Context, id string) (step, bool) {
 	if settings == nil || here.holds(settings.MachineID) || !filepath.IsAbs(settings.Path) {
 		return step{}, false
 	}
-	top, err := markerDisk().ReadTop(ctx, settings.Path)
+	top, err := s.app.markerDisk().ReadTop(ctx, settings.Path)
 	if err != nil || !top.Top() || top.State != storage.MarkerAbsent {
 		return step{}, false
 	}
@@ -183,7 +185,7 @@ func (s *session) markerStep(ctx context.Context, id string) (step, bool) {
 // recheck requires the same directory, mount and volume, and the same marker
 // or still none.
 func (disk *clientDisk) recheck(ctx context.Context, label string) error {
-	top, err := markerDisk().ReadTop(ctx, disk.path)
+	top, err := disk.markers.ReadTop(ctx, disk.path)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -269,6 +271,6 @@ func onListedDisk(ctx context.Context, h host, path string, top storage.TopMarke
 	if err != nil || device == top.Device {
 		return true
 	}
-	place, err := localfs.LocatePath(ctx, path, localfs.OpenedMountLocator())
+	place, err := localfs.LocatePath(ctx, path, h.openedMountLocator())
 	return err != nil || !place.Located || place.Mount == top.Location.Mount
 }

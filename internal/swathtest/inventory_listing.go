@@ -198,7 +198,7 @@ func NewBrowseHarness[S BrowseReaders](
 
 	readers := explore.Readers{
 		Children: localfs.NewSource("1"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(EveryFolderIsAMount)},
 		Buckets:  source,
 		Usages:   source,
 	}

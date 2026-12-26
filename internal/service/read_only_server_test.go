@@ -162,7 +162,7 @@ func newRemoteRecord(t *testing.T) (Home, extid.StorageID, *swathtest.FakeS3) {
 	t.Setenv("AWS_CA_BUNDLE", "")
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func newRemoteServer(t *testing.T, readOnly bool) remoteServer {
 		t.Cleanup(func() { _ = selected.Close() })
 		backend = selected.backend
 	} else {
-		opened, closeRecord, err := OpenBackend(ctx, home, "test")
+		opened, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +343,7 @@ func TestAReadOnlyServerGroupsNoFilesystemFromAnObjectStore(t *testing.T) {
 	ctx := t.Context()
 	t.Setenv("AWS_CA_BUNDLE", "")
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +684,7 @@ func newLocalReadOnly(t *testing.T) (served, *heldPages) {
 	t.Helper()
 	ctx := t.Context()
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -870,7 +870,7 @@ func TestAReadOnlyServerEndsReadsNoOneWaitsFor(t *testing.T) {
 func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	ctx := t.Context()
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -77,6 +77,7 @@ func sentAs(t *testing.T, server *httptest.Server, lines []string, names map[str
 // recorded machine is read once.
 func TestRequestsOfTheMachineACommandRunsOn(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	exchanges := &exchanged{}
 	front, _ := proxied(t, listener, exchanges.hook)
 	t.Setenv("VARVE_PATH_MAP", "")
@@ -138,7 +139,7 @@ func TestRequestsOfTheMachineACommandRunsOn(t *testing.T) {
 		{"far", []string{"status"}, 0, `GET /api/v1/machines/far | GET /api/v1/record | GET /api/v1/storage?kind=filesystem | GET /api/v1/record?view=status&location={"id":"ID(far)","path":"CWD"}`},
 	} {
 		t.Setenv(machineVariable, step.variable)
-		run := runAgainst(t, front, step.args...)
+		run := runAgainstOn(t, h, front, step.args...)
 		if got := sentAs(t, listener, exchanges.take(), names); run.exit != step.exit || got != step.want {
 			t.Errorf("VARVE_MACHINE=%q %s = %+v, sent %s; want exit %d, sent %s", step.variable, strings.Join(step.args, " "), run, got, step.exit, step.want)
 		}
@@ -154,7 +155,7 @@ func TestRequestsOfTheMachineACommandRunsOn(t *testing.T) {
 	elsewhere, _ := proxied(t, listener, windowsPath)
 	logged, _ := proxied(t, elsewhere, exchanges.hook)
 	t.Setenv(machineVariable, "")
-	run := runAgainst(t, logged, "inventory", "create", "remote", "--no-wait")
+	run := runAgainstOn(t, h, logged, "inventory", "create", "remote", "--no-wait")
 	if got := sentAs(t, listener, exchanges.take(), names); run.exit != 1 || got != "GET /api/v1/storage/remote | POST /api/v1/storage/remote/inventories {} | GET /api/v1/machines/ID(far)" {
 		t.Errorf("inventory create of a Filesystem at a path this machine cannot hold = %+v, sent %s", run, got)
 	}
@@ -166,7 +167,7 @@ func TestRequestsOfTheMachineACommandRunsOn(t *testing.T) {
 		for _, args := range [][]string{{"inventory", "create", "servers", "--no-wait"}, {"refresh", "servers:", "--no-wait"}} {
 			failing, _ := proxied(t, listener, failOnce(failed))
 			logged, _ := proxied(t, failing, exchanges.hook)
-			run := runAgainst(t, logged, args...)
+			run := runAgainstOn(t, h, logged, args...)
 			got := sentAs(t, listener, exchanges.take(), names)
 			if run.exit != 1 || !strings.Contains(run.stderr, "try again") || !strings.HasSuffix(got, "GET "+failed) {
 				t.Errorf("VARVE_MACHINE=server %s when GET %s fails = %+v, sent %s; want it to fail with nothing sent after", strings.Join(args, " "), failed, run, got)
@@ -203,7 +204,7 @@ func TestVarveMachineIgnoredWithoutAnEndpoint(t *testing.T) {
 	disks, listener := newMachineRecord(t)
 	// The server's disk minds case, also where the temporary folder's does not,
 	// as on macOS.
-	h := thisHost()
+	h := disksHost(disks)
 	h.spellPath = func(_ context.Context, _, _, path string) string { return path }
 	t.Setenv("TMPDIR", t.TempDir())
 	lab := filepath.Join(disks[0], "lab")

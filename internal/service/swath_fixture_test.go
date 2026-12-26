@@ -62,10 +62,21 @@ func attachBucketHandle(ctx context.Context, databasePath string, id extid.Stora
 	return swathtest.AttachBucketHandle(ctx, databasePath, id, location, checkInventory)
 }
 
+// testOptions returns service options that treat every folder as the top of its
+// own mount, so temporary test directories can be added as Filesystems.
+func testOptions() Options {
+	return Options{MountLocator: swathtest.EveryFolderIsAMount}
+}
+
+// testMachine is this machine with swathtest.EveryFolderIsAMount.
+func testMachine() storage.Machine {
+	return machineWith(swathtest.EveryFolderIsAMount)
+}
+
 // openV1Backend opens a record at home with teststorage's cursor secret and
 // ownClient placement for swathtest harnesses.
 func openV1Backend(ctx context.Context, home string) (server.Backend, func() error, error) {
-	_, backend, closeRecord, err := openComposition(ctx, Home(home), "test", teststorage.CursorSecret())
+	_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", teststorage.CursorSecret(), testOptions())
 	if err != nil {
 		return server.Backend{}, nil, err
 	}
@@ -76,7 +87,7 @@ func openV1Backend(ctx context.Context, home string) (server.Backend, func() err
 // openListerBackend opens a record at home with a fresh cursor secret for
 // swathtest lister harnesses.
 func openListerBackend(ctx context.Context, home string) (server.Backend, func() error, error) {
-	_, backend, closeRecord, err := openComposition(ctx, Home(home), "test", newCursorSecret())
+	_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), testOptions())
 	return backend, closeRecord, err
 }
 
@@ -84,7 +95,9 @@ func openListerBackend(ctx context.Context, home string) (server.Backend, func()
 // limits configured at construction time.
 func openListerBackendWithLimits(limits ReadLimits) swathtest.OpenBackend {
 	return func(ctx context.Context, home string) (server.Backend, func() error, error) {
-		_, backend, closeRecord, err := openCompositionWithLimits(ctx, Home(home), "test", newCursorSecret(), limits)
+		options := testOptions()
+		options.Limits = limits
+		_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), options)
 		return backend, closeRecord, err
 	}
 }
@@ -102,7 +115,9 @@ func scanLimits(limit int64) ReadLimits {
 // returns a handler helper for serving requests against it.
 func serveWithLimits(t *testing.T, home Home, limits ReadLimits) func(method, target, body string) (int, map[string]any) {
 	t.Helper()
-	_, backend, closeRecord, err := openCompositionWithLimits(t.Context(), home, "test", newCursorSecret(), limits)
+	options := testOptions()
+	options.Limits = limits
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), home, "test", newCursorSecret(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +146,12 @@ func openV1Record(t *testing.T) *v1Record {
 	return openV1RecordAt(t, Home(t.TempDir()))
 }
 
+// openV1RecordWith opens a new record in a temporary home with options.
+func openV1RecordWith(t *testing.T, options Options) *v1Record {
+	t.Helper()
+	return openV1RecordAtWith(t, Home(t.TempDir()), options)
+}
+
 // openV1RecordWithLimits opens a new record in a temporary home with
 // immutable read limits.
 func openV1RecordWithLimits(t *testing.T, limits ReadLimits) *v1Record {
@@ -148,7 +169,14 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 
 func openV1RecordAtWithLimits(t *testing.T, home Home, limits ReadLimits) *v1Record {
 	t.Helper()
-	_, backend, closeRecord, err := openCompositionWithLimits(context.Background(), home, "test", teststorage.CursorSecret(), limits)
+	options := testOptions()
+	options.Limits = limits
+	return openV1RecordAtWith(t, home, options)
+}
+
+func openV1RecordAtWith(t *testing.T, home Home, options Options) *v1Record {
+	t.Helper()
+	_, backend, closeRecord, err := openCompositionWith(context.Background(), home, "test", teststorage.CursorSecret(), options)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func TestR2BucketIsReadLive(t *testing.T) {
 	for key, size := range map[string]int64{"logs/2026/a.log": 5, "logs/2026/b.log": 7, "logs/x": 3, "logs.txt": 11, "other/y": 13} {
 		provider.Put(key, size, "STANDARD")
 	}
-	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{OpenLive: func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+	record := composeOver(store, store, testMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{OpenLive: func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		if bucket.Endpoint() != endpoint {
 			t.Errorf("a lister was opened at %v, want %s", bucket.Endpoint(), endpoint)
 		}

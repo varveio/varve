@@ -35,7 +35,7 @@ func TestAServerLogsARetentionFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := Home(filepath.Join(work, "home"))
-	selected, err := OpenServer(t.Context(), home, "test", nil)
+	selected, err := OpenServerWith(t.Context(), home, "test", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

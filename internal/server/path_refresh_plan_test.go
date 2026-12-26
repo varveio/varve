@@ -34,7 +34,7 @@ type pushRecord struct {
 func newPushRecord(t *testing.T) pushRecord {
 	t.Helper()
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), home, "test", testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

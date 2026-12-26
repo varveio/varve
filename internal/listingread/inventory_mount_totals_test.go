@@ -190,7 +190,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	backend, store := record.backend, record.store
 	backend.Explore = teststorage.NewExplore(store, explore.Readers{
 		Children: localfs.NewSource("test"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 		Buckets:  source,
 		Usages:   source,
 	}, nil)
@@ -290,7 +290,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 				testBackend := backend
 				testBackend.Explore = teststorage.NewExplore(store, explore.Readers{
 					Children: localfs.NewSource("test"),
-					Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+					Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 					Buckets:  source,
 					Usages:   source,
 				}, nil)
@@ -406,7 +406,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 			return record.Client, func() error { return nil }, nil
 		}
 		var out, diagnostic bytes.Buffer
-		cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+		cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 		exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":", "-d", "0"})
 
 		const mountNote = "note: 1 folder here is on another disk and is not counted"
@@ -464,7 +464,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 					t.Fatal(err)
 				}
 				var out, diagnostic bytes.Buffer
-				cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+				cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 				exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":", "-d", "0"})
 				got := strings.TrimSpace(diagnostic.String())
 				want := mountNote + "\n" + incomplete
@@ -480,7 +480,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		}
 
 		var out, diagnostic bytes.Buffer
-		cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+		cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 		exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":mount", "-d", "0"})
 		if exit != 1 || out.Len() != 0 || !strings.Contains(diagnostic.String(), "is on another disk\n  to add that disk: varve storage add ") {
 			t.Errorf("du mount = exit %d, stdout %q, stderr %q, want refusal with storage add step", exit, out.String(), diagnostic.String())
@@ -519,7 +519,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	})
 	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{
 		Children: localfs.NewSource("test"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 		Usages:   source,
 	}, nil)
 	record = v1Over(t, backend, record.home)

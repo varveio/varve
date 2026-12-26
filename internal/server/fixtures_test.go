@@ -46,11 +46,6 @@ import (
 // testLocalClient.
 
 func TestMain(m *testing.M) {
-	// A test's temporary folder is never the top of a mount: each one is
-	// taken as the top of its own, so it can be added as a Filesystem.
-	localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
-	})
 	testtemp.Resolve()
 
 	os.Exit(responsecheck.Main(m, false))
@@ -69,14 +64,20 @@ func openTestStore(t *testing.T) (*sqlite.Store, string) {
 	return store, database
 }
 
+// everyFolderIsAMount locates directory as the top of its own mount, so
+// temporary test folders can be added as Filesystems.
+func everyFolderIsAMount(_ context.Context, directory string) (mounts.Location, error) {
+	return mounts.Location{Point: directory}, nil
+}
+
 // localMachine is the server's machine as the local disk shows it, with
 // the host name hostname answers.
 func localMachine(hostname func() (string, error)) storage.Machine {
 	return storage.Machine{
 		Files:     localfs.Inspector{},
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
+		Locate:    everyFolderIsAMount,
+		Markers:   localfs.MarkerDisk{Locate: localfs.PathMountLocator(everyFolderIsAMount)},
+		MountTops: mounts.VisibleTops,
 		Hostname:  hostname,
 	}
 }
@@ -84,7 +85,7 @@ func localMachine(hostname func() (string, error)) storage.Machine {
 func localExploreReaders() explore.Readers {
 	return explore.Readers{
 		Children: localfs.NewSource("test"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(everyFolderIsAMount)},
 	}
 }
 

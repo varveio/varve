@@ -57,7 +57,7 @@ func keptFromInventory(t *testing.T, ctx context.Context, harness refreshHarness
 func wiredHarness(t *testing.T, home Home, id extid.StorageID, root string) refreshHarness {
 	t.Helper()
 	return refreshHarness{RefreshHarness: swathtest.WiredRefreshHarness(t, string(home), id, root, func() (server.Backend, func() error, error) {
-		return OpenBackend(t.Context(), home, "test")
+		return OpenBackendWith(t.Context(), home, "test", testOptions())
 	})}
 }
 

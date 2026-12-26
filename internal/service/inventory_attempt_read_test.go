@@ -32,7 +32,7 @@ func openOrphanRead(t *testing.T) (*listerRecord, string, func(method, target, b
 		t.Fatal(err)
 	}
 
-	backend, closeRead, err := OpenReadBackend(t.Context(), record.home, "test")
+	backend, closeRead, err := OpenReadBackendWith(t.Context(), record.home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

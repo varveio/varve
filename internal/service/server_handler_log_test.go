@@ -26,7 +26,7 @@ func TestAServerLogsARecordFailure(t *testing.T) {
 		t.Skip("root can write a read-only record")
 	}
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	created, err := OpenServer(t.Context(), home, "test", nil)
+	created, err := OpenServerWith(t.Context(), home, "test", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestAServerLogsARecordFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(home.DatabasePath(), 0o600) })
-	selected, err := OpenServer(t.Context(), home, "test", nil)
+	selected, err := OpenServerWith(t.Context(), home, "test", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

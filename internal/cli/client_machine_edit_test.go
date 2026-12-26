@@ -140,7 +140,9 @@ func TestVarveMachineStandsForTheMachineLeftOut(t *testing.T) {
 func TestVarveMachineMountsAreThisMachines(t *testing.T) {
 	disks := otherMachineDisks(t)
 	disk := disks[0]
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(t.TempDir()), "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), service.Home(t.TempDir()), "test", service.Options{
+		MountLocator: diskMountLocator(disks[:]...),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,22 +202,23 @@ func TestVarveMachineMountsAreThisMachines(t *testing.T) {
 // refused.
 func TestVarveMachineCheckOfThisMachine(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	t.Setenv(machineVariable, "devbox")
-	if absent := runAgainst(t, listener, "machine", "check"); absent.exit != 1 || !strings.Contains(absent.stderr, "not recorded yet") {
+	if absent := runAgainstOn(t, h, listener, "machine", "check"); absent.exit != 1 || !strings.Contains(absent.stderr, "not recorded yet") {
 		t.Errorf("machine check before devbox is recorded = %+v", absent)
 	}
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--slug", "work", "--write-marker"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--slug", "work", "--write-marker"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
-	devbox := decoded[apiv1.Machine](t, runAgainst(t, listener, "machine", "show", "-o", "json"))
+	devbox := decoded[apiv1.Machine](t, runAgainstOn(t, h, listener, "machine", "show", "-o", "json"))
 
-	checked := runAgainst(t, listener, "machine", "check")
+	checked := runAgainstOn(t, h, listener, "machine", "check")
 	if checked.exit != 0 || checked.stdout != "Every Filesystem that requires its marker is in place.\n" ||
 		!strings.Contains(checked.stderr, "no Filesystem of devbox requires its marker") {
 		t.Errorf("machine check = %+v", checked)
 	}
 	var check apiv1.FilesystemMarkerCheck
-	asJSON := runAgainst(t, listener, "machine", "check", "-o", "json")
+	asJSON := runAgainstOn(t, h, listener, "machine", "check", "-o", "json")
 	if err := json.Unmarshal([]byte(asJSON.stdout), &check); err != nil || check.MachineID != devbox.ID || check.EligibleCount != 0 {
 		t.Errorf("machine check -o json = %+v: %v", asJSON, err)
 	}
@@ -227,6 +230,7 @@ func TestVarveMachineCheckOfThisMachine(t *testing.T) {
 // to it, a tag removal included.
 func TestVarveMachineCreatedMeanwhile(t *testing.T) {
 	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
 	if err := os.Mkdir(lab, 0o755); err != nil {
 		t.Fatal(err)
@@ -239,7 +243,7 @@ func TestVarveMachineCreatedMeanwhile(t *testing.T) {
 		}
 	})
 	front, _ := proxied(t, listener, own)
-	added := runAgainst(t, front, "storage", "add", lab, "--slug", "work")
+	added := runAgainstOn(t, h, front, "storage", "add", lab, "--slug", "work")
 	if added.exit != 1 || !strings.Contains(added.stderr, "devbox became the server's own machine while this command ran") {
 		t.Errorf("storage add while devbox became the server's machine = %+v", added)
 	}

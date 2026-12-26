@@ -51,12 +51,11 @@ func filesystemsListed(t *testing.T, listener *httptest.Server) []apiv1.Storage 
 	return filesystems
 }
 
-// unpluggable makes removable, a folder of enclosing, the top of a mount of
-// its own while plugged is true. Otherwise it is a plain folder, as an
-// unplugged disk leaves behind.
-func unpluggable(t *testing.T, enclosing, removable string, plugged *atomic.Bool) {
-	t.Helper()
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+// unpluggableLocator makes removable, a folder of enclosing, the top of a
+// mount of its own while plugged is true. Otherwise it is a plain folder, as
+// an unplugged disk leaves behind.
+func unpluggableLocator(enclosing, removable string, plugged *atomic.Bool) func(context.Context, string) (mounts.Location, error) {
+	return func(_ context.Context, directory string) (mounts.Location, error) {
 		if relative, err := filepath.Rel(removable, directory); plugged.Load() && err == nil && !strings.HasPrefix(relative, "..") {
 			return mounts.Location{Point: removable, Path: strings.TrimPrefix(filepath.ToSlash(relative), "."), Mount: "removable"}, nil
 		}
@@ -64,7 +63,7 @@ func unpluggable(t *testing.T, enclosing, removable string, plugged *atomic.Bool
 			return mounts.Location{Point: enclosing, Path: strings.TrimPrefix(filepath.ToSlash(relative), "."), Mount: "enclosing"}, nil
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
+	}
 }
 
 // TestVarveMachineMarkerStepAddsOnlyTheDisk follows the step of storage
@@ -80,19 +79,20 @@ func TestVarveMachineMarkerStepAddsOnlyTheDisk(t *testing.T) {
 	}
 	var plugged atomic.Bool
 	plugged.Store(true)
-	unpluggable(t, enclosing, removable, &plugged)
+	h := disksHost(disks)
+	h.locateMount = unpluggableLocator(enclosing, removable, &plugged)
 	t.Setenv(machineVariable, "devbox")
-	if run := runAgainst(t, listener, "storage", "add", removable, "--slug", "work"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", removable, "--slug", "work"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 
 	plugged.Store(false)
-	refused := runAgainst(t, listener, "storage", "write-marker", "work")
+	refused := runAgainstOn(t, h, listener, "storage", "write-marker", "work")
 	step := stepAfter(refused.stderr, "to write it on this machine")
 	if refused.exit != 1 || len(step) == 0 {
 		t.Fatalf("storage write-marker work = %+v, want a step", refused)
 	}
-	followed := runAgainst(t, listener, step...)
+	followed := runAgainstOn(t, h, listener, step...)
 	for _, filesystem := range filesystemsListed(t, listener) {
 		if settings := filesystem.Filesystem; settings.Path != removable {
 			t.Errorf("%v while the disk is unplugged = %+v, added %s", step, followed, settings.Path)
@@ -119,8 +119,10 @@ func TestStepAfterTheServersMountsAddsOnlyThatDisk(t *testing.T) {
 	}
 	var plugged atomic.Bool
 	plugged.Store(true)
-	unpluggable(t, enclosing, removable, &plugged)
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(t.TempDir()), "test")
+	locate := unpluggableLocator(enclosing, removable, &plugged)
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), service.Home(t.TempDir()), "test", service.Options{
+		MountLocator: locate,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,15 +132,17 @@ func TestStepAfterTheServersMountsAddsOnlyThatDisk(t *testing.T) {
 	}
 	listener := httptest.NewServer(server.NewHandler(backend))
 	t.Cleanup(listener.Close)
+	h := thisHost()
+	h.locateMount = locate
 
-	listed := runAgainst(t, listener, "machine", "mounts")
+	listed := runAgainstOn(t, h, listener, "machine", "mounts")
 	step := stepAfter(listed.stderr, "to add a disk")
 	if listed.exit != 0 || len(step) == 0 {
 		t.Fatalf("machine mounts = %+v, want a step", listed)
 	}
 
 	plugged.Store(false)
-	followed := runAgainst(t, listener, step...)
+	followed := runAgainstOn(t, h, listener, step...)
 	if followed.exit != 1 || !strings.HasSuffix(followed.stderr, "\n  no disk is mounted at "+removable+"\n") {
 		t.Errorf("%v while the disk is unplugged = %+v, want it refused: no disk is mounted there", step, followed)
 	}
@@ -147,7 +151,7 @@ func TestStepAfterTheServersMountsAddsOnlyThatDisk(t *testing.T) {
 	}
 
 	plugged.Store(true)
-	if again := runAgainst(t, listener, step...); again.exit != 0 {
+	if again := runAgainstOn(t, h, listener, step...); again.exit != 0 {
 		t.Errorf("%v with the disk plugged in = %+v, want it added", step, again)
 	}
 }
@@ -166,7 +170,9 @@ func TestVarveMachineMountsAddOnlyWhatStorageAddCan(t *testing.T) {
 			}, nil
 		}
 	}
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(t.TempDir()), "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), service.Home(t.TempDir()), "test", service.Options{
+		MountLocator: diskMountLocator(disks[:]...),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

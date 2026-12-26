@@ -31,7 +31,6 @@ var cliRecordImports = []string{
 	"internal/cli/client_refresh_test.go",
 	"internal/cli/disk_spelling_test.go",
 	"internal/cli/du_linux_test.go",
-	"internal/cli/du_test.go",
 	"internal/cli/du_unix_test.go",
 	"internal/cli/errortext_test.go",
 	"internal/cli/failure_test.go",

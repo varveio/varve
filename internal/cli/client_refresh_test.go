@@ -24,7 +24,9 @@ import (
 func otherMachineRecord(t *testing.T, home service.Home) (disks [2]string, listener *httptest.Server) {
 	t.Helper()
 	disks = otherMachineDisks(t)
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), home, "test", service.Options{
+		MountLocator: diskMountLocator(disks[:]...),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +50,7 @@ func newMachineRecord(t *testing.T) (disks [2]string, listener *httptest.Server)
 func diskHereRecord(t *testing.T, home service.Home) (disks [2]string, listener *httptest.Server) {
 	t.Helper()
 	disks, listener = otherMachineRecord(t, home)
+	h := disksHost(disks)
 	for _, name := range []string{"a/one", "b"} {
 		path := filepath.Join(disks[0], filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -57,17 +60,17 @@ func diskHereRecord(t *testing.T, home service.Home) (disks [2]string, listener 
 			t.Fatal(err)
 		}
 	}
-	if run := runAgainst(t, listener, "machine", "add", "sandbox"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "machine", "add", "sandbox"); run.exit != 0 {
 		t.Fatalf("machine add = %+v", run)
 	}
-	if run := runAgainst(t, listener, "storage", "add", disks[0], "--machine", "sandbox", "--slug", "scratch", "--write-marker"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[0], "--machine", "sandbox", "--slug", "scratch", "--write-marker"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
-	if run := runAgainst(t, listener, "storage", "add", disks[1], "--machine", "sandbox", "--slug", "unmarked"); run.exit != 0 {
+	if run := runAgainstOn(t, h, listener, "storage", "add", disks[1], "--machine", "sandbox", "--slug", "unmarked"); run.exit != 0 {
 		t.Fatalf("storage add = %+v", run)
 	}
 	var sandbox apiv1.Machine
-	if err := json.Unmarshal([]byte(runAgainst(t, listener, "machine", "show", "sandbox", "-o", "json").stdout), &sandbox); err != nil {
+	if err := json.Unmarshal([]byte(runAgainstOn(t, h, listener, "machine", "show", "sandbox", "-o", "json").stdout), &sandbox); err != nil {
 		t.Fatal(err)
 	}
 	post(t, listener, "/storage", `{"slug": "elsewhere", "filesystem": {"path": "/varve-test-not-on-this-machine", "machine_id": "`+sandbox.ID+`"}}`)
@@ -109,9 +112,10 @@ func errorCode(t *testing.T, run commandRun) (string, map[string]any) {
 // --no-refresh measures nothing.
 func TestReadOnClientRefreshesAndRegisters(t *testing.T) {
 	disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
+	h := disksHost(disks)
 	served, seen := proxied(t, listener, nil)
 
-	registered := runAgainst(t, served, "register", "scratch:a")
+	registered := runAgainstOn(t, h, served, "register", "scratch:a")
 	if registered.exit != 0 || !strings.HasPrefix(registered.stdout, "Registered scratch:a (1 file, ") {
 		t.Fatalf("register scratch:a = %+v, want its first measurement of 1 file", registered)
 	}
@@ -122,7 +126,7 @@ func TestReadOnClientRefreshesAndRegisters(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(disks[0], "a", "two"), []byte("two"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	refreshed := runAgainst(t, served, "refresh", "scratch:a", "-o", "json")
+	refreshed := runAgainstOn(t, h, served, "refresh", "scratch:a", "-o", "json")
 	var result apiv1.RefreshResult
 	if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
 		t.Fatalf("refresh scratch:a = %+v: %v", refreshed, err)
@@ -131,11 +135,11 @@ func TestReadOnClientRefreshesAndRegisters(t *testing.T) {
 		result.Registration.Observation.Subtree.FileCount != 2 || result.Registration.Observation.Source != apiv1.SourceLive {
 		t.Errorf("refresh scratch:a = %s, want 2 files read live", refreshed.stdout)
 	}
-	if text := runAgainst(t, served, "refresh", "scratch:a"); text.exit != 0 || !strings.HasPrefix(text.stdout, "Refreshed scratch:a (2 files, ") {
+	if text := runAgainstOn(t, h, served, "refresh", "scratch:a"); text.exit != 0 || !strings.HasPrefix(text.stdout, "Refreshed scratch:a (2 files, ") {
 		t.Errorf("refresh scratch:a = %+v, want its receipt", text)
 	}
 
-	asJSON := runAgainst(t, served, "register", "scratch:b", "-o", "json")
+	asJSON := runAgainstOn(t, h, served, "register", "scratch:b", "-o", "json")
 	var written apiv1.PathWriteResult
 	if err := json.Unmarshal([]byte(asJSON.stdout), &written); err != nil || asJSON.exit != 0 {
 		t.Fatalf("register scratch:b -o json = %+v: %v", asJSON, err)
@@ -145,19 +149,19 @@ func TestReadOnClientRefreshesAndRegisters(t *testing.T) {
 		t.Errorf("register scratch:b -o json = %s, want its first measurement, a file read live", asJSON.stdout)
 	}
 
-	missing := runAgainst(t, served, "register", "scratch:missing", "-o", "json")
+	missing := runAgainstOn(t, h, served, "register", "scratch:missing", "-o", "json")
 	if err := json.Unmarshal([]byte(missing.stdout), &written); err != nil || written.Registration.Observation == nil || written.Registration.Observation.Kind != apiv1.ObservedKindAbsent {
 		t.Errorf("register scratch:missing = %+v, want it absent", missing)
 	}
 
 	for _, args := range [][]string{{"edit", "scratch:a/one", "-d", "first"}, {"tag", "scratch:a/two", "team=ci"}} {
-		run := runAgainst(t, served, args...)
+		run := runAgainstOn(t, h, served, args...)
 		if run.exit != 0 || !strings.HasPrefix(run.stdout, "Registered "+args[1]+" (") {
 			t.Errorf("%s = %+v, want it registered with its first measurement", strings.Join(args, " "), run)
 		}
 	}
 
-	plain := runAgainst(t, served, "register", "scratch:c", "--no-refresh", "-o", "json")
+	plain := runAgainstOn(t, h, served, "register", "scratch:c", "--no-refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(plain.stdout), &written); err != nil || written.Registration.Observation != nil || written.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
 		t.Errorf("register --no-refresh = %+v, want no measurement", plain)
 	}
@@ -178,8 +182,9 @@ func storageID(t *testing.T, listener *httptest.Server, slug string) string {
 // (PATH_REFRESH_CONFLICT). The third is published with
 // allow_new_registrations, and the path registered last keeps what it had.
 func TestReadOnClientReadsAgainAfterARegistration(t *testing.T) {
-	_, listener := diskHereRecord(t, service.Home(t.TempDir()))
-	if run := runAgainst(t, listener, "register", "scratch:a", "--no-refresh"); run.exit != 0 {
+	disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
+	h := disksHost(disks)
+	if run := runAgainstOn(t, h, listener, "register", "scratch:a", "--no-refresh"); run.exit != 0 {
 		t.Fatalf("register = %+v", run)
 	}
 	id := storageID(t, listener, "scratch")
@@ -214,7 +219,7 @@ func TestReadOnClientReadsAgainAfterARegistration(t *testing.T) {
 		post(t, listener, "/storage/"+id+"/paths", `{"path": "`+path+`", "refresh": false}`)
 	}))
 
-	run := runAgainst(t, served, "refresh", "scratch:a", "-o", "json")
+	run := runAgainstOn(t, h, served, "refresh", "scratch:a", "-o", "json")
 	var result apiv1.RefreshResult
 	if err := json.Unmarshal([]byte(run.stdout), &result); err != nil || run.exit != 0 {
 		t.Fatalf("refresh = %+v: %v", run, err)
@@ -262,18 +267,19 @@ func TestReadOnClientListsTheDisk(t *testing.T) {
 func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 	home := service.Home(t.TempDir())
 	disks, listener := diskHereRecord(t, home)
+	h := disksHost(disks)
 
-	noWait := runAgainst(t, listener, "inventory", "create", "scratch", "--no-wait", "-o", "json")
+	noWait := runAgainstOn(t, h, listener, "inventory", "create", "scratch", "--no-wait", "-o", "json")
 	if code, _ := errorCode(t, noWait); noWait.exit != 1 || code != "INVALID_REQUEST" {
 		t.Errorf("inventory create --no-wait = %+v, want exit 1 and INVALID_REQUEST", noWait)
 	}
-	limited := runAgainst(t, listener, "refresh", "scratch:", "--max-entries", "5", "-o", "json")
+	limited := runAgainstOn(t, h, listener, "refresh", "scratch:", "--max-entries", "5", "-o", "json")
 	if code, details := errorCode(t, limited); limited.exit != 1 || code != "INVALID_REQUEST" || details["field"] != "max_entry_count" {
 		t.Errorf("refresh scratch: --max-entries 5 = %+v, want the server's refusal of a limit on a root", limited)
 	}
 
 	for _, flag := range [][]string{{"--max-entries", "5"}, {"--max-duration", "1s"}, {"--require-full"}} {
-		runAgainst(t, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " is not taken for the root\n", exit: 1})
+		runAgainstOn(t, h, listener, append([]string{"refresh", "scratch:"}, flag...)...).check(t, commandRun{stderr: "error: " + flag[0] + " is not taken for the root\n", exit: 1})
 	}
 
 	onDisk := filepath.Join(disks[0], "tmp")
@@ -281,7 +287,7 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", onDisk)
-	inside := runAgainst(t, listener, "refresh", "scratch:")
+	inside := runAgainstOn(t, h, listener, "refresh", "scratch:")
 	if inside.exit != 1 || !strings.Contains(inside.stderr, "the temporary folder "+onDisk+" is on the disk being listed") || !strings.Contains(inside.stderr, "set TMPDIR to a folder on another disk") {
 		t.Errorf("refresh scratch: with TMPDIR on the disk = %+v", inside)
 	}
@@ -295,7 +301,7 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 	t.Cleanup(func() { _ = selected.Close() })
 	readOnly, seen := proxied(t, httptest.NewServer(selected.Handler()), nil)
 	for _, args := range [][]string{{"inventory", "create", "scratch"}, {"refresh", "scratch:"}} {
-		run := runAgainst(t, readOnly, append(args, "-o", "json")...)
+		run := runAgainstOn(t, h, readOnly, append(args, "-o", "json")...)
 		if code, _ := errorCode(t, run); run.exit != 1 || code != "READ_ONLY" {
 			t.Errorf("%s through a read-only server = %+v, want READ_ONLY", strings.Join(args, " "), run)
 		}
@@ -307,7 +313,7 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 		t.Errorf("TMPDIR holds %d entries: a listing was made for a read-only server: %v", len(entries), err)
 	}
 
-	listed := runAgainst(t, listener, "inventory", "list", "-o", "json")
+	listed := runAgainstOn(t, h, listener, "inventory", "list", "-o", "json")
 	if !strings.Contains(listed.stdout, `"total": 0`) {
 		t.Errorf("inventory list = %+v, want none recorded", listed)
 	}
@@ -318,11 +324,13 @@ func TestReadOnClientRefusesBeforeListing(t *testing.T) {
 // listing would list its own files.
 func TestReadOnClientRefusesATemporaryFolderOnTheDisksDevice(t *testing.T) {
 	home := service.Home(t.TempDir())
-	_, listener := diskHereRecord(t, home)
+	disks, listener := diskHereRecord(t, home)
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	// The temporary folder is on the disk's device, on another mount.
-	run := runAgainstOn(t, thisHost(), listener, "refresh", "scratch:")
+	h := thisHost()
+	h.locateMount = diskMountLocator(disks[:]...)
+	run := runAgainstOn(t, h, listener, "refresh", "scratch:")
 	if run.exit != 1 || !strings.Contains(run.stderr, "is on the disk being listed") {
 		t.Errorf("refresh scratch: with TMPDIR on the disk's device = %+v", run)
 	}
@@ -391,6 +399,7 @@ func TestReadOnClientElsewhere(t *testing.T) {
 // published for the folder alone, and the path under it keeps what it had.
 func TestReadOnClientFirstMeasurementIsOfThePathAlone(t *testing.T) {
 	disks, listener := diskHereRecord(t, service.Home(t.TempDir()))
+	h := disksHost(disks)
 	write := func(name string) {
 		path := filepath.Join(disks[0], filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -402,18 +411,18 @@ func TestReadOnClientFirstMeasurementIsOfThePathAlone(t *testing.T) {
 	}
 	files := func(path string) int64 {
 		var shown apiv1.Path
-		if err := json.Unmarshal([]byte(runAgainst(t, listener, "show", "scratch:"+path, "-o", "json").stdout), &shown); err != nil || shown.Observation == nil || shown.Observation.Subtree == nil {
+		if err := json.Unmarshal([]byte(runAgainstOn(t, h, listener, "show", "scratch:"+path, "-o", "json").stdout), &shown); err != nil || shown.Observation == nil || shown.Observation.Subtree == nil {
 			t.Fatalf("show scratch:%s = %+v: %v", path, shown, err)
 		}
 		return shown.Observation.Subtree.FileCount
 	}
 	write("p/a/x")
-	if registered := runAgainst(t, listener, "register", "scratch:p/a"); registered.exit != 0 {
+	if registered := runAgainstOn(t, h, listener, "register", "scratch:p/a"); registered.exit != 0 {
 		t.Fatalf("register scratch:p/a = %+v", registered)
 	}
 	write("p/a/y")
 
-	if registered := runAgainst(t, listener, "register", "scratch:p"); registered.exit != 0 {
+	if registered := runAgainstOn(t, h, listener, "register", "scratch:p"); registered.exit != 0 {
 		t.Fatalf("register scratch:p = %+v", registered)
 	}
 	if got := files("p"); got != 2 {
