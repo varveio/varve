@@ -423,7 +423,7 @@ func listingFailedReason(class, cause, message string, azure bool) (string, bool
 	case "incomplete":
 		return "incomplete", false
 	case "refused":
-		if azure && cause == "unsupported" && listingread.AzureNotFlat(message) {
+		if azure && cause == "unsupported" && listingread.AzureNamespaceUnknown(message) {
 			return "not_listable", false
 		}
 		return "configuration", false

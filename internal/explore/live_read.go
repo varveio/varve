@@ -53,6 +53,10 @@ type LiveRead struct {
 	// when there is none, and for a read that does not record places.
 	UnreadPlaces map[string]storage.EntryIssue
 
+	// HierarchicalNamespace is what an Azure container's storage account told
+	// the walk of its namespace, and nil when it did not.
+	HierarchicalNamespace *bool
+
 	// ObjectClass is the storage class returned by an exact Bucket lookup.
 	ObjectClass string
 }

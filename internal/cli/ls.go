@@ -407,11 +407,7 @@ func entrySourceText(h host, now time.Time, listing apiv1.EntryListing, items []
 		return e.Kind == apiv1.EntryKindDirectory || e.Kind == apiv1.EntryKindPrefix || e.Kind == apiv1.EntryKindObjectAndPrefix
 	}) {
 		if st.ID == "" && st.URI != "" && st.Kind == apiv1.StorageKindBucket && anonymous {
-			label := "For prefix totals"
-			if strings.HasPrefix(st.URI, "az://") {
-				label += " in a flat namespace"
-			}
-			line += "\n" + label + ": " + h.commandLine(programName+" du --anonymous", word)
+			line += "\nFor prefix totals: " + h.commandLine(programName+" du --anonymous", word)
 		} else if suggestDuAfterLs(st, anonymous) {
 			prefix := programName + " du"
 			if strings.HasPrefix(word, "-") {

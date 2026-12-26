@@ -316,6 +316,7 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 		params.ObservedThrough = sql.NullString{String: formatTime(result.ListingFinishedAt), Valid: true}
 		params.UnreadEntriesOnly = nullInt64(result.UnreadEntriesOnly)
 		params.ManifestSha256 = sql.NullString{String: result.ManifestSHA256, Valid: true}
+		params.HierarchicalNamespace = nullBool(result.HierarchicalNamespace)
 		params.VolumeIDKind, params.VolumeIDValue = volumeIDColumns(result.VolumeID)
 		if result.ListingStartedAt != nil {
 			params.ObservedFrom = sql.NullString{String: formatTime(*result.ListingStartedAt), Valid: true}

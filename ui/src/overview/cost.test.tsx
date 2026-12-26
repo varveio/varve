@@ -97,17 +97,15 @@ it("says Intelligent-Tiering uses Frequent Access where a class of it prices obj
   expect(notes(overview([{ ...tiered(1, 1 << 30), estimated_storage_cost: cost(null, 0) }]))).not.toContain("Intelligent-Tiering");
 });
 
-it("states the flat-namespace assumption only for a priced Azure Overview", () => {
-  const sentence = "Azure rates assume a flat namespace.";
-  const azure: PathUsage = {
+it("says an Azure price is a flat namespace's only where the account's is not known", () => {
+  const azure = (price_basis: "provider" | "assumed"): PathUsage => ({
     ...overview([]),
-    pricing: { service: "azure-blob", region: "eastus", dimensions: {}, currency: "USD", rates_as_of: "2026-11-24", price_basis: "provider" },
-    estimated_storage_cost: cost("0.020800", 1 << 30),
-  };
+    pricing: { service: "azure-blob", region: "eastus", dimensions: {}, currency: "USD", rates_as_of: "2026-11-24", price_basis },
+    estimated_storage_cost: { ...cost("0.020800", 1 << 30), price_basis },
+  });
 
-  expect(notes(azure)).toContain(sentence);
-  expect(notes({ ...azure, estimated_storage_cost: { ...cost(null, 0), unpriced_objects: 1, unpriced_bytes: 1 << 30 } })).not.toContain(sentence);
-  expect(notes(overview([]))).not.toContain(sentence);
+  expect(notes(azure("assumed"))).toContain("Estimated at Azure list prices for a flat namespace; this account's namespace is not known.");
+  expect(notes(azure("provider"))).not.toContain("namespace");
 });
 
 it("shows the count and size of unpriced files bare when unread entries were the only omission", () => {

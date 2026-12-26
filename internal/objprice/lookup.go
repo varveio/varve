@@ -33,7 +33,7 @@ const (
 const assumedRegion = "us-east-1"
 
 // BucketFacts are the settings of a Bucket that select its price line. Each
-// is as the Bucket records it; nil is unknown, and never a default.
+// is as the Bucket records it; nil is unknown.
 type BucketFacts struct {
 	// Provider is the Bucket's protocol: s3, gcs or azblob.
 	Provider    string
@@ -84,7 +84,9 @@ func (facts BucketFacts) fact(name string) (string, bool) {
 // checked with the provider.
 //
 // An S3 Bucket at an unmatched endpoint uses Amazon S3's us-east-1 list
-// regardless of signing region, and its prices are Assumed.
+// regardless of signing region, and its prices are Assumed. So are those of
+// an Azure container whose account's namespace is unknown, at the rates of a
+// flat one.
 func Lookup(facts BucketFacts) (*Prices, error) {
 	cards, err := loadCatalog()
 	if err != nil {
@@ -151,6 +153,10 @@ func lookup(cards map[string]*card, facts BucketFacts) *Prices {
 		return prices
 	}
 
+	assumeFlat := facts.Provider == providerAzure && facts.HierarchicalNamespace == nil
+	if assumeFlat {
+		facts.HierarchicalNamespace = new(false)
+	}
 	for _, matched := range cards {
 		if matched.Match.Provider != facts.Provider || len(matched.hosts) != 0 {
 			continue
@@ -158,7 +164,11 @@ func lookup(cards map[string]*card, facts BucketFacts) *Prices {
 		if matched.Rule == ruleGCSDualRegion {
 			return matched.gcsPrices(facts)
 		}
-		return matched.rowPrices(facts)
+		prices := matched.rowPrices(facts)
+		if prices != nil && assumeFlat {
+			prices.Assumed = true
+		}
+		return prices
 	}
 
 	return nil

@@ -13,7 +13,7 @@ import (
 
 // ErrNotListable marks a live read that the storage's lister refused as one
 // it cannot vouch for: a walk of an Azure container whose storage account
-// has a hierarchical namespace, or does not say which it has, or a level of
+// does not say which namespace it has, or a level of
 // one that cannot be enumerated in the order of its keys' bytes. Such a
 // read is STORAGE_NOT_LISTABLE, and nothing of it is published or answered.
 var ErrNotListable = errors.New("storage: the lister cannot vouch for this live read")
@@ -41,7 +41,7 @@ func ReadNotListable(id extid.StorageID, bucket BucketRecord) error {
 
 // readNotListable is ReadNotListable.
 func readNotListable(id extid.StorageID, bucket BucketRecord) error {
-	message := "Varve cannot list " + bucket.Slug + ": its storage account has a hierarchical namespace, or does not say which it has"
+	message := "Varve cannot list " + bucket.Slug + ": its storage account does not say whether its namespace is flat or hierarchical"
 	return notListable(id, bucket, message)
 }
 

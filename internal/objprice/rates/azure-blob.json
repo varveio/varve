@@ -11,6 +11,7 @@
     "redundancy"
   ],
   "unit": "USD per GiB-month",
+  "assumed_note": "at Azure list prices for a flat namespace; this account's namespace is not known",
   "fetched": "2026-11-24",
   "sources": [
     {

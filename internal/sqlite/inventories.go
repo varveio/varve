@@ -23,6 +23,26 @@ func nullInt64(value *int64) sql.NullInt64 {
 	return sql.NullInt64{Int64: *value, Valid: true}
 }
 
+// nullBool stores value as 1 or 0, and nil as null.
+func nullBool(value *bool) sql.NullInt64 {
+	if value == nil {
+		return sql.NullInt64{}
+	}
+	stored := sql.NullInt64{Valid: true}
+	if *value {
+		stored.Int64 = 1
+	}
+	return stored
+}
+
+// boolOf reads what nullBool stored.
+func boolOf(value sql.NullInt64) *bool {
+	if !value.Valid {
+		return nil
+	}
+	return new(value.Int64 == 1)
+}
+
 func nullTime(value *time.Time) sql.NullString {
 	if value == nil {
 		return sql.NullString{}

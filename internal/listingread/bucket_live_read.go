@@ -102,6 +102,7 @@ func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkReques
 		return emitted
 	})
 	walk.facts.Finished, walk.facts.Unread = storage.Instant(time.Now()), summary.Unread
+	walk.facts.HierarchicalNamespace = swathsource.HierarchicalNamespace(summary.Namespace)
 	walk.counts.APICalls = new(calls.count.Load())
 	storage.ReportLiveProgress(ctx, walk.counts)
 	switch {

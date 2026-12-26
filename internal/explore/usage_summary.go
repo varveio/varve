@@ -283,6 +283,15 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		input.CollapseSingleChild = false
 		result, facts, err = source.LiveBucketUsage(ctx, bucket, id, path, input, budget)
 		handle.ListingFinishedAt = &facts.Finished
+		if facts.HierarchicalNamespace != nil {
+			// The walk says which of Azure's lists applies, which has no class minimum.
+			bucket.HierarchicalNamespace = facts.HierarchicalNamespace
+			prices, priceErr := storage.BucketPrices(bucket)
+			if priceErr != nil {
+				return Summary{}, apierr.Wrap(apierr.CodeUnavailable, "storage usage report could not read its rate card", nil, priceErr)
+			}
+			cost = &storageCost{prices: prices}
+		}
 	} else if live {
 		if s.usages == nil {
 			return Summary{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)

@@ -15,8 +15,8 @@ import (
 const FirstRegion = "us-east-1"
 
 // ReasonNotListable is the reason of a BucketCheck of a Bucket Varve does not
-// list, such as an S3 directory bucket or an Azure container whose namespace
-// is hierarchical.
+// list, such as an S3 directory bucket or an Azure container whose storage
+// account does not say which namespace it has.
 const ReasonNotListable = "not_listable"
 
 // BucketCheck is whether a Bucket could be read.

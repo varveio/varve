@@ -560,7 +560,7 @@ func TestUpdateStorageCopiesAzurePricing(t *testing.T) {
 
 	updated := record.patch(t, "images?all_containers=true", `{"pricing_settings": {"redundancy":"ZRS"}}`)
 	wantJSON(t, updated, jsonText(t, record.get(t, "images")))
-	const pricing = `{"service":"azure-blob","region":"centralus","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"ZRS"},"currency":"USD","rates_as_of":"2026-11-24","price_basis":"provider"}`
+	const pricing = `{"service":"azure-blob","region":"centralus","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"ZRS"},"currency":"USD","rates_as_of":"2026-11-24","price_basis":"assumed"}`
 	wantJSON(t, updated["pricing"], pricing)
 	sibling := record.get(t, "videos")
 	wantJSON(t, sibling["pricing_settings"], `{"region":"centralus","account_kind":"StorageV2","redundancy":"ZRS"}`)

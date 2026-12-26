@@ -100,30 +100,33 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND resources.storage_id = ?
 `
 
 type GetBucketByIDRow struct {
-	StorageID            []byte         `db:"storage_id"`
-	InventoryID          []byte         `db:"inventory_id"`
-	Slug                 string         `db:"slug"`
-	Provider             string         `db:"provider"`
-	Namespace            string         `db:"namespace"`
-	BucketName           string         `db:"bucket_name"`
-	Settings             string         `db:"settings"`
-	Reader               string         `db:"reader"`
-	CloudAccountID       []byte         `db:"cloud_account_id"`
-	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
-	LiveListing          int64          `db:"live_listing"`
-	InventoryRetention   string         `db:"inventory_retention"`
-	CreatedAt            string         `db:"created_at"`
-	UpdatedAt            string         `db:"updated_at"`
+	StorageID             []byte         `db:"storage_id"`
+	InventoryID           []byte         `db:"inventory_id"`
+	Slug                  string         `db:"slug"`
+	Provider              string         `db:"provider"`
+	Namespace             string         `db:"namespace"`
+	BucketName            string         `db:"bucket_name"`
+	Settings              string         `db:"settings"`
+	Reader                string         `db:"reader"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
+	LiveListing           int64          `db:"live_listing"`
+	InventoryRetention    string         `db:"inventory_retention"`
+	CreatedAt             string         `db:"created_at"`
+	UpdatedAt             string         `db:"updated_at"`
+	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucketByIDRow, error) {
@@ -144,6 +147,7 @@ func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucke
 		&i.InventoryRetention,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HierarchicalNamespace,
 	)
 	return i, err
 }
@@ -163,11 +167,13 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND bindings.provider = ?1
   AND bindings.namespace = ?2
@@ -181,20 +187,21 @@ type GetBucketByIdentityParams struct {
 }
 
 type GetBucketByIdentityRow struct {
-	StorageID            []byte         `db:"storage_id"`
-	InventoryID          []byte         `db:"inventory_id"`
-	Slug                 string         `db:"slug"`
-	Provider             string         `db:"provider"`
-	Namespace            string         `db:"namespace"`
-	BucketName           string         `db:"bucket_name"`
-	Settings             string         `db:"settings"`
-	Reader               string         `db:"reader"`
-	CloudAccountID       []byte         `db:"cloud_account_id"`
-	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
-	LiveListing          int64          `db:"live_listing"`
-	InventoryRetention   string         `db:"inventory_retention"`
-	CreatedAt            string         `db:"created_at"`
-	UpdatedAt            string         `db:"updated_at"`
+	StorageID             []byte         `db:"storage_id"`
+	InventoryID           []byte         `db:"inventory_id"`
+	Slug                  string         `db:"slug"`
+	Provider              string         `db:"provider"`
+	Namespace             string         `db:"namespace"`
+	BucketName            string         `db:"bucket_name"`
+	Settings              string         `db:"settings"`
+	Reader                string         `db:"reader"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
+	LiveListing           int64          `db:"live_listing"`
+	InventoryRetention    string         `db:"inventory_retention"`
+	CreatedAt             string         `db:"created_at"`
+	UpdatedAt             string         `db:"updated_at"`
+	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdentityParams) (GetBucketByIdentityRow, error) {
@@ -215,6 +222,7 @@ func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdenti
 		&i.InventoryRetention,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HierarchicalNamespace,
 	)
 	return i, err
 }
@@ -234,30 +242,33 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND resources.slug = ?
 `
 
 type GetBucketBySlugRow struct {
-	StorageID            []byte         `db:"storage_id"`
-	InventoryID          []byte         `db:"inventory_id"`
-	Slug                 string         `db:"slug"`
-	Provider             string         `db:"provider"`
-	Namespace            string         `db:"namespace"`
-	BucketName           string         `db:"bucket_name"`
-	Settings             string         `db:"settings"`
-	Reader               string         `db:"reader"`
-	CloudAccountID       []byte         `db:"cloud_account_id"`
-	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
-	LiveListing          int64          `db:"live_listing"`
-	InventoryRetention   string         `db:"inventory_retention"`
-	CreatedAt            string         `db:"created_at"`
-	UpdatedAt            string         `db:"updated_at"`
+	StorageID             []byte         `db:"storage_id"`
+	InventoryID           []byte         `db:"inventory_id"`
+	Slug                  string         `db:"slug"`
+	Provider              string         `db:"provider"`
+	Namespace             string         `db:"namespace"`
+	BucketName            string         `db:"bucket_name"`
+	Settings              string         `db:"settings"`
+	Reader                string         `db:"reader"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
+	LiveListing           int64          `db:"live_listing"`
+	InventoryRetention    string         `db:"inventory_retention"`
+	CreatedAt             string         `db:"created_at"`
+	UpdatedAt             string         `db:"updated_at"`
+	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBucketBySlugRow, error) {
@@ -278,6 +289,7 @@ func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBuc
 		&i.InventoryRetention,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HierarchicalNamespace,
 	)
 	return i, err
 }
@@ -826,30 +838,33 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
 ORDER BY resources.slug
 `
 
 type ListBucketsRow struct {
-	StorageID            []byte         `db:"storage_id"`
-	InventoryID          []byte         `db:"inventory_id"`
-	Slug                 string         `db:"slug"`
-	Provider             string         `db:"provider"`
-	Namespace            string         `db:"namespace"`
-	BucketName           string         `db:"bucket_name"`
-	Settings             string         `db:"settings"`
-	Reader               string         `db:"reader"`
-	CloudAccountID       []byte         `db:"cloud_account_id"`
-	CloudAccountSettings sql.NullString `db:"cloud_account_settings"`
-	LiveListing          int64          `db:"live_listing"`
-	InventoryRetention   string         `db:"inventory_retention"`
-	CreatedAt            string         `db:"created_at"`
-	UpdatedAt            string         `db:"updated_at"`
+	StorageID             []byte         `db:"storage_id"`
+	InventoryID           []byte         `db:"inventory_id"`
+	Slug                  string         `db:"slug"`
+	Provider              string         `db:"provider"`
+	Namespace             string         `db:"namespace"`
+	BucketName            string         `db:"bucket_name"`
+	Settings              string         `db:"settings"`
+	Reader                string         `db:"reader"`
+	CloudAccountID        []byte         `db:"cloud_account_id"`
+	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
+	LiveListing           int64          `db:"live_listing"`
+	InventoryRetention    string         `db:"inventory_retention"`
+	CreatedAt             string         `db:"created_at"`
+	UpdatedAt             string         `db:"updated_at"`
+	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
@@ -876,6 +891,7 @@ func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
 			&i.InventoryRetention,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.HierarchicalNamespace,
 		); err != nil {
 			return nil, err
 		}

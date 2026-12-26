@@ -151,7 +151,6 @@ export const costWords = {
   exclusions: "Requests, retrieval, egress, free allowances, discounts and taxes are outside the estimate.",
   tier: "Intelligent-Tiering uses Frequent Access. A colder tier costs less.",
   assumed: "Estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ",
-  azure: "Azure rates assume a flat namespace.",
   unpriced: " have no price",
 };
 
@@ -165,6 +164,8 @@ function priceListNote(pricing: components["schemas"]["StoragePricing"], assumed
       return assumed ? "Estimated at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more." : null;
     case "aws-s3":
       return assumed ? `${costWords.assumed}.` : null;
+    case "azure-blob":
+      return assumed ? "Estimated at Azure list prices for a flat namespace; this account's namespace is not known." : null;
     default:
       return null;
   }
@@ -193,8 +194,8 @@ function tierAssumed(overview: PathUsage) {
 /**
  * CostNotes says what the Overview's amounts are, in the words `varve show` says them under a
  * cost: the estimate and the day of its prices, that bills and savings may differ,
- * Intelligent-Tiering priced at Frequent Access, the price list used for an S3-compatible endpoint,
- * Azure's flat namespace assumption, and what could not be priced. With no amount, it says only
+ * Intelligent-Tiering priced at Frequent Access, the price list used where it is not surely the
+ * Bucket's own, and what could not be priced. With no amount, it says only
  * that nothing here could be priced.
  */
 export function CostNotes({ name, overview }: { name: string | null; overview: PathUsage }) {
@@ -218,7 +219,6 @@ export function costNotes(name: string | null, overview: PathUsage): string[] {
     priced && pricing && costWords.exclusions,
     priced && tierAssumed(overview) && costWords.tier,
     cost.price_basis !== "assumed" && listNote,
-    priced && pricing?.service === "azure-blob" && costWords.azure,
     cost.unpriced_objects > 0 && (cost.monthly_usd === null
       ? `Nothing here could be priced${pricing ? "" : `: ${name ?? "this bucket"} has no list price`}.`
       : `${unpricedLabel(cost, overview.coverage === "truncated" && overview.unread_entries_only == null)}${costWords.unpriced}.`),

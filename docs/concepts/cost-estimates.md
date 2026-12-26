@@ -19,7 +19,10 @@ date. The listing has its own date. See [The source of a figure](source-of-a-fig
 `NOTICE` lists the sources and fetch dates. They include the AWS Price
 List, the Google Cloud Billing Catalog API, the Azure Retail Prices API
 and the public prices for Cloudflare R2, Backblaze B2 and Tigris. Azure
-estimates assume a flat namespace.
+has other rates for a hierarchical namespace, which Varve uses when the
+listing says that the account has one. A listing made before Swath recorded
+that is priced as flat and marked `*`; list the container again for the
+account's own rates.
 
 For a one-time anonymous read, Varve uses the S3 region of the listing or
 the placement GCS returns to an unsigned bucket metadata request. If the

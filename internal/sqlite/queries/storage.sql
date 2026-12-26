@@ -253,11 +253,13 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND bindings.provider = sqlc.arg(provider)
   AND bindings.namespace = sqlc.arg(namespace)
@@ -278,11 +280,13 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND resources.slug = ?;
 
@@ -301,11 +305,13 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
   AND resources.storage_id = ?;
 
@@ -333,11 +339,13 @@ SELECT
   resources.live_listing,
   resources.inventory_retention,
   resources.created_at,
-  resources.updated_at
+  resources.updated_at,
+  in_use.hierarchical_namespace
 FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
+LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
 WHERE resources.resource_kind = 'bucket'
 ORDER BY resources.slug;
 

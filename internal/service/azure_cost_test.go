@@ -4,15 +4,26 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"math/big"
+	"net/http/httptest"
+	"path/filepath"
 	"reflect"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/objprice"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -134,7 +145,7 @@ func TestAzureContainerCostFromItsStorageAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := swathtest.StorageIDOf(t, created)
-	if err := selected.ImportInUse(ctx, created.ID, swathtest.Dataset(t, azurePricedFixture)); err != nil {
+	if err := selected.ImportInUse(ctx, created.ID, azurePricedListing(t, "flat")); err != nil {
 		t.Fatal(err)
 	}
 	prices, err := objprice.Azure("eastus", objprice.AzureStorageV2, "LRS", false)
@@ -188,5 +199,137 @@ func TestAzureContainerCostFromItsStorageAccount(t *testing.T) {
 	}
 	if result.Cost == nil || !sameEstimate(*result.Cost, total) || total.UnpricedObjects != 1 || total.UnpricedBytes != 3*gib {
 		t.Fatalf("usage report total = %+v, want %+v with the untiered blob unpriced", result.Cost, total)
+	}
+}
+
+// azurePricedListing is a copy of azurePricedFixture whose storage account
+// told the listing namespace, "" for nothing.
+func azurePricedListing(t *testing.T, namespace string) string {
+	t.Helper()
+	listing := swathtest.Copy(t, swathtest.Dataset(t, azurePricedFixture))
+	if namespace != "" {
+		swathtest.EditManifest(t, listing, func(manifest map[string]any) {
+			swathtest.Extension(manifest)["source"].(map[string]any)["namespace"] = namespace
+		})
+	}
+	return listing
+}
+
+// TestAzureContainerIsPricedByItsNamespace prices the 7 GiB of Hot blobs by
+// the namespace the listing in use says the storage account has: at the
+// rates of a flat one, marked assumed, when it does not say, unless the
+// container's option asserts it. The amounts are the list's 0.0208 and 0.021
+// USD per GiB.
+func TestAzureContainerIsPricedByItsNamespace(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		namespace  string
+		assumeFlat bool
+		dimension  string
+		hot        string
+		assumed    bool
+	}{
+		{name: "flat", namespace: "flat", dimension: "false", hot: "0.145600"},
+		{name: "hierarchical", namespace: "hierarchical", dimension: "true", hot: "0.147000"},
+		{name: "unknown", dimension: "false", hot: "0.145600", assumed: true},
+		{name: "asserted flat", assumeFlat: true, dimension: "false", hot: "0.145600"},
+		{name: "hierarchical though asserted flat", namespace: "hierarchical", assumeFlat: true, dimension: "true", hot: "0.147000"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			record := openV1Record(t)
+			created, err := createAzureContainer(ctx, record, "pricedacct", "priced-container", &azurePricing{"eastus", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.assumeFlat {
+				if _, err := record.UpdateStorage(ctx, created.ID, apiv1.StoragePatch{Options: &apiv1.BucketOptionsPatch{"assume_flat": true}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := record.ImportInUse(ctx, created.ID, azurePricedListing(t, test.namespace)); err != nil {
+				t.Fatal(err)
+			}
+
+			result, err := record.backend.Explore.Summarize(ctx, swathtest.StorageIDOf(t, created), "", explore.UsageQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pricing := result.Pricing; pricing == nil || pricing.Dimensions["hierarchical_namespace"] != test.dimension || pricing.Assumed != test.assumed {
+				t.Errorf("pricing = %+v, want hierarchical_namespace %s, assumed %t", pricing, test.dimension, test.assumed)
+			}
+			for _, class := range result.Classes {
+				if class.Class == "Hot" && (objprice.FormatUSD(class.Cost.MonthlyUSD) != test.hot || class.Cost.Assumed != test.assumed) {
+					t.Errorf("Hot = %+v, want %s, assumed %t", class.Cost, test.hot, test.assumed)
+				}
+			}
+
+			shown, err := record.GetStorage(ctx, created.ID)
+			if err != nil || shown.Pricing == nil || shown.Pricing.Dimensions["hierarchical_namespace"] != test.dimension || (shown.Pricing.PriceBasis == apiv1.PriceBasisAssumed) != test.assumed {
+				t.Errorf("getStorage pricing = %+v, %v, want hierarchical_namespace %s, assumed %t", shown.Pricing, err, test.dimension, test.assumed)
+			}
+		})
+	}
+}
+
+// TestAHierarchicalAzureContainerReadsTheSameListedAndLive lists a container
+// of an account with a hierarchical namespace, imports the listing, and reads
+// the same container live: each counts a.txt, d/b.txt and the directories d
+// and e, and prices the 8 bytes of Hot blobs as a hierarchical namespace's.
+func TestAHierarchicalAzureContainerReadsTheSameListedAndLive(t *testing.T) {
+	ctx := t.Context()
+	fake := swathtest.FakeAzureAccount{Hierarchical: true, Listings: new(atomic.Int32)}
+	server := httptest.NewServer(fake)
+	defer server.Close()
+
+	h := newBrowseHarness(t)
+	h.SetOpenLive(func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+		location, options, err := bucket.Source(true, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		options.Endpoint = server.URL
+		return source.Open(ctx, location, options)
+	})
+	created, err := h.Record.AddStorage(ctx, apiv1.CreateStorageRequest{
+		URI: new("az://acct/cont"), LiveListing: new(true),
+		PricingSettings: &apiv1.PricingSettings{Region: new("eastus"), AccountKind: new(apiv1.AzureAccountKindStorageV2), Redundancy: new(apiv1.AzureRedundancyLRS)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := swathtest.StorageIDOf(t, created.Storage)
+
+	// The live read is first, while the record says nothing of the namespace.
+	live, err := h.Inventories.SummarizeLive(ctx, id, "", explore.UsageQuery{}, time.Minute, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := swathlist.BucketListing(storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Namespace: "acct", Name: "cont"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing.Connection.Endpoint = server.URL
+	listing.Output, listing.Report = filepath.Join(t.TempDir(), "listing"), filepath.Join(t.TempDir(), "report.json")
+	var log bytes.Buffer
+	if exit := swathlist.RunListing(ctx, listing, io.Discard, &log); exit != 0 {
+		t.Fatalf("list the container: exit %d, %s", exit, log.String())
+	}
+	if err := h.Record.ImportInUse(ctx, created.Storage.ID, listing.Output); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := h.Inventories.Summarize(ctx, id, "", explore.UsageQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, got := range map[string]explore.Summary{"live": live, "listed": listed} {
+		if got.Subtree.Files != 4 || got.Subtree.SizeBytes != 8 || got.FolderMarkers != 2 {
+			t.Errorf("%s = %+v with %d folder markers, want 4 objects of 8 bytes with 2", name, got.Subtree, got.FolderMarkers)
+		}
+		if got.Pricing == nil || got.Pricing.Assumed || got.Pricing.Dimensions["hierarchical_namespace"] != "true" || got.Cost.BillableBytes != 8 || got.Cost.UnpricedObjects != 2 {
+			t.Errorf("%s cost = %+v at %+v, want 8 bytes at a hierarchical namespace's rates and the directories unpriced", name, got.Cost, got.Pricing)
+		}
 	}
 }

@@ -24,8 +24,9 @@ properties:
     type: object
     description: >-
       Every other setting the provider prices by, as words: a GCS
-      Bucket's location type, an Azure container's account kind and
-      redundancy. Empty for S3.
+      Bucket's location type, an Azure container's account kind,
+      redundancy and `hierarchical_namespace` (`true` or `false`).
+      Empty for S3.
     additionalProperties:
       type: string
   currency:
@@ -53,7 +54,9 @@ properties:
       differ. `assumed` also at an endpoint of Tigris: the tariff
       is then Global / Single-Region, taken because the Bucket's
       placement is not recorded, and its actual placement may
-      cost more.
+      cost more. `assumed` also for an Azure container whose storage
+      account did not say whether its namespace is hierarchical: the
+      rates are those of a flat one.
 example:
   service: aws-s3
   region: eu-west-1

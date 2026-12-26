@@ -90,7 +90,7 @@ func TestListAndShowStorage(t *testing.T) {
 				"id": "`+images.ID+`", "slug": "images", "kind": "bucket", "uri": "az://mediastore/images",
 				"description": null, "tags": {}, "live_listing": true, "inventory_retention": "two", "anonymous": false, "reader": "server", "inventory_id": null, "inventory_use": null,
 				"created_at": `+jsonText(t, images.CreatedAt)+`, "updated_at": `+jsonText(t, images.UpdatedAt)+`,
-				"pricing": {"currency":"USD","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"LRS"},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eastus","service":"azure-blob"}, "protocol": "azure_blob", "cloud_account_id": null,
+				"pricing": {"currency":"USD","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"LRS"},"price_basis":"assumed","rates_as_of":"2026-11-24","region":"eastus","service":"azure-blob"}, "protocol": "azure_blob", "cloud_account_id": null,
 				"filesystem": null, "options": {}, "pricing_settings": {"region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
 
 			for _, item := range page.Items {

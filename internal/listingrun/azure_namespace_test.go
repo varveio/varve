@@ -18,18 +18,16 @@ import (
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// TestAzureHierarchicalNamespaceListingFails points swath, as Varve sets it
-// up, at a fake Azure Blob service whose storage account has a hierarchical
-// namespace, or will not say which it has (Get Account Information is
-// refused): an inventory of the container ends failed, not_listable, with no
-// output and no List Blobs request. The live refresh's half is listingread's
-// TestAzureHierarchicalNamespaceRefused.
-func TestAzureHierarchicalNamespaceListingFails(t *testing.T) {
+// TestAzureUnknownNamespaceListingFails points swath, as Varve sets it up,
+// at a fake Azure Blob service whose storage account will not say which
+// namespace it has (Get Account Information is refused): an inventory of the container ends failed, not_listable, with no
+// output and no List Blobs request but the one that looks for the namespace. The live refresh's half is listingread's
+// TestAzureUnknownNamespaceRefused.
+func TestAzureUnknownNamespaceListingFails(t *testing.T) {
 	for _, account := range []struct {
 		name string
 		fake swathtest.FakeAzureAccount
 	}{
-		{"hierarchical", swathtest.FakeAzureAccount{Hierarchical: true, Listings: new(atomic.Int32)}},
 		{"untold", swathtest.FakeAzureAccount{RefuseInformation: true, Listings: new(atomic.Int32)}},
 		{"untold, multiline", swathtest.FakeAzureAccount{RefuseInformation: true, InformationMessage: "This request is not authorized.\nRequestId:fake\nTime:2024-01-01T00:00:00Z", Listings: new(atomic.Int32)}},
 	} {
@@ -40,8 +38,8 @@ func TestAzureHierarchicalNamespaceListingFails(t *testing.T) {
 			if outcome := listFakeAzure(t, server.URL); *outcome != (storage.ListingOutcome{Failed: true, Reason: "not_listable"}) {
 				t.Errorf("inventory outcome = %+v, want failed, not_listable", *outcome)
 			}
-			if listings := account.fake.Listings.Load(); listings != 0 {
-				t.Errorf("%d List Blobs requests, want none", listings)
+			if listings := account.fake.Listings.Load(); listings != 1 {
+				t.Errorf("%d List Blobs requests, want the namespace probe alone", listings)
 			}
 		})
 	}

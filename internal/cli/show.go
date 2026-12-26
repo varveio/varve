@@ -267,8 +267,7 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 
 // costQualifiers are the lines under the first of show's Cost line: the
 // estimate with its price table's day, or what deleting saves where no
-// table is named, and where they apply Intelligent-Tiering's tier and
-// Azure's namespace.
+// table is named, and where it applies Intelligent-Tiering's tier.
 func costQualifiers(usage *apiv1.PathUsage) string {
 	var lines []string
 	if usage.Pricing != nil {
@@ -278,9 +277,6 @@ func costQualifiers(usage *apiv1.PathUsage) string {
 	}
 	if tierAssumed(usage.Classes) {
 		lines = append(lines, tierLine)
-	}
-	if isAzure(usage.Pricing) {
-		lines = append(lines, azureLine)
 	}
 
 	return strings.Join(lines, "\n")

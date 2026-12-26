@@ -53,6 +53,9 @@ For the costs of one Bucket (`du`), use the words of the Bucket's price list (`p
 For an endpoint the server does not recognize (`aws-s3`), print `note: * estimated at
   Amazon S3 us-east-1 list prices; this endpoint's real prices may
   differ`.
+For an Azure container whose account's namespace is not known (`azure-blob`), print `note: * estimated at
+  Azure list prices for a flat namespace; this account's namespace is
+  not known`.
 For an endpoint of Tigris (`tigris`), print `note: * estimated at Tigris Global / Single-Region list prices
   (placement assumed); this Bucket's actual placement may cost more`.
 
@@ -121,9 +124,8 @@ When the cost column prints, give the notes in this order.
    Where rows are priced from tables of several days, use `note: Estimated at
   list prices (oldest DATE), in USD; bills and savings may differ.` with the oldest of their days.
 2. Print the notes of the marks the cells have, `†` before `*`. The [Cloudflare R2 or Backblaze B2 note](#name-the-provider-list-for-cloudflare-r2-or-backblaze-b2) takes the assumed-price note's place under its own rule.
-3. Where an Azure table (`pricing.service` `azure-blob`) priced a row, print `note: Azure rates assume a flat namespace.` subject to the grouped pricing rule below.
-4. If a cell has a lower-bound amount, print the note of `≥`.
-5. Last, in `du`, where TARGET's `classes` have `INTELLIGENT_TIERING` with an amount, whether or not a cell has `†`: `note: this Bucket holds N objects (SIZE) in S3
+3. If a cell has a lower-bound amount, print the note of `≥`.
+4. Last, in `du`, where TARGET's `classes` have `INTELLIGENT_TIERING` with an amount, whether or not a cell has `†`: `note: this Bucket holds N objects (SIZE) in S3
   Intelligent-Tiering, priced here at the Frequent Access rate, the
   highest tier; an amount that includes them, and what deleting them
   saves, can be lower.`, N and SIZE being that class's `subtree` count and size, with `≥` before each when the coverage is `truncated` without `unread_entries_only`, and `1 object` for one.
@@ -142,4 +144,3 @@ If the CLI cannot read such a Bucket's usage report, print a warning instead.
 `find --group-by` has `pricing` for each storage of a key, not for each value.
 For DATE, take the oldest of the tables of the keys that have a row with an amount.
 Where such a key has values not shown, that may be older than the tables of its rows.
-When such a key has values not shown, print the Azure note only where Azure's is the key's one table.

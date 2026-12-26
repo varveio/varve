@@ -69,7 +69,7 @@ For this `storage add` conflict, the typed `--gcs-location-type` is not `dual-re
 | Failure | What the message identifies |
 |---|---|
 | `ls` cannot list an Azure level | Give both indistinguishable causes: Azure returned the level out of order, or the level contained a directory-marked blob and the account’s namespace could not be determined. |
-| `refresh` cannot list an Azure container | The account has a hierarchical namespace or does not report its namespace. |
+| `refresh` cannot list an Azure container | The account does not say whether its namespace is flat or hierarchical. |
 | Either command on an S3 directory bucket | The Bucket is a directory bucket and Varve does not read it live. |
 | This version does not know the Bucket’s provider or a stored setting | Name the provider instead of the storage. Say this Varve does not know the provider or every Bucket setting and to use the Varve that added it. |
 

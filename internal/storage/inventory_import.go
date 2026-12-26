@@ -100,6 +100,8 @@ type ImportedListing struct {
 	ListingFinishedAt *time.Time
 	// ReportFormat is InventoryResult.ReportFormat.
 	ReportFormat string
+	// HierarchicalNamespace is InventoryResult.HierarchicalNamespace.
+	HierarchicalNamespace *bool
 
 	// PublishedAt is when the listing was published, nil when the manifest does
 	// not say. A refresh gives what it observes that time.
@@ -516,16 +518,17 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 		ScopePrefix:  listing.ScopePrefix,
 		UseError:     useError,
 		Result: InventoryResult{
-			Coverage:          coverage,
-			UnreadEntriesOnly: listing.UnreadEntriesOnly,
-			FileCount:         &fileCount,
-			SizeBytes:         listing.SizeBytes,
-			AllocatedBytes:    listing.AllocatedBytes,
-			LeftOut:           listing.LeftOut,
-			ListingStartedAt:  listing.ListingStartedAt,
-			ListingFinishedAt: *listing.ListingFinishedAt,
-			ReportFormat:      listing.ReportFormat,
-			ManifestSHA256:    listing.ManifestSHA256,
+			Coverage:              coverage,
+			UnreadEntriesOnly:     listing.UnreadEntriesOnly,
+			FileCount:             &fileCount,
+			SizeBytes:             listing.SizeBytes,
+			AllocatedBytes:        listing.AllocatedBytes,
+			LeftOut:               listing.LeftOut,
+			ListingStartedAt:      listing.ListingStartedAt,
+			ListingFinishedAt:     *listing.ListingFinishedAt,
+			ReportFormat:          listing.ReportFormat,
+			HierarchicalNamespace: listing.HierarchicalNamespace,
+			ManifestSHA256:        listing.ManifestSHA256,
 		},
 	}, nil
 }

@@ -338,7 +338,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 	for _, uri := range []string{"gs://fixture-data/atlas/", "gs://private-placement/atlas/", "az://acct/cont/d/", "az://acct/cont/atlas/"} {
 		t.Run(uri, func(t *testing.T) {
 			h := newBrowseHarness(t)
-			fake := swathtest.FakeAzureAccount{Hierarchical: strings.HasSuffix(uri, "atlas/"), Listings: new(atomic.Int32)}
+			fake := swathtest.FakeAzureAccount{RefuseInformation: uri == "az://acct/cont/atlas/", Listings: new(atomic.Int32)}
 			var requests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -387,10 +387,10 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			if requests.Load() == 0 {
 				t.Fatal("no provider requests")
 			}
-			if strings.HasPrefix(uri, "az://") && fake.Hierarchical {
+			if fake.RefuseInformation {
 				var failure *apierr.Error
-				if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotListable || fake.Listings.Load() != 0 {
-					t.Fatalf("namespace refusal %v, listings %d", err, fake.Listings.Load())
+				if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotListable {
+					t.Fatalf("namespace refusal %v", err)
 				}
 			} else if err != nil || usage.Cost == nil || usage.Subtree.Files != 1 {
 				t.Fatalf("usage %+v, %v", usage, err)

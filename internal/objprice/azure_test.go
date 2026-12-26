@@ -81,3 +81,28 @@ func TestAzureLeavesWhatTheCardLacksUnpriced(t *testing.T) {
 		}
 	}
 }
+
+// TestAzureNamespaceSelectsTheRates: a hierarchical namespace has rates of
+// its own, and an unknown one is assumed flat, marked so.
+func TestAzureNamespaceSelectsTheRates(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		hierarchical *bool
+		hot          string
+		assumed      bool
+	}{
+		{"flat", new(false), "0.020800", false},
+		{"hierarchical", new(true), "0.021000", false},
+		{"unknown", nil, "0.020800", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prices, err := Lookup(BucketFacts{Provider: providerAzure, Region: new("eastus"), AccountKind: new(AzureStorageV2), Redundancy: new("LRS"), HierarchicalNamespace: test.hierarchical})
+			if err != nil || prices == nil {
+				t.Fatalf("Lookup = %v, %v", prices, err)
+			}
+			if estimate := prices.Class("Hot", 1, gib, gib); FormatUSD(estimate.MonthlyUSD) != test.hot || estimate.Assumed != test.assumed {
+				t.Errorf("1 GiB Hot = %+v, want %s, assumed %t", estimate, test.hot, test.assumed)
+			}
+		})
+	}
+}

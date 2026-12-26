@@ -72,7 +72,7 @@ func TestLsSourceLines(t *testing.T) {
 		{"anonymous override", s3, "lab:runs/", apiv1.EntryKindObjectAndPrefix, true, saved},
 		{"anonymous bucket", s3 + `,"anonymous":true`, "lab:runs/", apiv1.EntryKindObjectAndPrefix, true, du},
 		{"public azure prefix", `"uri":"az://acct/cont"`, "az://acct/cont/runs/", apiv1.EntryKindPrefix, true,
-			"For prefix totals in a flat namespace: varve du --anonymous az://acct/cont/runs/"},
+			"For prefix totals: varve du --anonymous az://acct/cont/runs/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var st apiv1.Storage

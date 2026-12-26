@@ -21,20 +21,20 @@ import (
 	"github.com/varveio/varve/internal/swathtest"
 )
 
-// TestAzureHierarchicalNamespaceRefused points a live refresh of a key
-// prefix, through the source Varve opens, at a fake Azure Blob service whose
-// storage account has a hierarchical namespace, or will not say which it has
-// (Get Account Information is refused): the refresh is
-// storage.ErrNotListable, and the walk sends no List Blobs request. The
+// TestAzureUnknownNamespaceRefused points a live refresh of a key prefix,
+// through the source Varve opens, at a fake Azure Blob service whose storage
+// account will not say which namespace it has (Get Account Information is
+// refused): the refresh is
+// storage.ErrNotListable, and the walk sends no List
+// Blobs request but the one that looks for the namespace. The
 // refresh's reachability probe is answered by the test (walkOnly), so the
 // count is the walk's. The inventory listing's half is listingrun's
-// TestAzureHierarchicalNamespaceListingFails.
-func TestAzureHierarchicalNamespaceRefused(t *testing.T) {
+// TestAzureUnknownNamespaceListingFails.
+func TestAzureUnknownNamespaceRefused(t *testing.T) {
 	for _, account := range []struct {
 		name string
 		fake swathtest.FakeAzureAccount
 	}{
-		{"hierarchical", swathtest.FakeAzureAccount{Hierarchical: true, Listings: new(atomic.Int32)}},
 		{"untold", swathtest.FakeAzureAccount{RefuseInformation: true, Listings: new(atomic.Int32)}},
 		{"untold, multiline", swathtest.FakeAzureAccount{RefuseInformation: true, InformationMessage: "This request is not authorized.\nRequestId:fake\nTime:2024-01-01T00:00:00Z", Listings: new(atomic.Int32)}},
 	} {
@@ -42,11 +42,11 @@ func TestAzureHierarchicalNamespaceRefused(t *testing.T) {
 			server := httptest.NewServer(account.fake)
 			defer server.Close()
 
-			if err := refreshFakeAzure(t, server.URL); !errors.Is(err, storage.ErrNotListable) {
+			if _, err := refreshFakeAzure(t, server.URL, "d/"); !errors.Is(err, storage.ErrNotListable) {
 				t.Errorf("live refresh of d/ = %v, want storage.ErrNotListable", err)
 			}
-			if listings := account.fake.Listings.Load(); listings != 0 {
-				t.Errorf("%d List Blobs requests, want none", listings)
+			if listings := account.fake.Listings.Load(); listings != 1 {
+				t.Errorf("%d List Blobs requests, want the namespace probe alone", listings)
 			}
 		})
 	}
@@ -63,15 +63,15 @@ func TestAzureFlatAccountRefusalNotListable(t *testing.T) {
 		status  int
 		message string
 	}{
-		{"400", http.StatusBadRequest, "Invalid prefix: only flat accounts are listed/"},
-		{"409", http.StatusConflict, "Azure Blob: account acct has a hierarchical namespace (Get Account Information); only flat accounts are listed"},
+		{"400", http.StatusBadRequest, "Invalid prefix: --azure-assume-flat asserts a flat namespace/"},
+		{"409", http.StatusConflict, "Azure Blob: account acct: cannot establish its namespace (403); --azure-assume-flat asserts a flat namespace"},
 	} {
 		t.Run(refusal.name, func(t *testing.T) {
 			fake := swathtest.FakeAzureAccount{RefuseListing: refusal.message, RefuseStatus: refusal.status, Listings: new(atomic.Int32)}
 			server := httptest.NewServer(fake)
 			defer server.Close()
 
-			err := refreshFakeAzure(t, server.URL)
+			_, err := refreshFakeAzure(t, server.URL, "d/")
 			if err == nil || errors.Is(err, storage.ErrNotListable) {
 				t.Errorf("live refresh of d/ = %v, want the provider's error, not storage.ErrNotListable", err)
 			}
@@ -82,9 +82,38 @@ func TestAzureFlatAccountRefusalNotListable(t *testing.T) {
 	}
 }
 
-// refreshFakeAzure refreshes the key prefix d/ of az://acct/cont at
-// endpoint through the live source Varve opens, and returns its error.
-func refreshFakeAzure(t *testing.T, endpoint string) error {
+// TestAzureHierarchicalDirectories refreshes directories of an account with
+// a hierarchical namespace: a directory's own object counts, so an empty
+// one is an object, and one that is not there is absent.
+func TestAzureHierarchicalDirectories(t *testing.T) {
+	server := httptest.NewServer(swathtest.FakeAzureAccount{Hierarchical: true, Listings: new(atomic.Int32)})
+	defer server.Close()
+
+	for _, test := range []struct {
+		path    string
+		kind    observation.Kind
+		objects int64
+		bytes   int64
+	}{
+		{"d/", observation.KindObjectAndPrefix, 2, 5},
+		{"e/", observation.KindObject, 0, 0},
+		{"gone/", observation.KindAbsent, 0, 0},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			got, err := refreshFakeAzure(t, server.URL, test.path)
+			if err != nil || got.Kind != test.kind {
+				t.Fatalf("refresh = %+v, %v, want %s", got, err, test.kind)
+			}
+			if test.objects != 0 && (got.Stats == nil || got.Stats.Count != test.objects || got.Stats.Bytes != test.bytes) {
+				t.Errorf("subtree = %+v, want %d objects of %d bytes", got.Stats, test.objects, test.bytes)
+			}
+		})
+	}
+}
+
+// refreshFakeAzure refreshes the key prefix path of az://acct/cont at
+// endpoint through the live source Varve opens.
+func refreshFakeAzure(t *testing.T, endpoint, path string) (observation.Result, error) {
 	t.Helper()
 	ctx := t.Context()
 	location, options, err := storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: "acct", Name: "cont"}.Source(true, "")
@@ -100,8 +129,11 @@ func refreshFakeAzure(t *testing.T, endpoint string) error {
 
 	observer := &bucketObserver{lister: walkOnly{lister}, version: "test", provider: storage.BucketProviderAzure}
 	limits := observation.Limits{MaxDuration: 30 * time.Second}
-	_, err = observation.ObserveMany(ctx, observer, observation.Target{Path: "d/"}, []string{"d/"}, limits)
-	return err
+	results, err := observation.ObserveMany(ctx, observer, observation.Target{Path: path}, []string{path}, limits)
+	if err != nil || len(results) != 1 {
+		return observation.Result{}, err
+	}
+	return results[0].Result, nil
 }
 
 // walkOnly is a live lister whose Page, a refresh's reachability probe,

@@ -905,9 +905,9 @@ func groupCostColumn() column[groupRow] {
 // values, whose cells of COST/MO have marks. A group has no classes, so
 // no cell has the mark of Intelligent-Tiering.
 func (s *session) noteGroupCosts(rows []groupRow, groups map[string]apiv1.PathGroup, marks costMarks) {
-	oldest, several, azure := shownPricing(rows, groups)
+	oldest, several := shownPricing(rows, groups)
 	if !oldest.IsZero() {
-		s.noteCosts(estimateNote(oldest, several), marks, assumedGroupedNote, azure)
+		s.noteCosts(estimateNote(oldest, several), marks, assumedGroupedNote)
 	}
 
 	var unknown bool
@@ -963,18 +963,15 @@ func (s *session) noteGroupTiering(ctx context.Context, groups map[string]apiv1.
 }
 
 // shownPricing is the day of the oldest price table that may have priced
-// a row's amount, whether those tables are of several days, and whether a
-// table of Azure's priced a row. A key's storages are those of all its
-// values, shown or not: a key that has a row with an amount gives the
-// tables of all its storages, and where it has values not shown, Azure's
-// table counts only where it is the key's one table.
-func shownPricing(rows []groupRow, groups map[string]apiv1.PathGroup) (oldest time.Time, several, azure bool) {
+// a row's amount, and whether those tables are of several days. A key's
+// storages are those of all its values, shown or not: a key that has a row
+// with an amount gives the tables of all its storages.
+func shownPricing(rows []groupRow, groups map[string]apiv1.PathGroup) (oldest time.Time, several bool) {
 	for key, group := range groups {
 		if !slices.ContainsFunc(rows, func(row groupRow) bool { return row.key == key && hasAmount(row.value.EstimatedStorageCost) }) {
 			continue
 		}
 
-		var priced, azurePriced int
 		for _, storage := range group.Storages {
 			if storage.Pricing == nil {
 				continue
@@ -984,16 +981,10 @@ func shownPricing(rows []groupRow, groups map[string]apiv1.PathGroup) (oldest ti
 			if oldest.IsZero() || date.Before(oldest) {
 				oldest = date
 			}
-			priced++
-			if isAzure(storage.Pricing) {
-				azurePriced++
-			}
 		}
-		cut := group.TotalValues > int64(len(group.Values))
-		azure = azure || azurePriced > 0 && (!cut || azurePriced == priced)
 	}
 
-	return oldest, several, azure
+	return oldest, several
 }
 
 // wide marks a column as one of wide and tsv alone.

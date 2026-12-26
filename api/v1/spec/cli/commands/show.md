@@ -57,7 +57,6 @@ Under a priced line, align each applicable sentence with the amount. Print them 
 
 1. When the answer has `pricing`, print `Estimated at DATE list prices, in USD; bills and savings may differ.` Use `pricing.rates_as_of` for DATE. Otherwise print `Deleting these objects may save less.`
 2. When the answer's `classes` would qualify for the [`†` mark](../output-cost.md#mark-intelligent-tiering-priced-at-frequent-access), print `Intelligent-Tiering uses Frequent Access. A colder tier costs less.`
-3. When `pricing.service` is `azure-blob`, print `Azure rates assume a flat namespace.`
 
 ## The Tags line
 

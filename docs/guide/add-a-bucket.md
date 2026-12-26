@@ -125,7 +125,7 @@ az role assignment create --assignee-object-id "$principal" --assignee-principal
 
 For SAS authorization, Varve reads one token from `AZURE_STORAGE_SAS_TOKEN`.
 For walks, use an account SAS that also grants list permission (`l`).
-If the account check is inconclusive, Varve can walk if Data Lake Filesystem Get Properties confirms a flat namespace.
+If the account check is inconclusive, Varve can walk if Data Lake Filesystem Get Properties says which namespace the account has.
 See [Get Account Information permissions](https://learn.microsoft.com/en-us/rest/api/storageservices/get-account-information#permissions) and [namespace troubleshooting](troubleshooting.md#varve-cannot-list-).
 
 ## 1. Record the bucket

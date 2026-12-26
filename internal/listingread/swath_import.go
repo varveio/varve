@@ -200,6 +200,7 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 	started, finished := swathsource.ReadTimes(metadata)
 	read.ListingStartedAt, read.ListingFinishedAt = recordableTime(started), recordableTime(finished)
 	read.ReportFormat = swathsource.ReportFormat(metadata)
+	read.HierarchicalNamespace = swathsource.ListedHierarchicalNamespace(metadata)
 	if metadata.Coverage != nil {
 		read.PublishedAt = recordableTime(metadata.PublishedAt)
 	}

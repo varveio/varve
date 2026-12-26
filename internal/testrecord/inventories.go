@@ -40,6 +40,7 @@ var inventoryRules = []rule{
 	{"UseNotFinished", testUseNotFinished, core},
 	{"ImportUseSkipped", testImportUseSkipped, core},
 	{"ReportFreshness", testReportFreshness, core},
+	{"HierarchicalNamespace", testHierarchicalNamespace, core},
 	{"SurplusOfEachOrigin", testSurplusOfEachOrigin, core},
 	{"RetentionKeepsImported", testRetentionKeepsImported, core},
 	{"Retention", testRetention, core},
@@ -1535,5 +1536,41 @@ func testInterruptedListing(t *testing.T, s *suite) {
 	resume(4, false)
 	if state, err := r.store.ListingAttemptState(r.ctx(), inventory.ID, 4); err != nil || state.RetainedStart != nil {
 		t.Errorf("ListingAttemptState(4) = (%s, %v), want it to count from nothing earlier", format(state), err)
+	}
+}
+
+// testHierarchicalNamespace keeps what an inventory says of its Azure storage
+// account's namespace, however it is recorded, and gives a Bucket that of its
+// inventory in use, nothing when that one does not say.
+func testHierarchicalNamespace(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	bucket := r.gcsBucket("lake", "lake")
+	bucket.Provider, bucket.Namespace = storage.BucketProviderAzure, "mediastore"
+	lake := r.addBucket(bucket)
+
+	for n, want := range []*bool{new(true), nil, new(false)} {
+		managed := r.running(lake, n+1)
+		managed.Result = listingResult(n+1, n+1)
+		managed.Result.HierarchicalNamespace = want
+		use := useOf(lake, managed, n+1)
+		settled, read, err := r.settle(storage.ListingSettlement{ID: managed.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(n + 1), Result: managed.Result, Use: &use})
+		if err != nil || !settled || !read.InUse {
+			t.Fatalf("SettleListing = (%t, %v), reads %s; want it completed and in use", settled, err, format(read))
+		}
+		if got := read.Result.HierarchicalNamespace; !same(got, want) {
+			t.Errorf("the inventory's hierarchical namespace = %s, want %s", format(got), format(want))
+		}
+
+		bucket, err := r.store.GetBucketByID(r.ctx(), lake.Payload)
+		if err != nil || !same(bucket.HierarchicalNamespace, want) {
+			t.Errorf("GetBucketByID = (%s, %v), want the hierarchical namespace %s", format(bucket), err, format(want))
+		}
+	}
+
+	row := r.committed(lake, storage.OriginImported, 9, 9)
+	row.Result.HierarchicalNamespace = new(true)
+	received, _ := r.receive(row)
+	if got := r.readInventory(received.ID).Result.HierarchicalNamespace; !same(got, new(true)) {
+		t.Errorf("a received inventory's hierarchical namespace = %s, want true", format(got))
 	}
 }

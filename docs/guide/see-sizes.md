@@ -13,7 +13,7 @@ With live listing on and no inventory in use, `du` walks the prefix on a support
 
 - **S3** supports live reads on general-purpose buckets and compatible endpoints. S3 directory buckets support no live reads.
 - **Google Cloud Storage** supports live `ls`, `du` and `summary`.
-- **Azure Blob Storage** supports live `du` and `summary` when Varve can confirm a flat namespace. A one-level `ls` can work even when a walk cannot.
+- **Azure Blob Storage** supports live `du` and `summary` when the account says whether its namespace is flat or hierarchical (Data Lake Storage Gen2). In a hierarchical one each directory counts as an object, ordinarily of zero bytes. A one-level `ls` can work even when a walk cannot.
 
 The provider may charge the Bucket owner for each run's LIST requests.
 
