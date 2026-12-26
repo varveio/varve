@@ -143,6 +143,23 @@ Make validation, persistence, publication and cleanup phases clear.
 Separate mechanical file moves from semantic changes. Preserve error
 identity, cancellation, cleanup and publication order, and machine output.
 
+## Package boundaries
+
+- Store-independent domain and lifecycle rules have one owner
+  (`internal/storage`, `internal/pathcond`, `internal/storagepath`,
+  `internal/usage`). `internal/sqlite` holds SQL, row mapping, and
+  transactions — call domain decisions from the adapter rather than
+  implementing them inside it.
+- Declare required or optional store and support capabilities as named
+  interfaces and assert them at compile time in the adapter; never probe
+  with anonymous interfaces or reach into another service's private fields.
+- Never copy an unexported helper across packages; export it from its
+  owner or move it where both callers can import it.
+- `go test ./internal/archtest` enforces the import and boundary rules
+  documented in `docs/internals/packages.md`; do not broaden an allowlist
+  merely to make a change pass.
+- Document only this repository's behavior and its public dependencies.
+
 ## Verification and contributions
 
 - Run the smallest check that can catch the change, then the appropriate

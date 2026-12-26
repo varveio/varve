@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -121,6 +122,10 @@ func (listing *automaticListing) ReadFigures(_ context.Context, _ extid.StorageI
 		return usage.Figures{}, context.Canceled
 	}
 	return listing.reads[len(listing.requests)-1], nil
+}
+
+func (*automaticListing) ReadFiguresWindows(context.Context, extid.StorageID, FiguresSource, map[string]observation.Kind, *time.Time, *time.Time) (map[string]ObservationWindow, error) {
+	return nil, nil
 }
 
 func automaticService(t *testing.T, failAt int) (*Service, *automaticRepository, *automaticListing, extid.StorageID) {

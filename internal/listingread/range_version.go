@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 	"time"
@@ -523,7 +524,7 @@ func (observer *versionObserver) disarm() {
 // observer when it holds something to close, even when the release
 // panics.
 func (observer *versionObserver) Close() (err error) {
-	if closer, ok := observer.versionRanges.(interface{ Close() error }); ok {
+	if closer, ok := observer.versionRanges.(io.Closer); ok {
 		defer func() { err = closer.Close() }()
 	}
 	observer.disarm()

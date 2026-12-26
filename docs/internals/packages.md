@@ -22,7 +22,12 @@ Edit the [CLI fragments](../../api/v1/cli/) and [OpenAPI fragments](../../api/v1
 
 Run `make generate` to rebuild the machine-readable bundles, generated types, help and reference
 pages. See [generated Go types](../../internal/apiv1), the
-[help generator](../../internal/cli/helpgen) and
+[help generator](../../internal/cli/helpgen),
+[contracttool](../../internal/contracttool),
+[speccheck](../../internal/speccheck),
+[wire](../../internal/wire),
+[extid](../../internal/extid),
+[buildinfo](../../internal/buildinfo) and
 [generation instructions](../../CONTRIBUTING.md#generated-code).
 
 The CLI owns path-map translation and shell-facing rendering. The transport packages
@@ -233,9 +238,25 @@ Swath supplies listing, sorted listing files, rooted reads and the per-prefix di
 tally. Varve defines which roots and paths a read may serve, how to interpret missing
 facts and when a result becomes visible in the record.
 
-- [swathlist](../../internal/swathlist) manages the child lister and its workspace, copies the listing at a drop-off into a staging folder (`CopyListing`) and sweeps what stopped commits left. Varve decides which attempt owns the files and which ended listings to retain.
+- [swathlist](../../internal/swathlist) manages the child lister and its workspace, copies the listing at a drop-off into a staging folder (`CopyListing`) and sweeps what stopped commits left. Varve decides which attempt owns the files and which ended listings to retain. [swathrun](../../internal/swathrun) holds the Swath report, progress and manifest evidence types shared between listing runs and the record.
 - [swathsource](../../internal/swathsource) adapts live and inventory readers. [swathremote](../../internal/swathremote) opens remote listing stores. Its anonymous reader supplies unsigned clients to Swath’s pinned object readers for first measurements from remote inventories.
 - [usage](../../internal/usage) builds storage and machine reports, and counts a Bucket listing into stored totals. [pathshape](https://github.com/varveio/pathshape) discovers path patterns, and [stored_patterns.go](../../internal/storage/stored_patterns.go) encodes stored Bucket summaries. [objprice](../../internal/objprice) prices measured Bucket objects.
+
+## Test support
+
+Test helpers live beside the packages they exercise: [testrecord](../../internal/testrecord) tests the store contract over store interfaces, [teststorage](../../internal/teststorage) composes storage services for tests, [responsecheck](../../internal/responsecheck) checks HTTP responses against the OpenAPI contract, [testobjectstore](../../internal/testobjectstore) serves an in-process S3 bucket, [testdocker](../../internal/testdocker) checks Docker support for integration tests, [testtemp](../../internal/testtemp) handles temporary folders across operating systems, and [testwalk](../../internal/testwalk) supplies an in-memory walk that holds callers to the walk contract.
+
+## Import rules
+
+[archtest](../../internal/archtest) (`go test ./internal/archtest`) enforces the repository's package boundaries across all non-test Go files under `internal/`:
+
+| Rule | Scope | Constraint |
+|---|---|---|
+| Domain isolation | `internal/storage` | Imports none of `sqlite`, `service`, `compose`, `server`, `explore`, `listingread`, `cli`, `dropoff`, or `listingrun`. |
+| SQLite confinement | `internal/` outside `internal/sqlite` | Never imports SQLite drivers (`go-sqlite3`, `modernc.org/sqlite`) or generated query packages (`sqlcgen`, `childsqlc`). |
+| SeekParquet allowlist | `internal/` | Only `listingread`, `listingrun`, `swathremote`, and `swathtest` may import `github.com/varveio/seekparquet/go`. |
+| Named interfaces | `internal/` | No inline anonymous-interface type assertions (`.(interface{...})`). |
+| Package map | `internal/*` | Every top-level package under `internal/` is documented on this page. |
 
 The [acceptance suite](../../acceptance/README.md) exercises the assembled application
 through the built binary.

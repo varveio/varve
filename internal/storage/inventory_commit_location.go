@@ -49,11 +49,7 @@ func (receiver *InventoryReceiver) namedLocation(ctx context.Context, location s
 	if err != nil {
 		return "", err
 	}
-	server := receiver.importer.refresher.paths
-	if err := server.Placement().checkNamed(location); err != nil {
-		return "", err
-	}
-	err = server.CheckListingRead(ctx, location)
+	err = receiver.importer.checkNamedLocation(ctx, location)
 	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
 		return "", apierr.New(apierr.CodeInvalidRequest, `"location" is in a Bucket that only the client reads (reader client)`, map[string]any{
 			"field":      "location",

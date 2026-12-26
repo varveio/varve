@@ -166,7 +166,7 @@ func (unreadableFiles) ReachedEnd() bool {
 	return false
 }
 
-func (unreadableFiles) ReadListing(context.Context, RefreshBinding) (ImportedListing, error) {
+func (unreadableFiles) ReadListing(context.Context, RefreshBinding, func()) (ImportedListing, error) {
 	return ImportedListing{}, ErrNotAListing
 }
 
@@ -345,21 +345,10 @@ func (lister *InventoryLister) readListing(ctx context.Context, record Inventory
 	return &listing, nil
 }
 
-// ListingImportReader reads a published listing and calls beginImport
-// when it opens the listing for settlement.
-type ListingImportReader interface {
-	ReadListingWithImportStage(ctx context.Context, binding RefreshBinding, beginImport func()) (ImportedListing, error)
-}
-
 // readListingEvidence marks the carried attempt as importing once it
 // opens its published listing. The worker clears the marker after settlement.
 func (lister *InventoryLister) readListingEvidence(ctx context.Context, record InventoryRecord, evidence ListingEvidence, binding RefreshBinding) (ImportedListing, error) {
-	reader, ok := evidence.(ListingImportReader)
-	if !ok {
-		return evidence.ReadListing(ctx, binding)
-	}
-
-	return reader.ReadListingWithImportStage(ctx, binding, func() {
+	return evidence.ReadListing(ctx, binding, func() {
 		lister.setImportingAttempt(record.ID, *attemptOrFirst(record.Attempt))
 	})
 }

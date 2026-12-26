@@ -77,7 +77,7 @@ func TestARunnerListsInItsChildWithTheEnvironmentItIsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := process.ReadListing(t.Context(), binding)
+	read, err := process.ReadListing(t.Context(), binding, nil)
 	if err != nil || !read.Full || read.FileCount != 1 {
 		t.Fatalf("the listing = %+v, %v, want one file, full", read, err)
 	}

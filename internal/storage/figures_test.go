@@ -11,6 +11,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -49,6 +50,10 @@ type figuresListing struct {
 func (listing *figuresListing) ReadFigures(context.Context, extid.StorageID, FiguresSource, usage.FiguresRequest) (usage.Figures, error) {
 	listing.read = true
 	return usage.Figures{Paths: map[string]usage.PathFigures{"": {}}}, listing.failed
+}
+
+func (*figuresListing) ReadFiguresWindows(context.Context, extid.StorageID, FiguresSource, map[string]observation.Kind, *time.Time, *time.Time) (map[string]ObservationWindow, error) {
+	return nil, nil
 }
 
 // AnalyzeInventory refuses in the order of the contract's checks, before it

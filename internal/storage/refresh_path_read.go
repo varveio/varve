@@ -283,10 +283,12 @@ func (service *Refresher) ReadInventory(ctx context.Context, id extid.StorageID,
 	return service.readInventory(ctx, id, path, inventory, handle, readUnder)
 }
 
-// pathWindowObserver is an optional hook implemented by inventory observers
-// whose listing carries surviving RefreshedRanges, reporting the honest
-// [From, At] evidence window for one path.
-type pathWindowObserver interface {
+// PathWindowObserver is an optional interface implemented by inventory
+// observation.MultiSource implementations whose listing carries surviving
+// RefreshedRanges, reporting the honest [From, At] evidence window for one
+// path. Live observers and base-only observers need not implement it; when
+// absent, callers keep the read's [BeganAt, EndedAt] window.
+type PathWindowObserver interface {
 	PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (ObservationWindow, bool)
 }
 
@@ -354,14 +356,14 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 // populatePathWindows clears per-result observation timestamps on read.Found
 // (preventing base-only manifest publication times from overriding read's
 // [BeganAt, EndedAt]) and fills read.PathWindows from observer when observer
-// reports per-path surviving-range windows (pathWindowObserver).
+// implements PathWindowObserver.
 func (read *PathRead) populatePathWindows(observer observation.MultiSource) {
 	for foundPath, record := range read.Found {
 		record.ObservedFrom = nil
 		record.ObservedAt = time.Time{}
 		read.Found[foundPath] = record
 	}
-	windowed, ok := observer.(pathWindowObserver)
+	windowed, ok := observer.(PathWindowObserver)
 	if !ok {
 		return
 	}

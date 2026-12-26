@@ -312,12 +312,12 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 }
 
 // scanFileLimit is the Bucket scan file limit of the service whose paths
-// this refresher refreshes, or ScanFileLimit when the service states none.
+// this refresher refreshes, or ScanFileLimit when no support is supplied.
 func (service *Refresher) scanFileLimit() int64 {
-	if limited, ok := service.paths.(interface{ ScanFileLimit() int64 }); ok {
-		return limited.ScanFileLimit()
+	if service.paths == nil {
+		return ScanFileLimit
 	}
-	return ScanFileLimit
+	return service.paths.ScanFileLimit()
 }
 
 // unmeasured reports whether putting a listing of a whole Bucket in use

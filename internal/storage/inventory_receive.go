@@ -261,6 +261,11 @@ func (w nothingWritten) Error() string { return w.err.Error() }
 
 func (w nothingWritten) Unwrap() []error { return []error{w.err, ErrNothingWritten} }
 
+type (
+	singleUnwrap interface{ Unwrap() error }
+	multiUnwrap  interface{ Unwrap() []error }
+)
+
 // allNothingWritten reports whether every error branch in err is wrapped by
 // NothingWritten. A marked sibling in a joined or multi-%w error never clears
 // an unmarked branch whose write outcome remains uncertain.
@@ -272,9 +277,9 @@ func allNothingWritten(err error) bool {
 		return true
 	}
 	switch wrapped := err.(type) {
-	case interface{ Unwrap() error }:
+	case singleUnwrap:
 		return allNothingWritten(wrapped.Unwrap())
-	case interface{ Unwrap() []error }:
+	case multiUnwrap:
 		seen := false
 		for _, sub := range wrapped.Unwrap() {
 			if sub == nil {
