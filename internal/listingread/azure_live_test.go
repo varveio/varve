@@ -93,16 +93,16 @@ func TestAzureContainerReadLive(t *testing.T) {
 		if status != http.StatusConflict || swathtest.At(answer, "error.code") != "STORAGE_NOT_LISTABLE" || swathtest.At(answer, "error.details.protocol") != "azure_blob" || swathtest.At(answer, "error.details.storage_id") != id {
 			t.Fatalf("%s = %d %v, want STORAGE_NOT_LISTABLE", name, status, answer)
 		}
-		if message := swathtest.At(answer, "error.message").(string); !strings.Contains(message, "media") || strings.Contains(message, "not byte order") || strings.Contains(message, "hierarchical namespace (") {
+		if message := swathtest.At(answer, "error.message").(string); !strings.Contains(message, "media") || strings.Contains(message, "not byte order") || strings.Contains(message, "azure-assume-flat") {
 			t.Fatalf("%s message = %q, want the storage named and no lister's words", name, message)
 		}
 	}
 	status, answer := serve(http.MethodGet, "/api/v1/storage/media/entries?source=live&path=deep/", "")
 	wantNotListable("listEntries of a level swath does not answer", status, answer)
 
-	walk.batches, walk.walkErr = nil, refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account mediastore has a hierarchical namespace (Get Account Information); only flat accounts are listed", listing.ErrUnsupported))
+	walk.batches, walk.walkErr = nil, refusedFor(listing.ErrNotFlat, fmt.Errorf("%w: Azure Blob: account mediastore: cannot establish its namespace (403); --azure-assume-flat asserts a flat namespace", listing.ErrUnsupported))
 	status, answer = serve(http.MethodPost, "/api/v1/storage/media/path/refresh?path=shots/", `{}`)
-	wantNotListable("refreshPath of a hierarchical namespace", status, answer)
+	wantNotListable("refreshPath of an unknown namespace", status, answer)
 	status, path := serve(http.MethodGet, "/api/v1/storage/media/path?path="+url.QueryEscape("shots/"), "")
 	if status != http.StatusOK || swathtest.At(path, "observation.subtree.size_bytes") != 14.0 {
 		t.Fatalf("after the refusal the path reads %d %v, want the refresh before it", status, path)
@@ -110,7 +110,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 
 	status, receipt := serve(http.MethodPost, "/api/v1/storage/media/paths", `{"path": "clips/"}`)
 	if status != http.StatusCreated || swathtest.At(receipt, "refresh.outcome") != "failed" || swathtest.At(receipt, "refresh.error.code") != "STORAGE_NOT_LISTABLE" || swathtest.At(receipt, "registration.observation") != nil {
-		t.Fatalf("registerPath of a hierarchical namespace = %d %v", status, receipt)
+		t.Fatalf("registerPath of an unknown namespace = %d %v", status, receipt)
 	}
 
 	if len(opened) == 0 {

@@ -46,6 +46,7 @@ For example, `Cost:  $172 a month, storage only. Inventory as of 2026-11-24 03:1
 |---|---|
 | `price_basis` is `assumed`, unrecognized endpoint using the Amazon S3 list | `Estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ` |
 | Assumed basis, Tigris endpoint | `Estimated at Tigris Global / Single-Region list prices (placement assumed); this Bucket's actual placement may cost more` |
+| Assumed basis, Azure container | `Estimated at Azure list prices for a flat namespace; this account's namespace is not known` |
 | `pricing.service` is `cloudflare-r2` | `Estimated at Cloudflare R2 list prices` |
 | Service is `backblaze-b2` | `Estimated at Backblaze B2 pay-as-you-go list prices` |
 | Any other priced Bucket | End after the inventory time or unpriced files. |
@@ -57,7 +58,6 @@ Under a priced line, align each applicable sentence with the amount. Print them 
 
 1. When the answer has `pricing`, print `Estimated at DATE list prices, in USD; bills and savings may differ.` Use `pricing.rates_as_of` for DATE. Otherwise print `Deleting these objects may save less.`
 2. When the answer's `classes` would qualify for the [`†` mark](../output-cost.md#mark-intelligent-tiering-priced-at-frequent-access), print `Intelligent-Tiering uses Frequent Access. A colder tier costs less.`
-3. When `pricing.service` is `azure-blob`, print `Azure rates assume a flat namespace.`
 
 ## The Tags line
 

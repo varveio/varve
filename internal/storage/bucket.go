@@ -351,8 +351,10 @@ func BucketPrices(bucket BucketRecord) (*objprice.Prices, error) {
 		facts.Region, facts.LocationType, facts.DualRegions = pricing.Location, pricing.LocationType, pricing.DataLocations
 	case BucketProviderAzure:
 		facts.Region, facts.AccountKind, facts.Redundancy = pricing.Region, pricing.AccountKind, pricing.Redundancy
-		// swath lists a flat namespace only.
-		facts.HierarchicalNamespace = new(false)
+		facts.HierarchicalNamespace = bucket.HierarchicalNamespace
+		if facts.HierarchicalNamespace == nil && bucket.Options["assume_flat"] == "true" {
+			facts.HierarchicalNamespace = new(false)
+		}
 	}
 
 	return objprice.Lookup(facts)

@@ -208,9 +208,12 @@ type InventoryResult struct {
 	// ReportFormat is the kind of store's own report the inventory was
 	// converted from, and empty for a listing. The listing times of a report
 	// are both the time it states.
-	ReportFormat   string
-	ManifestSHA256 string
-	ArtifactState  InventoryArtifactState
+	ReportFormat string
+	// HierarchicalNamespace is whether the Azure storage account listed has a
+	// hierarchical namespace, and nil when the listing does not say.
+	HierarchicalNamespace *bool
+	ManifestSHA256        string
+	ArtifactState         InventoryArtifactState
 	LeftOut
 }
 

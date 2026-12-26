@@ -3269,9 +3269,9 @@ topics:
       †   Intelligent-Tiering uses Frequent Access. A colder tier costs less.
       ≥   covers only the priced part at the rates used.
 
-    Azure rates assume a flat namespace. Requests, retrieval, egress, free
-    allowances, discounts and taxes are outside the estimate. Check your
-    provider's rates and retained versions before reporting a saving.
+    Requests, retrieval, egress, free allowances, discounts and taxes are
+    outside the estimate. Check your provider's rates and retained versions
+    before reporting a saving.
   limits: |
     Reading limits.
 

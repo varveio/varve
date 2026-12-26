@@ -45,8 +45,8 @@ func TestBucketSource(t *testing.T) {
 		{name: "GCS emulator", bucket: gcs, emulator: "127.0.0.1:4443", address: "gs://research", options: source.Options{Endpoint: "http://127.0.0.1:4443/storage/v1/", Anonymous: true}},
 		{name: "GCS emulator by URL", bucket: gcs, emulator: "https://127.0.0.1:4443", address: "gs://research", options: source.Options{Endpoint: "https://127.0.0.1:4443/storage/v1/", Anonymous: true}},
 		{name: "public GCS is never at an emulator", bucket: publicGCS, emulator: "127.0.0.1:4443", address: "gs://research", options: source.Options{Anonymous: true}},
-		{name: "Azure", bucket: azure, address: "az://fixtureacct/fixture-container", options: source.Options{Azure: source.AzureOptions{RefuseHNS: true}}},
-		{name: "Azure anonymously", bucket: azure, anonymous: true, address: "az://fixtureacct/fixture-container", options: source.Options{Anonymous: true, Azure: source.AzureOptions{RefuseHNS: true}}},
+		{name: "Azure", bucket: azure, address: "az://fixtureacct/fixture-container", options: source.Options{}},
+		{name: "Azure anonymously", bucket: azure, anonymous: true, address: "az://fixtureacct/fixture-container", options: source.Options{Anonymous: true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			address, options, err := test.bucket.Source(test.anonymous, test.emulator)

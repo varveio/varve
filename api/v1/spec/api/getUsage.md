@@ -11,7 +11,7 @@ The operation totals a folder or key prefix from the source the request selects.
 | `source=live`, reachable Filesystem on the server's own machine with live listing enabled | Walk the requested folder once and write nothing. |
 | `source=live`, Bucket with live listing enabled | List the requested prefix once and write nothing. |
 
-For a live answer, `inventory_id` is null and `observed_at` dates the end of the read. Live and inventory reads of a recorded Bucket use the same price line and per-object class minimums. Each prices the objects its listing counted, including when a time limit stopped the listing.
+For a live answer, `inventory_id` is null and `observed_at` dates the end of the read. Live and inventory reads of a recorded Bucket use the same price line and per-object class minimums, except that a live listing of an Azure container is priced by the namespace its storage account reports then. A live read of one key, and a listing whose account does not report its namespace, use the one the inventory in use records. Each prices the objects its listing counted, including when a time limit stopped the listing.
 
 ## Unsigned reads by URI
 

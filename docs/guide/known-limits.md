@@ -243,7 +243,7 @@ record. Use a mount writable only by your account before trying again.
 
 ## A Bucket gives no live folder total
 
-S3 directory buckets and Azure accounts whose namespace is hierarchical or cannot be confirmed flat
+S3 directory buckets and Azure containers whose namespace Varve cannot determine, without `--azure-assume-flat`,
 also refuse `inventory create`. For folder totals, [import a listing](import-a-listing.md) that covers the prefix.
 
 See [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).

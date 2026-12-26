@@ -471,7 +471,8 @@ func ArmPatch(observer observation.MultiSource, path string, base []byte, baseLi
 	prepare := &rangePrepare{
 		required: mode != storage.CaptureWhole,
 		unlock:   func() {},
-		patch:    &patchOut{base: base, dir: dir},
+		manifest: base,
+		patch:    &patchOut{dir: dir},
 	}
 	var captured rangeCapture
 	switch live := observer.(type) {

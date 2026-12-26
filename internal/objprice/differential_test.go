@@ -153,6 +153,8 @@ func gcsCases(t *testing.T) []BucketFacts {
 	)
 }
 
+// azureCases leaves out an unknown namespace, which has no line in the
+// legacy selectors and is assumed flat now (TestAzureNamespaceSelectsTheRates).
 func azureCases(t *testing.T) []BucketFacts {
 	azure := func(region, kind *string, namespace *bool, redundancy *string) BucketFacts {
 		return BucketFacts{Provider: "azblob", Region: region, AccountKind: kind, HierarchicalNamespace: namespace, Redundancy: redundancy}
@@ -172,7 +174,6 @@ func azureCases(t *testing.T) []BucketFacts {
 	return append(cases,
 		azure(nil, new("StorageV2"), new(false), new("LRS")),
 		azure(new("eastus"), nil, new(false), new("LRS")),
-		azure(new("eastus"), new("StorageV2"), nil, new("LRS")),
 		azure(new("eastus"), new("StorageV2"), new(false), nil),
 		azure(new("eastus"), new("BlockBlobStorage"), new(false), new("LRS")),
 		azure(new("eastus"), new("StorageV2"), new(false), new("Standard_LRS")),

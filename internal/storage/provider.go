@@ -141,8 +141,8 @@ var knownRules = []protocolRules{
 	{
 		name:   "azure_blob",
 		stored: BucketProviderAzure, account: CloudProviderAzure, noun: "an Azure container", flags: "azure",
-		// Varve lists no storage account whose namespace is hierarchical.
-		set:     map[string]string{"refuse_hns": "true"},
+		// Varve lists either namespace, so whether to refuse one is no option.
+		set:     map[string]string{"refuse_hns": "false"},
 		help:    map[string]string{"assume_flat": "Take the namespace for flat when the storage account does not say"},
 		pricing: []string{"region", "account_kind", "redundancy"},
 		check:   checkAzure,

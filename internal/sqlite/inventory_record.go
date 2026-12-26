@@ -186,18 +186,19 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 	}
 
 	return &storage.InventoryResult{
-		Coverage:          storage.InventoryCoverage(row.Coverage.String),
-		UnreadEntriesOnly: int64Pointer(row.UnreadEntriesOnly),
-		FileCount:         int64Pointer(row.ObjectCount),
-		SizeBytes:         int64Pointer(row.TotalBytes),
-		AllocatedBytes:    int64Pointer(row.AllocatedBytes),
-		LeftOut:           storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
-		ListingStartedAt:  started,
-		ListingFinishedAt: *finished,
-		ReportFormat:      row.ReportFormat.String,
-		ManifestSHA256:    row.ManifestSha256.String,
-		VolumeID:          volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
-		ArtifactState:     storage.InventoryArtifactState(row.ArtifactState.String),
+		Coverage:              storage.InventoryCoverage(row.Coverage.String),
+		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
+		FileCount:             int64Pointer(row.ObjectCount),
+		SizeBytes:             int64Pointer(row.TotalBytes),
+		AllocatedBytes:        int64Pointer(row.AllocatedBytes),
+		LeftOut:               storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
+		ListingStartedAt:      started,
+		ListingFinishedAt:     *finished,
+		ReportFormat:          row.ReportFormat.String,
+		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
+		ManifestSHA256:        row.ManifestSha256.String,
+		VolumeID:              volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
+		ArtifactState:         storage.InventoryArtifactState(row.ArtifactState.String),
 	}, nil
 }
 

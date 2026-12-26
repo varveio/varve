@@ -84,6 +84,7 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 
 	copy(record.ID[:], row.StorageID)
 	record.InventoryID = inventoryID
+	record.HierarchicalNamespace = boolOf(row.HierarchicalNamespace)
 	record.Slug = row.Slug
 	record.CloudAccount, record.CloudAccountAWSProfile = account.id, account.awsProfile
 	record.LiveListing = row.LiveListing == 1

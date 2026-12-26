@@ -190,17 +190,17 @@ With permission, `du` reports that the target is a file. See [Add a bucket](add-
 
 ## Varve cannot list …
 
-> `Varve cannot list SLUG: its storage account has a hierarchical namespace, or does not say which it has`
+> `Varve cannot list SLUG: its storage account does not say whether its namespace is flat or hierarchical`
 
 Live `ls` can list blobs with Storage Blob Data Reader or a SAS with list permission (`l`).
-Live `du`, live `summary` and `inventory create` also need to establish that the account uses a flat namespace.
+Live `du`, live `summary` and `inventory create` also need to know whether the account's namespace is flat or hierarchical (Data Lake Storage Gen2).
 
-For a flat account, authorize Get Account Information. With Entra ID, ask for a custom role with `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader.
+Authorize Get Account Information. With Entra ID, ask for a custom role with `Microsoft.Storage/storageAccounts/blobServices/getInfo/action` in addition to Storage Blob Data Reader.
 With SAS, use an account SAS that permits the call.
 
 Varve can also establish the namespace through Data Lake Filesystem Get Properties.
 We have not verified the permissions for that fallback against a real account.
-For a hierarchical account, use a container in a flat account for Varve listings.
+If you know that the account is flat, run `varve storage edit SLUG --azure-assume-flat`.
 
 If you already have a usable listing, see [Import a listing](import-a-listing.md).
 See [STORAGE_NOT_LISTABLE](../reference/errors.md#storage_not_listable).

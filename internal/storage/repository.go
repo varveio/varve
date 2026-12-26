@@ -163,6 +163,10 @@ type BucketRecord struct {
 	Options map[string]string
 	// Pricing is what only the price of its objects depends on.
 	Pricing BucketPricing
+	// HierarchicalNamespace is what the inventory in use says of its Azure
+	// storage account (InventoryResult.HierarchicalNamespace). A repository
+	// fills it on a read and ignores it on a write.
+	HierarchicalNamespace *bool
 	// CloudAccount is the cloud account that owns the Bucket; nil for none.
 	CloudAccount *extid.Payload
 	// CloudAccountAWSProfile is that cloud account's profile, which reads the

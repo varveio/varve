@@ -45,15 +45,13 @@ func bucketCostNote(pricing *apiv1.StoragePricing, marked bool) string {
 // The words beside every estimate (api/v1/spec/cli/output-cost.md#cost-rendering, *Text for
 // people*): what deleting saves where no price table is named, what ≥
 // covers, the mark of an amount that has Intelligent-Tiering bytes priced
-// at Frequent Access with its note and its sentence in a line, and the
-// namespace Azure rates assume.
+// at Frequent Access with its note and its sentence in a line.
 const (
 	savingLine = "Deleting these objects may save less."
 	boundNote  = "≥ covers only the priced part at the rates used."
 	tierMark   = "†"
 	tierNote   = "† Intelligent-Tiering uses Frequent Access. A colder tier costs less."
 	tierLine   = "Intelligent-Tiering uses Frequent Access. A colder tier costs less."
-	azureLine  = "Azure rates assume a flat namespace."
 )
 
 // tierMovable is the least size of an Intelligent-Tiering object that
@@ -153,9 +151,9 @@ func columnCells[T any](columns []column[T], header string, rows []T) []string {
 }
 
 // noteCosts writes the notes of a table's estimates: the estimate, then
-// the note of each mark the cells have, the single Bucket's price list
-// when named, and Azure's namespace where its table was read.
-func (s *session) noteCosts(estimate string, marks costMarks, priceNote string, azure bool) {
+// the note of each mark the cells have, and the single Bucket's price list
+// when named.
+func (s *session) noteCosts(estimate string, marks costMarks, priceNote string) {
 	s.app.note(s.command, estimate)
 	if marks.tiered {
 		s.app.note(s.command, tierNote)
@@ -163,17 +161,9 @@ func (s *session) noteCosts(estimate string, marks costMarks, priceNote string, 
 	if priceNote != "" && (marks.assumed || priceNote != assumedGroupedNote) {
 		s.app.note(s.command, priceNote)
 	}
-	if azure {
-		s.app.note(s.command, azureLine)
-	}
 	if marks.bounded {
 		s.app.note(s.command, boundNote)
 	}
-}
-
-// isAzure reports that pricing is of Azure's table.
-func isAzure(pricing *apiv1.StoragePricing) bool {
-	return pricing != nil && pricing.Service == "azure-blob"
 }
 
 func hasAmount(cost *apiv1.EstimatedStorageCost) bool {

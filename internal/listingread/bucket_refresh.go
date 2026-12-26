@@ -321,25 +321,18 @@ func (observer *bucketObserver) failure(operation string, cause error) error {
 	return bucketProviderFailure(observer.provider, operation, cause)
 }
 
-// azureNotFlat matches pinned swath's refusal, under AzureRefuseHNS, of an
-// Azure container whose storage account's namespace is hierarchical or
-// cannot be established flat: its whole admission diagnostic, which is an
-// inventory report's message and, after listing.ErrUnsupported's words, a
-// live walk's error. swath classes it unsupported, as it does an ordinary
-// provider 4xx, and says which only in its message; a provider's error,
-// which swath prefixes with the request it refused, does not match whatever
-// its message says. The provider's message swath embeds may span lines.
-var azureNotFlat = regexp.MustCompile(`(?s)^(` + regexp.QuoteMeta(listing.ErrUnsupported.Error()+": ") +
-	`)?Azure Blob: account [a-z0-9]+(` +
-	` has a hierarchical namespace \([^()]+\); only flat accounts are listed|` +
-	`: cannot establish that its namespace is flat \(.*\); only flat accounts are listed \(--azure-assume-flat asserts it\))$`)
+// azureNamespaceUnknown matches the whole message of pinned swath's report of
+// an inventory of an Azure container whose storage account does not say which
+// namespace it has. swath classes it unsupported, as it does an ordinary
+// provider 4xx, and says which only in its message; a provider's error, which
+// swath prefixes with the request it refused, does not match whatever its
+// message says. The provider's message swath embeds may span lines.
+var azureNamespaceUnknown = regexp.MustCompile(`(?s)^Azure Blob: account [a-z0-9]+: cannot establish its namespace \(.*\); --azure-assume-flat asserts a flat namespace$`)
 
-// AzureNotFlat reports whether message is pinned swath's refusal of an
-// Azure container whose namespace is hierarchical, or cannot be
-// established flat (azureNotFlat): an inventory report's message, or a
-// live walk's error.
-func AzureNotFlat(message string) bool {
-	return azureNotFlat.MatchString(message)
+// AzureNamespaceUnknown reports whether message is pinned swath's refusal to
+// list an Azure container whose namespace it cannot establish.
+func AzureNamespaceUnknown(message string) bool {
+	return azureNamespaceUnknown.MatchString(message)
 }
 
 // notListable reports whether err is swath's refusal of an Azure container's

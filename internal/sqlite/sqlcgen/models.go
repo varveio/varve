@@ -89,6 +89,7 @@ type Inventory struct {
 	CommittedManifestSha256   sql.NullString `db:"committed_manifest_sha256"`
 	ImportedFrom              sql.NullString `db:"imported_from"`
 	ReportFormat              sql.NullString `db:"report_format"`
+	HierarchicalNamespace     sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 type InventoryHandle struct {

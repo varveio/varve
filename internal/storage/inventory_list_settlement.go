@@ -438,16 +438,17 @@ func listingResult(listing ImportedListing) *InventoryResult {
 	fileCount := listing.FileCount
 
 	return &InventoryResult{
-		Coverage:          coverage,
-		UnreadEntriesOnly: listing.UnreadEntriesOnly,
-		FileCount:         &fileCount,
-		SizeBytes:         listing.SizeBytes,
-		AllocatedBytes:    listing.AllocatedBytes,
-		LeftOut:           listing.LeftOut,
-		ListingStartedAt:  InstantPtr(listing.ListingStartedAt),
-		ListingFinishedAt: Instant(*listing.ListingFinishedAt),
-		ManifestSHA256:    listing.ManifestSHA256,
-		VolumeID:          listing.VolumeID,
+		Coverage:              coverage,
+		UnreadEntriesOnly:     listing.UnreadEntriesOnly,
+		FileCount:             &fileCount,
+		SizeBytes:             listing.SizeBytes,
+		AllocatedBytes:        listing.AllocatedBytes,
+		LeftOut:               listing.LeftOut,
+		ListingStartedAt:      InstantPtr(listing.ListingStartedAt),
+		ListingFinishedAt:     Instant(*listing.ListingFinishedAt),
+		HierarchicalNamespace: listing.HierarchicalNamespace,
+		ManifestSHA256:        listing.ManifestSHA256,
+		VolumeID:              listing.VolumeID,
 	}
 }
 

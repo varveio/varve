@@ -42,8 +42,7 @@ An inventory also fails when the lister cannot list the Bucket. Each listing bel
 
 | Listing | When it fails |
 |---|---|
-| Azure container whose storage account has a hierarchical namespace (Data Lake Storage Gen2) | Before the lister lists anything. |
-| Azure container whose storage account namespace the lister cannot determine | Before the lister lists anything. |
+| Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` | Before the lister lists anything. |
 | S3 directory bucket | Before the lister asks the provider anything or lists anything. |
 
 Another attempt would end the same, so such an inventory is not `interrupted`.

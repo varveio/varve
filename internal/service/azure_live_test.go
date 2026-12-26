@@ -24,7 +24,7 @@ import (
 
 // TestCreateInventoryListsAnAzureContainer lists an Azure container as any
 // Bucket is listed: createInventory starts swath's listing of the
-// container by its storage account, refusing a hierarchical namespace,
+// container by its storage account,
 // without credentials when anonymous, and passes no credential of its
 // own. The child records its arguments
 // and ends, so no provider is contacted.
@@ -43,7 +43,7 @@ func TestCreateInventoryListsAnAzureContainer(t *testing.T) {
 
 	id := created["id"].(string)
 	got := recordedListing(t, arguments)
-	want := swathlist.Listing{Source: "az://fixtureacct/fixture-container", Output: id, Report: id + ".1.report.json", Connection: &source.Options{Anonymous: true, Azure: source.AzureOptions{RefuseHNS: true}}}
+	want := swathlist.Listing{Source: "az://fixtureacct/fixture-container", Output: id, Report: id + ".1.report.json", Connection: &source.Options{Anonymous: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the listing document = %+v, want %+v", got, want)
 	}
@@ -51,7 +51,7 @@ func TestCreateInventoryListsAnAzureContainer(t *testing.T) {
 
 // TestAnAzureListingSwathRefusesForItsNamespaceIsNotListable ends an Azure
 // container's listing as swath ends one it refuses before listing: a
-// hierarchical namespace, or one swath cannot establish is flat, fails the
+// namespace swath cannot establish fails the
 // inventory with the reason not_listable, even when an old checkpoint lets
 // swath call its run resumable; a refusal of the same class and cause for
 // the listing's options, or of an S3 Bucket's listing whose message holds
@@ -64,11 +64,10 @@ func TestAnAzureListingSwathRefusesForItsNamespaceIsNotListable(t *testing.T) {
 		message   string
 		want      string
 	}{
-		{name: "hierarchical", message: "Azure Blob: account fixtureacct has a hierarchical namespace (Get Account Information); only flat accounts are listed", want: "not_listable"},
-		{name: "untold", message: "Azure Blob: account fixtureacct: cannot establish that its namespace is flat (403); only flat accounts are listed (--azure-assume-flat asserts it)", want: "not_listable"},
-		{name: "resumed", resumable: true, message: "Azure Blob: account fixtureacct has a hierarchical namespace (Get Account Information); only flat accounts are listed", want: "not_listable"},
+		{name: "untold", message: "Azure Blob: account fixtureacct: cannot establish its namespace (403); --azure-assume-flat asserts a flat namespace", want: "not_listable"},
+		{name: "resumed", resumable: true, message: "Azure Blob: account fixtureacct: cannot establish its namespace (403); --azure-assume-flat asserts a flat namespace", want: "not_listable"},
 		{name: "options", message: "the shared access signature names comp, a request parameter swath sets itself; give a SAS without it", want: "configuration"},
-		{name: "S3 with the words", s3: true, message: "AWS_CA_BUNDLE: open /tmp/only flat accounts are listed.pem: no such file or directory", want: "configuration"},
+		{name: "S3 with the words", s3: true, message: "AWS_CA_BUNDLE: open /tmp/cannot establish its namespace.pem: no such file or directory", want: "configuration"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv(recordArgumentsVariable, filepath.Join(t.TempDir(), "arguments"))
@@ -146,7 +145,7 @@ func TestAListingEndsBySwathsReason(t *testing.T) {
 // process does. An S3 Bucket's refusal whose message holds the same words
 // stays configuration.
 func TestARecoveredAzureListingSwathRefusedForItsNamespaceIsNotListable(t *testing.T) {
-	const hierarchical = "Azure Blob: account fixtureacct has a hierarchical namespace (Get Account Information); only flat accounts are listed"
+	const unknown = "Azure Blob: account fixtureacct: cannot establish its namespace (403); --azure-assume-flat asserts a flat namespace"
 	for _, test := range []struct {
 		name      string
 		s3        bool
@@ -154,9 +153,9 @@ func TestARecoveredAzureListingSwathRefusedForItsNamespaceIsNotListable(t *testi
 		message   string
 		want      string
 	}{
-		{name: "final", message: hierarchical, want: "not_listable"},
-		{name: "resumable", resumable: true, message: hierarchical, want: "not_listable"},
-		{name: "S3 with the words", s3: true, message: "AWS_CA_BUNDLE: open /tmp/only flat accounts are listed.pem: no such file or directory", want: "configuration"},
+		{name: "final", message: unknown, want: "not_listable"},
+		{name: "resumable", resumable: true, message: unknown, want: "not_listable"},
+		{name: "S3 with the words", s3: true, message: "AWS_CA_BUNDLE: open /tmp/cannot establish its namespace.pem: no such file or directory", want: "configuration"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			record := newListerRecord(t)

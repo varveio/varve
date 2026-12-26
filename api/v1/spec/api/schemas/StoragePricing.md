@@ -23,6 +23,12 @@ us-east-1, each by the class the service reports for it and by
 Amazon's rules for one object. At every endpoint the Bucket's
 `options.region`, which at
 an endpoint is what requests are signed for, has no part in it.
+An Azure container is also priced by its storage account's
+namespace, flat or hierarchical, as recorded in the listing the
+figures come from. Where the listing does not record one, as one
+made before listings did, the rates are those of a flat namespace.
+The `price_basis` is then `assumed`, or `provider` with the option
+`assume_flat`.
 A Bucket has no price line, and every object of it is unpriced,
 when the region of an S3 Bucket of Amazon's, a GCS Bucket's
 `location` and `location_type`, or an Azure container's

@@ -41,7 +41,6 @@ func TestFindGroupCostLabels(t *testing.T) {
 		}
 	}
 	notes := "note: Estimated at list prices (oldest 2026-11-20), in USD; bills and savings may differ.\n" +
-		"note: Azure rates assume a flat namespace.\n" +
 		"note: ≥ covers only the priced part at the rates used.\n"
 	if !strings.HasPrefix(got.stderr, notes) {
 		t.Fatalf("find stderr = %q, want it to begin %q", got.stderr, notes)
@@ -145,10 +144,9 @@ func TestCostLowerBoundNeverAbovePriced(t *testing.T) {
 	}
 }
 
-// TestFindGroupCostNotesOfShownRows: the Azure value is cut by the group
-// limit, and the key has a table of Amazon S3's too, so no row shown is
-// surely priced by Azure's and its note is not printed. The S3 Bucket's
-// root holds Intelligent-Tiering objects, which one usage report of it tells.
+// TestFindGroupCostNotesOfShownRows: the S3 Bucket's root holds
+// Intelligent-Tiering objects, which one usage report of it tells, and the
+// Azure value is cut by the group limit.
 func TestFindGroupCostNotesOfShownRows(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"POST /api/v1/paths/query": {{status: 200, body: `{
@@ -166,8 +164,8 @@ func TestFindGroupCostNotesOfShownRows(t *testing.T) {
 	got := runAgainst(t, server, "find", "--group-by", "team", "--group-limit", "1")
 	notes := "note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
 		"note: archive: this Bucket holds 1,200 objects (3.0 GiB) in S3 Intelligent-Tiering, priced here at the Frequent Access rate, the highest tier; an amount that includes them, and what deleting them saves, can be lower.\n"
-	if got.exit != 0 || !strings.Contains(got.stderr, notes) || strings.Contains(got.stderr, azureLine) {
-		t.Fatalf("find: %+v\nwant stderr to have %q, without %q", got, notes, azureLine)
+	if got.exit != 0 || !strings.Contains(got.stderr, notes) {
+		t.Fatalf("find: %+v\nwant stderr to have %q", got, notes)
 	}
 }
 

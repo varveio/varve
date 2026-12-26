@@ -895,7 +895,7 @@ func (s *session) warnDuCoverage(at resolved, usage apiv1.PathUsage) {
 func (s *session) noteDu(at resolved, usage apiv1.PathUsage, hasCost bool, marks costMarks, byRow bool) {
 	s.warnDuCoverage(at, usage)
 	if hasCost && usage.Pricing != nil {
-		s.noteCosts(estimateNote(usage.Pricing.RatesAsOf.Time, false), marks, bucketCostNote(usage.Pricing, marks.assumed), isAzure(usage.Pricing))
+		s.noteCosts(estimateNote(usage.Pricing.RatesAsOf.Time, false), marks, bucketCostNote(usage.Pricing, marks.assumed))
 		if note := tieringNote(usage); note != "" {
 			s.app.note(s.command, note)
 		}
