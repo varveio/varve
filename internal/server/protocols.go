@@ -24,7 +24,7 @@ func ProtocolList() apiv1.ProtocolList {
 	for _, protocol := range storage.Protocols() {
 		item := apiv1.Protocol{
 			Name: protocol.Name, Label: protocol.Label, Scheme: protocol.Scheme,
-			Address: []apiv1.ProtocolAddressPart{}, Options: []apiv1.ProtocolOption{},
+			Address: []apiv1.ProtocolAddressPart{}, Options: []apiv1.ProtocolOption{}, Presets: []apiv1.ProtocolPreset{},
 			Anonymous: protocol.Anonymous, Credentials: protocol.Credentials,
 			PricingSettings: append([]string{}, protocol.Pricing...),
 		}
@@ -44,6 +44,9 @@ func ProtocolList() apiv1.ProtocolList {
 				described.Values = &option.Values
 			}
 			item.Options = append(item.Options, described)
+		}
+		for _, preset := range protocol.Presets {
+			item.Presets = append(item.Presets, apiv1.ProtocolPreset{Label: preset.Label, Options: optionsToWire(protocol, preset.Options)})
 		}
 		list.Items = append(list.Items, item)
 	}

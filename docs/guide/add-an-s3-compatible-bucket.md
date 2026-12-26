@@ -21,6 +21,9 @@ otherwise. You can change it later with `varve storage edit`.
 
 ## 1. Record the endpoint
 
+In the browser, **Add storage** names these stores and MinIO. Choose one
+to get its command with the endpoint filled in.
+
 Choose the command for your store. Replace the sample bucket name,
 slug and endpoint with your own. Use HTTPS so that later requests
 carry credentials over an encrypted connection.
