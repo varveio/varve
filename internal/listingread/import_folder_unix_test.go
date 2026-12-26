@@ -6,9 +6,13 @@
 package listingread
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -56,7 +60,11 @@ func TestAManagedListingsManifestIsARegularFile(t *testing.T) {
 // Nothing can hold an open between its two system calls, so the swaps run
 // freely: an open that never waits passes in any order.
 func TestAManagedListingsFileIsOpenedWithoutWaitingOnAPipe(t *testing.T) {
-	const name = "manifest.json"
+	const (
+		name  = "manifest.json"
+		opens = 5000
+		limit = 15 * time.Second
+	)
 	dir := t.TempDir()
 	at := func(name string) string { return filepath.Join(dir, name) }
 	if err := os.WriteFile(at("regular"), nil, 0o600); err != nil {
@@ -65,45 +73,92 @@ func TestAManagedListingsFileIsOpenedWithoutWaitingOnAPipe(t *testing.T) {
 	if err := syscall.Mkfifo(at("pipe"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Hold one spare descriptor so cleanup can still open the pipe to free a
+	// blocked opener even if the process hits its descriptor limit.
+	spare, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if spare != nil {
+			_ = spare.Close()
+		}
+	}()
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	folder := newImportFolder(root)
-
-	defer folder.Close()
-
-	stop := make(chan struct{})
-	swapped := make(chan error, 1)
-	go func() {
-		for {
-			for _, kind := range []string{"regular", "pipe"} {
-				if err := os.Link(at(kind), at("next")); err != nil {
-					swapped <- err
-					return
-				}
-				if err := os.Rename(at("next"), at(name)); err != nil {
-					swapped <- err
-					return
-				}
-			}
-			select {
-			case <-stop:
-				swapped <- nil
-				return
-			default:
-			}
+	openerJoined := false
+	defer func() {
+		if openerJoined {
+			_ = folder.Close()
 		}
 	}()
 
-	// Each open that returns is reported, so that the wait is for one open
-	// and not for all of them, however slow the machine is.
-	returned := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	stopAll := func() {
+		stopOnce.Do(func() {
+			cancel()
+			close(stop)
+		})
+	}
+
+	swapDone := make(chan struct{})
+	var swapErr error
+	var swapReported bool
 	go func() {
-		defer close(returned)
-		for range 5000 {
-			if file, err := folder.Open(t.Context(), name); err == nil {
+		defer close(swapDone)
+		for {
+			for _, kind := range []string{"regular", "pipe"} {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if err := os.Link(at(kind), at("next")); err != nil {
+					swapErr = err
+					return
+				}
+				if err := os.Rename(at("next"), at(name)); err != nil {
+					swapErr = err
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		stopAll()
+		<-swapDone
+		if swapErr != nil && !swapReported {
+			t.Errorf("swapper failed: %v", swapErr)
+		}
+	}()
+
+	// Each open that returns is reported, so each open is individually
+	// bounded regardless of how slow the machine is.
+	returned := make(chan struct{})
+	openerDone := make(chan struct{})
+	var openErr error
+	go func() {
+		defer close(openerDone)
+		for range opens {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			file, err := folder.Open(ctx, name)
+			if err == nil {
 				_ = file.Close()
+			} else if ctx.Err() != nil {
+				return
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				openErr = err
+				return
 			}
 			select {
 			case returned <- struct{}{}:
@@ -112,31 +167,51 @@ func TestAManagedListingsFileIsOpenedWithoutWaitingOnAPipe(t *testing.T) {
 			}
 		}
 	}()
-	const limit = 15 * time.Second
-	for waiting := true; waiting; {
+	defer func() {
+		stopAll()
 		select {
-		case _, waiting = <-returned:
-		case <-time.After(limit):
-			t.Errorf("an open did not return within %s", limit)
-			waiting = false
+		case <-openerDone:
+			openerJoined = true
+			return
+		default:
 		}
-	}
-
-	close(stop)
-	if t.Failed() {
-		// Holding both ends of the pipe lets the open that waits on it go.
-		// If the pipe cannot be opened, the open stays where it is and is
-		// left behind; the swapper is still joined below.
+		// Release the spare descriptor so opening the pipe cannot fail on a
+		// full descriptor table; holding both ends unblocks any open waiting on
+		// it, and main is no longer reading returned so the opener exits via stop.
+		if spare != nil {
+			_ = spare.Close()
+			spare = nil
+		}
 		pipe, err := os.OpenFile(at("pipe"), os.O_RDWR, 0)
 		if err != nil {
 			t.Errorf("free the open that waits on the pipe: %v", err)
-		} else {
-			defer pipe.Close()
-			for range returned {
+			return
+		}
+		defer func() { _ = pipe.Close() }()
+		<-openerDone
+		openerJoined = true
+	}()
+
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	for i := range opens {
+		timer.Reset(limit)
+		select {
+		case <-returned:
+		case <-swapDone:
+			swapReported = true
+			t.Fatalf("swapper exited early at open %d: %v", i, swapErr)
+		case <-openerDone:
+			if openErr != nil {
+				t.Fatalf("open %d failed unexpectedly: %v", i, openErr)
 			}
+			t.Fatalf("opener exited early after %d opens", i)
+		case <-timer.C:
+			t.Fatalf("open %d did not return within %s", i, limit)
 		}
 	}
-	if err := <-swapped; err != nil {
-		t.Fatal(err)
+	<-openerDone
+	if openErr != nil {
+		t.Fatalf("open failed unexpectedly: %v", openErr)
 	}
 }

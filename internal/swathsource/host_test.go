@@ -95,6 +95,257 @@ func TestCheckHostThroughAProxy(t *testing.T) {
 	checkHost(t, storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": region, "endpoint_url": endpoint, "path_style": "false"}}, "archive.objects.example")
 }
 
+// TestCheckListingHostProxyPrecedence pins how CheckListingHost resolves
+// proxy and emulator environment variables through getenv: scheme selection,
+// uppercase-over-lowercase precedence with empty-string fallback, NO_PROXY
+// host matching, CGI handling, and fresh evaluation on each call.
+func TestCheckListingHostProxyPrecedence(t *testing.T) {
+	t.Cleanup(UseHostLookup(noHostExists))
+
+	const (
+		proxy        = "http://proxy.internal:8080"
+		invalidProxy = "http://proxy\x7f.internal:8080"
+	)
+	httpsBucket := storage.BucketRecord{
+		Provider: storage.BucketProviderS3,
+		Name:     "archive",
+		Options:  map[string]string{"region": "lab", "endpoint_url": "https://objects.example", "path_style": "false"},
+	}
+	httpsPathStyleBucket := storage.BucketRecord{
+		Provider: storage.BucketProviderS3,
+		Name:     "archive",
+		Options:  map[string]string{"region": "lab", "endpoint_url": "https://objects.example", "path_style": "true"},
+	}
+	httpBucket := storage.BucketRecord{
+		Provider: storage.BucketProviderS3,
+		Name:     "archive",
+		Options:  map[string]string{"region": "lab", "endpoint_url": "http://objects.example", "path_style": "false"},
+	}
+	httpLocalhostBucket := storage.BucketRecord{
+		Provider: storage.BucketProviderS3,
+		Name:     "archive",
+		Options:  map[string]string{"region": "lab", "endpoint_url": "http://localhost:9000", "path_style": "true"},
+	}
+	gcsBucket := storage.BucketRecord{
+		Provider: storage.BucketProviderGCS,
+		Name:     "archive",
+	}
+
+	cases := []struct {
+		name   string
+		bucket storage.BucketRecord
+		env    map[string]string
+		want   string
+	}{
+		{
+			name:   "no proxy looks up HTTPS host",
+			bucket: httpsBucket,
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "no proxy looks up HTTP host",
+			bucket: httpBucket,
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "HTTPS_PROXY skips lookup for https",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy},
+			want:   "",
+		},
+		{
+			name:   "https_proxy skips lookup for https",
+			bucket: httpsBucket,
+			env:    map[string]string{"https_proxy": proxy},
+			want:   "",
+		},
+		{
+			name:   "HTTPS_PROXY does not apply to http",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "https_proxy does not apply to http",
+			bucket: httpBucket,
+			env:    map[string]string{"https_proxy": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "HTTP_PROXY skips lookup for http",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTP_PROXY": proxy},
+			want:   "",
+		},
+		{
+			name:   "http_proxy skips lookup for http",
+			bucket: httpBucket,
+			env:    map[string]string{"http_proxy": proxy},
+			want:   "",
+		},
+		{
+			name:   "HTTP_PROXY does not apply to https",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTP_PROXY": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "http_proxy does not apply to https",
+			bucket: httpsBucket,
+			env:    map[string]string{"http_proxy": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "uppercase HTTPS_PROXY overrides lowercase https_proxy when uppercase is invalid",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": invalidProxy, "https_proxy": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "uppercase HTTPS_PROXY overrides lowercase https_proxy when lowercase is invalid",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "https_proxy": invalidProxy},
+			want:   "",
+		},
+		{
+			name:   "empty HTTPS_PROXY falls back to lowercase https_proxy",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": "", "https_proxy": proxy},
+			want:   "",
+		},
+		{
+			name:   "uppercase HTTP_PROXY overrides lowercase http_proxy when uppercase is invalid",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTP_PROXY": invalidProxy, "http_proxy": proxy},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "uppercase HTTP_PROXY overrides lowercase http_proxy when lowercase is invalid",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTP_PROXY": proxy, "http_proxy": invalidProxy},
+			want:   "",
+		},
+		{
+			name:   "empty HTTP_PROXY falls back to lowercase http_proxy",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTP_PROXY": "", "http_proxy": proxy},
+			want:   "",
+		},
+		{
+			name:   "uppercase NO_PROXY overrides lowercase no_proxy when uppercase excludes another host",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "other.example", "no_proxy": "archive.objects.example"},
+			want:   "",
+		},
+		{
+			name:   "uppercase NO_PROXY overrides lowercase no_proxy when uppercase excludes target",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "archive.objects.example", "no_proxy": "other.example"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "empty NO_PROXY falls back to lowercase no_proxy",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "", "no_proxy": "archive.objects.example"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "NO_PROXY matches host case-insensitively",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "ARCHIVE.OBJECTS.EXAMPLE"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "NO_PROXY domain suffix matches subdomain",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "objects.example"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "NO_PROXY leading dot matches subdomain",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": ".objects.example"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "NO_PROXY leading dot does not match bare domain",
+			bucket: httpsPathStyleBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": ".objects.example"},
+			want:   "",
+		},
+		{
+			name:   "NO_PROXY wildcard disables proxy",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": "*"},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "NO_PROXY trims whitespace in comma-separated list",
+			bucket: httpsBucket,
+			env:    map[string]string{"HTTPS_PROXY": proxy, "NO_PROXY": " other.example , archive.objects.example "},
+			want:   "archive.objects.example",
+		},
+		{
+			name:   "localhost bypasses HTTP_PROXY",
+			bucket: httpLocalhostBucket,
+			env:    map[string]string{"HTTP_PROXY": proxy},
+			want:   "localhost",
+		},
+		{
+			name:   "CGI REQUEST_METHOD skips lookup when HTTP_PROXY applies",
+			bucket: httpBucket,
+			env:    map[string]string{"HTTP_PROXY": proxy, "REQUEST_METHOD": "GET"},
+			want:   "",
+		},
+		{
+			name:   "GCS emulator uses HTTP_PROXY from getenv",
+			bucket: gcsBucket,
+			env:    map[string]string{storage.GCSEmulatorVariable: "http://gcs-emu.example:4443", "HTTP_PROXY": proxy},
+			want:   "",
+		},
+		{
+			name:   "GCS emulator ignores HTTPS_PROXY for http scheme",
+			bucket: gcsBucket,
+			env:    map[string]string{storage.GCSEmulatorVariable: "http://gcs-emu.example:4443", "HTTPS_PROXY": proxy},
+			want:   "gcs-emu.example",
+		},
+		{
+			name:   "GCS emulator honors NO_PROXY",
+			bucket: gcsBucket,
+			env:    map[string]string{storage.GCSEmulatorVariable: "http://gcs-emu.example:4443", "HTTP_PROXY": proxy, "NO_PROXY": "gcs-emu.example"},
+			want:   "gcs-emu.example",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkListingHost(t, tc.bucket, func(name string) string { return tc.env[name] }, tc.want)
+		})
+	}
+
+	// Verify getenv is read fresh on each call, not cached across calls.
+	env := map[string]string{"HTTPS_PROXY": proxy}
+	getenv := func(name string) string { return env[name] }
+	checkListingHost(t, httpsBucket, getenv, "")
+	delete(env, "HTTPS_PROXY")
+	checkListingHost(t, httpsBucket, getenv, "archive.objects.example")
+}
+
+// checkListingHost fails t unless CheckListingHost of bucket with getenv is
+// host_not_found for want, or, for a want of "", nil.
+func checkListingHost(t *testing.T, bucket storage.BucketRecord, getenv func(string) string, want string) {
+	t.Helper()
+
+	err := CheckListingHost(context.Background(), bucket, getenv)
+	var unreachable *storage.BucketUnreachableError
+	switch {
+	case want == "" && err != nil:
+		t.Errorf("CheckListingHost(%s %s) = %v, want nil", bucket.Provider, bucket.Name, err)
+	case want != "" && (!errors.As(err, &unreachable) || unreachable.Reason != "host_not_found" || unreachable.Host != want):
+		t.Errorf("CheckListingHost(%s %s) = %v, want host_not_found for %s", bucket.Provider, bucket.Name, err, want)
+	}
+}
+
 // checkHost fails t unless CheckHost of bucket is host_not_found for want,
 // or, for a want of "", nil.
 func checkHost(t *testing.T, bucket storage.BucketRecord, want string) {

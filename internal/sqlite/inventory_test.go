@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,107 @@ func TestInventoryHandleAttachmentLeavesRefreshGenerationAlone(t *testing.T) {
 	if _, err := store.InventoryAttachmentBinding(ctx, missing); !errors.Is(err, storage.ErrStorageNotFound) {
 		t.Fatalf("missing Bucket binding = %v", err)
 	}
+}
+
+// TestGetInventoryHandleQueryCount verifies that reading a managed Bucket's
+// inventory handle executes exactly two queries (storage key lookup and handle
+// read) without a third GetInventoryByID query, while external Bucket and
+// managed Filesystem handles read the inventory row as well (three queries).
+func TestGetInventoryHandleQueryCount(t *testing.T) {
+	ctx := t.Context()
+	now := useBegan.Add(time.Minute)
+	manifest := strings.Repeat("a", 64)
+
+	countQueries := func(t *testing.T, path string, storageID extid.StorageID) (storage.InventoryHandleRecord, []string) {
+		t.Helper()
+		var queries []string
+		db := sql.OpenDB(&barrierConnector{
+			driver: &modernsqlite.Driver{},
+			dsn:    readDataSourceName(path),
+			beforeQuery: func(query string) {
+				queries = append(queries, query)
+			},
+		})
+		db.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = db.Close() })
+		reader := &Store{db: db, listingHome: filepath.Dir(path)}
+
+		handle, found, err := reader.GetInventoryHandle(ctx, storageID)
+		if err != nil || !found {
+			t.Fatalf("GetInventoryHandle(%s) = (%+v, %t, %v), want found handle", storageID, handle, found, err)
+		}
+		return handle, queries
+	}
+
+	t.Run("managed bucket skips inventory row lookup", func(t *testing.T) {
+		record := newUseRecord(t)
+		id := record.managedInUse(t)
+
+		handle, queries := countQueries(t, record.path, record.bucket)
+		if len(queries) != 2 {
+			t.Fatalf("managed Bucket GetInventoryHandle executed %d queries, want 2:\n%s", len(queries), strings.Join(queries, "\n---\n"))
+		}
+		wantLocation := storage.InventoryFolder(filepath.Dir(record.path), record.bucket, id)
+		if !handle.Managed || handle.InventoryID == nil || *handle.InventoryID != id || handle.Location != wantLocation || handle.ScopePrefix != "" || handle.VolumeID != nil {
+			t.Errorf("handle = %+v, want managed Bucket handle for %s at %q", handle, id, wantLocation)
+		}
+	})
+
+	t.Run("external bucket reads inventory row for scope", func(t *testing.T) {
+		record := newUseRecord(t)
+		extID := extid.Payload{0xcc, 1}
+		if _, _, err := record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
+			ID: extID, StorageID: record.holder, Location: "s3://fixtures/sub/", ScopePrefix: "sub", ImportedAt: now,
+			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: now, ManifestSHA256: manifest},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		useTestInventory(t, record.store, record.holder, extID, storage.InventoryHandleRecord{
+			Location: "s3://fixtures/sub/", PublishedAt: now, ManifestSHA256: manifest,
+		})
+
+		handle, queries := countQueries(t, record.path, record.holder)
+		if len(queries) != 3 {
+			t.Fatalf("external Bucket GetInventoryHandle executed %d queries, want 3:\n%s", len(queries), strings.Join(queries, "\n---\n"))
+		}
+		if handle.Managed || handle.ScopePrefix != "sub" {
+			t.Errorf("handle = %+v, want external Bucket handle with ScopePrefix %q", handle, "sub")
+		}
+	})
+
+	t.Run("managed filesystem reads inventory row for volume ID", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "varve.db")
+		store, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		store.SetListingHome(filepath.Dir(path))
+
+		fsID := testFilesystem(t, store)
+		invID := insertTestInventory(t, store, fsID, 3)
+		count := int64(1)
+		vol := &storage.VolumeID{Kind: "apfs_volume_uuid", Value: "11111111-1111-4111-8111-111111111111"}
+		settleTestListing(t, store, storage.ListingSettlement{
+			ID:         invID,
+			StorageID:  fsID,
+			Attempt:    1,
+			Status:     storage.InventoryCompleted,
+			FinishedAt: now,
+			Result:     &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &count, ListingStartedAt: &useBegan, ListingFinishedAt: now, ManifestSHA256: manifest, VolumeID: vol},
+		})
+		useTestInventory(t, store, fsID, invID, storage.InventoryHandleRecord{
+			Location: storage.ManagedListingLocation(fsID, invID), PublishedAt: now, ManifestSHA256: manifest,
+		})
+
+		handle, queries := countQueries(t, path, fsID)
+		if len(queries) != 3 {
+			t.Fatalf("managed Filesystem GetInventoryHandle executed %d queries, want 3:\n%s", len(queries), strings.Join(queries, "\n---\n"))
+		}
+		if !handle.Managed || handle.VolumeID == nil || *handle.VolumeID != *vol {
+			t.Errorf("handle = %+v, want managed Filesystem handle with VolumeID %+v", handle, *vol)
+		}
+	})
 }
 
 // TestGetInventoryHandleReadsConsistentSnapshot verifies that
