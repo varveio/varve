@@ -80,6 +80,20 @@ func newStaging(home, inventories, storageID string) (*staging, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the record's home: %w", err)
 	}
+	return newStagingFromRoot(homeRoot, inventories, storageID)
+}
+
+// newStagingIn is newStaging relative to the already-open folder home without
+// reopening home by path. It does not close home.
+func newStagingIn(home *localfs.Folder, inventories, storageID string) (*staging, error) {
+	homeRoot, err := home.OpenRoot()
+	if err != nil {
+		return nil, fmt.Errorf("open the record's home: %w", err)
+	}
+	return newStagingFromRoot(homeRoot, inventories, storageID)
+}
+
+func newStagingFromRoot(homeRoot *os.Root, inventories, storageID string) (*staging, error) {
 	invRoot, err := openRealFolder(homeRoot, inventories, true)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open inventory directory: %w", err), homeRoot.Close())
@@ -407,8 +421,17 @@ func SweepUnrecordedInventories(ctx context.Context, home, inventories, storageI
 		return fmt.Errorf("open the record's home: %w", err)
 	}
 	defer top.Close()
+	return SweepUnrecordedInventoriesIn(ctx, top, inventories, storageID, now, recorded)
+}
 
-	storageFolder, ok, err := openOwnedStorageFolder(top, inventories, storageID)
+// SweepUnrecordedInventoriesIn is SweepUnrecordedInventories for a caller that
+// holds home open. It opens nothing by path, and does not close home.
+func SweepUnrecordedInventoriesIn(ctx context.Context, home *localfs.Folder, inventories, storageID string, now time.Time, recorded func(inventoryID string) (bool, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	storageFolder, ok, err := openOwnedStorageFolder(home, inventories, storageID)
 	if err != nil || !ok {
 		return err
 	}
@@ -481,7 +504,7 @@ func (copied *CopiedListing) keep(inventoryID string, syncFn func(*localfs.Folde
 	// made before the folder is named, so that no refresh finds the one without
 	// the other.
 	owner := InventoryFiles{id: inventoryID}.ownerName()
-	lock, err := copied.storageRoot.OpenFile(owner, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	lock, err := copied.storageFolder.CreateFile(owner)
 	if err != nil {
 		return notCopied(fmt.Errorf("keep the copy: %w", err))
 	}

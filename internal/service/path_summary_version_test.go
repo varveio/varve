@@ -38,21 +38,21 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 	for _, point := range []string{"before record", "before listing"} {
 		t.Run(point, func(t *testing.T) {
 			record := newVersionedRecord(t)
-			store := &summaryVersionStore{Store: record.lister.store}
-			h := record.handle(t)
+			store := &summaryVersionStore{Store: record.Lister.Store}
+			h := record.Handle(t)
 			// The first version has only b.bin in data/ and a gap.
-			if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {
+			if err := os.Remove(filepath.Join(record.Work, "data", "a.txt")); err != nil {
 				t.Fatal(err)
 			}
-			partial := swathtest.WriteInventoryVersion(t, h.Location, h.ManifestSHA256, record.work, "data/")
+			partial := swathtest.WriteInventoryVersion(t, h.Location, h.ManifestSHA256, record.Work, "data/")
 			totals := storage.InventoryTotals{ObjectCount: new(int64(3)), TotalBytes: new(int64(5017))}
-			swathtest.PublishInventoryVersion(t, store.Store, record.id, *h.InventoryID, h.ManifestSHA256,
+			swathtest.PublishInventoryVersion(t, store.Store, record.ID, *h.InventoryID, h.ManifestSHA256,
 				partial.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", *h.ListingFinishedAt, partial.PublishedAt)
-			record.write(t, "data/new.txt", 100)
+			record.Write(t, "data/new.txt", 100)
 
 			// Repair the gap under the same inventory ID while the request is in progress.
 			var current string
-			publish := func() { current = record.version(t) }
+			publish := func() { current = record.Version(t) }
 			var request explore.PatternsRequest
 			if point == "before record" {
 				store.beforeRecord = publish
@@ -69,7 +69,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 			source := listingread.New(store.Store, listingread.Options{})
 			t.Cleanup(func() { _ = source.Close() })
 			service := teststorage.NewExplore(store, explore.Readers{Usages: source}, nil)
-			answer, err := service.PathPatterns(t.Context(), record.id, "data", request)
+			answer, err := service.PathPatterns(t.Context(), record.ID, "data", request)
 			if err != nil {
 				t.Fatal(err)
 			}

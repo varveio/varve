@@ -315,7 +315,6 @@ func TestImportRemoteBucketChecksColumnsAcrossParts(t *testing.T) {
 // walk is the index limit, not a listing Varve cannot read.
 func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 	ctx := t.Context()
-	record := openV1Record(t)
 	root := t.TempDir()
 	folder := filepath.Join(root, "lab")
 	if err := os.Mkdir(folder, 0o755); err != nil {
@@ -324,7 +323,6 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "a"), []byte("data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	disk := record.AddFilesystem(t, root)
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if _, err := command.List(ctx, command.ListOptions{Source: root, Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true}); err != nil {
 		t.Fatal(err)
@@ -333,7 +331,7 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 		swathtest.Extension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": "lab/"}
 	})
 	swathtest.ServeS3(t, dataset)
-	binding, err := record.store.InventoryAttachmentBinding(ctx, swathtest.StorageIDOf(t, disk))
+	binding, err := storage.NewFilesystemRefreshBinding(storage.FormatFilesystemLocator(root))
 	if err != nil {
 		t.Fatal(err)
 	}

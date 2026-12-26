@@ -93,16 +93,7 @@ func exclusionsOf(observation *storage.ObservationRecord) exclusions {
 // order. A refresh that fails fails the test.
 func refreshPaths(ctx context.Context, t *testing.T, selected *v1Record, id extid.StorageID, request storage.PathRefreshRequest, paths ...string) []storage.PathRefreshResult {
 	t.Helper()
-
-	results := make([]storage.PathRefreshResult, 0, len(paths))
-	for _, path := range paths {
-		result, err := selected.backend.Refresher.RefreshPath(ctx, id, path, request)
-		if err != nil {
-			t.Fatalf("refresh %q = %v", path, err)
-		}
-		results = append(results, result)
-	}
-	return results
+	return swathtest.RefreshPaths(ctx, t, selected.backend.Refresher, id, request, paths...)
 }
 
 // TestFilesystemRefreshFromInventoryMatchesALiveRefresh is the parity a

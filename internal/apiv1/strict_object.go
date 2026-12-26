@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 )
@@ -176,6 +177,15 @@ func repeatedIn(decoder *json.Decoder, at string, root bool) error {
 	return nil
 }
 
+// decodeClosed validates data against declared at member path at and decodes
+// it into target.
+func decodeClosed(data []byte, target any, at string, declared []objectMember) error {
+	if _, err := readObject(data, at, declared); err != nil {
+		return err
+	}
+	return decodeObject(data, target, at)
+}
+
 // decodeObject decodes the object at the member path at into
 // target, naming the member whose value has the wrong JSON type. A nested
 // object's own refusal is returned as it is.
@@ -183,10 +193,33 @@ func decodeObject(data []byte, target any, at string) error {
 	err := json.Unmarshal(data, target)
 	var typeError *json.UnmarshalTypeError
 	if errors.As(err, &typeError) && typeError.Field != "" {
-		return memberError(memberPath(at, typeError.Field), "has the wrong type")
+		return memberError(memberPath(at, trimElementIndex(typeError.Field)), "has the wrong type")
 	}
 
 	return err
+}
+
+// trimElementIndex drops trailing numeric slice-index segments encoding/json
+// appends (such as "include.0" -> "include"), while preserving nested member
+// paths inside array elements (such as "items.0.path" or
+// "filesystem.boot_volume_group.firmlinks.0.machine_path").
+func trimElementIndex(field string) string {
+	for {
+		dot := strings.LastIndexByte(field, '.')
+		if dot <= 0 || dot+1 >= len(field) || !isDigits(field[dot+1:]) {
+			return field
+		}
+		field = field[:dot]
+	}
+}
+
+func isDigits(s string) bool {
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // notAnObject refuses the value at the member path at, which must

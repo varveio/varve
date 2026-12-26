@@ -27,7 +27,7 @@ const noteName = "a-note-of-mine.txt"
 // folder, relative to it.
 func (record *listerRecord) inventoryFiles(t *testing.T) []string {
 	t.Helper()
-	return swathtest.FilesUnder(t, record.home.InventoriesDirectory())
+	return record.InventoryFiles(t)
 }
 
 // writeNote puts a person's note in the inventory's folder.

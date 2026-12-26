@@ -43,7 +43,7 @@ type socketRecord struct {
 func serveSocketRecord(t *testing.T) socketRecord {
 	t.Helper()
 	home := Home(t.TempDir())
-	selected, err := OpenServer(t.Context(), home, "1", nil)
+	selected, err := OpenServerWith(t.Context(), home, "1", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

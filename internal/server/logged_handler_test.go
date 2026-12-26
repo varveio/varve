@@ -29,7 +29,7 @@ func TestALoggedHandlerLogsARecordFailureToItsLogger(t *testing.T) {
 		t.Skip("root can write a read-only record")
 	}
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	_, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
+	_, closeRecord, err := service.OpenBackendWith(t.Context(), home, "test", testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestALoggedHandlerLogsARecordFailureToItsLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(home.DatabasePath(), 0o600) })
-	backend, closeRecord, err := service.OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := service.OpenBackendWith(t.Context(), home, "test", testServiceOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

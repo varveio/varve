@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/swath/reader"
 
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
@@ -36,6 +37,18 @@ type Options struct {
 	// "" checks nothing, and the listing is still written under
 	// os.TempDir.
 	RecordHome string
+	// ListingHome and ListingHomeFolder, when both are set, anchor reads and
+	// version locks of managed and received inventories under ListingHome to
+	// the already-open folder ListingHomeFolder without reopening ListingHome
+	// by path. ListingHomeFolder must support OpenRoot (localfs.OpenFolder,
+	// localfs.OpenUnlinkedFolder, or localfs.FolderOf). The caller owns
+	// ListingHomeFolder, must keep it open until after Reads.Close returns,
+	// and is responsible for closing it.
+	//
+	// Swath's range-version writer (refresh.Prepare and refresh.ApplyPatch)
+	// still opens DatasetDir by string path.
+	ListingHome       string
+	ListingHomeFolder *localfs.Folder
 	// Logger receives one record per inventory-backed contents page; nil
 	// is silent.
 	Logger *slog.Logger
@@ -112,12 +125,22 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if options.CursorSecret != nil {
 		reads.listingSource.cursorKey, reads.listingSource.cursorErr = derivedCursorKey(options.CursorSecret), nil
 	}
-	limits := &settings{localOnly: options.LocalOnly, checkRemote: options.CheckRemote, datasets: options.Datasets.Limits, admission: options.Admit}
+	limits := &settings{
+		localOnly:         options.LocalOnly,
+		checkRemote:       options.CheckRemote,
+		datasets:          options.Datasets.Limits,
+		admission:         options.Admit,
+		listingHome:       options.ListingHome,
+		listingHomeFolder: options.ListingHomeFolder,
+	}
 	reads.listingSource.limits, reads.liveReads.limits = limits, limits
 	if options.OpenLive != nil {
 		reads.listingSource.openLive, reads.liveReads.openLive = options.OpenLive, options.OpenLive
 	}
-	reads.listingSource.usage = options.Usage
+	if options.Usage != nil {
+		copied := *options.Usage
+		reads.listingSource.usage = &copied
+	}
 	if options.SortEntries != 0 {
 		reads.listingSource.sortEntries = options.SortEntries
 	}

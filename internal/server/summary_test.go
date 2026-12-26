@@ -246,7 +246,7 @@ func largeSummaryBackend(t *testing.T, source largePatterns) Backend {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
 	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
-	return summaryBackendWithInventory(t, record, bucket, source)
+	return summaryBackendWithInventoryLimit(t, record, bucket, source, new(int64(2)))
 }
 
 // TestSummaryOfALargeFolder lowers the limit of a summary read on request
@@ -257,9 +257,6 @@ func largeSummaryBackend(t *testing.T, source largePatterns) Backend {
 // not keep, and one that completed has neither and may be kept; a read that
 // its time limit ends is PATH_PATTERNS_TIME_LIMIT with what it read.
 func TestSummaryOfALargeFolder(t *testing.T) {
-	limit := storage.ScanFileLimit
-	storage.ScanFileLimit = 2
-	t.Cleanup(func() { storage.ScanFileLimit = limit })
 	params := func(readLarge bool) *apiv1.GetPathPatternsParams {
 		path := "big/"
 		if !readLarge {
@@ -359,9 +356,9 @@ func (source heldLarge) LargeBucketPatterns(ctx context.Context, bucket storage.
 // before the folder's size.
 // Once the reads end, their turns are free again.
 func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
-	limit, wait, previous := storage.ScanFileLimit, scanWait, patternsLimit
-	storage.ScanFileLimit, scanWait, patternsLimit = 2, 300*time.Millisecond, time.Minute
-	t.Cleanup(func() { storage.ScanFileLimit, scanWait, patternsLimit = limit, wait, previous })
+	wait, previous := scanWait, patternsLimit
+	scanWait, patternsLimit = 300*time.Millisecond, time.Minute
+	t.Cleanup(func() { scanWait, patternsLimit = wait, previous })
 
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -388,7 +385,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	source.objects["kept/a"] = 1
 	backend := Backend{
 		Service:  teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil),
-		Explore:  teststorage.NewExplore(repository, explore.Readers{Usages: source}, nil),
+		Explore:  teststorage.NewExplore(repository, explore.Readers{Usages: source, ScanFileLimit: new(int64(2))}, nil),
 		Store:    record.backend.Store,
 		ReadOnly: true,
 	}
@@ -530,6 +527,11 @@ func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {
 
 func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.StorageID, source explore.StorageUsageSource) Backend {
 	t.Helper()
+	return summaryBackendWithInventoryLimit(t, record, id, source, nil)
+}
+
+func summaryBackendWithInventoryLimit(t *testing.T, record testRecord, id extid.StorageID, source explore.StorageUsageSource, scanLimit *int64) Backend {
+	t.Helper()
 	inventory := extid.Payload{1, 2, 3}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 	manifest := strings.Repeat("a", 64)
@@ -543,7 +545,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 
 	repository := inventoryInUse{Store: record.store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
 	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: source}, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: source, ScanFileLimit: scanLimit}, nil)
 
 	return Backend{Service: service, Explore: explorer, Store: record.backend.Store}
 }

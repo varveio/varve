@@ -365,12 +365,23 @@ type testRecord struct {
 	// through, when set, stands between the command line and the record's
 	// handler.
 	through func(record http.Handler) http.Handler
+	// locateMount, when set, overrides how the record and local host find the
+	// mount a directory is on.
+	locateMount storage.MountLocator
 }
 
 // newTestRecord is a record in a new temporary home; nothing is on disk
 // until a command opens it.
 func newTestRecord(t testing.TB) *testRecord {
 	return &testRecord{home: service.Home(filepath.Join(t.TempDir(), "home"))}
+}
+
+func (r *testRecord) openReadBackend(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+	return service.OpenReadBackendWith(ctx, home, version, service.Options{MountLocator: r.locateMount})
+}
+
+func (r *testRecord) openBackend(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+	return service.OpenBackendWith(ctx, home, version, service.Options{MountLocator: r.locateMount})
 }
 
 // connect opens the record with open for one command.
@@ -395,7 +406,9 @@ func (r *testRecord) connect(open recordOpener) Connect {
 // run runs the command line once against the record.
 func (r *testRecord) run(t testing.TB, args ...string) commandRun {
 	t.Helper()
-	return runConnected(t, "", r.connect(service.OpenReadBackend), r.connect(service.OpenBackend), args...)
+	h := thisHost()
+	h.locateMount = r.locateMount
+	return runConnectedOn(t, h, "", r.connect(r.openReadBackend), r.connect(r.openBackend), args...)
 }
 
 // must runs the command line once against the record, fails the test
@@ -409,7 +422,7 @@ func (r *testRecord) must(t testing.TB, args ...string) string {
 // the test ends.
 func (r *testRecord) open(t testing.TB) server.Backend {
 	t.Helper()
-	backend, closeRecord, err := service.OpenBackend(t.Context(), r.home, "test")
+	backend, closeRecord, err := r.openBackend(t.Context(), r.home, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,9 +534,9 @@ func recordSession(t *testing.T, home service.Home) func(args ...string) (string
 
 // recordSessionOn is recordSession on the machine h.
 func recordSessionOn(t *testing.T, h host, home service.Home) func(args ...string) (string, string, int) {
-	connect := (&testRecord{home: home}).connect
+	record := &testRecord{home: home, locateMount: h.locateMount}
 	var stdout, stderr bytes.Buffer
-	root := newRoot(h, connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, clientRunners)
+	root := newRoot(h, record.connect(record.openReadBackend), record.connect(record.openBackend), &stdout, &stderr, BuildInfo{}, clientRunners)
 
 	return func(args ...string) (string, string, int) {
 		stdout.Reset()

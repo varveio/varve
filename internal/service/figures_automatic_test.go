@@ -58,9 +58,9 @@ func largeLake(t *testing.T, objects map[string]testobjectstore.Object, register
 		store.Put(key, objects[key].Size, objects[key].Class)
 	}
 
-	record := bucketRecord{lister: newListerRecord(t), store: store}
+	record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: swathtest.NewListerRecord(t, openListerBackend), Store: store}}
 	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
+	status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
@@ -68,18 +68,18 @@ func largeLake(t *testing.T, objects map[string]testobjectstore.Object, register
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.id = id
+	record.ID = id
 	for _, path := range registered {
-		record.register(t, path)
+		record.Register(t, path)
 	}
-	record.list(t)
+	record.List(t)
 	return record
 }
 
 // build runs analyzeInventory of lake with body and answers its answer.
 func (record bucketRecord) build(t *testing.T, body string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", body)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", body)
 	if status != http.StatusOK {
 		t.Fatalf("analyzeInventory %s = %d %v", body, status, answer)
 	}
@@ -103,7 +103,7 @@ func (record bucketRecord) registrations(t *testing.T) (map[string]bool, map[str
 // and the own files of each, as registrations reads them.
 func (record bucketRecord) methods(t *testing.T) (map[string]string, map[string]int64) {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+record.Lister.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 	// An automatic registration gets what the count writes of every
 	// registered path: an observation of the read, class rows and a
 	// profile of the current version.
-	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+record.Lister.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 	wantAutomatic(t, answer, 0, 0, 3, 1)
 
 	// A tag on big/x/ makes it a manual registration.
-	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=big/x/", `{"tags": {"owner": "ana"}}`); status != http.StatusOK {
+	if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path=big/x/", `{"tags": {"owner": "ana"}}`); status != http.StatusOK {
 		t.Fatalf("tag big/x/ = %d %v", status, patched)
 	}
 	// big/ holds 5,000, exactly half of 10,000: kept. tagged/in/ holds
@@ -222,7 +222,7 @@ func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 func (record bucketRecord) totals(t *testing.T, filter string) (map[string]float64, float64) {
 	t.Helper()
 	body := `{"include": ["groups", "summary"], "group_by": ["team"], "filter": {` + filter + `}}`
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 	if status != http.StatusOK {
 		t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 	}
@@ -258,11 +258,11 @@ func (record bucketRecord) totals(t *testing.T, filter string) (map[string]float
 func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 	record := automaticLake(t)
 	for _, path := range []string{"", "tagged/"} {
-		if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path="+path, `{"attributes": {"kind": "asset"}}`); status != http.StatusOK {
+		if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path="+path, `{"attributes": {"kind": "asset"}}`); status != http.StatusOK {
 			t.Fatalf("patch %q = %d %v", path, status, patched)
 		}
 	}
-	storage := `"storage_ids": ["` + record.id.String() + `"]`
+	storage := `"storage_ids": ["` + record.ID.String() + `"]`
 	above := storage + `, "under_path": "tagged/"`
 	scopes := []string{storage + `, "under_path": "tagged/in/"`, storage + `, "under_path": "tagged/in/", "strictly_under": true`, storage + `, "under_path": "big/"`, storage + `, "under_path": "big/x/"`}
 	filters := append([]string{"", storage, storage + `, "query": "automatic:true,false"`, storage + `, "query": "-automatic:true"`, `"query": "team:keep"`, storage + `, "query": "team:keep"`, storage + `, "query": "direct:team:keep"`, above, above + `, "query": "automatic:true,false"`}, scopes...)
@@ -284,7 +284,7 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 		t.Fatalf("whole record before = %+v", whole)
 	}
 	counts := func() (float64, float64) {
-		status, answer := record.lister.serve(http.MethodGet, "/api/v1/record?view=status", "")
+		status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/record?view=status", "")
 		if status != http.StatusOK {
 			t.Fatalf("status = %d %v", status, answer)
 		}
@@ -302,7 +302,7 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 	if afterRegistered, afterNever := counts(); afterRegistered != registered || afterNever != never {
 		t.Errorf("status counts %v, %v after; %v, %v before", afterRegistered, afterNever, registered, never)
 	}
-	status, values := record.lister.serve(http.MethodGet, "/api/v1/tag-keys/team/values?basis=effective", "")
+	status, values := record.Lister.Serve(http.MethodGet, "/api/v1/tag-keys/team/values?basis=effective", "")
 	if status != http.StatusOK || len(values["items"].([]any)) != 1 || swathtest.At(values, "items").([]any)[0].(map[string]any)["path_count"] != float64(2) {
 		t.Errorf("effective values of team = %d %v, want keep on the 2 manual paths", status, values)
 	}
@@ -318,8 +318,8 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 // one the rule by object count keeps when both apply.
 func TestAnalyzeInventoryRegistersParentFolders(t *testing.T) {
 	record := automaticLake(t)
-	record.register(t, "acct/one/x/")
-	record.register(t, "acct/two/")
+	record.Register(t, "acct/one/x/")
+	record.Register(t, "acct/two/")
 
 	answer := record.build(t, `{"register_min_objects": null}`)
 	wantAutomatic(t, answer, 4, 0, 0, 1)
@@ -335,12 +335,12 @@ func TestAnalyzeInventoryRegistersParentFolders(t *testing.T) {
 
 	unregister := func(path string) {
 		t.Helper()
-		if status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", ""); status != http.StatusOK {
+		if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", ""); status != http.StatusOK {
 			t.Fatalf("unregister %s = %d %v", path, status, answer)
 		}
 	}
 	unregister("acct/one/x/")
-	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=acct/one/", `{"description": "kept"}`); status != http.StatusOK {
+	if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path=acct/one/", `{"description": "kept"}`); status != http.StatusOK {
 		t.Fatalf("describe acct/one/ = %d %v", status, patched)
 	}
 	unregister("big/x/0000")
@@ -375,19 +375,19 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 
 	paths := func(body string) ([]string, float64) {
 		t.Helper()
-		status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+		status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 		if status != http.StatusOK {
 			t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 		}
 		var found []string
 		for _, item := range answer["items"].([]any) {
-			if fields := item.(map[string]any); fields["storage_id"] == record.id.String() {
+			if fields := item.(map[string]any); fields["storage_id"] == record.ID.String() {
 				found = append(found, fields["path"].(string))
 			}
 		}
 		return found, answer["omitted_automatic_count"].(float64)
 	}
-	storage := `"storage_ids": ["` + record.id.String() + `"]`
+	storage := `"storage_ids": ["` + record.ID.String() + `"]`
 	for body, want := range map[string]struct {
 		paths   []string
 		omitted float64
@@ -414,7 +414,7 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 	// tagged/in/ inherits team from tagged/: the group of keep counts the
 	// two manual paths that carry it, tagged/ and big/x/0000, and every
 	// object under them.
-	status, grouped := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {`+storage+`}, "include": ["groups", "summary"], "group_by": ["team"]}`)
+	status, grouped := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {`+storage+`}, "include": ["groups", "summary"], "group_by": ["team"]}`)
 	if status != http.StatusOK {
 		t.Fatalf("grouped = %d %v", status, grouped)
 	}
@@ -430,9 +430,9 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 	// getPath answers an automatic registration as a folder that is not
 	// registered, as for one before the count, unless the request includes
 	// automatic registrations.
-	status, path := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/", "")
+	status, path := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/", "")
 	swathtest.WantError(t, "getPath big/", status, path, http.StatusNotFound, "PATH_NOT_REGISTERED", map[string]any{"path": "big/", "nearest_registered_path": ""})
-	status, path = record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/&include_automatic=true", "")
+	status, path = record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/&include_automatic=true", "")
 	if status != http.StatusOK || path["registration_method"] != "object_count" {
 		t.Errorf("getPath big/ with include_automatic = %d %v", status, path)
 	}
@@ -440,7 +440,7 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 	// listEntries gives its entry no registration and counts it as left
 	// out, unless the request includes automatic registrations.
 	for _, include := range []bool{false, true} {
-		status, page := record.lister.serve(http.MethodGet, fmt.Sprintf("/api/v1/storage/lake/entries?limit=500&path=&include_automatic=%t", include), "")
+		status, page := record.Lister.Serve(http.MethodGet, fmt.Sprintf("/api/v1/storage/lake/entries?limit=500&path=&include_automatic=%t", include), "")
 		if status != http.StatusOK {
 			t.Fatalf("entries = %d %v", status, page)
 		}
@@ -462,14 +462,14 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 // stores nothing, and registers nothing.
 func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	record := automaticLake(t)
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 2}`)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
-		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
+		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
-	status, answer = record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
+	status, answer = record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
 	swathtest.WantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 
-	status, listed := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
+	status, listed := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
 	if status != http.StatusOK || len(listed["items"].([]any)) != 0 {
 		t.Errorf("automatic registrations after a refused build = %d %v", status, listed)
 	}
@@ -483,9 +483,9 @@ func TestAnalyzeInventoryCountsEveryFolderPastTheLimit(t *testing.T) {
 		objects[fmt.Sprintf("f%04d/x", folder)] = testobjectstore.Object{Size: 1}
 	}
 	record := largeLake(t, objects, "f0003/")
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 1, "register_limit": 5}`)
+	status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 1, "register_limit": 5}`)
 	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
-		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
+		map[string]any{"storage_id": record.ID.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
 }
 
 // shares are the members of a usage report of path that count the manual
@@ -497,7 +497,7 @@ func (record bucketRecord) shares(t *testing.T, path string, include ...string) 
 	for _, part := range include {
 		extra += "&include=" + part
 	}
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?include=described&include=tags"+extra+"&path="+path, "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/usage?include=described&include=tags"+extra+"&path="+path, "")
 	if status != http.StatusOK {
 		t.Fatalf("usage of %q = %d %v", path, status, answer)
 	}
@@ -514,10 +514,9 @@ func (record bucketRecord) shares(t *testing.T, path string, include ...string) 
 // totals, and a page of the root shows the automatic registrations it lists as
 // registered, sized from their stored totals.
 func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
-	record := automaticLake(t)
 	// Every path above 100 files is answered from its stored totals.
-	withScanLimit(t, 100)
-	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
+	record := automaticLake(t).withLimits(t, scanLimits(100))
+	if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
 		t.Fatalf("describe tagged/ = %d %v", status, patched)
 	}
 	record.build(t, "")
@@ -533,11 +532,11 @@ func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 		}
 	}
 
-	status, report := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=1&path=big/", "")
+	status, report := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=1&path=big/", "")
 	if status != http.StatusOK || swathtest.At(report, "subtree.file_count") != float64(5000) || len(report["children"].([]any)) != 3 {
 		t.Errorf("usage of big/ = %d %v", status, report)
 	}
-	status, page := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/entries?limit=500&path=&include_automatic=true", "")
+	status, page := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/entries?limit=500&path=&include_automatic=true", "")
 	if status != http.StatusOK {
 		t.Fatalf("entries of the root = %d %v", status, page)
 	}
@@ -567,19 +566,16 @@ func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 // folder between them.
 func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 	record := automaticLake(t)
-	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
+	if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
 		t.Fatalf("describe tagged/ = %d %v", status, patched)
 	}
 	record.build(t, `{"register_min_objects": 2500, "register_parents": true}`)
 	paths := []string{"", "tagged/", "big/", "big/x/", "tagged/in/"}
 	stored := map[string]map[string]any{}
-	func() {
-		withScanLimit(t, 100)
-		for _, path := range paths {
-			stored[path] = record.shares(t, path)
-		}
-	}()
-	defaultScanLimits()
+	limited := record.withLimits(t, scanLimits(100))
+	for _, path := range paths {
+		stored[path] = limited.shares(t, path)
+	}
 	// The median needs each file: below the limit the report reads the
 	// listing.
 	for _, path := range paths {
@@ -589,7 +585,7 @@ func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 	}
 	// A depth the stored totals do not hold is read from the listing, and
 	// gives the same registered paths.
-	status, deep := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=2&path=", "")
+	status, deep := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=2&path=", "")
 	if status != http.StatusOK || !reflect.DeepEqual(deep["registered"], stored[""]["registered"]) {
 		t.Errorf("registered at depth 2 = %d %v, want %v", status, deep["registered"], stored[""]["registered"])
 	}
@@ -600,11 +596,11 @@ func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 // and neither changes when the build registers it.
 func TestUnfilteredGroupsChangeNoTotal(t *testing.T) {
 	record := automaticLake(t)
-	filter := `"storage_ids": ["` + record.id.String() + `"], "query": "direct:team:keep"`
+	filter := `"storage_ids": ["` + record.ID.String() + `"], "query": "direct:team:keep"`
 	totals := func() (map[string]float64, float64) {
 		t.Helper()
 		body := `{"include": ["groups", "summary"], "group_by": ["team"], "group_unfiltered_keys": true, "filter": {` + filter + `}}`
-		status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+		status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 		if status != http.StatusOK {
 			t.Fatalf("queryPaths = %d %v", status, answer)
 		}
@@ -651,7 +647,7 @@ func TestNamePageFromAProfileOfManyFolders(t *testing.T) {
 
 	page := func() map[string]any {
 		t.Helper()
-		status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/entries?limit=1000&path=&include_automatic=true", "")
+		status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/entries?limit=1000&path=&include_automatic=true", "")
 		if status != http.StatusOK {
 			t.Fatalf("entries = %d %v", status, answer)
 		}
@@ -679,10 +675,10 @@ func TestNamePageFromAProfileOfManyFolders(t *testing.T) {
 
 	// A registration and its removal leave the figures not complete for
 	// the paths registered: the page is then sized by sums.
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", `{"path": "f000/", "refresh": false}`); status != http.StatusCreated {
+	if status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/paths", `{"path": "f000/", "refresh": false}`); status != http.StatusCreated {
 		t.Fatalf("register f000/ = %d %v", status, answer)
 	}
-	if status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake/path?path=f000/", ""); status != http.StatusOK {
+	if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/storage/lake/path?path=f000/", ""); status != http.StatusOK {
 		t.Fatalf("unregister f000/ = %d %v", status, answer)
 	}
 	if summed := page(); !reflect.DeepEqual(summed, stored) {
@@ -697,7 +693,7 @@ func TestNamePageFromAProfileOfManyFolders(t *testing.T) {
 // of parents by default.
 func TestEachRuleKeepsItsOwnRegistrations(t *testing.T) {
 	record := automaticLake(t)
-	record.register(t, "acct/one/x/")
+	record.Register(t, "acct/one/x/")
 
 	record.build(t, `{"register_min_objects": 2500, "register_parents": false}`)
 	record.build(t, `{"register_min_objects": null}`)
@@ -743,7 +739,7 @@ var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "c
 func TestHidingChangesNoFigure(t *testing.T) {
 	record := largeLake(t, map[string]testobjectstore.Object{"a/top.bin": {Size: 10}, "a/auto/loose.bin": {Size: 20}, "a/auto/manual/item.bin": {Size: 30}}, "a/", "a/auto/manual/", "e/empty/none/")
 	for path, body := range map[string]string{"": `{"attributes": {"run": 7}}`, "a/": `{"tags": {"team": "ml"}, "attributes": {"run": 7}}`, "a/auto/manual/": `{"tags": {"owner": "bo"}}`} {
-		if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path="+path, body); status != http.StatusOK {
+		if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path="+path, body); status != http.StatusOK {
 			t.Fatalf("patch %s = %d %v", path, status, patched)
 		}
 	}
@@ -763,7 +759,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 		if fromRecord {
 			body = `{"include": ["groups", "summary"], "group_by": ["team"], "group_figures": "record", "filter": {` + filter + `}}`
 		}
-		status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+		status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 		if status != http.StatusOK {
 			t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 		}
@@ -807,7 +803,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 	totals := func(summary map[string]any) string {
 		return fmt.Sprint(summary["file_count"], summary["size_bytes"], summary["estimated_storage_cost"], summary["groups"])
 	}
-	storage := `"storage_ids": ["` + record.id.String() + `"]`
+	storage := `"storage_ids": ["` + record.ID.String() + `"]`
 	record.build(t, `{"register_parents": false, "register_min_objects": null}`)
 	built := time.Now().UTC().Format(time.RFC3339Nano)
 	cases := []struct {
@@ -909,7 +905,7 @@ func TestAnalyzeInventoryTakesASmallRegisterMinObjects(t *testing.T) {
 func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 	record := automaticLake(t)
 	for _, path := range []string{"tagged/", "big/x/0000"} {
-		if status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", ""); status != http.StatusOK {
+		if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", ""); status != http.StatusOK {
 			t.Fatalf("unregister %s = %d %v", path, status, answer)
 		}
 	}
@@ -918,7 +914,7 @@ func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 		t.Fatalf("registered %v, want automatic registrations", automatic)
 	}
 	// Its inventory still holds it back: the refusal counts no path.
-	status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake", "")
+	status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/storage/lake", "")
 	if status != http.StatusConflict || swathtest.At(answer, "error.details.path_count") != float64(0) || swathtest.At(answer, "error.details.inventory_count") != float64(1) {
 		t.Fatalf("removeStorage = %d %v, want no path counted", status, answer)
 	}
@@ -940,7 +936,7 @@ func TestAnalyzeInventoryRegistersByObjectCountByDefault(t *testing.T) {
 	if answer = record.build(t, `{"register_min_objects": null, "register_parents": false}`); answer["automatic"] != nil {
 		t.Errorf("a build with neither rule = %v", answer["automatic"])
 	}
-	status, refused := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 0}`)
+	status, refused := record.Lister.Serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 0}`)
 	if status != http.StatusBadRequest || swathtest.At(refused, "error.details.field") != "register_min_objects" {
 		t.Errorf("register_min_objects 0 = %d %v", status, refused)
 	}
@@ -960,7 +956,7 @@ func TestListingsTakeAnAutomaticRegistrationAsNoRegistration(t *testing.T) {
 
 	listed := func(query string) []string {
 		t.Helper()
-		status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/paths?under_path=a%2F"+query, "")
+		status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/paths?under_path=a%2F"+query, "")
 		if status != http.StatusOK {
 			t.Fatalf("listPaths %s = %d %v", query, status, answer)
 		}
@@ -982,7 +978,7 @@ func TestListingsTakeAnAutomaticRegistrationAsNoRegistration(t *testing.T) {
 		}
 	}
 
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=a%2Fauto%2Floose.bin", "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path?path=a%2Fauto%2Floose.bin", "")
 	if status != http.StatusNotFound || swathtest.At(answer, "error.details.nearest_registered_path") != "a/" {
 		t.Errorf("getPath of a/auto/loose.bin = %d %v, want PATH_NOT_REGISTERED naming a/", status, answer)
 	}

@@ -1,16 +1,18 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
@@ -18,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
@@ -25,6 +28,51 @@ import (
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
+
+type listedRows []listing.Entry
+
+func (rows listedRows) Lookup(_ context.Context, key []byte) (listing.LookupResult, error) {
+	for _, entry := range rows {
+		if bytes.Equal(entry.Key, key) || string(entry.Key) == string(key)+"/" {
+			return listing.LookupResult{State: listing.LookupPresent, Entry: &entry}, nil
+		}
+	}
+	return listing.LookupResult{State: listing.LookupUnknown}, nil
+}
+
+func (rows listedRows) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	var under []listing.Entry
+	for _, entry := range rows {
+		if bytes.HasPrefix(entry.Key, request.Prefix) {
+			under = append(under, entry)
+		}
+	}
+	if len(under) == 0 {
+		return listing.WalkSummary{}, listing.ErrNotFound
+	}
+	return listing.WalkSummary{Entries: int64(len(under)), Complete: true}, emit(listing.WalkBatch{Entries: under})
+}
+
+func (rows listedRows) Page(context.Context, listing.PageRequest) (listing.Page, error) {
+	return listing.Page{}, errors.New("not paged")
+}
+
+func (rows listedRows) Close() error { return nil }
+
+var settleOld = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+
+func mountRow(key string, kind listing.Kind, size int64, modified time.Time) listing.Entry {
+	allocated, device, inode, links := int64(4096), uint64(7), uint64(len(key)), uint32(1)
+	return listing.Entry{Key: []byte(key), Kind: kind, Size: &size, AllocatedBytes: &allocated, LastModified: &modified, Device: &device, Inode: &inode, Links: &links}
+}
+
+func fileRow(key string, size int64, modified time.Time) listing.Entry {
+	return mountRow(key, listing.KindFile, size, modified)
+}
+
+func dirRow(key string) listing.Entry {
+	return mountRow(key, listing.KindDir, 4096, settleOld)
+}
 
 type mountTotalRows struct{ listedRows }
 
@@ -107,7 +155,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	mount.AllocatedBytes = new(int64(8192))
 	empty := dirRow("empty/")
 	empty.Device = device
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
@@ -117,7 +165,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	var unknownDevicePath string
 	unknownKind := false
 	withoutMount := false
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		rows := listedRows{loose, mount}
 		if deviceEvidence {
 			rows = listedRows{data, file, mount}
@@ -138,11 +186,11 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 			rows = append(rows, listing.Entry{Key: []byte("unclassified"), Kind: listing.KindUnknown})
 		}
 		return mountTotalRows{rows}, nil
-	}
+	})
 	backend, store := record.backend, record.store
 	backend.Explore = teststorage.NewExplore(store, explore.Readers{
 		Children: localfs.NewSource("test"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 		Buckets:  source,
 		Usages:   source,
 	}, nil)
@@ -242,7 +290,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 				testBackend := backend
 				testBackend.Explore = teststorage.NewExplore(store, explore.Readers{
 					Children: localfs.NewSource("test"),
-					Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+					Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 					Buckets:  source,
 					Usages:   source,
 				}, nil)
@@ -358,7 +406,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 			return record.Client, func() error { return nil }, nil
 		}
 		var out, diagnostic bytes.Buffer
-		cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+		cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 		exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":", "-d", "0"})
 
 		const mountNote = "note: 1 folder here is on another disk and is not counted"
@@ -416,7 +464,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 					t.Fatal(err)
 				}
 				var out, diagnostic bytes.Buffer
-				cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+				cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 				exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":", "-d", "0"})
 				got := strings.TrimSpace(diagnostic.String())
 				want := mountNote + "\n" + incomplete
@@ -432,7 +480,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		}
 
 		var out, diagnostic bytes.Buffer
-		cmd := cli.New(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{})
+		cmd := cli.NewWith(connect, connect, &out, &diagnostic, cli.BuildInfo{}, cli.Runners{}, cli.Options{MountLocator: swathtest.EveryFolderIsAMount})
 		exit := cli.Run(ctx, cmd, []string{"du", id.String() + ":mount", "-d", "0"})
 		if exit != 1 || out.Len() != 0 || !strings.Contains(diagnostic.String(), "is on another disk\n  to add that disk: varve storage add ") {
 			t.Errorf("du mount = exit %d, stdout %q, stderr %q, want refusal with storage add step", exit, out.String(), diagnostic.String())
@@ -460,18 +508,18 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	mount := dirRow("mnt/data/")
 	mount.Device = new(*device ^ 1)
 	backend := record.backend
-	source := New(record.store, Options{})
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(source, func(*reader.Dataset) (swathsource.Inventory, error) {
 		return mountTotalRows{listedRows{parent, mount}}, nil
-	}
+	})
 	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{
 		Children: localfs.NewSource("test"),
-		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.PathMountLocator(swathtest.EveryFolderIsAMount)},
 		Usages:   source,
 	}, nil)
 	record = v1Over(t, backend, record.home)

@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"encoding/base64"
@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
@@ -20,10 +21,10 @@ import (
 func TestInventoryCursorAcrossKinds(t *testing.T) {
 	ctx := t.Context()
 	harness := newBrowseHarness(t)
-	backend := harness.record.backend
-	bucketID := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, bucketID, swathtest.Dataset(t, swathtest.S3Objects))
-	fsID, root := harness.record.InventoryFilesystemID(t)
+	backend := harness.Backend
+	bucketID := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, bucketID, swathtest.Dataset(t, swathtest.S3Objects))
+	fsID, root := harness.Record.InventoryFilesystemID(t)
 	seedGroupInventory(t, backend, fsID, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 
 	bucket, err := backend.Store.GetBucketByID(ctx, bucketID.Payload)
@@ -36,7 +37,7 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 	handle := func(id extid.StorageID) storage.InventoryHandleRecord {
 		t.Helper()
-		value, found, err := harness.record.store.GetInventoryHandle(ctx, id)
+		value, found, err := harness.Store.GetInventoryHandle(ctx, id)
 		if err != nil || !found {
 			t.Fatalf("inventory handle for %s: found %t, error %v", id, found, err)
 		}
@@ -44,18 +45,19 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 	bucketHandle, fsHandle := handle(bucketID), handle(fsID)
 	bucketPage := func(cursor *string) (explore.BucketChildrenResult, error) {
-		return harness.source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
+		return harness.Source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
 	}
 	fsPage := func(scope string, cursor *string) (storage.FilesystemContentsResult, error) {
-		return harness.source.ListFilesystemInventoryChildren(ctx, filesystem, fsHandle, storage.FilesystemContentsRequest{ID: fsID, Scope: scope, Limit: 1, Cursor: cursor})
+		return harness.Source.ListFilesystemInventoryChildren(ctx, filesystem, fsHandle, storage.FilesystemContentsRequest{ID: fsID, Scope: scope, Limit: 1, Cursor: cursor})
 	}
 
 	opens := 0
-	open := harness.source.openInventory
-	harness.source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
-		opens++
-		return open(dataset)
-	}
+	listingread.WrapOpenInventoryForTest(harness.Source, func(open func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error) {
+		return func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+			opens++
+			return open(dataset)
+		}
+	})
 
 	firstBucket, err := bucketPage(nil)
 	if err != nil || opens == 0 || len(firstBucket.Items) != 1 || firstBucket.Items[0].Path != "a" || firstBucket.NextCursor == nil {
@@ -99,14 +101,17 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var forged filesystemInventoryCursor
+	var forged map[string]any
 	if err := json.Unmarshal(plain, &forged); err != nil {
 		t.Fatal(err)
 	}
-	if len(forged.Signature) == 0 {
-		t.Fatal("filesystem cursor has no signature")
+	sigRaw, _ := forged["h"].(string)
+	sig, err := base64.StdEncoding.DecodeString(sigRaw)
+	if err != nil || len(sig) == 0 {
+		t.Fatalf("filesystem cursor signature = %q, err = %v", sigRaw, err)
 	}
-	forged.Signature[0] ^= 1
+	sig[0] ^= 1
+	forged["h"] = base64.StdEncoding.EncodeToString(sig)
 	plain, err = json.Marshal(forged)
 	if err != nil {
 		t.Fatal(err)

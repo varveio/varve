@@ -65,6 +65,8 @@ type InventoryListStore interface {
 	// transaction leaves to do after it commits (SettledFolders).
 	//
 	// It first refuses, writing nothing, what ListingSettlement.Check refuses.
+	// plan may run more than once on transaction retry and must be safe to
+	// rerun.
 	SettleListing(ctx context.Context, settlement ListingSettlement, home string, plan ListingFolderPlan) (bool, SettledFolders, error)
 
 	// GetInventoryRecord reads the inventory id, ErrInventoryNotFound when

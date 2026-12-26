@@ -50,6 +50,11 @@ type Service struct {
 
 	// placement is what SetPlacement set, nil for the default.
 	placement atomic.Pointer[Placement]
+
+	// scanFileLimit is the maximum number of files at or under a Bucket path
+	// that a summary reads on request, a registration reads of a holder path,
+	// or putting an inventory in use measures directly.
+	scanFileLimit int64
 }
 
 // DefaultBucketReader is the reader of a Bucket added without one, where the
@@ -130,6 +135,13 @@ func (s *Service) Placement() Placement {
 	return Placement{DefaultBucketReader: DefaultBucketReader}
 }
 
+// ScanFileLimit is the maximum number of files at or under a Bucket path
+// that a summary reads on request, a registration reads of a holder path,
+// or putting an inventory in use measures directly.
+func (s *Service) ScanFileLimit() int64 {
+	return s.scanFileLimit
+}
+
 // Machine is what a service reads of the machine it runs on. A nil member
 // leaves what it serves unavailable, each with its own answer, except
 // Hostname, which New requires.
@@ -186,6 +198,16 @@ func NoLocationLookup(context.Context, BucketRecord) (BucketLocation, error) {
 		map[string]any{"field": "lookup_location"})
 }
 
+// Limits bounds operational reads made by a storage service. A nil field
+// keeps the default constant.
+type Limits struct {
+	// ScanFileLimit, when non-nil, sets the maximum number of files at or
+	// under a Bucket path that a summary reads on request, a registration
+	// reads of a holder path, or putting an inventory in use measures
+	// directly. Nil uses ScanFileLimit.
+	ScanFileLimit *int64
+}
+
 // MinCursorSecret is the least length of a service's cursor secret.
 const MinCursorSecret = 32
 
@@ -200,6 +222,11 @@ const MinCursorSecret = 32
 // no default: New refuses a machine without Hostname, readers without
 // Locations and a short cursor secret, so that a composition states each.
 func New(repository Repository, machine Machine, readers Readers, cursorSecret []byte, now func() time.Time, random io.Reader) (*Service, error) {
+	return NewWithLimits(repository, machine, readers, Limits{}, cursorSecret, now, random)
+}
+
+// NewWithLimits is New with operational read limits.
+func NewWithLimits(repository Repository, machine Machine, readers Readers, limits Limits, cursorSecret []byte, now func() time.Time, random io.Reader) (*Service, error) {
 	var missing []error
 	if machine.Hostname == nil {
 		missing = append(missing, errors.New("storage: Machine.Hostname is required: os.Hostname, or NoHostname for a service on no machine of the record"))
@@ -209,6 +236,13 @@ func New(repository Repository, machine Machine, readers Readers, cursorSecret [
 	}
 	if len(cursorSecret) < MinCursorSecret {
 		missing = append(missing, fmt.Errorf("storage: the cursor secret has %d bytes, fewer than %d", len(cursorSecret), MinCursorSecret))
+	}
+	scanFileLimit := ScanFileLimit
+	if limits.ScanFileLimit != nil {
+		if *limits.ScanFileLimit < 0 {
+			missing = append(missing, fmt.Errorf("storage: ScanFileLimit %d must be non-negative", *limits.ScanFileLimit))
+		}
+		scanFileLimit = *limits.ScanFileLimit
 	}
 	if len(missing) > 0 {
 		return nil, errors.Join(missing...)
@@ -235,6 +269,7 @@ func New(repository Repository, machine Machine, readers Readers, cursorSecret [
 		locations:      readers.Locations,
 		pathAnchorKey:  cursorKey(cursorSecret, pathAnchorKeyLabel),
 		cursorSecretID: CursorSecretID(cursorSecret),
+		scanFileLimit:  scanFileLimit,
 	}, nil
 }
 

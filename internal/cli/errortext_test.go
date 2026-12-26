@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,8 +27,8 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -587,12 +588,16 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
-	scan, read := storage.ScanFileLimit, explore.UsageReadLimit
-	t.Cleanup(func() { storage.ScanFileLimit, explore.UsageReadLimit = scan, read })
-
 	record := newTestRecord(t)
 	home, connect := record.home, record.connect
-	readRecord, writeRecord := connect(service.OpenReadBackend), connect(service.OpenBackend)
+	var limits service.ReadLimits
+	openRead := func(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+		return service.OpenReadBackendWithLimits(ctx, home, version, limits)
+	}
+	openWrite := func(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+		return service.OpenBackendWithLimits(ctx, home, version, limits)
+	}
+	readRecord, writeRecord := connect(openRead), connect(openWrite)
 	runOn := func(h host, args ...string) (int, string, string) {
 		got := runConnectedOn(t, h, "", readRecord, writeRecord, args...)
 		return got.exit, got.stdout, got.stderr
@@ -650,7 +655,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	// does, for the flags that read through it.
 	readOnly := func() []string {
 		t.Helper()
-		backend, closeRecord, err := service.OpenReadBackend(t.Context(), home, "test")
+		backend, closeRecord, err := openRead(t.Context(), home, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -696,13 +701,13 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 
 	// The record counts every path above the limit a count registers by,
 	// and has no stored totals: each read is of a few objects.
-	storage.ScanFileLimit = 1
+	limits.ScanFileLimit = new(int64(1))
 	walk("uncounted, read-only", readOnly()...)
 	walk("uncounted")
 
 	// A request reads less than the path holds: refused, on a read-only
 	// server with no step that writes.
-	explore.UsageReadLimit = 1
+	limits.Usage = &explore.UsageLimits{Rows: 1, Folders: explore.UsageFolderLimit}
 	walk("uncounted, read-only, above a read", readOnly()...)
 	walk("uncounted, above a read")
 
@@ -721,9 +726,9 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	walkReads("uncounted again, above a read", [][]string{{"show", "archive:mixed/"}})
 
 	must("inventory", "analyze", "archive")
-	explore.UsageReadLimit = read
+	limits.Usage = nil
 	walk("counted")
-	explore.UsageReadLimit = 1
+	limits.Usage = &explore.UsageLimits{Rows: 1, Folders: explore.UsageFolderLimit}
 	walk("counted, above a read")
 	walk("counted, read-only, above a read", readOnly()...)
 
@@ -731,9 +736,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	// holds, each of one object, counted/ registered and counted: on a
 	// read-only server every step works, and no message advises what the
 	// walk shows refused.
-	storage.ScanFileLimit, explore.UsageReadLimit = scan, read
-	folders := explore.UsageFolderLimit
-	t.Cleanup(func() { explore.UsageFolderLimit = folders })
+	limits = service.ReadLimits{}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := r.URL.Query().Get("prefix")
 		fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>fixture-bucket</Name><Prefix>%s</Prefix><IsTruncated>false</IsTruncated>`, prefix)
@@ -751,7 +754,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	must("inventory", "create", "wide")
 	must("register", "wide:counted/", "--no-refresh")
 	must("inventory", "analyze", "wide")
-	explore.UsageFolderLimit = 20
+	limits.Usage = &explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: 20}
 
 	// advice is what a refusal may advise in its sentence, with the read
 	// that would show it works.

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 )
 
@@ -22,7 +21,7 @@ import (
 // command line reaches the stand-in in process, as the local client
 // reaches the record, so it checks a folder before --refresh on the disk
 // itself.
-func localRefreshDisk(t *testing.T) (string, map[string][]standInAnswer) {
+func localRefreshDisk(t *testing.T) (string, host, map[string][]standInAnswer) {
 	t.Helper()
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
@@ -30,9 +29,10 @@ func localRefreshDisk(t *testing.T) (string, map[string][]standInAnswer) {
 	t.Setenv("NO_COLOR", "1")
 
 	root := t.TempDir()
-	t.Cleanup(localfs.UseMountLocator(func(context.Context, string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(context.Context, string) (mounts.Location, error) {
 		return mounts.Location{Point: root}, nil
-	}))
+	}
 	if err := os.MkdirAll(filepath.Join(root, "data", "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func localRefreshDisk(t *testing.T) (string, map[string][]standInAnswer) {
 	disk := strings.Replace(routes["GET /api/v1/storage/work"][0].body, `"/mnt/work"`, `"`+root+`"`, 1)
 	routes["GET /api/v1/storage/work"] = []standInAnswer{ok(disk)}
 	routes["GET "+readRefreshDisk] = []standInAnswer{ok(disk)}
-	return root, routes
+	return root, h, routes
 }
 
 // replaceWithFile puts a file where the folder path is.
@@ -108,13 +108,13 @@ func TestReadRefreshLocalFolder(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root, routes := localRefreshDisk(t)
+			root, h, routes := localRefreshDisk(t)
 			routes[refresh] = []standInAnswer{refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`)}
 			test.change(t, root)
 			server, stand := serveRoutes(t, routes)
 			connect := connectHandler(t, server.Config.Handler)
 
-			runConnected(t, "", connect, connect, "du", "work:data/sub", "--refresh").check(t, commandRun{stderr: test.stderr, exit: 1})
+			runConnectedOn(t, h, "", connect, connect, "du", "work:data/sub", "--refresh").check(t, commandRun{stderr: test.stderr, exit: 1})
 			var writes []string
 			if test.sent {
 				writes = append(writes, refresh+`?path=data%2Fsub {"require_full":true}`)
@@ -128,14 +128,14 @@ func TestReadRefreshLocalFolder(t *testing.T) {
 // listing at least seven days old of what is now a file on the disk: the
 // note offers a new inventory, not a refresh, which needs a folder.
 func TestInventoryAgeKeepsNonFolderRecovery(t *testing.T) {
-	root, routes := localRefreshDisk(t)
+	root, h, routes := localRefreshDisk(t)
 	replaceWithFile(t, filepath.Join(root, "data", "sub"))
 	listed := time.Date(2026, 12, 1, 9, 4, 0, 0, time.UTC)
 	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[{"display_name":"old","kind":"file","entry":{"size_bytes":3,"allocated_bytes":4096}}],` +
 		`"listing":{"source":"inventory","inventory_id":"` + standInInventoryID + `","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`)}
 	server, _ := serveRoutes(t, routes)
 
-	runAged(t, thisHost(), connectHandler(t, server.Config.Handler), "", listed.Add(8*24*time.Hour), true, "ls", "work:data/sub").check(t, commandRun{
+	runAged(t, h, connectHandler(t, server.Config.Handler), "", listed.Add(8*24*time.Hour), true, "ls", "work:data/sub").check(t, commandRun{
 		stdout: "Inventory as of 2026-12-01 09:04 UTC · 8d ago\nNAME  KIND  FILES  ON DISK  MODIFIED  REGISTERED\nold   file      1  4.0 KiB  —         \n",
 		stderr: "note: the inventory is at least 7 days old\n  to take an inventory: varve inventory create work\n",
 	})

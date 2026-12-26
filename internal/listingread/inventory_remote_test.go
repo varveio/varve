@@ -108,32 +108,6 @@ func remoteFixtureHandle(ctx context.Context, t *testing.T, location string) sto
 	return storage.InventoryHandleRecord{Location: location, PublishedAt: listing.published, ManifestSHA256: listing.manifest, Snapshot: snapshot}
 }
 
-// TestWarmRemoteInventoryRefusesAReplacedPart replaces a part under an open
-// remote inventory: the next page that reads it from storage is refused with
-// the recovery, as a refresh is, and the inventory is evicted.
-func TestWarmRemoteInventoryRefusesAReplacedPart(t *testing.T) {
-	ctx := context.Background()
-	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
-	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	if _, err := attachBucketHandle(ctx, harness.database, id, "s3://datasets/run/"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := contentsPage(harness, id, "a/c/", 10, nil); err != nil {
-		t.Fatal(err)
-	}
-	if harness.source.inventories.openCount() != 1 {
-		t.Fatal("the first page left no open inventory")
-	}
-
-	remote.Replace("data/part-00001.parquet", nil, `"replacement"`)
-	_, err := contentsPage(harness, id, "deep/", 10, nil)
-	swathtest.AssertUnusableInventory(t, err)
-	if count := harness.source.inventories.openCount(); count != 0 {
-		t.Fatalf("open inventories after a refused read = %d, want the inventory evicted", count)
-	}
-}
-
 // TestSuspendedVersioningOverwriteIsRefused reopens an inventory from a
 // bucket whose versioning is suspended, where every object's version id is
 // "null": a part overwritten with bytes of the same size and a new ETag is

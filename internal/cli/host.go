@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"time"
@@ -36,6 +37,9 @@ type host struct {
 	readBuildInfo func() (*debug.BuildInfo, bool)
 	// lookupLocalhost resolves localhost for a plain-HTTP endpoint.
 	lookupLocalhost loopback.LookupFunc
+	// transport is the base HTTP transport cloned for http:// and https://
+	// endpoints; nil clones http.DefaultTransport.
+	transport *http.Transport
 
 	// readMounts reads the mount table.
 	readMounts func(context.Context) ([]mounts.Entry, error)
@@ -43,12 +47,16 @@ type host struct {
 	bootDisk storage.BootDisk
 	// deviceOf is the device that holds the folder at path.
 	deviceOf func(path string) (uint64, error)
+	// locateMount finds the mount a directory is on. Nil uses mounts.Locate on
+	// the opened directory.
+	locateMount storage.MountLocator
 	// locatePath finds the mount a folder is on.
 	locatePath func(ctx context.Context, path string, locate localfs.OpenedLocator) (localfs.Place, error)
 	// spellPath spells a path inside a Filesystem whose top is the folder root
-	// as its disk does.
+	// as its disk does. Nil uses the host's marker disk.
 	spellPath func(ctx context.Context, root, filesystemID, path string) string
-	// spellTop is spellPath for a root whose top accept takes.
+	// spellTop is spellPath for a root whose top accept takes. Nil uses the
+	// host's marker disk.
 	spellTop func(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string
 }
 
@@ -67,9 +75,36 @@ func thisHost() host {
 		bootDisk:        mounts.ThisBootDisk{},
 		deviceOf:        localfs.DeviceOf,
 		locatePath:      localfs.LocatePath,
-		spellPath:       localfs.SpellPath,
-		spellTop:        localfs.SpellTop,
 	}
+}
+
+// openedMountLocator finds the mount of an opened directory on this host.
+func (h host) openedMountLocator() localfs.OpenedLocator {
+	return localfs.PathMountLocator(h.locateMount)
+}
+
+// markerDisk reads and writes markers through opened folders, on the mounts
+// this host has.
+func (h host) markerDisk() localfs.MarkerDisk {
+	return localfs.MarkerDisk{Locate: h.openedMountLocator()}
+}
+
+// spellPathWith spells path inside root using h.spellPath when set, or the
+// host's marker disk.
+func (h host) spellPathWith(ctx context.Context, root, filesystemID, path string) string {
+	if h.spellPath != nil {
+		return h.spellPath(ctx, root, filesystemID, path)
+	}
+	return h.markerDisk().SpellPath(ctx, root, filesystemID, path)
+}
+
+// spellTopWith spells path inside root when accept takes its top, using
+// h.spellTop when set, or the host's marker disk.
+func (h host) spellTopWith(ctx context.Context, root string, accept func(storage.TopMarker) bool, path string) string {
+	if h.spellTop != nil {
+		return h.spellTop(ctx, root, accept, path)
+	}
+	return h.markerDisk().SpellTop(ctx, root, accept, path)
 }
 
 // grammar reads targets as the host's platform does.

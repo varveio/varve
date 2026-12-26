@@ -4,6 +4,7 @@
 package sqlite
 
 import (
+	"errors"
 	"maps"
 	"reflect"
 	"testing"
@@ -168,7 +169,19 @@ func TestARefreshWritesOrKeepsAutomaticRegistrationsUncounted(t *testing.T) {
 	walked := record.listed.Add(time.Hour)
 	later := prefixOf(7)
 	later.ObservedAt, later.Source = walked.Add(time.Hour), storage.ObservationSourceLive
-	if _, err := record.store.PublishPathRefresh(t.Context(), record.id, observationRead(record.id, "a/later/", later)); err != nil {
+	// Directly targeting an automatic registration as a registered path is
+	// refused with ErrPathRecordNotFound.
+	if _, err := record.store.PublishPathRefresh(t.Context(), record.id, observationRead(record.id, "a/later/", later)); !errors.Is(err, storage.ErrPathRecordNotFound) {
+		t.Fatalf("PublishPathRefresh targeting automatic path = %v, want ErrPathRecordNotFound", err)
+	}
+	// Seed the later observation on a/later/ through a refresh of its manual
+	// parent a/ that speaks only for a/later/.
+	seedLater := storage.PathRead{
+		StorageID: record.id, Path: "a/", Source: storage.ObservationSourceLive, BeganAt: later.ObservedAt, EndedAt: later.ObservedAt, LeftOut: true,
+		Captured: map[string]bool{"a/": true, "a/later/": true},
+		Found:    map[string]storage.ObservationRecord{"a/later/": later},
+	}
+	if _, err := record.store.PublishPathRefresh(t.Context(), record.id, seedLater); err != nil {
 		t.Fatal(err)
 	}
 

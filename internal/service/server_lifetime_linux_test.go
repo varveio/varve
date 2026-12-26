@@ -24,21 +24,20 @@ import (
 // carries the deadline and says the next reader settles it. The record
 // closes once, only after the listing's worker has returned.
 func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
-	stop, settle := listingStopAllowance, listingSettleAllowance
-	listingStopAllowance, listingSettleAllowance = 200*time.Millisecond, 300*time.Millisecond
-	t.Cleanup(func() { listingStopAllowance, listingSettleAllowance = stop, settle })
 	t.Setenv(hangingListerVariable, "1")
 
+	options := testOptions()
+	options.stopAllowance = 200 * time.Millisecond
+	options.settleAllowance = 300 * time.Millisecond
 	work := t.TempDir()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	selected, err := OpenServer(t.Context(), home, "test", nil)
+	selected, err := OpenServerWith(t.Context(), home, "test", nil, options)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = selected.backend.Lister.Close(context.Background()) })
 
-	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
-	record.Lister = swathtest.Lister{Served: record}
+	record := wrapListerRecord(&swathtest.ListerRecord{Backend: selected.backend, Store: selected.store, ServeFunc: wiredServer(t, selected.backend), Home: string(home), Work: work})
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": "`+work+`"}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}

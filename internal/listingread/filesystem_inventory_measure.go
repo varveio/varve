@@ -53,6 +53,11 @@ type settings struct {
 	// admission admits the reads of a saved listing that ask
 	// (Options.Admit, admit); nil admits every read at once.
 	admission storage.Admission
+	// listingHome and listingHomeFolder, when both are set, anchor reads and
+	// version locks of managed and received inventories under listingHome to
+	// listingHomeFolder without reopening listingHome by path.
+	listingHome       string
+	listingHomeFolder *localfs.Folder
 }
 
 // datasetLimits are the reader's limits of a listing that limits' reads

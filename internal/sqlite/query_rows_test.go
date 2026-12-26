@@ -6,8 +6,11 @@ package sqlite
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 // queryRows runs one query on the record and answers the paths of its
@@ -89,4 +92,26 @@ func rowIdentities(records []storage.PathRecord) []string {
 	}
 
 	return identities
+}
+
+func createRegisteredAtFilesystem(t *testing.T, store *Store, value byte, slug string, createdAt time.Time) extid.StorageID {
+	t.Helper()
+	disk := testtemp.NewDisk(t)
+	return createRegisteredAtFilesystemAt(t, store, value, slug, disk.Address.String(), createdAt)
+}
+
+func createRegisteredAtFilesystemAt(t *testing.T, store *Store, value byte, slug, locator string, createdAt time.Time) extid.StorageID {
+	t.Helper()
+
+	record := storage.FilesystemRecord{
+		ID:              extid.Payload{value},
+		Slug:            new(slug),
+		DeclaredLocator: locator,
+		CurrentLocator:  locator,
+		CreatedAt:       createdAt,
+		UpdatedAt:       createdAt,
+	}
+	addTestFilesystem(t, store, record, testOwnMachine)
+
+	return extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 }

@@ -67,22 +67,57 @@ func (state state) expired(now time.Time) bool {
 	return !now.Before(state.ExpiresAt)
 }
 
+// ErrNotOwned reports a drop-offs folder owned by another account.
+//
+// On Unix, drop-off opens enforce strict uid == os.Geteuid() ownership on the
+// opened directory descriptor and surface mismatches as an internal fault
+// (never downgraded to UNAVAILABLE). This prevents another account from
+// pre-creating the drop-offs folder inside a shared writable parent such as a
+// mode-2777 directory. It assumes the parent directory is not attacker-writable
+// for arbitrary renames of victim-owned sibling directories, and requires the
+// drop-offs directory to be owned by the serving account's effective UID.
+var ErrNotOwned = errors.New("drop-offs folder is not owned by the current account")
+
+func (drops *DropOffs) folderName() string {
+	if drops.options.Folder == "" {
+		return FolderName
+	}
+	return filepath.Base(drops.options.Folder)
+}
+
 // open opens the drop-offs folder. When create is true, a missing folder is
 // created for its owner; otherwise a missing folder fails with fs.ErrNotExist.
 func (drops *DropOffs) open(create bool) (*localfs.Folder, error) {
-	name := filepath.Base(drops.options.Folder)
+	if drops.options.Home != nil {
+		return drops.openIn(drops.options.Home, create)
+	}
 	home, err := localfs.OpenFolder(filepath.Dir(drops.options.Folder))
 	if err != nil {
 		return nil, err
 	}
 	defer home.Close()
+	return drops.openIn(home, create)
+}
+
+// openIn opens the drop-offs folder inside the held parent handle home without
+// following links or blocking on a named pipe, and verifies ownership of the
+// opened directory on Unix.
+func (drops *DropOffs) openIn(home *localfs.Folder, create bool) (*localfs.Folder, error) {
+	name := drops.folderName()
 	if create {
 		err := home.MakeFolder(name)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, notStored(err)
 		}
 	}
-	return home.Folder(name)
+	top, err := home.Folder(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkFolderOwner(top); err != nil {
+		return nil, errors.Join(err, top.Close())
+	}
+	return top, nil
 }
 
 func openLock(folder *localfs.Folder, name string) (*os.File, error) {

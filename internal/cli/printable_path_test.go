@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 )
 
@@ -26,14 +25,15 @@ func TestAddDiskStepUntypable(t *testing.T) {
 	}
 	folder := filepath.Join(t.TempDir(), "a$b")
 	point := filepath.VolumeName(folder) + string(filepath.Separator)
-	t.Cleanup(localfs.UseMountLocator(func(context.Context, string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(context.Context, string) (mounts.Location, error) {
 		return mounts.Location{Point: point}, nil
-	}))
+	}
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, want := addDiskStep(t.Context(), thisHost(), folder), (step{"to add its disk", untypable}); got != want {
+	if got, want := addDiskStep(t.Context(), h, folder), (step{"to add its disk", untypable}); got != want {
 		t.Errorf("step = %+v, want %+v", got, want)
 	}
 }

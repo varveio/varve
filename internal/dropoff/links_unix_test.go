@@ -7,6 +7,7 @@ package dropoff_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/dropoff"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
 )
 
 // TestNoLinkBelowTheFolderIsFollowed replaces each path level with a relative
@@ -191,5 +193,84 @@ func TestALockThatCannotBeMadeIsUnavailable(t *testing.T) {
 		if !apierr.IsRecordFailure(err) {
 			t.Errorf("%v is not logged by the server", err)
 		}
+	}
+}
+
+// TestDropOffsFolderSymlinkAndPipeRefused verifies that a symlink or FIFO at
+// the drop-offs folder itself is refused without following or blocking across
+// Reserve, Put, Clean, and RemoveStorage.
+func TestDropOffsFolderSymlinkAndPipeRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, at string) (target string)
+	}{
+		{
+			name: "symlink to directory",
+			setup: func(t *testing.T, at string) string {
+				target := t.TempDir()
+				if err := os.Symlink(target, at); err != nil {
+					t.Fatal(err)
+				}
+				return target
+			},
+		},
+		{
+			name: "dangling symlink",
+			setup: func(t *testing.T, at string) string {
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), at); err != nil {
+					t.Fatal(err)
+				}
+				return ""
+			},
+		},
+		{
+			name: "named pipe",
+			setup: func(t *testing.T, at string) string {
+				if err := unix.Mkfifo(at, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return ""
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := newHome(t)
+			target := tc.setup(t, home.folder)
+			drops := home.serve(t)
+
+			ops := map[string]func() error{
+				"Reserve": func() error {
+					_, err := drops.Reserve(t.Context(), dropoff.Reservation{Storage: lake, Kind: dropoff.Upload, Origin: "client", Check: there})
+					return err
+				},
+				"Put": func() error {
+					_, err := drops.Put(t.Context(), dropoff.File{Storage: lake, Handle: "0123456789abcdef0123456789abcdef", Name: "a", Body: unread{t}, Check: there})
+					return err
+				},
+				"Clean": func() error {
+					return drops.Clean(t.Context())
+				},
+				"RemoveStorage": func() error {
+					return drops.RemoveStorage(t.Context(), lake)
+				},
+			}
+			for opName, run := range ops {
+				done := make(chan error, 1)
+				go func() { done <- run() }()
+				select {
+				case err := <-done:
+					if !errors.Is(err, localfs.ErrNotFolder) {
+						t.Errorf("%s = %v, want localfs.ErrNotFolder", opName, err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("%s blocked on %s", opName, tc.name)
+				}
+			}
+			if target != "" {
+				if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+					t.Errorf("symlink target holds %v, %v; want empty", entries, err)
+				}
+			}
+		})
 	}
 }

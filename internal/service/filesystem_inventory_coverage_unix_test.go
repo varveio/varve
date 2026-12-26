@@ -40,7 +40,7 @@ func settledCoverage(settled map[string]any) any {
 // what it had, or "" when it did not keep it.
 func keptFromInventory(t *testing.T, ctx context.Context, harness refreshHarness, path string) string {
 	t.Helper()
-	status, body := harness.refresh(t, ctx, harness.id.String(), path, `{"source": "inventory"}`)
+	status, body := harness.Refresh(t, ctx, harness.ID.String(), path, `{"source": "inventory"}`)
 	if status != http.StatusOK {
 		t.Fatalf("refresh of %q from the inventory = %d %v", path, status, body)
 	}
@@ -56,10 +56,9 @@ func keptFromInventory(t *testing.T, ctx context.Context, harness refreshHarness
 // production backend of the record at home.
 func wiredHarness(t *testing.T, home Home, id extid.StorageID, root string) refreshHarness {
 	t.Helper()
-	v1 := openWired(t, func() (server.Backend, func() error, error) {
-		return OpenBackend(t.Context(), home, "test")
-	})
-	return refreshHarness{v1: v1, id: id, root: root, home: home}
+	return refreshHarness{RefreshHarness: swathtest.WiredRefreshHarness(t, string(home), id, root, func() (server.Backend, func() error, error) {
+		return OpenBackendWith(t.Context(), home, "test", testOptions())
+	})}
 }
 
 // TestRequestedFilesystemInventoryOnOneDeviceLeftNothingOut requests an
@@ -87,7 +86,7 @@ func TestRequestedFilesystemInventoryOnOneDeviceLeftNothingOut(t *testing.T) {
 		t.Fatalf("coverage = %v, want full for a listing kept to one filesystem that met no other", coverage)
 	}
 
-	harness.register(t, "later")
+	harness.Register(t, "later")
 	if reason := keptFromInventory(t, ctx, harness, "later"); reason != "registered_later" {
 		t.Fatalf("later kept for %q, want registered_later", reason)
 	}

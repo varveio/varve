@@ -62,8 +62,7 @@ func TestEndpointBypassesEnvironmentProxy(t *testing.T) {
 	const host = "varve-endpoint.test"
 	addr := endpoint.Listener.Addr().(*net.TCPAddr)
 	namedAddr := net.JoinHostPort(host, strconv.Itoa(addr.Port))
-	original := http.DefaultTransport
-	transport := original.(*http.Transport).Clone()
+	transport := http.DefaultTransport.(*http.Transport).Clone()
 	dial := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address == namedAddr {
@@ -71,13 +70,11 @@ func TestEndpointBypassesEnvironmentProxy(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	http.DefaultTransport = transport
-	t.Cleanup(func() {
-		transport.CloseIdleConnections()
-		http.DefaultTransport = original
-	})
+	t.Cleanup(transport.CloseIdleConnections)
 
-	runCommand(t, []string{"show", "--endpoint", "http://" + namedAddr, "--allow-http-host", host, "work:atlas"})
+	h := thisHost()
+	h.transport = transport
+	runConnectedOn(t, h, "", nil, nil, "show", "--endpoint", "http://"+namedAddr, "--allow-http-host", host, "work:atlas")
 
 	if direct, proxied := endpointRequests.Load(), proxyRequests.Load(); direct != 1 || proxied != 0 {
 		t.Errorf("requests to endpoint = %d, to proxy = %d; want 1 and 0", direct, proxied)
@@ -152,12 +149,9 @@ func TestEndpointSendsTheTokenItIsMeantFor(t *testing.T) {
 		}
 		return dialer.DialContext(ctx, network, address)
 	}
-	original := http.DefaultTransport
-	http.DefaultTransport = transport
-	t.Cleanup(func() {
-		transport.CloseIdleConnections()
-		http.DefaultTransport = original
-	})
+	t.Cleanup(transport.CloseIdleConnections)
+	h := thisHost()
+	h.transport = transport
 
 	dir := t.TempDir()
 	httpsToken := filepath.Join(dir, "https-token")
@@ -194,7 +188,7 @@ func TestEndpointSendsTheTokenItIsMeantFor(t *testing.T) {
 			sent = nil
 			mu.Unlock()
 
-			runCommand(t, append([]string{"show", "work:atlas"}, tc.args...))
+			runConnectedOn(t, h, "", nil, nil, append([]string{"show", "work:atlas"}, tc.args...)...)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -375,8 +369,7 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 	// closed is free for any other to take, and then something answers.
 	const refusedAddr = "127.0.0.1:1"
 	const refused = "http://" + refusedAddr
-	originalTransport := http.DefaultTransport
-	transport := originalTransport.(*http.Transport).Clone()
+	transport := http.DefaultTransport.(*http.Transport).Clone()
 	dial := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address == refusedAddr {
@@ -384,11 +377,9 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 		}
 		return dial(ctx, network, address)
 	}
-	http.DefaultTransport = transport
-	t.Cleanup(func() {
-		transport.CloseIdleConnections()
-		http.DefaultTransport = originalTransport
-	})
+	t.Cleanup(transport.CloseIdleConnections)
+	h := thisHost()
+	h.transport = transport
 
 	path := filepath.ToSlash(filepath.Join(t.TempDir(), "absent@local.sock"))
 	socket := "unix:///" + strings.TrimPrefix(strings.ReplaceAll(path, ":", "%3A"), "/")
@@ -425,7 +416,8 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 			if tc.json {
 				args = append(args, "-o", "json")
 			}
-			stdout, stderr, exit := runCommand(t, args)
+			got := runConnectedOn(t, h, "", nil, nil, args...)
+			stdout, stderr, exit := got.stdout, got.stderr, got.exit
 
 			matches := stderr == tc.want
 			if tc.json {
@@ -449,20 +441,21 @@ func localhostEndpoint(t *testing.T, allow string, addresses ...netip.Addr) (hos
 		}
 		return addresses, nil
 	}
+	var dialed func() []string
+	h.transport, dialed = guardDials(t, allow)
 
-	return h, guardDials(t, allow)
+	return h, dialed
 }
 
-// guardDials replaces the default transport's dial with one that records
-// each address dialed and connects only to allow, the numeric address of
-// a listener the test opened; every other dial fails, so no test reaches
-// a name or another machine. It returns the recorded addresses.
-func guardDials(t *testing.T, allow string) func() []string {
+// guardDials returns a transport whose dial records each address dialed and
+// connects only to allow, the numeric address of a listener the test opened;
+// every other dial fails, so no test reaches a name or another machine. It
+// also returns the recorded addresses.
+func guardDials(t *testing.T, allow string) (*http.Transport, func() []string) {
 	t.Helper()
 	var mutex sync.Mutex
 	var dialed []string
-	originalTransport := http.DefaultTransport
-	transport := originalTransport.(*http.Transport).Clone()
+	transport := http.DefaultTransport.(*http.Transport).Clone()
 	dial := transport.DialContext
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		mutex.Lock()
@@ -473,14 +466,9 @@ func guardDials(t *testing.T, allow string) func() []string {
 		}
 		return dial(ctx, network, address)
 	}
-	http.DefaultTransport = transport
+	t.Cleanup(transport.CloseIdleConnections)
 
-	t.Cleanup(func() {
-		transport.CloseIdleConnections()
-		http.DefaultTransport = originalTransport
-	})
-
-	return func() []string {
+	return transport, func() []string {
 		mutex.Lock()
 		defer mutex.Unlock()
 		return append([]string(nil), dialed...)
@@ -565,7 +553,8 @@ func TestPlainHTTPLocalhostLookupEndsWithTheCommand(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	dialed := guardDials(t, "")
+	var dialed func() []string
+	h.transport, dialed = guardDials(t, "")
 
 	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()

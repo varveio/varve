@@ -25,7 +25,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, closeRecord, err := OpenBackend(t.Context(), Home(filepath.Join(dir, "home")), "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), Home(filepath.Join(dir, "home")), "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func homeHolder(t *testing.T) (func(method, target, body string) (int, map[strin
 		t.Fatal(err)
 	}
 	home := Home(filepath.Join(dir, "home"))
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func homeHolder(t *testing.T) (func(method, target, body string) (int, map[strin
 // record's API.
 func restarted(t *testing.T, home Home) func(method, target, body string) (int, map[string]any) {
 	t.Helper()
-	selected, err := OpenServer(t.Context(), home, "1", nil)
+	selected, err := OpenServerWith(t.Context(), home, "1", nil, testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

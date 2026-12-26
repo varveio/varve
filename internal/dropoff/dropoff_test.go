@@ -699,3 +699,65 @@ func TestALinkInPlaceOfTheFolderIsRefused(t *testing.T) {
 		t.Fatalf("the link's target holds %v, %v", entries, err)
 	}
 }
+
+// TestHeldHomeStaysBoundAfterRename verifies that DropOffs constructed with a
+// held Options.Home stays bound to the held folder descriptor even after the
+// parent directory is renamed and replaced by a symlink on disk.
+func TestHeldHomeStaysBoundAfterRename(t *testing.T) {
+	base := t.TempDir()
+	homeDir := filepath.Join(base, "home")
+	movedDir := filepath.Join(base, "home-moved")
+	decoyDir := filepath.Join(base, "decoy")
+	for _, dir := range []string{homeDir, decoyDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	held, err := localfs.OpenFolder(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	clk := &clock{at: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
+	drops := dropoff.New(dropoff.Options{
+		Folder: filepath.Join(homeDir, dropoff.FolderName),
+		Home:   held,
+		Offers: []dropoff.Offer{{Kind: dropoff.Upload, MaxBytes: 1024}},
+		Now:    clk.now,
+		Over:   func(context.Context, extid.StorageID, string) (bool, error) { return false, nil },
+	})
+	defer drops.Close()
+
+	if err := os.Rename(homeDir, movedDir); err != nil {
+		testtemp.SkipOpenFolderRename(t, err)
+		t.Fatal(err)
+	}
+	testtemp.DirectoryLink(t, decoyDir, homeDir)
+
+	made := reserve(t, drops, lake, dropoff.Upload)
+	mustPut(t, drops, made.Handle, "data/part.parquet", "payload")
+
+	// The uploaded file must exist under movedDir/drop-offs, not decoyDir.
+	moved := home{folder: filepath.Join(movedDir, dropoff.FolderName)}
+	moved.wantFiles(t, map[string]string{"data/part.parquet": "payload"})
+	if entries, err := os.ReadDir(decoyDir); err != nil || len(entries) != 0 {
+		t.Fatalf("decoy directory holds %v, %v; want empty", entries, err)
+	}
+
+	// Clean after expiry operates on the held folder without touching decoyDir.
+	clk.pass(25 * time.Hour)
+	if err := drops.Clean(t.Context()); err != nil {
+		t.Fatalf("Clean: %v", err)
+	}
+	if places := moved.places(t, lake); len(places) != 0 {
+		t.Fatalf("moved folder still has places %q after Clean", places)
+	}
+
+	// Caller owns held: DropOffs.Close must leave held open for the caller.
+	drops.Close()
+	if _, err := held.Stat(); err != nil {
+		t.Fatalf("held folder closed by DropOffs.Close: %v", err)
+	}
+}

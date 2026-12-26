@@ -91,9 +91,10 @@ func patternLimitFor(scopes, budget int) int {
 // open on a range's stack, or left at a range's edge, holds one more
 // sample, of at most the limit the read began with and 32 heavy files.
 type patternRead struct {
-	budget int
-	sample bool
-	counts map[string]*pathshape.Count
+	budget        int
+	sample        bool
+	scanFileLimit int64
+	counts        map[string]*pathshape.Count
 
 	// limit is the most names a sample holds: it only falls, and a sample
 	// is cut down to it when next added to (patternSample) or when kept.
@@ -118,7 +119,7 @@ func newPatternRead(limit int, sample bool, rules map[string]*pathshape.Rules, f
 }
 
 func newPatternReadWithBudget(limit, budget int, sample bool, rules map[string]*pathshape.Rules, files int64) *patternRead {
-	read := &patternRead{budget: budget, sample: sample, counts: map[string]*pathshape.Count{}}
+	read := &patternRead{budget: budget, sample: sample, scanFileLimit: ScanFileLimit, counts: map[string]*pathshape.Count{}}
 	read.limit.Store(int64(limit))
 	for path, r := range rules {
 		if r != nil && (path == "" || strings.HasSuffix(path, "/")) {
@@ -209,10 +210,10 @@ func patternLeaf(scopes []string, path string) bool {
 
 // patternCountable reports whether a build counts the files of path, which
 // holds files objects, against rules: the root, a folder with no
-// registered path below it, and a folder of more than ScanFileLimit
+// registered path below it, and a folder of more than scanLimit
 // objects, which a summary does not read on request.
-func patternCountable(scopes []string, path string, files int64) bool {
-	return path == "" || strings.HasSuffix(path, "/") && (patternLeaf(scopes, path) || files > ScanFileLimit)
+func patternCountable(scopes []string, path string, files, scanLimit int64) bool {
+	return path == "" || strings.HasSuffix(path, "/") && (patternLeaf(scopes, path) || files > scanLimit)
 }
 
 // patternParent is the nearest registered path above path, the root above
@@ -490,7 +491,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 		for path, count := range counted.counts {
 			// A count is of every file under its folder, the files of the
 			// paths below it included.
-			if figure, ok := figures.Paths[path]; ok && patternCountable(scopes, path, figure.Profile.Total.Files) {
+			if figure, ok := figures.Paths[path]; ok && patternCountable(scopes, path, figure.Profile.Total.Files, read.scanFileLimit) {
 				summary, err := count.Summary(ctx, patternScopeFigures(figure.Profile))
 				if err != nil {
 					return patternOutcome{}, err
@@ -509,7 +510,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 		result, err := read.settle(ctx, paths[i], figures.Paths[paths[i]], counts, countedRules, mode)
 		if err == nil {
 			files := figures.Paths[paths[i]].Profile.Total.Files
-			result.uncounted = mode != PatternCountsSampled && result.kind == patternEstimated && patternCountable(scopes, paths[i], files) && countedRules[paths[i]] == nil
+			result.uncounted = mode != PatternCountsSampled && result.kind == patternEstimated && patternCountable(scopes, paths[i], files, read.scanFileLimit) && countedRules[paths[i]] == nil
 		}
 		results[i] = result
 		return err
@@ -617,7 +618,7 @@ func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures
 	}
 	var learn []string
 	for _, path := range scopes {
-		if sampler, ok := read.owners[path]; ok && patternCountable(scopes, path, figures.Paths[path].Profile.Total.Files) && !sampler.Complete() {
+		if sampler, ok := read.owners[path]; ok && patternCountable(scopes, path, figures.Paths[path].Profile.Total.Files, read.scanFileLimit) && !sampler.Complete() {
 			learn = append(learn, path)
 		}
 	}

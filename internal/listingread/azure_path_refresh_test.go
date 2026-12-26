@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -29,10 +30,10 @@ func TestRefreshAnAzurePathAnonymously(t *testing.T) {
 	size := int64(5)
 	walk := &walkLister{lookup: listing.LookupResult{State: listing.LookupPresent, Entry: &listing.Entry{Key: []byte("public.jpg"), Kind: listing.KindObject, Size: &size}}}
 	var anonymous []bool
-	record.resolver.openLive = func(_ context.Context, _ storage.BucketRecord, withoutCredentials bool) (swathsource.Lister, error) {
+	listingread.SetResolverOpenLiveForTest(record.Resolver, func(_ context.Context, _ storage.BucketRecord, withoutCredentials bool) (swathsource.Lister, error) {
 		anonymous = append(anonymous, withoutCredentials)
 		return walk, nil
-	}
+	})
 	serve := wiredServer(t, record.backend())
 
 	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)
@@ -73,9 +74,9 @@ func TestRefreshAnAzurePathAnonymously(t *testing.T) {
 func TestAnAzureDirectoryIsNoObjectAtItsKey(t *testing.T) {
 	record := openAzurePathRefreshRecord(t)
 	walk := &walkLister{lookup: listing.LookupResult{State: listing.LookupPresent, Entry: &listing.Entry{Key: []byte("shots/"), Kind: listing.KindPrefix}}}
-	record.resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	listingread.SetResolverOpenLiveForTest(record.Resolver, func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return walk, nil
-	}
+	})
 	serve := wiredServer(t, record.backend())
 
 	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)
@@ -104,14 +105,14 @@ func TestAnAzureLiveReadAnswersWhatSwathTells(t *testing.T) {
 
 	var openErr, readErr error
 	walk := &walkLister{}
-	record.resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	listingread.SetResolverOpenLiveForTest(record.Resolver, func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		if openErr != nil {
 			return nil, openErr
 		}
 		walk.walkErr = readErr
 		return walk, nil
-	}
-	record.reads.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	})
+	listingread.SetOpenLiveForTest(record.Reads, nil, func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		if openErr != nil {
 			return nil, openErr
 		}
@@ -165,5 +166,5 @@ func openAzurePathRefreshRecord(t *testing.T) composition {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return compose(store, home, "test", nil)
+	return composeRecord(store, home, "test", nil)
 }

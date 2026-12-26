@@ -6,11 +6,15 @@ package testrecord
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -30,16 +34,19 @@ var inventoryRules = []rule{
 	{"ReceivedPastItsContext", testReceivedPastItsContext, core},
 	{"ExternalPastItsContext", testExternalPastItsContext, core},
 	{"ReaderChanged", testReaderChanged, core},
+	{"ReceivedUse", testReceivedInventoryUse, core},
 	{"ReceivedUseRefused", testReceivedUseRefused, core},
 	{"UseNotFinished", testUseNotFinished, core},
 	{"ImportUseSkipped", testImportUseSkipped, core},
 	{"SurplusOfEachOrigin", testSurplusOfEachOrigin, core},
 	{"RetentionKeepsImported", testRetentionKeepsImported, core},
 	{"Retention", testRetention, core},
+	{"RetentionNotApplied", testRetentionNotApplied, core},
 	{"CopyDeleted", testCopyDeleted, core},
 	{"StorageRemoved", testInventoryStorageRemoved, core},
 	{"Pages", testInventoryPages, core},
 	{"ListingSettlement", testListingSettlement, core},
+	{"SettlementWithUse", testSettlementWithUse, core},
 	{"InterruptedListing", testInterruptedListing, core},
 }
 
@@ -136,9 +143,7 @@ func testPendingInventory(t *testing.T, s *suite) {
 		t.Fatalf("SettleListing of the pending inventory = (%t, %v), reads %s; want completed", settled, err, format(completed))
 	}
 	r.use(lake, completed, 4)
-	// The suite's stores have no home, which a snapshot of a managed one in
-	// use needs.
-	inUse := r.readInventory(first.ID)
+	held = r.everything()
 	_, listings, err = r.store.DeleteInventory(r.ctx(), first.ID, "")
 	wantCode(t, "DeleteInventory of the managed inventory in use", err, apierr.CodeInventoryInUse)
 	if listings != nil {
@@ -147,8 +152,8 @@ func testPendingInventory(t *testing.T, s *suite) {
 	if _, err := r.store.GetInventoryRecord(r.ctx(), first.ID); err != nil {
 		t.Errorf("GetInventoryRecord after the refused delete of the inventory in use = %v", err)
 	}
-	wantSame(t, "the inventory in use after the refusal", r.readInventory(first.ID), inUse)
 	r.wantInventories("after the refusal of the one in use", lake, outside.ID, first.ID)
+	wantHeld(t, "after the refusal of the one in use", r.everything(), held)
 }
 
 // testInventoryAttempt moves managed inventories through their first
@@ -497,22 +502,125 @@ func testReaderChanged(t *testing.T, s *suite) {
 	}
 }
 
+// wantInRecordHandle fails the test unless id has inventory in use, with a
+// handle pointing inside an absolute listing home at its managed listing
+// folder, Managed or Received as managed says, and InventoryInUse matching it.
+func (r *record) wantInRecordHandle(id extid.StorageID, inventory storage.InventoryRecord, managed bool, publishedAt time.Time) {
+	r.t.Helper()
+	handle, found, err := r.store.GetInventoryHandle(r.ctx(), id)
+	if err != nil || !found {
+		r.t.Fatalf("GetInventoryHandle = (%s, %t, %v), want the inventory's handle", format(handle), found, err)
+	}
+	suffix := "/" + filepath.ToSlash(storage.ManagedListingLocation(id, inventory.ID))
+	if !same(handle.InventoryID, &inventory.ID) ||
+		handle.Managed != managed || handle.Received != !managed ||
+		handle.ManifestSHA256 != inventory.Result.ManifestSHA256 ||
+		handle.ScopePrefix != "" ||
+		!handle.PublishedAt.Equal(publishedAt) || !handle.AttachedAt.Equal(publishedAt) ||
+		handle.Coverage != storage.InventoryCoverageFull ||
+		!filepath.IsAbs(handle.Location) || !strings.HasSuffix(filepath.ToSlash(handle.Location), suffix) {
+		r.t.Errorf("GetInventoryHandle = %s, want inventory %s (managed=%t, received=%t) at manifest %s under an absolute listing home ending %q",
+			format(handle), format(inventory.ID), managed, !managed, inventory.Result.ManifestSHA256, suffix)
+	}
+
+	inUse, found, err := r.store.InventoryInUse(r.ctx(), id)
+	if err != nil || !found {
+		r.t.Fatalf("InventoryInUse = (%s, %t, %v), want the inventory in use", format(inUse), found, err)
+	}
+	if inUse.ID != inventory.ID || !inUse.Completed || inUse.Truncated || inUse.Handle == nil {
+		r.t.Errorf("InventoryInUse = %s, want completed, full inventory %s with its handle", format(inUse), format(inventory.ID))
+	} else {
+		wantSame(r.t, "InventoryInUse handle", *inUse.Handle, handle)
+	}
+}
+
+// testReceivedInventoryUse puts a received inventory of the whole storage in
+// use (PutReceivedInventoryInUse): the handle reads Received with its listing
+// folder, InventoryInUse agrees, Previous names the one replaced, which reads
+// not in use, observations from the read are written, stored figures counted
+// from the previous inventory are cleared, and retention deletes unused client
+// listings. Putting the inventory already in use in use again writes nothing
+// and deletes nothing.
+func testReceivedInventoryUse(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.clientBucket("lake", storage.RetentionLatest)
+	r.register(lake, "a/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "lab/", storage.RegisterPathInput{}, at(1))
+
+	first, _ := r.external(lake, "gs://inventories/lake", 1, 1)
+	r.use(lake, first, 2)
+	f := figuresRecord{record: r, lake: lake}
+	f.publish()
+	if !f.source().Complete || !f.stored("", false).Complete {
+		t.Fatal("figures were not complete before PutReceivedInventoryInUse")
+	}
+
+	unused, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
+	client, _ := r.receive(r.committed(lake, storage.OriginClient, 3, 3))
+	use := useOf(lake, client, 4)
+	aSeen := subtree(observation.KindPrefix, 4, 4, 40, nil, 2)
+	use.Read.Captured["a/"] = true
+	use.Read.Found["a/"] = aSeen
+
+	result, dropped, err := r.store.PutReceivedInventoryInUse(r.ctx(), use, at(4), "")
+	if err != nil || !result.Changed || result.Refusal != nil || !same(result.Previous, &first.ID) {
+		t.Fatalf("PutReceivedInventoryInUse = (%s, %v), want changed replacing %s", format(result), err, format(first.ID))
+	}
+	wantSame(t, "files deleted by retention", dropped, []storage.ListingFiles{{StorageID: lake, InventoryID: unused.ID, Attempts: 1, Copied: true}})
+	r.wantInventories("after PutReceivedInventoryInUse", lake, first.ID, client.ID)
+	if got := r.readInventory(client.ID); !got.InUse {
+		t.Errorf("the received inventory reads %s, want it in use", format(got))
+	}
+	if prev := r.readInventory(first.ID); prev.InUse {
+		t.Errorf("the previous inventory reads %s, want it not in use", format(prev))
+	}
+	r.wantInRecordHandle(lake, client, false, at(4))
+
+	version := storage.InventoryVersion{InventoryID: client.ID, ManifestSHA256: manifest(3)}
+	rootWant := fromInventory(use.Read.Found[""], version)
+	aWant := fromInventory(aSeen, version)
+	for path, want := range map[string]*storage.ObservationRecord{"": &rootWant, "a/": &aWant, "lab/": nil} {
+		wantSame(t, "observation of "+strconv.Quote(path), r.observation(lake, path), want)
+	}
+	if stored := f.stored("", false); stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &client.ID) || stored.ManifestSHA256 != manifest(3) {
+		t.Errorf("StoredFigures after PutReceivedInventoryInUse = %s, want incomplete with no own totals for %s", format(stored), format(client.ID))
+	}
+	if source := f.source(); source.Complete || !same(source.Handle.InventoryID, &client.ID) || source.Handle.ManifestSHA256 != manifest(3) {
+		t.Errorf("FiguresSource after PutReceivedInventoryInUse = %s, want incomplete for %s", format(source), format(client.ID))
+	}
+
+	// Putting the inventory already in use in use again is a no-op and must not
+	// apply retention even when an unused client listing sits beside it.
+	r.receive(r.committed(lake, storage.OriginClient, 4, 5))
+	held := r.everything()
+	again, droppedAgain, err := r.store.PutReceivedInventoryInUse(r.ctx(), useOf(lake, client, 6), at(6), "")
+	if err != nil {
+		t.Errorf("PutReceivedInventoryInUse of the one in use = %v, want nil", err)
+	}
+	wantSame(t, "PutReceivedInventoryInUse of the one in use", again, storage.InventoryUseResult{})
+	wantNone(t, "files deleted when already in use", droppedAgain, nil)
+	wantHeld(t, "after putting the one in use in use again", r.everything(), held)
+}
+
 // testReceivedUseRefused puts in use for a Bucket a client's inventory of
-// another, and one deleted since its use was prepared. The first is answered as
-// a refusal, recorded as that inventory's use error (storage.InventoryUseResult).
-// The second is storage.ErrInventoryNotFound (StoragePatch.inventory_id, Putting
-// an inventory in use). Nothing else is written. Neither applies retention,
-// which here would delete a client's listing that is not in use.
+// another, one deleted since its use was prepared, and an unknown inventory ID.
+// The first is answered as a refusal, recorded as that inventory's use error
+// (storage.InventoryUseResult). The second and third are
+// storage.ErrInventoryNotFound (StoragePatch.inventory_id, Putting an
+// inventory in use). Nothing else is written. None applies retention, which
+// here would delete a client's listing that is not in use.
 func testReceivedUseRefused(t *testing.T, s *suite) {
 	refusal := &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": "other_storage"}}
 	for _, test := range []struct {
-		name string
-		gone bool
-		want storage.InventoryUseResult
-		err  error
+		name    string
+		gone    bool
+		unknown bool
+		want    storage.InventoryUseResult
+		err     error
 	}{
 		{name: "OtherStorage", want: storage.InventoryUseResult{Refusal: refusal}},
 		{name: "Gone", gone: true, err: storage.ErrInventoryNotFound},
+		{name: "Unknown", unknown: true, err: storage.ErrInventoryNotFound},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := newRecord(t, s)
@@ -520,19 +628,26 @@ func testReceivedUseRefused(t *testing.T, s *suite) {
 			inUse, _ := r.external(lake, "gs://inventories/lake", 1, 1)
 			r.use(lake, inUse, 1)
 			unused, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
-			of := pool
-			if test.gone {
-				of = lake
-			}
-			refused, _ := r.receive(r.committed(of, storage.OriginClient, 3, 3))
-			use := useOf(lake, refused, 4)
-			if test.gone {
-				if _, _, err := r.store.DeleteInventory(r.ctx(), refused.ID, ""); err != nil {
-					t.Fatalf("DeleteInventory = %v", err)
+			var refused storage.InventoryRecord
+			var use storage.InventoryUse
+			if test.unknown {
+				missing := storage.InventoryRecord{ID: r.payload('i'), StorageID: lake, Result: listingResult(3, 3)}
+				use = useOf(lake, missing, 4)
+			} else {
+				of := pool
+				if test.gone {
+					of = lake
+				}
+				refused, _ = r.receive(r.committed(of, storage.OriginClient, 3, 3))
+				use = useOf(lake, refused, 4)
+				if test.gone {
+					if _, _, err := r.store.DeleteInventory(r.ctx(), refused.ID, ""); err != nil {
+						t.Fatalf("DeleteInventory = %v", err)
+					}
 				}
 			}
 			want := r.everything()
-			if !test.gone {
+			if !test.gone && !test.unknown {
 				refused.UseError = refusal
 				want[inventoryName(refused)] = refused
 			}
@@ -544,7 +659,7 @@ func testReceivedUseRefused(t *testing.T, s *suite) {
 			wantSame(t, "PutReceivedInventoryInUse", result, test.want)
 			wantNone(t, "the files deleted", dropped, nil)
 			r.wantInventories("after the refusal", lake, inUse.ID, unused.ID)
-			if !test.gone {
+			if !test.gone && !test.unknown {
 				r.wantInventories("of the other storage", pool, refused.ID)
 				wantSame(t, "the use error recorded", r.readInventory(refused.ID).UseError, refusal)
 			}
@@ -784,10 +899,29 @@ func testRetention(t *testing.T, s *suite) {
 			older := listed(lake, test.client, 1, 1)
 			other := listed(lake, !test.client, 2, 2)
 			imported, _ := r.receive(r.committed(lake, storage.OriginImported, 3, 3))
+			failedRun := r.running(lake, 3)
+			settledFailed, failed, err := r.settle(storage.ListingSettlement{
+				ID: failedRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryFailed,
+				FinishedAt: at(3), ListingError: &storage.InventoryError{Code: "LISTING_FAILED"},
+			})
+			if err != nil || !settledFailed {
+				t.Fatalf("SettleListing failed = (%t, %v)", settledFailed, err)
+			}
+			canceledRun := r.running(lake, 3)
+			if _, asked, err := r.store.RequestListingCancel(r.ctx(), canceledRun.ID, at(3)); err != nil || !asked {
+				t.Fatalf("RequestListingCancel = (%t, %v)", asked, err)
+			}
+			settledCanceled, canceled, err := r.settle(storage.ListingSettlement{
+				ID: canceledRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCanceled,
+				FinishedAt: at(3), CancelSeen: true,
+			})
+			if err != nil || !settledCanceled {
+				t.Fatalf("SettleListing canceled = (%t, %v)", settledCanceled, err)
+			}
 			replaced := listed(lake, test.client != test.crossed, 4, 4)
 			elsewhere := listed(pool, test.client, 5, 1)
 			r.use(lake, replaced, 5)
-			r.wantInventories("before the use", lake, older.ID, other.ID, imported.ID, replaced.ID)
+			r.wantInventories("before the use", lake, older.ID, other.ID, imported.ID, failed.ID, canceled.ID, replaced.ID)
 
 			var used storage.InventoryRecord
 			var dropped []storage.ListingFiles
@@ -811,11 +945,18 @@ func testRetention(t *testing.T, s *suite) {
 
 			kept := []extid.Payload{used.ID, imported.ID}
 			var deleted []storage.ListingFiles
+			endedServerDeleted := !test.client && test.retention != storage.RetentionAll
 			for _, each := range []struct {
 				inventory storage.InventoryRecord
 				client    bool
 				deleted   bool
-			}{{older, test.client, test.older}, {replaced, test.client != test.crossed, test.replaced}, {other, !test.client, test.other}} {
+			}{
+				{older, test.client, test.older},
+				{replaced, test.client != test.crossed, test.replaced},
+				{other, !test.client, test.other},
+				{failed, false, endedServerDeleted},
+				{canceled, false, endedServerDeleted},
+			} {
 				if each.deleted {
 					deleted = append(deleted, storage.ListingFiles{StorageID: lake, InventoryID: each.inventory.ID, Attempts: 1, Copied: each.client})
 				} else {
@@ -830,6 +971,146 @@ func testRetention(t *testing.T, s *suite) {
 					t.Errorf("the inventory %s reads in use %t, with %s put in use", format(id), read.InUse, format(used.ID))
 				}
 			}
+		})
+	}
+}
+
+// testRetentionNotApplied checks every write that must not apply retention even
+// on a storage configured with RetentionLatest: settling a listing as failed or
+// canceled, settling a completed listing whose use is refused before or during
+// the settlement, settling a completed listing by a read (SettledByShow), and
+// selecting an inventory through UpdateStorage.
+func testRetentionNotApplied(t *testing.T, s *suite) {
+	for _, test := range []struct {
+		name string
+		run  func(t *testing.T, r *record, lake, pool extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload
+	}{
+		{
+			name: "FailedSettlement",
+			run: func(t *testing.T, r *record, lake, _ extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				next := r.running(lake, 5)
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+					ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryFailed,
+					FinishedAt: at(6), ListingError: &storage.InventoryError{Code: "LISTING_FAILED"},
+				}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing failed = (%t, %v)", settled, err)
+				}
+				wantNone(t, "SettledFolders.Dropped", folders.Dropped, nil)
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID, next.ID}
+			},
+		},
+		{
+			name: "CanceledSettlement",
+			run: func(t *testing.T, r *record, lake, _ extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				next := r.running(lake, 5)
+				if _, asked, err := r.store.RequestListingCancel(r.ctx(), next.ID, at(5)); err != nil || !asked {
+					t.Fatalf("RequestListingCancel = (%t, %v)", asked, err)
+				}
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+					ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCanceled,
+					FinishedAt: at(6), CancelSeen: true,
+				}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing canceled = (%t, %v)", settled, err)
+				}
+				wantNone(t, "SettledFolders.Dropped", folders.Dropped, nil)
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID, next.ID}
+			},
+		},
+		{
+			name: "RefusedUseBeforeSettlement",
+			run: func(t *testing.T, r *record, lake, _ extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				next := r.running(lake, 5)
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+					ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+					FinishedAt: at(6), Result: listingResult(5, 6),
+					UseRefusal: &storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable}},
+				}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing with UseRefusal = (%t, %v)", settled, err)
+				}
+				wantNone(t, "SettledFolders.Dropped", folders.Dropped, nil)
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID, next.ID}
+			},
+		},
+		{
+			name: "RefusedUseOtherStorage",
+			run: func(t *testing.T, r *record, lake, pool extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				next := r.running(lake, 5)
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+					ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+					FinishedAt: at(6), Result: listingResult(5, 6),
+					Use: &storage.InventoryUse{StorageID: pool, InventoryID: next.ID},
+				}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing with other storage use = (%t, %v)", settled, err)
+				}
+				wantNone(t, "SettledFolders.Dropped", folders.Dropped, nil)
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID, next.ID}
+			},
+		},
+		{
+			name: "SettledByRead",
+			run: func(t *testing.T, r *record, lake, _ extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				next := r.running(lake, 5)
+				next.Result = listingResult(5, 6)
+				use := useOf(lake, next, 6)
+				settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+					ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+					FinishedAt: at(6), Result: next.Result, Use: &use, By: storage.SettledByShow,
+				}, "", noFolders)
+				if err != nil || !settled {
+					t.Fatalf("SettleListing by read = (%t, %v)", settled, err)
+				}
+				if got := r.readInventory(next.ID); !got.InUse {
+					t.Errorf("inventory settled by read reads %s, want it in use", format(got))
+				}
+				wantNone(t, "SettledFolders.Dropped", folders.Dropped, nil)
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID, next.ID}
+			},
+		},
+		{
+			name: "UpdateStorage",
+			run: func(t *testing.T, r *record, lake, _ extid.StorageID, olderServer, olderClient, current storage.InventoryRecord) []extid.Payload {
+				use := useOf(lake, olderClient, 6)
+				if _, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &lake}, at(6), func(resource storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+					return resource, nil
+				}, storage.UpdateStorageOptions{Selection: &storage.InventorySelection{Use: &use}}); err != nil {
+					t.Fatalf("UpdateStorage = %v", err)
+				}
+				if got := r.readInventory(olderClient.ID); !got.InUse {
+					t.Errorf("selected inventory reads %s, want it in use", format(got))
+				}
+				return []extid.Payload{olderServer.ID, olderClient.ID, current.ID}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, s)
+			lake := r.clientBucket("lake", storage.RetentionLatest)
+			pool := r.clientBucket("pool", storage.RetentionLatest)
+			olderRun := r.running(lake, 1)
+			settled, olderServer, err := r.settle(storage.ListingSettlement{
+				ID: olderRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+				FinishedAt: at(1), Result: listingResult(1, 1),
+			})
+			if err != nil || !settled {
+				t.Fatalf("SettleListing olderServer = (%t, %v)", settled, err)
+			}
+			olderClient, _ := r.receive(r.committed(lake, storage.OriginClient, 2, 2))
+			currentRun := r.running(lake, 3)
+			settled, current, err := r.settle(storage.ListingSettlement{
+				ID: currentRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+				FinishedAt: at(3), Result: listingResult(3, 3),
+			})
+			if err != nil || !settled {
+				t.Fatalf("SettleListing current = (%t, %v)", settled, err)
+			}
+			r.use(lake, current, 4)
+
+			kept := test.run(t, r, lake, pool, olderServer, olderClient, current)
+			r.wantInventories("after "+test.name, lake, kept...)
 		})
 	}
 }
@@ -1064,6 +1345,80 @@ func testListingSettlement(t *testing.T, s *suite) {
 	if err != nil || !settled || read.Status != storage.InventoryCanceled {
 		t.Errorf("a SettleListing that saw the cancel = (%t, %v), reads %s; want canceled", settled, err, format(read))
 	}
+}
+
+// testSettlementWithUse settles a completed managed listing with its use
+// (SettleListing): its handle and InventoryInUse point at the settled listing's
+// folder with Managed true, the previous inventory reads not in use,
+// observations from the read are written, stored figures counted from the
+// previous inventory are cleared, and SettledFolders.Dropped names the retired
+// older listing.
+func testSettlementWithUse(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	r.register(lake, "a/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "lab/", storage.RegisterPathInput{}, at(1))
+
+	olderRun := r.running(lake, 1)
+	settled, older, err := r.settle(storage.ListingSettlement{
+		ID: olderRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+		FinishedAt: at(1), Result: listingResult(1, 1),
+	})
+	if err != nil || !settled {
+		t.Fatalf("SettleListing older = (%t, %v)", settled, err)
+	}
+	replacedRun := r.running(lake, 2)
+	settled, replaced, err := r.settle(storage.ListingSettlement{
+		ID: replacedRun.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+		FinishedAt: at(2), Result: listingResult(2, 2),
+	})
+	if err != nil || !settled {
+		t.Fatalf("SettleListing replaced = (%t, %v)", settled, err)
+	}
+	r.use(lake, replaced, 3)
+	f := figuresRecord{record: r, lake: lake}
+	f.publish()
+	if !f.source().Complete || !f.stored("", false).Complete {
+		t.Fatal("figures were not complete before SettleListing with use")
+	}
+
+	next := r.running(lake, 4)
+	next.Result = listingResult(3, 5)
+	use := useOf(lake, next, 5)
+	aSeen := subtree(observation.KindPrefix, 5, 4, 40, nil, 2)
+	use.Read.Captured["a/"] = true
+	use.Read.Found["a/"] = aSeen
+
+	settled, folders, err := r.store.SettleListing(r.ctx(), storage.ListingSettlement{
+		ID: next.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted,
+		FinishedAt: at(5), Result: next.Result, Use: &use,
+	}, "", noFolders)
+	if err != nil || !settled {
+		t.Fatalf("SettleListing with use = (%t, %v), want settled", settled, err)
+	}
+	read := r.readInventory(next.ID)
+	if read.Status != storage.InventoryCompleted || !read.InUse || read.UseError != nil {
+		t.Errorf("settled inventory reads %s, want completed and in use with no use error", format(read))
+	}
+	if prev := r.readInventory(replaced.ID); prev.InUse {
+		t.Errorf("previous inventory reads %s, want it not in use", format(prev))
+	}
+	r.wantInRecordHandle(lake, next, true, at(5))
+
+	version := storage.InventoryVersion{InventoryID: next.ID, ManifestSHA256: manifest(3)}
+	rootWant := fromInventory(use.Read.Found[""], version)
+	aWant := fromInventory(aSeen, version)
+	for path, want := range map[string]*storage.ObservationRecord{"": &rootWant, "a/": &aWant, "lab/": nil} {
+		wantSame(t, "observation of "+strconv.Quote(path), r.observation(lake, path), want)
+	}
+	if stored := f.stored("", false); stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &next.ID) || stored.ManifestSHA256 != manifest(3) {
+		t.Errorf("StoredFigures after SettleListing with use = %s, want incomplete with no own totals for %s", format(stored), format(next.ID))
+	}
+	if source := f.source(); source.Complete || !same(source.Handle.InventoryID, &next.ID) || source.Handle.ManifestSHA256 != manifest(3) {
+		t.Errorf("FiguresSource after SettleListing with use = %s, want incomplete for %s", format(source), format(next.ID))
+	}
+	wantSame(t, "SettledFolders.Dropped", folders.Dropped, []storage.ListingFiles{{StorageID: lake, InventoryID: older.ID, Attempts: 1}})
+	r.wantInventories("after SettleListing with use", lake, replaced.ID, next.ID)
 }
 
 // testInterruptedListing interrupts a listing twice, each attempt carrying

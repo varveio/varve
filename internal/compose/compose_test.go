@@ -6,6 +6,8 @@ package compose_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +17,11 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/listingrun"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
 )
 
 // stubStore implements compose.Store with only the methods exercised by
@@ -100,6 +104,10 @@ func (s *stubStore) GetFilesystemByLocator(_ context.Context, locator string) (s
 		}
 	}
 	return storage.FilesystemRecord{}, storage.ErrFilesystemNotFound
+}
+
+func (s *stubStore) FindCommittedInventory(context.Context, extid.StorageID, string) (storage.InventoryRecord, bool, error) {
+	return storage.InventoryRecord{}, false, nil
 }
 
 func TestLiveListingOff(t *testing.T) {
@@ -531,4 +539,161 @@ func TestBuildValidationAndComposition(t *testing.T) {
 			t.Fatalf("Backend.FilesystemAdded did not invoke callback")
 		}
 	})
+}
+
+func TestBuildWithListingHomeFolderStaysBoundAfterRename(t *testing.T) {
+	secret := make([]byte, storage.MinCursorSecret)
+	for i := range secret {
+		secret[i] = byte(i + 1)
+	}
+	base := t.TempDir()
+	homeDir := filepath.Join(base, "home")
+	movedDir := filepath.Join(base, "home-moved")
+	decoyDir := filepath.Join(base, "decoy")
+	for _, dir := range []string{homeDir, decoyDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	held, err := localfs.OpenFolder(homeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	comp, err := compose.Build(compose.Config{
+		Store:             &stubStore{},
+		Machine:           storage.Machine{Hostname: storage.NoHostname},
+		Locations:         storage.NoLocationLookup,
+		NoHome:            true,
+		ListingHome:       homeDir,
+		ListingHomeFolder: held,
+		Version:           "test",
+		CursorSecret:      secret,
+		ListingReads:      listingread.Options{LocalOnly: true},
+		Runner:            &listingrun.Options{StopAllowance: time.Second},
+		DropOffOffers:     []dropoff.Offer{{Kind: dropoff.Upload, MaxBytes: dropoff.UploadMaxBytes}},
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	if err := os.Rename(homeDir, movedDir); err != nil {
+		_ = comp.Lister.Close(context.Background())
+		_ = comp.Close()
+		testtemp.SkipOpenFolderRename(t, err)
+		t.Fatal(err)
+	}
+	testtemp.DirectoryLink(t, decoyDir, homeDir)
+
+	storageID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{3}}}
+
+	// Exercise DropOffs through the composition.
+	made, err := comp.DropOffs.Reserve(t.Context(), dropoff.Reservation{
+		Storage: storageID,
+		Kind:    dropoff.Upload,
+		Origin:  "client",
+		Check:   func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("DropOffs.Reserve: %v", err)
+	}
+	if _, err := comp.DropOffs.Put(t.Context(), dropoff.File{
+		Storage: storageID,
+		Handle:  made.Handle,
+		Name:    "manifest.json",
+		Body:    strings.NewReader(`{"parts":[]}`),
+		Check:   func(context.Context) error { return nil },
+	}); err != nil {
+		t.Fatalf("DropOffs.Put: %v", err)
+	}
+
+	// Exercise Inbox through the composition by opening the staged drop-off and copying it.
+	openedDrop, err := comp.DropOffs.Open(t.Context(), storage.DropOffOpening{
+		Storage: storageID,
+		Handle:  made.Handle,
+		Check:   func(context.Context, storage.InventoryOrigin) error { return nil },
+	})
+	if err != nil {
+		t.Fatalf("DropOffs.Open: %v", err)
+	}
+	copied, err := comp.Inbox.Copy(t.Context(), storageID, openedDrop)
+	openedDrop.Close()
+	if err != nil {
+		t.Fatalf("Inbox.Copy: %v", err)
+	}
+	invPayload := extid.Payload{11}
+	invID := extid.NewInventoryID(invPayload).String()
+	if err := copied.Keep(t.Context(), invPayload); err != nil {
+		t.Fatalf("copied.Keep: %v", err)
+	}
+
+	// Exercise Runner through the composition.
+	proc, err := comp.Runner.Hold(storageID, extid.Payload{12})
+	if err != nil {
+		t.Fatalf("Runner.Hold: %v", err)
+	}
+	if err := proc.Abandon(); err != nil {
+		t.Fatalf("proc.Abandon: %v", err)
+	}
+
+	// Everything must live under movedDir; decoyDir behind the symlink must stay empty.
+	if _, err := os.Stat(filepath.Join(movedDir, dropoff.FolderName)); err != nil {
+		t.Fatalf("moved drop-offs folder missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(movedDir, compose.DefaultInventoriesDir, storageID.String(), invID, "manifest.json")); err != nil {
+		t.Fatalf("moved kept inventory missing: %v", err)
+	}
+	if entries, err := os.ReadDir(decoyDir); err != nil || len(entries) != 0 {
+		t.Fatalf("decoy directory holds %v, %v; want empty", entries, err)
+	}
+
+	// Closing the composition must not close the caller-owned ListingHomeFolder.
+	if err := comp.Lister.Close(context.Background()); err != nil {
+		t.Fatalf("Lister.Close: %v", err)
+	}
+	if err := comp.Close(); err != nil {
+		t.Fatalf("Composition.Close: %v", err)
+	}
+	if _, err := held.Stat(); err != nil {
+		t.Fatalf("ListingHomeFolder was closed by Composition.Close: %v", err)
+	}
+}
+
+func TestBuildAndRunnerRejectFolderWithoutRoot(t *testing.T) {
+	secret := make([]byte, storage.MinCursorSecret)
+	for i := range secret {
+		secret[i] = byte(i + 1)
+	}
+	parent, err := localfs.OpenFolder(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	if err := parent.MakeFolder("child"); err != nil {
+		t.Fatal(err)
+	}
+	child, err := parent.Folder("child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+
+	if _, err := listingrun.New(listingrun.Options{
+		HomeFolder:    child,
+		StopAllowance: time.Second,
+	}); !errors.Is(err, localfs.ErrNoRoot) {
+		t.Fatalf("listingrun.New(child without root) = %v, want localfs.ErrNoRoot", err)
+	}
+
+	if _, err := compose.Build(compose.Config{
+		Store:             &stubStore{},
+		Machine:           storage.Machine{Hostname: storage.NoHostname},
+		Locations:         storage.NoLocationLookup,
+		ListingHomeFolder: child,
+		CursorSecret:      secret,
+	}); !errors.Is(err, localfs.ErrNoRoot) {
+		t.Fatalf("compose.Build(ListingHomeFolder without root) = %v, want localfs.ErrNoRoot", err)
+	}
 }

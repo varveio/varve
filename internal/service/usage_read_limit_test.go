@@ -4,13 +4,14 @@
 package service
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
@@ -19,7 +20,12 @@ import (
 // previous release read whole, which no count has given stored totals.
 func uncountedRecord(t *testing.T, files int64) *listerRecord {
 	t.Helper()
-	record := newListerRecord(t)
+	return uncountedRecordWithLimits(t, files, ReadLimits{})
+}
+
+func uncountedRecordWithLimits(t *testing.T, files int64, limits ReadLimits) *listerRecord {
+	t.Helper()
+	record := newListerRecordWithLimits(t, limits)
 	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
@@ -70,10 +76,7 @@ func TestUsageOfAnUncountedLargeBucketReadsWhatEachPathHolds(t *testing.T) {
 // filter, a tag, the largest view and an order the stored list of folders
 // does not give.
 func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
-	record, _ := storedRecord(t)
-	scan := storage.ScanFileLimit
-	storage.ScanFileLimit = 2
-	t.Cleanup(func() { storage.ScanFileLimit = scan })
+	record, _ := storedRecordWithLimits(t, ReadLimits{ScanFileLimit: new(int64(2))})
 
 	for _, path := range []string{"", "a/"} {
 		for _, query := range []string{"depth=2", "query=" + url.QueryEscape("ext:json"), "query=" + url.QueryEscape(`tier:"cold"`), "view=largest&depth=0", "depth=1&sort=name"} {
@@ -94,10 +97,9 @@ func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
 // it: an inventory analysis where no stored totals are counted, whatever
 // the request; a smaller path of the same Bucket is read.
 func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
-	record := uncountedRecord(t, int64(len(swathtest.StoredObjects)))
-	read := explore.UsageReadLimit
-	explore.UsageReadLimit = 5
-	t.Cleanup(func() { explore.UsageReadLimit = read })
+	record := uncountedRecordWithLimits(t, int64(len(swathtest.StoredObjects)), ReadLimits{
+		Usage: &explore.UsageLimits{Rows: 5, Folders: explore.UsageFolderLimit},
+	})
 
 	for _, refused := range []struct {
 		path, query, reason string
@@ -118,5 +120,23 @@ func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
 		if status, answer := usageOf(t, record, path, "depth=2"); status != http.StatusOK {
 			t.Errorf("usage of %q = %d %v, want it read", path, status, answer)
 		}
+	}
+}
+
+func TestOpenBackendWithLimitsRejectsNegativeScanLimit(t *testing.T) {
+	home := Home(t.TempDir())
+	negative := int64(-1)
+	limits := ReadLimits{ScanFileLimit: &negative}
+
+	if _, closeBackend, err := OpenBackendWithLimits(t.Context(), home, "test", limits); err == nil {
+		_ = closeBackend()
+		t.Fatal("OpenBackendWithLimits(-1) succeeded, want error")
+	}
+	if _, err := os.Stat(home.DatabasePath()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("OpenBackendWithLimits(-1) created database: stat = %v", err)
+	}
+	if _, closeBackend, err := OpenReadBackendWithLimits(t.Context(), home, "test", limits); err == nil {
+		_ = closeBackend()
+		t.Fatal("OpenReadBackendWithLimits(-1) succeeded, want error")
 	}
 }

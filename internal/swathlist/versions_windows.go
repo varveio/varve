@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/varveio/varve/internal/localfs"
 )
 
 const versionLockRetry = 5 * time.Millisecond
@@ -22,6 +25,39 @@ const versionLockRetry = 5 * time.Millisecond
 // waiting ends when ctx ends, and any other failure wraps ErrVersionLock.
 func LockVersions(ctx context.Context, folder string) (*Lock, error) {
 	return lockVersions(ctx, folder, nil)
+}
+
+// LockVersionsIn is LockVersions relative to the already-open listing home
+// folder home without reopening home by path. rel is the slash-separated
+// relative path of the inventory's run folder below home. The caller owns home
+// and closes it.
+func LockVersionsIn(ctx context.Context, home *localfs.Folder, rel string) (*Lock, error) {
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	default:
+	}
+	if !fs.ValidPath(rel) || rel == "." {
+		return nil, fmt.Errorf("%w: invalid inventory path %q", ErrVersionLock, rel)
+	}
+	dirRel, id := path.Dir(rel), path.Base(rel)
+	if dirRel == "." || id == "." {
+		return nil, fmt.Errorf("%w: invalid inventory path %q", ErrVersionLock, rel)
+	}
+	root, err := OpenFolderIn(home, dirRel)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: %w", ErrVersionLock, err)
+	}
+	defer root.Close()
+
+	lock, err := lockVersionOwner(ctx, root, InventoryFiles{id: id}.ownerName(), false, nil)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !(ctx.Err() != nil && errors.Is(err, context.Cause(ctx))) {
+		return nil, fmt.Errorf("%w: %w", ErrVersionLock, err)
+	}
+	return lock, err
 }
 
 func lockVersions(ctx context.Context, folder string, onLockWait func(int)) (*Lock, error) {
@@ -60,22 +96,17 @@ func lockOwner(root *os.Root, files InventoryFiles, onLockWait func(int)) (*Lock
 // A rooted Windows open shares deletion, so removal can unlink the owner
 // before releasing the lock. A waiter must then reject its stale handle.
 func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive bool, onLockWait func(int)) (*Lock, error) {
-	named, err := root.Lstat(name)
+	parent, err := localfs.FolderOf(root)
 	if err != nil {
 		return nil, err
 	}
-	if !named.Mode().IsRegular() {
-		return nil, &fs.PathError{Op: "lock", Path: name, Err: fs.ErrInvalid}
-	}
+	defer parent.Close()
 
-	file, err := root.Open(name)
+	file, err := parent.OpenFile(name)
 	if err != nil {
 		return nil, err
 	}
 	held, err := file.Stat()
-	if err == nil && !os.SameFile(held, named) {
-		err = &fs.PathError{Op: "lock", Path: name, Err: fs.ErrNotExist}
-	}
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
@@ -92,7 +123,7 @@ func lockVersionOwner(ctx context.Context, root *os.Root, name string, exclusive
 	}
 	lock := &Lock{file: file}
 
-	named, err = root.Lstat(name)
+	named, err := root.Lstat(name)
 	if err == nil && !os.SameFile(held, named) {
 		err = &fs.PathError{Op: "lock", Path: name, Err: fs.ErrNotExist}
 	}

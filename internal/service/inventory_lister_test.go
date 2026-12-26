@@ -40,7 +40,7 @@ const hangingListerVariable = "VARVE_TEST_HANGING_LISTER"
 // Filesystem work of the home it names, and wait to be killed.
 const listingHelperVariable = "VARVE_TEST_LISTING_HELPER"
 
-// stopAllowanceVariable sets the listing helper's listingStopAllowance.
+// stopAllowanceVariable sets the listing helper's stop allowance.
 const stopAllowanceVariable = "VARVE_TEST_STOP_ALLOWANCE"
 
 // progressListerVariable makes this test binary, started as an
@@ -177,7 +177,7 @@ const (
 // handler, and the folder of its Filesystem work. store is the record's
 // store, which backend reads, for writes the API does not make.
 type listerRecord struct {
-	swathtest.Lister
+	*swathtest.ListerRecord
 	backend     server.Backend
 	store       *sqlite.Store
 	closeRecord func() error
@@ -192,42 +192,44 @@ func (record *listerRecord) Serve(method, target, body string) (int, map[string]
 	return record.serve(method, target, body)
 }
 
+func wrapListerRecord(base *swathtest.ListerRecord) *listerRecord {
+	record := &listerRecord{
+		ListerRecord: base,
+		backend:      base.Backend,
+		store:        base.Store,
+		closeRecord:  base.CloseRecord,
+		serve:        base.ServeFunc,
+		home:         Home(base.Home),
+		work:         base.Work,
+	}
+	record.Lister = swathtest.Lister{Served: record}
+	return record
+}
+
 // openListerRecord opens the record of home, adding the Filesystem work at
 // the folder work when it is not recorded yet.
 func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	t.Helper()
-	_, backend, closeRecord, err := openComposition(t.Context(), home, "test", newCursorSecret())
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := &listerRecord{backend: backend, store: swathtest.RecordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work}
-	record.Lister = swathtest.Lister{Served: record}
-	t.Cleanup(func() { _ = closeRecord() })
-
-	if status, _ := record.serve(http.MethodGet, "/api/v1/storage/work", ""); status == http.StatusOK {
-		return record
-	}
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(work)+`}}`); status != http.StatusCreated {
-		t.Fatalf("add work: %d %v", status, added)
-	}
-	return record
+	return wrapListerRecord(swathtest.OpenListerRecord(t, string(home), work, openListerBackend))
 }
 
 // newListerRecord is a new record whose home is the folder home inside
 // the Filesystem work, which holds two files of 6 and 5000 bytes.
 func newListerRecord(t *testing.T) *listerRecord {
 	t.Helper()
-	work := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(work, "data", "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, size := range map[string]int{"data/a.txt": 6, "data/sub/b.bin": 5000} {
-		if err := os.WriteFile(filepath.Join(work, name), make([]byte, size), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	return newListerRecordWithLimits(t, ReadLimits{})
+}
 
-	return openListerRecord(t, Home(filepath.Join(work, "home")), work)
+func newListerRecordWithLimits(t *testing.T, limits ReadLimits) *listerRecord {
+	t.Helper()
+	options := testOptions()
+	options.Limits = limits
+	return newListerRecordWith(t, options)
+}
+
+func newListerRecordWith(t *testing.T, options Options) *listerRecord {
+	t.Helper()
+	return wrapListerRecord(swathtest.NewListerRecord(t, openListerBackendWith(options)))
 }
 
 // TestCreateInventoryListsAFilesystemAndRegistersItsFolder lists a
@@ -893,10 +895,11 @@ func TestAListingWhoseFolderIsRenamedOnceRecordedIsSettledFailed(t *testing.T) {
 // inventory's ID once it reads running; then it waits to be killed.
 func carryListingUntilKilled(home Home) int {
 	ctx := context.Background()
+	options := testOptions()
 	if allowance, err := time.ParseDuration(os.Getenv(stopAllowanceVariable)); err == nil {
-		listingStopAllowance = allowance
+		options.stopAllowance = allowance
 	}
-	backend, _, err := OpenBackend(ctx, home, "test")
+	backend, _, err := OpenBackendWith(ctx, home, "test", options)
 	if err != nil {
 		fmt.Println(err)
 		return 1

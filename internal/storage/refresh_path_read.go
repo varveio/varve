@@ -447,9 +447,6 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 		Path:        path,
 		Source:      ObservationSourceLive,
 		RequireFull: request.RequireFull != nil && *request.RequireFull,
-		// The server reads a folder that is not registered once, and keeps
-		// a path registered under it since the read began.
-		KeepUncaptured: scope == readForUnregisteredRefresh,
 	}
 	limits := observation.Limits{}
 	if !deadline.IsZero() {
@@ -685,14 +682,15 @@ func (service *Refresher) observe(ctx context.Context, read *PathRead, observer 
 	if err != nil {
 		return nil, err
 	}
-	anchorRegistered := len(rows) > 0 && rows[0].Path == read.Path
+	hasAnchorRow := len(rows) > 0 && rows[0].Path == read.Path
+	anchorRegistered := hasAnchorRow && !rows[0].Automatic
 	if !anchorRegistered && scope == readUnder {
 		return nil, ErrPathRecordNotFound
 	}
 
 	read.Captured = make(map[string]bool, len(rows))
 	paths := make([]string, 0, len(rows)+1)
-	if !anchorRegistered {
+	if !hasAnchorRow {
 		paths = append(paths, read.Path)
 	}
 	for _, row := range rows {

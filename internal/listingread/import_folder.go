@@ -55,6 +55,12 @@ func OpenImportFolder(ctx context.Context, location string) (*ImportFolder, erro
 	return &ImportFolder{directory: directory}, nil
 }
 
+// ImportFolderOf wraps an already-open os.Root as an ImportFolder; closing the
+// returned ImportFolder closes root.
+func ImportFolderOf(root *os.Root) *ImportFolder {
+	return newImportFolder(root)
+}
+
 // newImportFolder is the import folder of root; closing it closes root.
 func newImportFolder(root *os.Root) *ImportFolder {
 	return &ImportFolder{root: root}

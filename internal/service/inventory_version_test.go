@@ -30,92 +30,18 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-// versionedRecord is a record whose Filesystem work holds README (7
-// bytes), data/a.txt (6 bytes), data/sub/b.bin (5000 bytes) and
-// other/c.txt (10 bytes), so that a version of data/ cuts the listing's
-// part in two, with
-// data registered, tagged team=keep, before two managed listings of the
-// whole Filesystem: older, then current, which is in use.
 type versionedRecord struct {
-	lister  *listerRecord
-	id      extid.StorageID
-	work    string
-	older   string
-	current string
+	swathtest.VersionedRecord
 }
 
 func newVersionedRecord(t *testing.T) versionedRecord {
 	t.Helper()
-	work := t.TempDir()
-	for name, size := range map[string]int{"README": 7, "data/a.txt": 6, "data/sub/b.bin": 5000, "other/c.txt": 10} {
-		path := filepath.Join(work, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, make([]byte, size), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	record := versionedRecord{lister: openListerRecord(t, Home(t.TempDir()), work), work: work}
-	_, described := record.lister.serve(http.MethodGet, "/api/v1/storage/work", "")
-	id, err := extid.ParseStorageID(described["id"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	record.id = id
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path": "data", "tags": {"team": "keep"}, "refresh": false}`); status != http.StatusCreated {
-		t.Fatalf("register data = %d %v", status, answer)
-	}
-
-	record.older = record.list(t)
-	record.current = record.list(t)
-	if handle := record.handle(t); !handle.Managed || extid.NewInventoryID(*handle.InventoryID).String() != record.current {
-		t.Fatalf("handle = %+v, want the managed listing %s", handle, record.current)
-	}
-	return record
+	return newVersionedRecordWith(t, testOptions())
 }
 
-// list makes a managed listing of the whole Filesystem, which completes in
-// use, and answers its ID.
-func (record versionedRecord) list(t *testing.T) string {
+func newVersionedRecordWith(t *testing.T, options Options) versionedRecord {
 	t.Helper()
-	status, answer := record.lister.Create(t, "")
-	if status != http.StatusCreated {
-		t.Fatalf("createInventory = %d %v", status, answer)
-	}
-	id := swathtest.At(answer, "inventory.id").(string)
-	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
-		t.Fatalf("listing = %v", ended)
-	}
-	return id
-}
-
-func (record versionedRecord) handle(t *testing.T) storage.InventoryHandleRecord {
-	t.Helper()
-	handle, attached, err := record.lister.store.GetInventoryHandle(t.Context(), record.id)
-	if err != nil || !attached {
-		t.Fatalf("handle = %v, %v", attached, err)
-	}
-	return handle
-}
-
-// version writes and publishes a version of the inventory in use in which
-// data/ is listed again as it is now, and answers its digest. Its totals
-// are four files of 5117 bytes. Stamp the fixture observation at the
-// listing end so a refresh from the inventory can replace it.
-func (record versionedRecord) version(t *testing.T) string {
-	t.Helper()
-	handle := record.handle(t)
-	if handle.ListingFinishedAt == nil {
-		t.Fatal("inventory in use has no listing finish time")
-	}
-
-	version := swathtest.WriteInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
-	files, bytes := int64(4), int64(5117)
-	totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-	swathtest.PublishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
-	return version.ManifestSHA256
+	return versionedRecord{VersionedRecord: swathtest.NewVersionedRecord(t, openListerBackendWith(options))}
 }
 
 // versionReads is what each read of the selected inventory version answers.
@@ -139,36 +65,36 @@ type versionReads struct {
 func (record versionedRecord) reads(t *testing.T) versionReads {
 	t.Helper()
 	ctx := t.Context()
-	service := record.lister.backend.Explore
+	service := record.Lister.Backend.Explore
 	var reads versionReads
-	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, "data", 1) {
+	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.Lister.Backend}, record.ID, "data", 1) {
 		reads.entries = append(reads.entries, entryKey(entry))
 	}
 	slices.Sort(reads.entries)
-	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, "", 10) {
+	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.Lister.Backend}, record.ID, "", 10) {
 		if entryKey(entry) == "data/" && entry.Subtree != nil && entry.Subtree.SizeBytes != nil {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	answer, err := service.PathPatterns(ctx, record.id, "data", explore.PatternsRequest{})
+	answer, err := service.PathPatterns(ctx, record.ID, "data", explore.PatternsRequest{})
 	layouts := answer.Summary
 	if err != nil {
 		t.Fatalf("path patterns of data: %v", err)
 	}
 	reads.patternFiles, reads.patternBytes = layouts.Total.Count, layouts.Total.Length
 
-	data, err := service.Summarize(ctx, record.id, "data", explore.UsageQuery{Depth: 1})
+	data, err := service.Summarize(ctx, record.ID, "data", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatalf("summarize data: %v", err)
 	}
-	root, err := service.Summarize(ctx, record.id, "", explore.UsageQuery{Depth: 1})
+	root, err := service.Summarize(ctx, record.ID, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatalf("summarize the root: %v", err)
 	}
 	reads.data, reads.root = data.Subtree, root.Subtree
 	reads.data.AllocatedBytes, reads.root.AllocatedBytes = nil, nil
 
-	status, grouped := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
+	status, grouped := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.ID.String()+`"]}}`)
 	if status != http.StatusOK {
 		t.Fatalf("grouped find = %d %v", status, grouped)
 	}
@@ -198,23 +124,23 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		t.Fatalf("first version: the root's page and the path patterns give data %+v, want 2 files of 5006 bytes each", before)
 	}
 
-	if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {
+	if err := os.Remove(filepath.Join(record.Work, "data", "a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(record.work, "data", "spare.txt"), make([]byte, 100), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(record.Work, "data", "spare.txt"), make([]byte, 100), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	initial := record.handle(t)
-	previousDigest := record.version(t)
-	if err := os.Rename(filepath.Join(record.work, "data", "spare.txt"), filepath.Join(record.work, "data", "new.txt")); err != nil {
+	initial := record.Handle(t)
+	previousDigest := record.Version(t)
+	if err := os.Rename(filepath.Join(record.Work, "data", "spare.txt"), filepath.Join(record.Work, "data", "new.txt")); err != nil {
 		t.Fatal(err)
 	}
-	digest := record.version(t)
-	if handle := record.handle(t); handle.ManifestSHA256 != digest {
+	digest := record.Version(t)
+	if handle := record.Handle(t); handle.ManifestSHA256 != digest {
 		t.Fatalf("handle = %+v, want the version %s", handle, digest)
 	}
 
-	location := record.handle(t).Location
+	location := record.Handle(t).Location
 	wantStored := retainedFixtureBytes(t, location, previousDigest, digest)
 	for _, path := range []string{"unrelated.parquet", filepath.Join("manifests", "draft.json")} {
 		if err := os.WriteFile(filepath.Join(location, path), []byte("unrelated"), 0o644); err != nil {
@@ -252,7 +178,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	}
 	// Stored bytes measure the inventory's retained files independently
 	// of the figures read from its selected version.
-	if stored := record.lister.Inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
+	if stored := record.Lister.Inventory(t, record.Current)["stored_bytes"]; stored != float64(wantStored) {
 		t.Fatalf("stored bytes = %v, want %d for all retained manifests and their listing files", stored, wantStored)
 	}
 	t.Run("exact swath namespace", func(t *testing.T) {
@@ -270,7 +196,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 
 		// An over-limit owned manifest cannot be measured. Skipping it
 		// would report the other retained files' bytes as a partial total.
-		if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"]; ok {
+		if stored, ok := record.Lister.Inventory(t, record.Current)["stored_bytes"]; ok {
 			t.Fatalf("stored bytes = %v, want omitted for an over-limit owned manifest", stored)
 		}
 	})
@@ -280,45 +206,45 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		if err := os.WriteFile(foreignManifest, []byte(deepJSON), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if stored := record.lister.Inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
+		if stored := record.Lister.Inventory(t, record.Current)["stored_bytes"]; stored != float64(wantStored) {
 			t.Fatalf("stored bytes = %v, want %d with a foreign manifest nested 10001 deep", stored, wantStored)
 		}
 		malformed := strings.Replace(deepJSON, "0]", "0,]", 1)
 		if err := os.WriteFile(foreignManifest, []byte(malformed), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"]; ok {
+		if stored, ok := record.Lister.Inventory(t, record.Current)["stored_bytes"]; ok {
 			t.Fatalf("stored bytes = %v, want omitted for a malformed deep manifest", stored)
 		}
 		if err := os.WriteFile(foreignManifest, []byte(deepJSON), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if walked, committed := versionRows(t, record.handle(t)); walked != committed {
+	if walked, committed := versionRows(t, record.Handle(t)); walked != committed {
 		t.Fatalf("the version walks %d rows, its entries commit %d", walked, committed)
 	}
-	lookup, err := record.lister.backend.Explore.Summarize(t.Context(), record.id, "data/new.txt", explore.UsageQuery{Depth: 0})
+	lookup, err := record.Lister.Backend.Explore.Summarize(t.Context(), record.ID, "data/new.txt", explore.UsageQuery{Depth: 0})
 	if err != nil || lookup.Kind == nil || *lookup.Kind != explore.EntryKindFile {
 		t.Fatalf("lookup data/new.txt = %+v, %v", lookup, err)
 	}
 
 	for name, body := range map[string]string{
 		"in use":   `{"source": "inventory"}`,
-		"named":    `{"inventory_id": "` + record.current + `"}`,
-		"in use 2": `{"source": "inventory", "expected_inventory_id": "` + record.current + `"}`,
+		"named":    `{"inventory_id": "` + record.Current + `"}`,
+		"in use 2": `{"source": "inventory", "expected_inventory_id": "` + record.Current + `"}`,
 	} {
-		status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path="+url.QueryEscape("data"), body)
+		status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path="+url.QueryEscape("data"), body)
 		data := swathtest.At(answer, "registration.observation")
 		if status != http.StatusOK || answer["updated_count"] != 1.0 || swathtest.At(data, "source") != "inventory" ||
-			swathtest.At(data, "inventory_id") != record.current || swathtest.At(data, "subtree.file_count") != 2.0 || swathtest.At(data, "subtree.size_bytes") != 5100.0 {
+			swathtest.At(data, "inventory_id") != record.Current || swathtest.At(data, "subtree.file_count") != 2.0 || swathtest.At(data, "subtree.size_bytes") != 5100.0 {
 			t.Fatalf("refresh data from the inventory %s = %d %v", name, status, answer)
 		}
 	}
 
-	if status, answer := record.lister.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+record.older+`"}`); status != http.StatusOK {
+	if status, answer := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+record.Older+`"}`); status != http.StatusOK {
 		t.Fatalf("put the older inventory in use = %d %v", status, answer)
 	}
-	if entries := listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, "data", 10); len(entries) != 2 || entryKey(entries[0]) != "data/a.txt" {
+	if entries := listFilesystemInventory(t, &v1Record{backend: record.Lister.Backend}, record.ID, "data", 10); len(entries) != 2 || entryKey(entries[0]) != "data/a.txt" {
 		t.Fatalf("older inventory entries = %+v, want its own rows", entries)
 	}
 }
@@ -376,7 +302,7 @@ func retainedFixtureBytes(t *testing.T, location string, digests ...string) int6
 
 func runVersionCLI(t *testing.T, record versionedRecord, args ...string) (int, string, string) {
 	t.Helper()
-	client, err := apiclient.Local(NewAPIHandler(record.lister.backend))
+	client, err := apiclient.Local(NewAPIHandler(record.Lister.Backend))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,15 +317,15 @@ func runVersionCLI(t *testing.T, record versionedRecord, args ...string) (int, s
 
 func TestFolderRefreshJSONNamesPublishedInventory(t *testing.T) {
 	record := newVersionedRecord(t)
-	before := record.handle(t)
-	if err := os.WriteFile(filepath.Join(record.work, "data", "new.txt"), []byte("new"), 0o644); err != nil {
+	before := record.Handle(t)
+	if err := os.WriteFile(filepath.Join(record.Work, "data", "new.txt"), []byte("new"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	code, stdout, stderr := runVersionCLI(t, record, "refresh", "work:data", "-o", "json")
 	if code != 0 {
 		t.Fatalf("refresh exited %d: %s", code, stderr)
 	}
-	published := record.handle(t)
+	published := record.Handle(t)
 	if published.ManifestSHA256 == before.ManifestSHA256 {
 		t.Fatal("refresh did not publish a new version")
 	}
@@ -423,18 +349,18 @@ func TestManagedInventoryRefusesUnreadableManifest(t *testing.T) {
 	for _, version := range []string{"initial", "later"} {
 		t.Run(version, func(t *testing.T) {
 			record := newVersionedRecord(t)
-			location := record.handle(t).Location
+			location := record.Handle(t).Location
 			manifest := filepath.Join(location, "manifest.json")
 			if version == "later" {
-				manifest = swathtest.VersionFile(t, location, record.version(t))
+				manifest = swathtest.VersionFile(t, location, record.Version(t))
 			}
 			testtemp.Unreadable(t, manifest)
 
-			status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/work/entries", "")
+			status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/work/entries", "")
 			if status != http.StatusConflict || swathtest.At(answer, "error.code") != "INVENTORY_NOT_USABLE" ||
-				swathtest.At(answer, "error.details.reason") != "unreadable" || swathtest.At(answer, "error.details.inventory_id") != record.current ||
-				swathtest.At(answer, "error.details.storage_id") != record.id.String() {
-				t.Fatalf("entries = %d %v, want 409 INVENTORY_NOT_USABLE with reason unreadable and inventory %s", status, answer, record.current)
+				swathtest.At(answer, "error.details.reason") != "unreadable" || swathtest.At(answer, "error.details.inventory_id") != record.Current ||
+				swathtest.At(answer, "error.details.storage_id") != record.ID.String() {
+				t.Fatalf("entries = %d %v, want 409 INVENTORY_NOT_USABLE with reason unreadable and inventory %s", status, answer, record.Current)
 			}
 			code, _, stderr := runVersionCLI(t, record, "ls", "work:data", "-o", "table")
 			if code == 0 {
@@ -465,17 +391,17 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 		if err := json.Unmarshal([]byte(output), &report); err != nil {
 			t.Fatal(err)
 		}
-		if report.InventoryID == nil || *report.InventoryID != record.current ||
+		if report.InventoryID == nil || *report.InventoryID != record.Current ||
 			report.Subtree.FileCount == nil || *report.Subtree.FileCount != files ||
 			report.Subtree.SizeBytes == nil || *report.Subtree.SizeBytes != size {
-			t.Fatalf("want %d files and %d bytes in inventory %s, got %s", files, size, record.current, output)
+			t.Fatalf("want %d files and %d bytes in inventory %s, got %s", files, size, record.Current, output)
 		}
 		return report.Subtree
 	}
 
 	target := "work:data"
 	checkUsage(run("du", target, "-o", "json"), 2, 5006)
-	if err := os.WriteFile(filepath.Join(record.work, "data", "added.txt"), []byte("new"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(record.Work, "data", "added.txt"), []byte("new"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	checkUsage(run("du", target, "-o", "json"), 2, 5006)
@@ -486,7 +412,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 		t.Fatalf("--refresh measure %+v differs from refresh then du %+v", flag, standalone)
 	}
 
-	if err := os.WriteFile(filepath.Join(record.work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(record.Work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var summary apiv1.PathPatterns
@@ -494,13 +420,13 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)
 	}
-	if summary.InventoryID == nil || *summary.InventoryID != record.current ||
+	if summary.InventoryID == nil || *summary.InventoryID != record.Current ||
 		summary.Subtree.FileCount == nil || *summary.Subtree.FileCount != 4 ||
 		summary.Subtree.SizeBytes == nil || *summary.Subtree.SizeBytes != 5015 {
-		t.Fatalf("want summary of 4 files and 5015 bytes in %s, got %s", record.current, output)
+		t.Fatalf("want summary of 4 files and 5015 bytes in %s, got %s", record.Current, output)
 	}
 
-	if err := os.WriteFile(filepath.Join(record.work, "data", "visible.txt"), []byte("listed"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(record.Work, "data", "visible.txt"), []byte("listed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var page apiv1.EntryPage
@@ -508,9 +434,9 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := json.Unmarshal([]byte(output), &page); err != nil {
 		t.Fatal(err)
 	}
-	if page.Listing.Source != apiv1.SourceInventory || page.Listing.InventoryID == nil || *page.Listing.InventoryID != record.current ||
+	if page.Listing.Source != apiv1.SourceInventory || page.Listing.InventoryID == nil || *page.Listing.InventoryID != record.Current ||
 		!slices.ContainsFunc(page.Items, func(entry apiv1.Entry) bool { return entry.DisplayName == "visible.txt" }) {
-		t.Fatalf("want visible.txt in inventory %s, got %s", record.current, output)
+		t.Fatalf("want visible.txt in inventory %s, got %s", record.Current, output)
 	}
 
 	t.Log("disk change: 2 files / 5,006 B before, 3 files / 5,009 B after both refresh forms")
@@ -519,18 +445,18 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	record := newVersionedRecord(t)
 	target := "work:data"
-	before := record.handle(t)
+	before := record.Handle(t)
 	code, observation, stderr := runVersionCLI(t, record, "show", target, "-o", "json")
 	if code != 0 {
 		t.Fatalf("show before incomplete refresh: %d, %s", code, stderr)
 	}
 
-	testtemp.Unreadable(t, filepath.Join(record.work, "data", "sub"))
+	testtemp.Unreadable(t, filepath.Join(record.Work, "data", "sub"))
 	code, stdout, stderr := runVersionCLI(t, record, "du", target, "--refresh")
 	if code != 1 || stdout != "" || !strings.HasSuffix(stderr, "to read it live: varve du --live work:data\n") {
 		t.Fatalf("incomplete walk: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
+	if after := record.Handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Fatalf("incomplete walk published manifest %s, want to keep %s", after.ManifestSHA256, before.ManifestSHA256)
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {

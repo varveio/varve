@@ -6,12 +6,69 @@ package swathtest
 import (
 	"context"
 	"crypto/rand"
+	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
+
+// CheckInventoryFunc prepares the handle of the whole-storage listing at
+// location for binding without putting an inventory in use.
+type CheckInventoryFunc func(ctx context.Context, binding storage.RefreshBinding, location string) (storage.InventoryHandleRecord, error)
+
+// ReadListingFunc reads the listing at location for binding as an import does.
+type ReadListingFunc func(ctx context.Context, binding storage.RefreshBinding, location string) (storage.ImportedListing, error)
+
+// AttachBucketHandle records the dataset at location as an external inventory
+// and puts it in use on id, returning the stored handle.
+func AttachBucketHandle(ctx context.Context, databasePath string, id extid.StorageID, location string, check CheckInventoryFunc) (storage.InventoryHandleRecord, error) {
+	store, err := sqlite.Open(ctx, databasePath)
+	if err != nil {
+		return storage.InventoryHandleRecord{}, err
+	}
+	defer func() { _ = store.Close() }()
+
+	binding, err := store.InventoryAttachmentBinding(ctx, id)
+	if err != nil {
+		return storage.InventoryHandleRecord{}, err
+	}
+	handle, err := check(ctx, binding, location)
+	if err != nil {
+		return storage.InventoryHandleRecord{}, err
+	}
+	return RecordInUse(ctx, store, id, handle)
+}
+
+// SeedGroupInventory records the listing at location for selected and puts it
+// in use, and for a Bucket counts its stored totals.
+func SeedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string, check CheckInventoryFunc, read ReadListingFunc) {
+	t.Helper()
+	ctx := t.Context()
+	store := RecordStore(t, backend)
+	binding, err := store.InventoryAttachmentBinding(ctx, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := check(ctx, binding, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing, err := read(ctx, binding, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RecordResultInUse(ctx, store, selected, handle, ResultOf(listing)); err != nil {
+		t.Fatal(err)
+	}
+	if selected.Type == extid.Bucket {
+		if _, err := backend.Service.AnalyzeInventory(ctx, selected, storage.FiguresOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 // RecordInUse records the listing handle describes as an external inventory
 // of id and puts it in use, in place of an earlier record of the same

@@ -122,9 +122,15 @@ func inventoryHandleOwner(ctx context.Context, queries *sqlcgen.Queries, storage
 }
 
 // GetInventoryHandle returns the resource's inventory handle and whether one
-// exists.
+// exists, reading handle and inventory columns in one read-only snapshot.
 func (store *Store) GetInventoryHandle(ctx context.Context, id extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
-	queries := sqlcgen.New(store.db)
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return storage.InventoryHandleRecord{}, false, classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	queries := sqlcgen.New(tx)
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, false, err

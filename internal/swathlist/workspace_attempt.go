@@ -29,9 +29,24 @@ func (workspace *Workspace) AcquireOwnership(files InventoryFiles) (*Ownership, 
 }
 
 // acquireLock opens, creating it when it is missing, and locks the file
-// name in the workspace, without waiting.
+// name in the workspace, without waiting, following links, or blocking on a
+// named pipe. A concurrent unlink between CreateFile and OpenFileReadWrite is
+// retried.
 func (workspace *Workspace) acquireLock(name string) (*Lock, error) {
-	file, err := workspace.root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
+	var (
+		file *os.File
+		err  error
+	)
+	for range 4 {
+		file, err = workspace.folder.CreateFile(name)
+		if !errors.Is(err, fs.ErrExist) {
+			break
+		}
+		file, err = workspace.folder.OpenFileReadWrite(name)
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open lock %s: %w", name, err)
 	}

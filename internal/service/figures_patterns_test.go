@@ -19,7 +19,6 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testobjectstore"
 )
@@ -49,9 +48,9 @@ func patternLake(t *testing.T, auto int) bucketRecord {
 		store.Put(name, 10, "")
 	}
 
-	record := bucketRecord{lister: newListerRecord(t), store: store}
+	record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: swathtest.NewListerRecord(t, openListerBackend), Store: store}}
 	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
+	status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
@@ -59,18 +58,18 @@ func patternLake(t *testing.T, auto int) bucketRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.id = id
+	record.ID = id
 	for _, path := range []string{"runs/", "runs/r-0001/", "logs/"} {
-		record.register(t, path)
+		record.Register(t, path)
 	}
-	record.list(t)
+	record.List(t)
 	return record
 }
 
 // patterns is getPathPatterns of path in lake.
 func (record bucketRecord) patterns(t *testing.T, path string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	if status != http.StatusOK {
 		t.Fatalf("getPathPatterns %q = %d %v", path, status, answer)
 	}
@@ -80,7 +79,7 @@ func (record bucketRecord) patterns(t *testing.T, path string) map[string]any {
 // storedPatterns are the summaries stored beside lake's profiles, by path.
 func (record bucketRecord) storedPatterns(t *testing.T) map[string]string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+record.Lister.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +190,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	// A registration leaves the patterns stored, and the figures of the
 	// storage complete, and stores those of the path it registers.
 	before := lake.storedPatterns(t)
-	lake.register(t, "auto/")
+	lake.Register(t, "auto/")
 	if after := lake.storedPatterns(t); !reflect.DeepEqual(after["runs/"], before["runs/"]) || after["auto/"] == "" {
 		t.Fatalf("a registration changed the stored patterns, or stored none of its path")
 	}
@@ -277,9 +276,9 @@ func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 func TestStoredPatternsReadNoListing(t *testing.T) {
 	lake := patternLake(t, 3000)
 	lake.build(t, "")
-	location := lake.handle(t).Location
+	location := lake.Handle(t).Location
 	if !filepath.IsAbs(location) {
-		location = filepath.Join(string(lake.lister.home), location)
+		location = filepath.Join(string(lake.Lister.Home), location)
 	}
 	if err := os.Rename(location, location+".gone"); err != nil {
 		t.Fatal(err)
@@ -288,7 +287,7 @@ func TestStoredPatternsReadNoListing(t *testing.T) {
 		wantEstimate(t, path, lake.patterns(t, path))
 	}
 	wantCounted(t, "runs/r-0001/", lake.patterns(t, "runs/r-0001/"))
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/", ""); status == http.StatusOK {
+	if status, answer := lake.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/", ""); status == http.StatusOK {
 		t.Fatalf("auto/ answered without its listing: %v", answer)
 	}
 }
@@ -325,8 +324,7 @@ func TestCountLeavesSmallPathsExact(t *testing.T) {
 // whether or not a registered path lies below it: the root, logs/ with
 // nothing below it and runs/ above runs/r-0001/.
 func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
-	lake := patternLake(t, 3000)
-	withScanLimit(t, 4000)
+	lake := patternLake(t, 3000).withLimits(t, scanLimits(4000))
 	lake.build(t, "")
 	for _, path := range []string{"", "runs/", "logs/"} {
 		wantEstimate(t, path, lake.patterns(t, path))
@@ -342,17 +340,17 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 }
 
 // refusedAsLarge asks getPathPatterns of path in lake and wants it refused
-// before any object is read as PATH_PATTERNS_READ_LIMIT with reason and
-// files, the count, -1 for none.
-func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files int64) {
+// before any object is read as PATH_PATTERNS_READ_LIMIT with reason,
+// files (the count, -1 for none), and expected limit_entries.
+func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files, limit int64) {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
+	status, answer := record.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	details, _ := swathtest.At(answer, "error.details").(map[string]any)
 	count, counted := details["file_count"]
 	if status != http.StatusUnprocessableEntity || swathtest.At(answer, "error.code") != "PATH_PATTERNS_READ_LIMIT" ||
-		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_entries"] != float64(storage.ScanFileLimit) ||
+		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_entries"] != float64(limit) ||
 		files >= 0 && count != float64(files) || files < 0 && counted {
-		t.Fatalf("getPathPatterns %q = %d %v, want PATH_PATTERNS_READ_LIMIT with %s and %d files", path, status, answer, reason, files)
+		t.Fatalf("getPathPatterns %q = %d %v, want PATH_PATTERNS_READ_LIMIT with %s, %d files and limit %d", path, status, answer, reason, files, limit)
 	}
 }
 
@@ -365,36 +363,37 @@ func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, fil
 // read_large reads a large path as a read with no limit would, and is no
 // live read.
 func TestLargePathsAreNotReadOnRequest(t *testing.T) {
+	const limit = int64(2500)
 	lake := patternLake(t, 3000)
 	read := lake.patterns(t, "auto/")
 	logs := lake.patterns(t, "logs/")
-	withScanLimit(t, 2500)
+	limited := lake.withLimits(t, scanLimits(limit))
 
-	lake.refusedAsLarge(t, "auto/", "not_registered", 3000)
-	lake.refusedAsLarge(t, "logs/", "not_analyzed", 5000)
-	lake.refusedAsLarge(t, "", "not_analyzed", 14004)
-	wantCounted(t, "auto/day-0001/", lake.patterns(t, "auto/day-0001/"))
+	limited.refusedAsLarge(t, "auto/", "not_registered", 3000, limit)
+	limited.refusedAsLarge(t, "logs/", "not_analyzed", 5000, limit)
+	limited.refusedAsLarge(t, "", "not_analyzed", 14004, limit)
+	wantCounted(t, "auto/day-0001/", limited.patterns(t, "auto/day-0001/"))
 
-	status, large := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")
+	status, large := limited.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")
 	if status != http.StatusOK || large["read_stopped"] != nil || !reflect.DeepEqual(large, read) {
 		t.Fatalf("read_large of auto/ = %d\n%v\nread with no limit\n%v", status, large, read)
 	}
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || swathtest.At(answer, "error.details.field") != "read_large" {
+	if status, answer := limited.Lister.Serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || swathtest.At(answer, "error.details.field") != "read_large" {
 		t.Fatalf("read_large of a live read = %d %v", status, answer)
 	}
 
-	lake.build(t, `{"pattern_counts": "fresh"}`)
-	if stored := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
+	limited.build(t, `{"pattern_counts": "fresh"}`)
+	if stored := limited.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
 		t.Fatalf("stored logs/ answers\n%v\nread\n%v", stored, logs)
 	}
-	wantCounted(t, "runs/", lake.patterns(t, "runs/"))
-	lake.refusedAsLarge(t, "auto/", "not_registered", 3000)
+	wantCounted(t, "runs/", limited.patterns(t, "runs/"))
+	limited.refusedAsLarge(t, "auto/", "not_registered", 3000, limit)
 
-	lake.register(t, "auto/")
-	if stored := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
+	limited.Register(t, "auto/")
+	if stored := limited.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
 		t.Fatalf("stored logs/ after a registration answers\n%v\nread\n%v", stored, logs)
 	}
-	if stored := lake.patterns(t, "auto/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(read)) {
+	if stored := limited.patterns(t, "auto/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(read)) {
 		t.Fatalf("stored auto/ answers\n%v\nread\n%v", stored, read)
 	}
 }

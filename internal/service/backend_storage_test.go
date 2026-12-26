@@ -6,21 +6,18 @@ package service
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestOpenBackendAddsAndMovesAFilesystem adds and moves Filesystems through
-// the production backend. This test binary takes every folder as the top
-// of its own mount (TestMain), so the disk touched is temporary folders.
+// the production backend, configured to take every folder as the top of its
+// own mount (testOptions), so the disk touched is temporary folders.
 // The Filesystem that holds the home gets Varve's own folders; a marker is
 // written only when asked, and a move writes none.
 func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
@@ -35,7 +32,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 		}
 	}
 	home := Home(filepath.Join(dir, "home"))
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +134,7 @@ func TestOpenBackendRepeatedAddRegistersTheOwnPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, closeRecord, err := OpenBackend(t.Context(), Home(filepath.Join(dir, "home")), "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), Home(filepath.Join(dir, "home")), "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,24 +160,5 @@ func TestOpenBackendRepeatedAddRegistersTheOwnPaths(t *testing.T) {
 // wiredServer serves backend through the handler the command line builds
 // and answers each request's status and decoded body.
 func wiredServer(t *testing.T, backend server.Backend) func(method, target, body string) (int, map[string]any) {
-	handler := responsecheck.Handler(t, NewAPIHandler(backend))
-	return func(method, target, body string) (int, map[string]any) {
-		t.Helper()
-		request := httptest.NewRequest(method, target, http.NoBody)
-		if body != "" {
-			request = httptest.NewRequest(method, target, strings.NewReader(body))
-			request.Header.Set("Content-Type", "application/json")
-		}
-		if method == http.MethodPatch {
-			request.Header.Set("Content-Type", "application/merge-patch+json")
-		}
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, request)
-
-		var decoded map[string]any
-		if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
-			t.Fatalf("%s %s: %s: %v", method, target, response.Body, err)
-		}
-		return response.Code, decoded
-	}
+	return swathtest.WiredServer(t, NewAPIHandler(backend))
 }

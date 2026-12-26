@@ -32,19 +32,19 @@ func TestInventoryNamePageBytes(t *testing.T) {
 	for _, fixture := range []string{swathtest.LocalEntries, swathtest.LocalNames, "wide-root"} {
 		t.Run(fixture, func(t *testing.T) {
 			h := newBrowseHarness(t)
-			id, root := h.record.InventoryFilesystemID(t)
+			id, root := h.Record.InventoryFilesystemID(t)
 			if fixture == "wide-root" {
 				swathtest.WriteMachineFiles(t, root, map[string]int{"10000": 1, "10001": 2, "10002": 3, "10003": 4, "files/0": 5, "files/1": 6})
-				if got := h.record.ListInventory(t, id.String()); !got.InUse {
+				if got := h.Record.ListInventory(t, id.String()); !got.InUse {
 					t.Fatal(got)
 				}
 			} else {
-				seedGroupInventory(t, h.record.backend, id, swathtest.LocalAt(t, fixture, root))
+				seedGroupInventory(t, h.Backend, id, swathtest.LocalAt(t, fixture, root))
 			}
-			backend := h.record.backend
-			backend.Explore = teststorage.NewExplore(h.record.store, explore.Readers{Buckets: fullLevelReader{h.source}}, nil)
+			backend := h.Backend
+			backend.Explore = teststorage.NewExplore(h.Store, explore.Readers{Buckets: fullLevelReader{h.Source}}, nil)
 			full := NewAPIHandler(backend)
-			selected := NewAPIHandler(h.record.backend)
+			selected := NewAPIHandler(h.Backend)
 			// Each service signs its own cursors, so each follows its own and
 			// the pages are compared without them.
 			for _, direction := range []string{"asc", "desc"} {

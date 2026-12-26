@@ -12,12 +12,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/fileuri"
+	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
@@ -170,19 +173,28 @@ func listedFilesystem(t *testing.T, selected *v1Record) (extid.StorageID, string
 	return id, requestListing(t, selected, id)
 }
 
-// onceBeforeOwnFolderWrite runs action before the next write of Varve's
-// own rows only, while that write waits.
-func onceBeforeOwnFolderWrite(t *testing.T, action func()) {
+// openHeldRecordInside opens a record whose home is homeName inside a fresh
+// folder, with held wrapping its repository so a test can run one step at the
+// entry of the next WriteResourceOwnFolders transaction.
+func openHeldRecordInside(t *testing.T) (*v1Record, Home, string, *heldOwnFolderStore) {
 	t.Helper()
-	done := false
-	beforeOwnFolderWrite = func() {
-		if done {
-			return
-		}
-		done = true
-		action()
+	parent := filepath.Join(t.TempDir(), "outer")
+	home := Home(filepath.Join(parent, homeName))
+	store, err := sqlite.Open(t.Context(), home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { beforeOwnFolderWrite = nil })
+	held := &heldOwnFolderStore{Store: store}
+	record := composeOver(store, held, testMachine(), localfs.NewSource("test"), home, "test", teststorage.CursorSecret(), listingread.Options{})
+	backend := record.backend()
+	closeRecord := closeAfterListings(backend, record.close)
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+	backend.Service.SetPlacement(ownClient)
+	return v1Over(t, backend, home), home, parent, held
 }
 
 // TestOwnFoldersAreRegisteredInTheFilesystemThatHoldsTheHome lists a
@@ -299,7 +311,7 @@ func TestServerStartRegistersOwnFolders(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "outer")
 	home := Home(filepath.Join(parent, homeName))
 
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,10 +524,10 @@ func TestAHomeReachedThroughASymlinkListsAndGetsNoRows(t *testing.T) {
 // elsewhere just before Varve writes its rows: the write finds no
 // Filesystem holding the home and writes nothing.
 func TestAMovedHolderGetsNoOwnRows(t *testing.T) {
-	selected, home, parent := openRecordInside(t)
+	selected, home, parent, held := openHeldRecordInside(t)
 	target, _ := listedFilesystem(t, selected)
 	elsewhere := t.TempDir()
-	onceBeforeOwnFolderWrite(t, func() {
+	held.once(func() {
 		moveFilesystem(t, home, fileuri.FromPath(parent), fileuri.FromPath(elsewhere))
 	})
 
@@ -533,10 +545,10 @@ func TestAMovedHolderGetsNoOwnRows(t *testing.T) {
 // just before Varve writes it: the description is the person's.
 func TestAPersonsHomeDescriptionIsKept(t *testing.T) {
 	ctx := context.Background()
-	selected, _, parent := openRecordInside(t)
+	selected, _, parent, held := openHeldRecordInside(t)
 	target, _ := listedFilesystem(t, selected)
 	var holding extid.StorageID
-	onceBeforeOwnFolderWrite(t, func() {
+	held.once(func() {
 		response, err := selected.Client.ListStorageWithResponse(ctx, &apiv1.ListStorageParams{})
 		if err != nil || response.JSON200 == nil || len(response.JSON200.Items) != 2 {
 			t.Fatalf("storage = (%s, %v)", response.Body, err)
@@ -563,7 +575,7 @@ func TestAPersonsHomeDescriptionIsKept(t *testing.T) {
 // only the newer folder is in-use.
 func TestOverlappingEventsLeaveOneFolderInUse(t *testing.T) {
 	ctx := context.Background()
-	selected, _, parent := openRecordInside(t)
+	selected, _, parent, held := openHeldRecordInside(t)
 	holding := addFilesystemAt(t, selected, parent)
 	target, older := listedFilesystem(t, selected)
 	newer := requestListing(t, selected, target)
@@ -571,7 +583,7 @@ func TestOverlappingEventsLeaveOneFolderInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	onceBeforeOwnFolderWrite(t, func() {
+	held.once(func() {
 		if _, err := selected.UpdateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(newer)}); err != nil {
 			t.Error(err)
 		}
@@ -683,7 +695,7 @@ func addFilesystemWithoutOwnFolders(t *testing.T, home Home, directory string) e
 	}
 	defer store.Close()
 
-	service := teststorage.New(store, thisMachine(), storage.Readers{}, nil, nil)
+	service := teststorage.New(store, testMachine(), storage.Readers{}, nil, nil)
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: directory})
 	if err != nil {
 		t.Fatal(err)
@@ -692,15 +704,28 @@ func addFilesystemWithoutOwnFolders(t *testing.T, home Home, directory string) e
 }
 
 // heldOwnFolderStore is the record's store with each write of Varve's own
-// rows held at its transaction's entry: entry runs first, after anything
-// the storage service read before it.
+// rows held at its transaction's entry: entry runs once at the next write's
+// entry, after anything the storage service read before it.
 type heldOwnFolderStore struct {
 	*sqlite.Store
+	mu    sync.Mutex
 	entry func()
 }
 
-func (store heldOwnFolderStore) WriteResourceOwnFolders(ctx context.Context, home string, resource *extid.StorageID, plan storage.OwnFolderPlan, now time.Time) (storage.OwnFolderPlace, bool, error) {
-	store.entry()
+func (store *heldOwnFolderStore) once(action func()) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.entry = action
+}
+
+func (store *heldOwnFolderStore) WriteResourceOwnFolders(ctx context.Context, home string, resource *extid.StorageID, plan storage.OwnFolderPlan, now time.Time) (storage.OwnFolderPlace, bool, error) {
+	store.mu.Lock()
+	action := store.entry
+	store.entry = nil
+	store.mu.Unlock()
+	if action != nil {
+		action()
+	}
 	return store.Store.WriteResourceOwnFolders(ctx, home, resource, plan, now)
 }
 
@@ -733,7 +758,7 @@ func TestARenameBeforeTheFolderWriteKeepsTheNewSlug(t *testing.T) {
 		renamed = true
 	}
 
-	service := teststorage.New(heldOwnFolderStore{Store: store, entry: rename}, thisMachine(), storage.Readers{}, nil, nil)
+	service := teststorage.New(&heldOwnFolderStore{Store: store, entry: rename}, testMachine(), storage.Readers{}, nil, nil)
 	if _, ok := newOwnFolders(home, service, nil).write(ctx, &target); !ok || !renamed {
 		t.Fatalf("the held folder write = %v, renamed = %v", ok, renamed)
 	}

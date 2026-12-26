@@ -35,19 +35,8 @@ func (record wiredRecord) observation(t *testing.T, path string) map[string]any 
 func inventoryInUseRecord(t *testing.T, paths ...string) (wiredRecord, string, string) {
 	t.Helper()
 	record := newWiredRecord(t)
-	root := t.TempDir()
-	if status, body := record.Call(t, "POST", "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "filesystem": {"path": %q}}`, root)); status != 201 {
-		t.Fatalf("addStorage = %d %v", status, body)
-	}
-	for _, path := range paths {
-		record.Register(t, path)
-	}
-
-	status, imported := record.Importing(t, "work", map[string]any{"location": swathtest.OneFilesystemListing(t, root), "use": false})
-	if status != http.StatusCreated {
-		t.Fatalf("commitInventory = %d %v", status, imported)
-	}
-	return record, imported["inventory"].(map[string]any)["id"].(string), root
+	id, root := swathtest.SeedInventoryInUse(t, record.Wired, paths...)
+	return record, id, root
 }
 
 // updateStorage with inventory_id puts the inventory in use in one

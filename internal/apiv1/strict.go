@@ -4,125 +4,99 @@
 package apiv1
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"reflect"
+	"maps"
+	"slices"
+)
 
-	"github.com/varveio/varve/internal/wire"
+var (
+	machineScopeMembers = []objectMember{
+		{name: "id", required: true},
+		{name: "path"},
+	}
+	pathFilterMembers = []objectMember{
+		{name: "storage_ids"},
+		{name: "under_path"},
+		{name: "strictly_under"},
+		{name: "machine", members: machineScopeMembers},
+		{name: "include_varve"},
+		{name: "include_automatic"},
+		{name: "query"},
+	}
+	pathQueryMembers = []objectMember{
+		{name: "filter", members: pathFilterMembers},
+		{name: "include"},
+		{name: "sort"},
+		{name: "direction"},
+		{name: "limit"},
+		{name: "cursor"},
+		{name: "group_by"},
+		{name: "group_sort"},
+		{name: "group_limit"},
+		{name: "group_unfiltered_keys"},
+		{name: "item_attributes"},
+		{name: "group_attributes"},
+		{name: "group_figures"},
+		{name: "group_columns"},
+	}
 )
 
 // UnmarshalJSON rejects unknown request members.
 func (request *PathPatch) UnmarshalJSON(data []byte) error {
 	type closed PathPatch
-	return decodeObjectRoot(data, (*closed)(request))
+	return decodeClosed(data, (*closed)(request), "", []objectMember{
+		{name: "description", nullable: true},
+		{name: "tags", nullable: true},
+		{name: "attributes", nullable: true},
+	})
 }
 
 // UnmarshalJSON requires a non-null path and rejects unknown request members.
 func (request *CreatePathRequest) UnmarshalJSON(data []byte) error {
 	type closed CreatePathRequest
-	body := struct {
-		*closed
-		Path      wire.Field[string] `json:"path"`
-		Anonymous optionalMember     `json:"anonymous"`
-		Refresh   optionalMember     `json:"refresh"`
-	}{
-		closed:    (*closed)(request),
-		Anonymous: optionalMember{"anonymous", &request.Anonymous},
-		Refresh:   optionalMember{"refresh", &request.Refresh},
-	}
-	if err := refuseNullRoot(data, "path"); err != nil {
-		return err
-	}
-	if err := wire.UnmarshalClosed(data, &body); err != nil {
-		return err
-	}
-
-	return assignRequired("path", body.Path, &request.Path)
+	return decodeClosed(data, (*closed)(request), "", []objectMember{
+		{name: "path", required: true},
+		{name: "description", nullable: true},
+		{name: "tags", nullable: true},
+		{name: "attributes", nullable: true},
+		{name: "anonymous"},
+		{name: "refresh"},
+	})
 }
 
-// UnmarshalJSON rejects unknown request members.
+// UnmarshalJSON rejects unknown and null request members.
 func (request *PathQuery) UnmarshalJSON(data []byte) error {
 	type closed PathQuery
-	body := struct {
-		*closed
-		Filter     optionalMember `json:"filter"`
-		Include    optionalMember `json:"include"`
-		Sort       optionalMember `json:"sort"`
-		Direction  optionalMember `json:"direction"`
-		Limit      optionalMember `json:"limit"`
-		Cursor     optionalMember `json:"cursor"`
-		GroupBy    optionalMember `json:"group_by"`
-		GroupSort  optionalMember `json:"group_sort"`
-		GroupLimit optionalMember `json:"group_limit"`
-		Unfiltered optionalMember `json:"group_unfiltered_keys"`
-		ItemAttrs  optionalMember `json:"item_attributes"`
-		GroupAttrs optionalMember `json:"group_attributes"`
-		Figures    optionalMember `json:"group_figures"`
-		Columns    optionalMember `json:"group_columns"`
-	}{
-		closed:     (*closed)(request),
-		Filter:     optionalMember{"filter", &request.Filter},
-		Include:    optionalMember{"include", &request.Include},
-		Sort:       optionalMember{"sort", &request.Sort},
-		Direction:  optionalMember{"direction", &request.Direction},
-		Limit:      optionalMember{"limit", &request.Limit},
-		Cursor:     optionalMember{"cursor", &request.Cursor},
-		GroupBy:    optionalMember{"group_by", &request.GroupBy},
-		GroupSort:  optionalMember{"group_sort", &request.GroupSort},
-		GroupLimit: optionalMember{"group_limit", &request.GroupLimit},
-		Unfiltered: optionalMember{"group_unfiltered_keys", &request.GroupUnfilteredKeys},
-		ItemAttrs:  optionalMember{"item_attributes", &request.ItemAttributes},
-		GroupAttrs: optionalMember{"group_attributes", &request.GroupAttributes},
-		Figures:    optionalMember{"group_figures", &request.GroupFigures},
-		Columns:    optionalMember{"group_columns", &request.GroupColumns},
-	}
-	return decodeObjectRoot(data, &body)
+	return decodeClosed(data, (*closed)(request), "", pathQueryMembers)
 }
 
 // UnmarshalJSON rejects unknown and null members.
 func (request *PathFilter) UnmarshalJSON(data []byte) error {
 	type closed PathFilter
-	body := struct {
-		*closed
-		StorageIds    optionalMember `json:"storage_ids"`
-		UnderPath     optionalMember `json:"under_path"`
-		StrictlyUnder optionalMember `json:"strictly_under"`
-		Machine       optionalMember `json:"machine"`
-		IncludeVarve  optionalMember `json:"include_varve"`
-		Query         optionalMember `json:"query"`
-	}{
-		closed:        (*closed)(request),
-		StorageIds:    optionalMember{"storage_ids", &request.StorageIds},
-		UnderPath:     optionalMember{"under_path", &request.UnderPath},
-		StrictlyUnder: optionalMember{"strictly_under", &request.StrictlyUnder},
-		Machine:       optionalMember{"machine", &request.Machine},
-		IncludeVarve:  optionalMember{"include_varve", &request.IncludeVarve},
-		Query:         optionalMember{"query", &request.Query},
-	}
-	return wire.UnmarshalClosed(data, &body)
+	return decodeClosed(data, (*closed)(request), "filter", pathFilterMembers)
 }
 
 // UnmarshalJSON accepts tag keys with non-null arrays of values.
 func (request *TagFilter) UnmarshalJSON(data []byte) error {
-	var members map[string]json.RawMessage
-	if err := wire.UnmarshalClosed(data, &members); err != nil {
-		return err
-	}
-
-	if members == nil {
+	if isJSONNull(data) {
 		*request = nil
 		return nil
+	}
+	members, err := readMembers(data, "")
+	if err != nil {
+		return err
 	}
 	if *request == nil {
 		*request = make(TagFilter, len(members))
 	}
-	for key, raw := range members {
+	for _, key := range slices.Sorted(maps.Keys(members)) {
+		raw := members[key]
+		if isJSONNull(raw) {
+			return memberError(key, "cannot be null")
+		}
 		var values []TagValue
-		member := optionalMember{key, &values}
-		if err := member.UnmarshalJSON(raw); err != nil {
-			return err
+		if err := json.Unmarshal(raw, &values); err != nil {
+			return memberError(key, "has the wrong type")
 		}
 		(*request)[key] = values
 	}
@@ -132,112 +106,5 @@ func (request *TagFilter) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON requires a non-null id and rejects unknown request members.
 func (request *MachineScope) UnmarshalJSON(data []byte) error {
 	type closed MachineScope
-	body := struct {
-		*closed
-		ID   wire.Field[MachineID] `json:"id"`
-		Path optionalMember        `json:"path"`
-	}{
-		closed: (*closed)(request),
-		Path:   optionalMember{"path", &request.Path},
-	}
-	if err := wire.UnmarshalClosed(data, &body); err != nil {
-		return err
-	}
-
-	return assignRequired("id", body.ID, &request.ID)
-}
-
-func decodeObjectRoot(data []byte, target any) error {
-	if isJSONNull(data) {
-		return notAnObject("")
-	}
-
-	return wire.UnmarshalClosed(data, target)
-}
-
-// refuseNullRoot refuses a body of null for a request that requires the
-// member name. The body is at fault, so the refusal names no member.
-func refuseNullRoot(data []byte, name string) error {
-	if isJSONNull(data) {
-		return fmt.Errorf("missing required member %q", name)
-	}
-	return nil
-}
-
-func assignRequired[T any](name string, field wire.Field[T], target *T) error {
-	if !field.Set {
-		return &MissingMemberError{Name: name, Field: name}
-	}
-	if field.Null {
-		return fmt.Errorf("required member %q is null", name)
-	}
-	*target = field.Value
-	return nil
-}
-
-// optionalMember decodes a present, non-null member into its request field.
-// A refusal of a member nested in it names that member by its path.
-type optionalMember struct {
-	name   string
-	target any
-}
-
-func (member optionalMember) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(data, []byte("null")) {
-		return &NullMemberError{Field: member.name}
-	}
-
-	err := wire.UnmarshalClosed(data, member.target)
-	var null *NullMemberError
-	if errors.As(err, &null) {
-		return &NullMemberError{Field: member.name + "." + null.Field}
-	}
-	var unknown *wire.UnknownMemberError
-	if errors.As(err, &unknown) {
-		return &wire.UnknownMemberError{Name: unknown.Name, Field: member.name + "." + unknown.Field}
-	}
-	var missing *MissingMemberError
-	if errors.As(err, &missing) {
-		return &MissingMemberError{Name: missing.Name, Field: member.name + "." + missing.Field}
-	}
-	var wrongType *json.UnmarshalTypeError
-	if errors.As(err, &wrongType) {
-		targetType := reflect.TypeOf(member.target)
-		for targetType.Kind() == reflect.Pointer {
-			targetType = targetType.Elem()
-		}
-
-		// Type errors within collections name the declared member.
-		// Within structs, keep the path to the nested member.
-		switch kind := targetType.Kind(); {
-		case wrongType.Field == "", kind == reflect.Array, kind == reflect.Map, kind == reflect.Slice:
-			wrongType.Field = member.name
-		default:
-			wrongType.Field = memberPath(member.name, wrongType.Field)
-		}
-	}
-
-	return err
-}
-
-// MissingMemberError refuses a request object that lacks a required member.
-type MissingMemberError struct {
-	// Name is the missing member's name.
-	Name string
-	// Field is the member's path, its name for a member of the body.
-	Field string
-}
-
-func (err *MissingMemberError) Error() string {
-	return fmt.Sprintf("missing required member %q", err.Name)
-}
-
-// NullMemberError refuses null for a request member that does not take it.
-type NullMemberError struct {
-	// Field is the member's path, its name for a member of the body.
-	Field string
-}
-
-func (err *NullMemberError) Error() string {
-	return fmt.Sprintf("member %q is null", err.Field)
+	return decodeClosed(data, (*closed)(request), "filter.machine", machineScopeMembers)
 }

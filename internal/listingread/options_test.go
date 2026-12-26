@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
@@ -51,7 +52,7 @@ func TestOneOpenerReachesEveryLiveRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", Options{OpenLive: refuse})
+	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", listingread.Options{OpenLive: refuse})
 	t.Cleanup(func() { _ = record.close() })
 	serve := wiredServer(t, record.backend())
 
@@ -89,11 +90,12 @@ func TestLocalOnlyReadsNoRemoteInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	reads := New(store, Options{RecordHome: string(home), LocalOnly: true})
+	reads := listingread.New(store, listingread.Options{RecordHome: string(home), LocalOnly: true})
 	t.Cleanup(func() { _ = reads.Close() })
 
 	ctx := t.Context()
-	handle := storage.InventoryHandleRecord{Location: "s3://datasets/run/", Snapshot: []byte("pins"), ManifestSHA256: strings.Repeat("0", 64)}
+	invID := extid.Payload{0x42}
+	handle := storage.InventoryHandleRecord{InventoryID: &invID, Location: "s3://datasets/run/", Snapshot: []byte("pins"), ManifestSHA256: strings.Repeat("0", 64)}
 	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
@@ -107,22 +109,39 @@ func TestLocalOnlyReadsNoRemoteInventory(t *testing.T) {
 	resolver := reads.Resolver("test")
 	publication := resolver.(storage.ListingPublication)
 	named := resolver.(storage.NamedListingResolver)
-	for name, read := range map[string]func() error{
-		"publication time": func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err },
-		"space":            func() error { _, err := publication.ListingSpace(ctx, handle); return err },
-		"named listing": func() error {
-			_, err := named.ResolveNamedListing(ctx, filesystemID, filesystem, handle)
-			return err
+	for _, tc := range []struct {
+		name      string
+		read      func() error
+		wantIDs   bool
+		wantStore extid.StorageID
+	}{
+		{name: "publication time", read: func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err }},
+		{name: "space", read: func() error { _, err := publication.ListingSpace(ctx, handle); return err }},
+		{
+			name:      "named listing",
+			read:      func() error { _, err := named.ResolveNamedListing(ctx, filesystemID, filesystem, handle); return err },
+			wantIDs:   true,
+			wantStore: filesystemID,
 		},
-		"import": func() error {
+		{name: "import", read: func() error {
 			_, err := reads.Importer().ReadListing(ctx, handle.Location, bucket, anyManifest)
 			return err
-		},
+		}},
 	} {
-		err := read()
+		err := tc.read()
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeReadOnly {
-			t.Errorf("%s = %v, want READ_ONLY", name, err)
+			t.Errorf("%s = %v, want READ_ONLY", tc.name, err)
+			continue
+		}
+		if tc.wantIDs {
+			if refusal.Details()["reason"] != storage.ReadOnlyRemoteInventory ||
+				refusal.Details()["storage_id"] != tc.wantStore.String() ||
+				refusal.Details()["inventory_id"] != extid.NewInventoryID(invID).String() {
+				t.Errorf("%s details = %v, want remote_inventory with storage_id=%s inventory_id=%s", tc.name, refusal.Details(), tc.wantStore.String(), extid.NewInventoryID(invID).String())
+			}
+		} else if refusal.Details()["reason"] != "operation" {
+			t.Errorf("%s details = %v, want reason=operation (never remote_inventory without IDs)", tc.name, refusal.Details())
 		}
 	}
 	if got := remote.ConnectionCount(); got != 0 {
@@ -147,7 +166,7 @@ func TestDatasetLimitsReachEveryRead(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	swathtest.ServeS3(t, directory)
-	handle := fixtureHandle(t, directory)
+	handle := listingread.FixtureHandleForTest(t, directory)
 	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +179,7 @@ func TestDatasetLimitsReachEveryRead(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	for _, limits := range []seekparquet.Limits{{}, {ManifestBytes: 1}} {
-		reads := New(store, Options{RecordHome: string(home), Datasets: DatasetReads{Limits: limits}})
+		reads := listingread.New(store, listingread.Options{RecordHome: string(home), Datasets: listingread.DatasetReads{Limits: limits}})
 		t.Cleanup(func() { _ = reads.Close() })
 		publication := reads.Resolver("test").(storage.ListingPublication)
 		for name, read := range map[string]func() error{
@@ -204,7 +223,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 	ctx := t.Context()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	swathtest.ServeS3(t, directory)
-	handle := fixtureHandle(t, directory)
+	handle := listingread.FixtureHandleForTest(t, directory)
 	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
@@ -215,15 +234,15 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 	record := newListerRecord(t)
 	record.CompletedListing(t)
 	workID := record.WorkID(t)
-	work, err := record.store.GetFilesystemByID(ctx, workID.Payload)
+	work, err := record.Store.GetFilesystemByID(ctx, workID.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, attached, err := record.store.GetInventoryHandle(ctx, workID)
+	listed, attached, err := record.Store.GetInventoryHandle(ctx, workID)
 	if err != nil || !attached {
 		t.Fatalf("the listing of work in use = %t, %v", attached, err)
 	}
-	filesystem, err := record.store.InventoryAttachmentBinding(ctx, workID)
+	filesystem, err := record.Store.InventoryAttachmentBinding(ctx, workID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +263,7 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			}
 			return ctx, func() { released.Add(1) }, nil
 		})
-		reads := New(record.store, Options{RecordHome: string(record.home), Admit: hook})
+		reads := listingread.New(record.Store, listingread.Options{RecordHome: record.Home, Admit: hook})
 		t.Cleanup(func() { _ = reads.Close() })
 		resolver := reads.Resolver("test")
 		publication := resolver.(storage.ListingPublication)
@@ -402,9 +421,4 @@ func TestAdmitReachesEveryRead(t *testing.T) {
 			}
 		}
 	}
-}
-
-// folderAt opens the folder at path.
-func folderAt(path string) func() (*os.Root, error) {
-	return func() (*os.Root, error) { return os.OpenRoot(path) }
 }

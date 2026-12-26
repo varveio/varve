@@ -40,17 +40,12 @@ var recordReaching = []string{
 	"du_unix_test.go",                    // belongs in internal/service: a live read of an unreadable folder
 	"errortext_test.go",                  // every hint of a usage read runs against the record that printed it
 	"failure_test.go",                    // local client: a record that cannot be opened
-	"find_test.go",                       // belongs in internal/pathquery and internal/sqlite: size bounds on a truncated folder
 	"first_run_step_test.go",             // local client: the step to add a disk exists only with no server
 	"fixture_test.go",                    // the fixture builder: testRecord, openRecord, recordSession
 	"inventory_create_test.go",           // belongs in internal/service: a names-tier listing is refused as unreadable
 	"inventory_unix_test.go",             // belongs in internal/service: resume and cancel of a listing
-	"register_test.go",                   // belongs in internal/server or internal/sqlite: a non-ASCII description kept
 	"s3_vendor_test.go",                  // belongs in internal/swathlist: complete listings at S3-compatible vendors
 	"send_listing_test.go",               // client reads: a listing sent by drop-off is committed to a record, and a commit made again finds it there
-	"status_test.go",                     // belongs in internal/server: which examples status selects
-	"storage_add_test.go",                // belongs in internal/storage: no location lookup for an Azure container
-	"summary_test.go",                    // belongs in internal/server: a summary's round trip through HTTP
 }
 
 // TestRecordReachingFilesDoNotGrow holds the test files that reach a

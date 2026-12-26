@@ -24,9 +24,7 @@ import (
 // keeps from being read after the inventory in use listed it in full.
 // data, data/sub/open and data/sub/locked/inner are registered.
 type partialFolder struct {
-	*listerRecord
-	inventory string
-	locked    string
+	swathtest.PartialFolderRecord
 }
 
 func newPartialFolder(t *testing.T) partialFolder {
@@ -47,19 +45,14 @@ func newPartialFolderLocked(t *testing.T, lockedFirst bool) partialFolder {
 // own output folder there; "" keeps the home outside the tree.
 func newPartialFolderHome(t *testing.T, lockedFirst bool, home string) partialFolder {
 	t.Helper()
-	var record *listerRecord
-	_, listed := swathtest.ListPartialFolder(t, lockedFirst, home, func(homeAt, work string) swathtest.Lister {
-		record = openListerRecord(t, Home(homeAt), work)
-		return record.Lister
-	})
-	return partialFolder{listerRecord: record, inventory: listed.Inventory, locked: listed.Locked}
+	return partialFolder{PartialFolderRecord: swathtest.NewPartialFolderHome(t, lockedFirst, home, openListerBackend)}
 }
 
 // refresh refreshes path, answering with the status and the body, raw and
 // decoded.
 func (folder partialFolder) refresh(t *testing.T, path, request string) (int, string, map[string]any) {
 	t.Helper()
-	status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path="+path, request)
+	status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path="+path, request)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +62,7 @@ func (folder partialFolder) refresh(t *testing.T, path, request string) (int, st
 
 func (folder partialFolder) result(t *testing.T) map[string]any {
 	t.Helper()
-	return folder.listerRecord.Inventory(t, folder.inventory)["result"].(map[string]any)
+	return folder.ListerRecord.Inventory(t, folder.Inventory)["result"].(map[string]any)
 }
 
 // TestUnregisteredFolderPublishesWhatItCouldRead refreshes a folder that is
@@ -113,7 +106,7 @@ func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 
 	// A path registered now is first measured from the inventory in use.
 	for path, want := range map[string]string{"data/sub/open/f.bin": "full", "data/sub/h.txt": "full", "data/sub/locked": "truncated"} {
-		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
+		if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
 		if got := folder.Observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
@@ -121,7 +114,7 @@ func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 		}
 	}
 
-	if err := os.Chmod(folder.locked, 0o755); err != nil {
+	if err := os.Chmod(folder.Locked, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if status, raw, answer := folder.refresh(t, "data/sub", `{}`); status != http.StatusOK || answer["coverage"] != "full" {
@@ -140,7 +133,7 @@ func TestUnregisteredFolderWithRequireFullWritesNothing(t *testing.T) {
 	folder := newPartialFolder(t)
 	digest := folder.result(t)["manifest_digest"]
 	above := folder.Observation(t, "data")
-	files := folderEntries(t, folder.home.InventoriesDirectory())
+	files := folderEntries(t, folder.InventoriesDirectory())
 
 	status, raw, answer := folder.refresh(t, "data/sub", `{"require_full":true}`)
 	if failure, _ := answer["error"].(map[string]any); status != http.StatusUnprocessableEntity || failure["code"] != "INCOMPLETE_COVERAGE" {
@@ -154,9 +147,9 @@ func TestUnregisteredFolderWithRequireFullWritesNothing(t *testing.T) {
 	}
 	// Swath may leave an empty staging folder behind a refused strict
 	// refresh; no file is written and none is removed.
-	got := folderEntries(t, folder.home.InventoriesDirectory())
+	got := folderEntries(t, folder.InventoriesDirectory())
 	for entry := range got {
-		if !files[entry] && !(strings.HasSuffix(entry, "/") && emptyFolder(t, filepath.Join(folder.home.InventoriesDirectory(), entry))) {
+		if !files[entry] && !(strings.HasSuffix(entry, "/") && emptyFolder(t, filepath.Join(folder.InventoriesDirectory(), entry))) {
 			t.Errorf("inventories folder gained %s", entry)
 		}
 	}
@@ -191,7 +184,7 @@ func TestRereadFolderUnderAnUnreadOneIsFull(t *testing.T) {
 		t.Fatalf("refresh: %d %s", status, raw)
 	}
 
-	if err := os.Chmod(folder.locked, 0o111); err != nil {
+	if err := os.Chmod(folder.Locked, 0o111); err != nil {
 		t.Fatal(err)
 	}
 	if status, raw, answer := folder.refresh(t, "data/sub/locked/inner", `{}`); status != http.StatusOK || answer["registration"].(map[string]any)["observation"].(map[string]any)["coverage"] != "full" {
@@ -199,7 +192,7 @@ func TestRereadFolderUnderAnUnreadOneIsFull(t *testing.T) {
 	}
 
 	for path, want := range map[string]string{"data/sub/locked/inner/g.bin": "full", "data/sub/locked": "truncated"} {
-		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
+		if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
 		if got := folder.Observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
@@ -220,11 +213,11 @@ func TestFolderUnreadByTheListingAndARefreshIsCountedOnce(t *testing.T) {
 	}
 
 	swathtest.AssertUnreadCoverage(t, folder.result(t), "truncated", 1)
-	usage := folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data")
+	usage := folder.ListerRecord.Get(t, "/api/v1/storage/work/usage?path=data")
 	if usage["unread_entries"] != float64(1) || usage["unread_entries_only"] != float64(1) {
 		t.Fatalf("usage = %v, want one unread entry, exactly", usage)
 	}
-	entries := folder.listerRecord.Get(t, "/api/v1/storage/work/entries?path=data")
+	entries := folder.ListerRecord.Get(t, "/api/v1/storage/work/entries?path=data")
 	warnings, _ := json.Marshal(entries["warnings"])
 	if !strings.Contains(string(warnings), `{"code":"unread_entries","count":1}`) {
 		t.Fatalf("entries warnings = %s, want one unread entry", warnings)
@@ -239,7 +232,7 @@ func TestFolderUnreadByTheListingAndARefreshIsCountedOnce(t *testing.T) {
 // where they lie.
 func TestUnregisteredFolderWithTooManyUnreadPlacesPublishesTheirCount(t *testing.T) {
 	folder := newPartialFolder(t)
-	sub := filepath.Dir(folder.locked)
+	sub := filepath.Dir(folder.Locked)
 	for index := range 1000 {
 		locked := filepath.Join(sub, "many", fmt.Sprintf("d%04d", index))
 		if err := os.MkdirAll(locked, 0o755); err != nil {
@@ -257,7 +250,7 @@ func TestUnregisteredFolderWithTooManyUnreadPlacesPublishesTheirCount(t *testing
 	}
 
 	for _, path := range []string{"data/sub/h.txt", "data/sub/open/f.bin"} {
-		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
+		if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
 		if got := folder.Observation(t, path); got["coverage"] != "truncated" || got["source"] != "inventory" || got["unread_entries_only"] != nil {
@@ -276,13 +269,13 @@ func TestUnregisteredFolderWithTooManyUnreadPlacesPublishesTheirCount(t *testing
 // opened at all, and each keeps what it had, not reached.
 func TestUnregisteredFolderKeepsAPathItCouldLookUpButNotList(t *testing.T) {
 	folder := newPartialFolder(t)
-	if err := os.Chmod(folder.locked, 0o755); err != nil {
+	if err := os.Chmod(folder.Locked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data/sub/locked/inner/g.bin"}`); status != http.StatusCreated {
+	if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data/sub/locked/inner/g.bin"}`); status != http.StatusCreated {
 		t.Fatalf("register: %d %v", status, body)
 	}
-	if err := os.Chmod(folder.locked, 0o111); err != nil {
+	if err := os.Chmod(folder.Locked, 0o111); err != nil {
 		t.Fatal(err)
 	}
 	kept := map[string]any{}
@@ -319,13 +312,13 @@ func TestUnregisteredFolderKeepsAPathItCouldLookUpButNotList(t *testing.T) {
 // keep them.
 func TestRequireFullRefusalCountsAPathItCouldLookUpButNotList(t *testing.T) {
 	folder := newPartialFolder(t)
-	if err := os.Chmod(folder.locked, 0o755); err != nil {
+	if err := os.Chmod(folder.Locked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data/sub/locked/inner/g.bin"}`); status != http.StatusCreated {
+	if status, body := folder.Serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data/sub/locked/inner/g.bin"}`); status != http.StatusCreated {
 		t.Fatalf("register: %d %v", status, body)
 	}
-	if err := os.Chmod(folder.locked, 0o111); err != nil {
+	if err := os.Chmod(folder.Locked, 0o111); err != nil {
 		t.Fatal(err)
 	}
 

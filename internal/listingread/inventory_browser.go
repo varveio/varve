@@ -210,11 +210,11 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 }
 
 // reopen opens the inventory handle names again, as reopenSwathListing
-// does, read as the browser's limits say.
+// does, read as the browser's limits say. acquireWith enforces refusal
+// (including LocalOnly) before calling reopen, and recordedReads already
+// carries limits.localOnly.
 func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-	reads := browser.limits.recordedReads()
-	reads.localOnly = browser.localOnly()
-	return reopenSwathListing(ctx, handle, source, cache, reads)
+	return reopenSwathListing(ctx, handle, source, cache, browser.limits.recordedReads())
 }
 
 // recordedReads are the browser's limits' reads of a recorded dataset
@@ -238,11 +238,7 @@ func (browser *inventoryBrowser) refusal(ctx context.Context, id extid.StorageID
 		return browser.recordedReads().check(ctx, handle.Location)
 	}
 
-	details := map[string]any{"storage_id": id.String()}
-	if handle.InventoryID != nil {
-		details["inventory_id"] = extid.NewInventoryID(*handle.InventoryID).String()
-	}
-	return remoteRefusal(details)
+	return remoteInventoryRefusal(id, handle.InventoryID)
 }
 
 // localOnly reports whether the browser reads only local inventories
@@ -455,7 +451,7 @@ func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.Inven
 // recheck proves the manifest at handle's location is still the one
 // listing, opened for handle, records, as recheckManifest does: a remote
 // one through listing's own source, its pins and its store's client, with
-// one metadata request.
+// one metadata request. Callers enforce inventoryBrowser.refusal first.
 func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
 	if listing.objects == nil {
 		return recheckManifest(ctx, handle, reads)

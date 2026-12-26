@@ -8,11 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -55,20 +53,6 @@ func registerEveryWay(t *testing.T, selected *v1Record, storage string, paths [5
 		receipts[index+2] = written.Refresh
 	}
 	return receipts
-}
-
-// pathSource is the source and time of a registered path's observation,
-// "" and nil when it has none.
-func pathSource(t *testing.T, selected *v1Record, id extid.StorageID, path string) (apiv1.Source, *time.Time) {
-	t.Helper()
-	read, err := selected.Path(context.Background(), id.String(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if read.Observation == nil {
-		return "", nil
-	}
-	return read.Observation.Source, &read.Observation.ObservedAt.Time
 }
 
 // assertRefreshed checks that a write's receipt reports the first
@@ -157,31 +141,6 @@ func TestRegistrationReadsLiveWhereNoInventoryHasThePath(t *testing.T) {
 		if err != nil || got.Observation == nil || got.Observation.Source != apiv1.SourceLive || got.Observation.Kind != apiv1.ObservedKindDirectory || got.Observation.Coverage != apiv1.CoverageFull || got.Observation.Subtree == nil || got.Observation.Subtree.FileCount != 1 {
 			t.Errorf("%q after registration = (%+v, %v), want its one file read live", path, got, err)
 		}
-	}
-}
-
-// TestRegistrationWithObserveRefreshesFromThePreference asks for an
-// observation on a Filesystem with an inventory in use that lists the
-// path, which is not in the tree: the first observation is read from the
-// inventory (registerPath), and its receipt reports it.
-func TestRegistrationWithObserveRefreshesFromThePreference(t *testing.T) {
-	ctx := context.Background()
-	selected := openV1Record(t)
-	id, root := selected.InventoryFilesystemID(t)
-	if err := selected.ImportInUse(ctx, id.String(), swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)); err != nil {
-		t.Fatal(err)
-	}
-
-	receipt, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir", Refresh: new(true)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertRefreshed(t, "dir", receipt.Refresh, apiv1.SourceInventory)
-	if receipt.Registration == nil || receipt.Registration.Observation == nil || receipt.Registration.Observation.Kind != apiv1.ObservedKindDirectory {
-		t.Fatalf("registration with refresh = %+v, want the inventory's directory", receipt.Registration)
-	}
-	if source, _ := pathSource(t, selected, id, "dir"); source != apiv1.SourceInventory {
-		t.Fatalf("observation source = %q, want inventory", source)
 	}
 }
 

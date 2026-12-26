@@ -10,8 +10,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
@@ -21,29 +24,42 @@ import (
 // folder than the one held open.
 var ErrNotFolder = errors.New("not a folder, or a link to one")
 
+// ErrNoRoot reports that a Folder has no backing os.Root for OpenRoot.
+// Folders returned by OpenFolder, OpenUnlinkedFolder, and FolderOf support
+// OpenRoot; child folders opened with Folder or MakePrivateFolder do not.
+var ErrNoRoot = errors.New("folder has no root handle")
+
 // Folder is an open folder owned by Varve. Every single-component name is
 // resolved relative to the held descriptor, regardless of path renames.
 // Links at member names are never followed.
 type Folder struct {
-	dir *os.File
+	dir  *os.File
+	root *os.Root
 }
 
 // OpenFolder opens the folder at path. The caller trusts path, so links in
 // path itself are followed.
 func OpenFolder(path string) (*Folder, error) {
-	root, err := os.OpenRoot(path)
+	tmp, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := root.Open(".")
-	closeErr := root.Close()
+	// Clone via tmp.OpenRoot(".") and close tmp so the retained Root handle
+	// opens with FILE_SHARE_DELETE on Windows and does not pin path against
+	// rename or deletion.
+	root, err := tmp.OpenRoot(".")
+	closeTmp := tmp.Close()
 	if err != nil {
-		return nil, errors.Join(err, closeErr)
+		return nil, errors.Join(err, closeTmp)
 	}
-	if closeErr != nil {
-		return nil, errors.Join(closeErr, dir.Close())
+	if closeTmp != nil {
+		return nil, errors.Join(closeTmp, root.Close())
 	}
-	return &Folder{dir: dir}, nil
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return &Folder{dir: dir, root: root}, nil
 }
 
 // OpenUnlinkedFolder opens the folder at the absolute path. A link anywhere in
@@ -57,22 +73,152 @@ func OpenUnlinkedFolder(ctx context.Context, path string) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Folder{dir: dir}, nil
+	root, err := openCheckedRoot(dir, path)
+	if err != nil {
+		return nil, errors.Join(err, dir.Close())
+	}
+	return &Folder{dir: dir, root: root}, nil
 }
 
-// FolderOf opens a Folder for the directory that root holds open. The returned
-// Folder owns its own descriptor and must be closed independently of root.
-func FolderOf(root *os.Root) (*Folder, error) {
-	dir, err := root.Open(".")
+func openCheckedRoot(dir *os.File, path string) (*os.Root, error) {
+	openPath := filepath.Clean(path)
+	if runtime.GOOS != "windows" {
+		if strings.HasSuffix(openPath, "/") {
+			openPath += "."
+		} else {
+			openPath += "/."
+		}
+	}
+	tmp, err := os.OpenRoot(openPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if errors.Is(err, syscall.ENOTDIR) || isNotDirectory(err) || isSymlink(err) {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: ErrNotFolder}
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &Folder{dir: dir}, nil
+	// Clone via tmp.OpenRoot(".") and close tmp so the retained Root handle
+	// opens with FILE_SHARE_DELETE on Windows.
+	root, err := tmp.OpenRoot(".")
+	closeTmp := tmp.Close()
+	if err != nil {
+		return nil, errors.Join(err, closeTmp)
+	}
+	if closeTmp != nil {
+		return nil, errors.Join(closeTmp, root.Close())
+	}
+	dirInfo, err := dir.Stat()
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	rootInfo, err := root.Stat(".")
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	if !os.SameFile(dirInfo, rootInfo) {
+		return nil, errors.Join(&fs.PathError{Op: "open", Path: path, Err: ErrNotFolder}, root.Close())
+	}
+	return root, nil
+}
+
+// FolderOf opens a Folder for the directory that root holds open. The returned
+// Folder owns its own descriptors and must be closed independently of root.
+func FolderOf(root *os.Root) (*Folder, error) {
+	cloned, err := root.OpenRoot(".")
+	if err != nil {
+		return nil, err
+	}
+	dir, err := cloned.Open(".")
+	if err != nil {
+		return nil, errors.Join(err, cloned.Close())
+	}
+	return &Folder{dir: dir, root: cloned}, nil
+}
+
+// OpenChildRoot opens the single-component child folder name inside parent as
+// an os.Root without following links or blocking on a named pipe. A link,
+// non-folder, or folder replaced during the open fails with ErrNotFolder. A
+// missing entry fails with fs.ErrNotExist.
+func OpenChildRoot(parent *os.Root, name string) (*os.Root, error) {
+	if err := checkMember(context.Background(), name); err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+	}
+	parentDir, err := parent.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	parentFolder := &Folder{dir: parentDir}
+	verified, err := parentFolder.Folder(name)
+	closeParentErr := parentDir.Close()
+	if err != nil {
+		return nil, errors.Join(err, closeParentErr)
+	}
+	if closeParentErr != nil {
+		return nil, errors.Join(closeParentErr, verified.Close())
+	}
+	defer verified.Close()
+
+	verifiedInfo, err := verified.Stat()
+	if err != nil {
+		return nil, err
+	}
+	openName := name
+	if runtime.GOOS != "windows" {
+		// On Unix, os.Root opens the last component without O_DIRECTORY, which
+		// would block on a FIFO swapped in after verified opened; appending
+		// "/." forces O_DIRECTORY on name.
+		openName = name + "/."
+	}
+	child, err := parent.OpenRoot(openName)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || isNotDirectory(err) || isSymlink(err) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotFolder}
+	}
+	if err != nil {
+		return nil, err
+	}
+	openedInfo, err := child.Stat(".")
+	if err != nil {
+		return nil, errors.Join(err, child.Close())
+	}
+	afterInfo, err := parent.Lstat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.Join(err, child.Close())
+	}
+	if err != nil || !afterInfo.IsDir() || !os.SameFile(verifiedInfo, openedInfo) || !os.SameFile(openedInfo, afterInfo) {
+		return nil, errors.Join(&fs.PathError{Op: "open", Path: name, Err: ErrNotFolder}, child.Close())
+	}
+	return child, nil
+}
+
+// HasRoot reports whether folder holds a backing os.Root and therefore
+// supports OpenRoot. Folders opened with OpenFolder, OpenUnlinkedFolder, or
+// FolderOf return true; child folders opened with Folder or MakePrivateFolder
+// return false.
+func (folder *Folder) HasRoot() bool {
+	return folder != nil && folder.root != nil
+}
+
+// OpenRoot returns an independent os.Root for folder without reopening it by
+// path. The caller owns the returned Root and must close it.
+//
+// OpenRoot is supported on folders opened with OpenFolder, OpenUnlinkedFolder,
+// or FolderOf; other folders fail with ErrNoRoot.
+func (folder *Folder) OpenRoot() (*os.Root, error) {
+	if folder == nil || folder.root == nil {
+		return nil, &fs.PathError{Op: "open", Path: ".", Err: ErrNoRoot}
+	}
+	return folder.root.OpenRoot(".")
 }
 
 // Close closes the folder.
 func (folder *Folder) Close() error {
-	return folder.dir.Close()
+	err := folder.dir.Close()
+	if folder.root != nil {
+		err = errors.Join(err, folder.root.Close())
+	}
+	return err
 }
 
 // Stat returns the FileInfo of the open folder itself.
@@ -187,6 +333,17 @@ func (folder *Folder) settlePrivate() error {
 func (folder *Folder) OpenFile(name string) (file *os.File, err error) {
 	err = folder.withHandle(name, func(handle int) error {
 		file, err = openMemberFileAt(handle, name)
+		return err
+	})
+	return file, folder.absent(name, err)
+}
+
+// OpenFileReadWrite opens the existing regular file name for reading and
+// writing without following links or blocking on a named pipe. Any non-regular
+// entry is refused as OpenMember refuses it.
+func (folder *Folder) OpenFileReadWrite(name string) (file *os.File, err error) {
+	err = folder.withHandle(name, func(handle int) error {
+		file, err = openMemberFileRWAt(handle, name)
 		return err
 	})
 	return file, folder.absent(name, err)

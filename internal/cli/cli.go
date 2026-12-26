@@ -113,11 +113,24 @@ func hostOf(root *cobra.Command) host {
 	return thisHost()
 }
 
+// Options configures the host dependencies of a root command returned by
+// NewWith. Zero fields keep the defaults of this machine.
+type Options struct {
+	MountLocator storage.MountLocator
+}
+
 // New returns the root command. A command that only reads connects with
 // read, one that writes with write, so a read never creates a record that
 // does not exist.
 func New(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners) *cobra.Command {
-	return newRoot(thisHost(), read, write, stdout, stderr, build, runners)
+	return NewWith(read, write, stdout, stderr, build, runners, Options{})
+}
+
+// NewWith is New with construction-time host options.
+func NewWith(read, write Connect, stdout, stderr io.Writer, build BuildInfo, runners Runners, options Options) *cobra.Command {
+	h := thisHost()
+	h.locateMount = options.MountLocator
+	return newRoot(h, read, write, stdout, stderr, build, runners)
 }
 
 // newRoot is New on the machine h.

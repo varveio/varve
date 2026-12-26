@@ -463,12 +463,7 @@ func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
 				t.Fatalf("the inventory after its new version reads %s, want it in use at manifest 3", format(current))
 			}
 
-			// The suite's stores have no home, which a snapshot of an inventory
-			// in the record needs while it is in use.
-			var held snapshot
-			if !test.received {
-				held = r.everything()
-			}
+			held := r.everything()
 			result, err := put(stale, 5)
 			if err != nil {
 				t.Errorf("the older use of the inventory in use = %v, want no error", err)
@@ -479,9 +474,7 @@ func testUsePreparedAtAnOlderManifest(t *testing.T, s *suite) {
 				t.Errorf("StoredFigures after the use of the one in use = %s, want its handle at manifest 3", format(stored))
 			}
 			r.wantInventories("after the use of the one in use", lake, listed.ID, unused.ID)
-			if !test.received {
-				wantHeld(t, "after the use of the one in use", r.everything(), held)
-			}
+			wantHeld(t, "after the use of the one in use", r.everything(), held)
 
 			other, _ := r.external(lake, "gs://inventories/lake", 4, 1)
 			r.use(lake, other, 6)

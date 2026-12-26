@@ -272,10 +272,11 @@ func (state MetadataState) HasMetadata(path string) bool {
 // other registration of the record has had or will have, through
 // migrations and sequence maintenance too, so a path unregistered and
 // registered again has a new key even when the two registrations have the
-// same registered_at. A PostgreSQL store can use a BIGINT identity that it
-// never resets or reuses. Zero is no registration. The key means nothing
-// outside the store that gave it and never leaves the server in readable
-// form: a cursor whose page ends at a long path carries it encrypted.
+// same registered_at. A store can back it with a monotonic 64-bit
+// sequence or identity that it never resets or reuses. Zero is no
+// registration. The key means nothing outside the store that gave it and
+// never leaves the server in readable form: a cursor whose page ends at a
+// long path carries it encrypted.
 //
 // The key identifies the row, not a person's act of registering it.
 // Converting an automatic registration to a manual one resets its times
@@ -485,11 +486,11 @@ type RefreshRepository interface {
 	// ErrRegistrationGone. It writes only while the attached inventory is
 	// still the claimed one, or still none, and returns
 	// ErrInventoryHandleChanged otherwise. Each of these checks MUST still
-	// hold when the write commits: under PostgreSQL's READ COMMITTED, a
-	// conditional UPDATE whose WHERE clause carries them, or row locks
-	// (SELECT ... FOR UPDATE) on the path's row and the storage's
-	// attachment taken before they are read, not a read followed by an
-	// unconditional write. A record of a kind the storage cannot hold
+	// hold when the write commits: a read followed by an unconditional
+	// write is insufficient unless the transaction prevents concurrent
+	// changes to the path's row and the storage's attachment (for example,
+	// by a conditional write, row locks taken before reading, or
+	// serializable execution). A record of a kind the storage cannot hold
 	// (observation.KindValidFor) is refused, and writes nothing.
 	PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
 
@@ -497,11 +498,19 @@ type RefreshRepository interface {
 	// PublishRegistrationObservation does, in one transaction and with
 	// the same checks of the registration's key, the generation, an
 	// unobserved row or, with replace, one observed no later than
-	// record, and the kind, except that it reads no inventory handle:
-	// it writes whatever inventory is attached, or none, and ignores
-	// claim's Handle and Attached. It is the publication of a first
-	// observation that passed the inventory in use over, because that
-	// inventory was replaced under each of its attempts.
+	// record, and the observation's kind (refusing an invalid kind
+	// without writing), except that it reads no inventory handle: it
+	// writes whatever inventory is attached, or none, and ignores
+	// claim's Handle and Attached. With replace it advances the
+	// generation. It returns (true, nil) when it wrote, (false, nil)
+	// when path still holds claim's registration key but did not
+	// qualify (the generation moved, the row is already observed
+	// without replace, or with replace its stored observation is newer
+	// than record), and (false, ErrRegistrationGone) when that
+	// registration key is gone. It is the publication of a first
+	// observation that passed the inventory in use over, when no
+	// attempted listing supplied a figure and that inventory was
+	// replaced under each of its attempts.
 	PublishPassedOverObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
 
 	// InventoryListingBinding returns the binding a live read of the
@@ -604,7 +613,8 @@ type OwnFolderRepository interface {
 	// handle when resource is set; and registers the rows plan returns, with
 	// their direct tags and attributes, and a row's description only when
 	// that transaction registered it. With no such Filesystem it writes
-	// nothing and reports false.
+	// nothing and reports false. plan may run more than once on transaction
+	// retry and must be safe to rerun.
 	WriteResourceOwnFolders(ctx context.Context, home string, resource *extid.StorageID, plan OwnFolderPlan, now time.Time) (OwnFolderPlace, bool, error)
 }
 

@@ -4,6 +4,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -215,10 +217,14 @@ func TestRefreshEntryLimitBelowOneIsRefused(t *testing.T) {
 		if code, details := errorCode(t, refused); refused.exit != 1 || code != "INVALID_REQUEST" || details["field"] != "max_entry_count" {
 			t.Errorf("%v -o json = %+v, want INVALID_REQUEST naming max_entry_count", args, refused)
 		}
+		runAgainst(t, served, "refresh", "--max-entries", "-1", target).check(t, commandRun{stderr: "error: --max-entries needs N, got \"-1\"\n  see: varve refresh --help\n", exit: 2})
 	}
 
 	if requests := store.Requests() - sent; requests != 0 {
 		t.Errorf("the refused refreshes sent the provider %d requests, want none", requests)
+	}
+	if begun := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh/begin"); begun != 0 {
+		t.Errorf("the refused refreshes began %d client reads, want none", begun)
 	}
 	if published := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh/complete"); published != 0 {
 		t.Errorf("the refused refreshes published %d reads, want none", published)
@@ -369,5 +375,28 @@ func TestBucketReaderChangedWhileItsListingIsSent(t *testing.T) {
 	}
 	if listed := runAgainst(t, served, "inventory", "list", "lake", "-o", "json"); listed.exit != 0 || !strings.Contains(listed.stdout, `"total": 0`) {
 		t.Errorf("inventory list lake after the refused commit = %+v, want none", listed)
+	}
+}
+
+// register and tag interrupted during a first measurement on the client say
+// the path is registered, as an interrupt during the write's own measurement
+// does.
+func TestRegisterInterruptedWhileItMeasuresHere(t *testing.T) {
+	_, served, _ := bucketHereRecord(t)
+	for _, args := range [][]string{{"register", "lake:new/"}, {"tag", "lake:other/", "team=a"}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		interrupted, _ := proxied(t, served, before(func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/path/refresh/begin") {
+				cancel()
+				<-r.Context().Done()
+			}
+		}))
+		var stdout, stderr bytes.Buffer
+		root := New(nil, nil, &stdout, &stderr, BuildInfo{}, clientRunners)
+		exit := Run(ctx, root, append(args, "--endpoint", interrupted.URL))
+		want := "error: canceled; " + args[1] + " is registered\n"
+		if exit != exitInterrupted || !strings.HasPrefix(stderr.String(), want) {
+			t.Errorf("%v: exit %d, stderr %q; want exit %d and stderr beginning %q", args, exit, stderr.String(), exitInterrupted, want)
+		}
 	}
 }

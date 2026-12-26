@@ -234,7 +234,7 @@ func TestFilesystemInventoryWithUnreadEntries(t *testing.T) {
 		t.Fatalf("usage report = (%v, %v, %+v), want 6 files and 1 unread entry", summary.UnreadEntries, err, summary.Subtree)
 	}
 
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	backend, closeRecord, err := OpenBackendWith(t.Context(), home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestGetFilesystemUsageMeasures(t *testing.T) {
 		}
 	}
 
-	backend, closeBackend, err := OpenBackend(ctx, home, "test")
+	backend, closeBackend, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
