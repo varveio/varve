@@ -55,6 +55,14 @@ func TestAWriteIsUncertainOnlyWhenItsFailureSaysNothing(t *testing.T) {
 	}{
 		{"INTERNAL", apierr.New(apierr.CodeInternal, "the record could not be written", nil), true},
 		{"UNAVAILABLE", apierr.New(apierr.CodeUnavailable, "the record is busy", nil), true},
+		{"NothingWritten UNAVAILABLE", NothingWritten(apierr.Wrap(apierr.CodeUnavailable, "the database is busy; try again", nil, apierr.RecordFailure(errors.New("acquire timed out")))), false},
+		{"NothingWritten INTERNAL", NothingWritten(apierr.New(apierr.CodeInternal, "pre-commit fault", nil)), false},
+		{"wrapped NothingWritten UNAVAILABLE", fmt.Errorf("insert: %w", NothingWritten(apierr.New(apierr.CodeUnavailable, "busy", nil))), false},
+		{"joined NothingWritten errors", errors.Join(NothingWritten(apierr.New(apierr.CodeUnavailable, "a", nil)), NothingWritten(apierr.New(apierr.CodeUnavailable, "b", nil))), false},
+		{"joined uncertain then NothingWritten stays uncertain", errors.Join(apierr.New(apierr.CodeUnavailable, "commit lost", nil), NothingWritten(apierr.New(apierr.CodeUnavailable, "acquire busy", nil))), true},
+		{"joined NothingWritten then uncertain stays uncertain", errors.Join(NothingWritten(apierr.New(apierr.CodeUnavailable, "acquire busy", nil)), apierr.New(apierr.CodeUnavailable, "commit lost", nil)), true},
+		{"wrapped join with uncertain sibling stays uncertain", fmt.Errorf("record: %w", errors.Join(NothingWritten(apierr.New(apierr.CodeUnavailable, "acquire busy", nil)), apierr.New(apierr.CodeInternal, "commit lost", nil))), true},
+		{"multi-%w with unknown sibling stays uncertain", fmt.Errorf("%w: %w", NothingWritten(apierr.New(apierr.CodeUnavailable, "acquire busy", nil)), errors.New("connection reset")), true},
 		{"a failure that is no refusal", errors.New("connection reset"), true},
 		{"a wrapped INTERNAL", fmt.Errorf("insert: %w", apierr.New(apierr.CodeInternal, "lost", nil)), true},
 		{"INTERNAL with a storage gone in its cause", apierr.Wrap(apierr.CodeInternal, "lost", nil, ErrStorageNotFound), true},
@@ -106,5 +114,146 @@ func TestRequestEndSeesADeadlineBeforeItsTimerFires(t *testing.T) {
 	}
 	if err := requestEnd(t.Context()); err != nil {
 		t.Errorf("requestEnd of a live context = %v", err)
+	}
+}
+
+type stubRecordStore struct {
+	InventoryReceiveStore
+	insertErr   error
+	usableErr   error
+	usableCalls int
+}
+
+func (s *stubRecordStore) InsertReceivedInventory(context.Context, ExternalInventory) (InventoryRecord, bool, error) {
+	return InventoryRecord{}, false, s.insertErr
+}
+
+func (s *stubRecordStore) UsableInventory(context.Context, extid.Payload) (UsableInventory, error) {
+	s.usableCalls++
+	return UsableInventory{}, s.usableErr
+}
+
+type stubCopiedListing struct {
+	CopiedListing
+}
+
+func (stubCopiedListing) Keep(context.Context, extid.Payload) error { return nil }
+
+type stubRecordDropOff struct {
+	DropOff
+	recordingCalls   int
+	notRecordedCalls int
+}
+
+func (d *stubRecordDropOff) Recording(context.Context) error {
+	d.recordingCalls++
+	return nil
+}
+
+func (d *stubRecordDropOff) NotRecorded(context.Context) error {
+	d.notRecordedCalls++
+	return nil
+}
+
+type stubListingRemover struct {
+	ListingFilesRemover
+	removed []ListingFiles
+}
+
+func (r *stubListingRemover) RemoveListings(_ context.Context, listings []ListingFiles) error {
+	r.removed = append(r.removed, listings...)
+	return nil
+}
+
+// TestNothingWrittenRestoresDropOffWithoutReadingStore tests the unexported
+// InventoryReceiver.record boundary directly (so we can inject exact store
+// failures without staging a full Swath listing on disk) to verify that an
+// UNAVAILABLE insert error marked NothingWritten preserves its API error and
+// record-failure identity while immediately removing the kept copy and clearing
+// the drop-off's recording mark without calling UsableInventory, whereas an
+// unmarked UNAVAILABLE error still runs afterFailedWrite and leaves the copy
+// and recording mark alone when the store cannot be read.
+func TestNothingWrittenRestoresDropOffWithoutReadingStore(t *testing.T) {
+	if got := NothingWritten(nil); got != nil {
+		t.Fatalf("NothingWritten(nil) = %v, want nil", got)
+	}
+	cause := errors.New("acquire database connection: timed out")
+	baseErr := apierr.Wrap(apierr.CodeUnavailable, "the database is busy; try again", nil, apierr.RecordFailure(cause))
+	marked := NothingWritten(baseErr)
+	var apiErr *apierr.Error
+	if !errors.As(marked, &apiErr) || apiErr.Code() != apierr.CodeUnavailable || !apierr.IsRecordFailure(marked) ||
+		!errors.Is(marked, ErrNothingWritten) || !errors.Is(marked, cause) || marked.Error() != baseErr.Error() {
+		t.Fatalf("NothingWritten(%v) lost error metadata: code=%v recordFailure=%t nothingWritten=%t cause=%t msg=%q",
+			baseErr, apiErr, apierr.IsRecordFailure(marked), errors.Is(marked, ErrNothingWritten), errors.Is(marked, cause), marked.Error())
+	}
+
+	storageID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	inventoryID := extid.Payload{2}
+	row := ExternalInventory{ID: inventoryID, StorageID: storageID}
+
+	for _, tc := range []struct {
+		name            string
+		insertErr       error
+		wantUsableCalls int
+		wantNotRecorded int
+		wantRemoved     int
+		wantUncertain   bool
+	}{
+		{
+			name:            "NothingWritten restores drop-off and removes copy without store read",
+			insertErr:       marked,
+			wantUsableCalls: 0,
+			wantNotRecorded: 1,
+			wantRemoved:     1,
+			wantUncertain:   false,
+		},
+		{
+			name:            "unmarked UNAVAILABLE probes store and preserves copy when store is unavailable",
+			insertErr:       baseErr,
+			wantUsableCalls: 1,
+			wantNotRecorded: 0,
+			wantRemoved:     0,
+			wantUncertain:   true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &stubRecordStore{insertErr: tc.insertErr, usableErr: baseErr}
+			remover := &stubListingRemover{}
+			drop := &stubRecordDropOff{}
+			receiver := &InventoryReceiver{store: store, remove: remover}
+
+			got, err := receiver.record(t.Context(), stubCopiedListing{}, row, drop)
+			var gotAPI *apierr.Error
+			if !errors.As(err, &gotAPI) || gotAPI != baseErr || gotAPI.Code() != apierr.CodeUnavailable || !apierr.IsRecordFailure(err) {
+				t.Fatalf("record err = %v, want UNAVAILABLE record failure wrapping baseErr", err)
+			}
+			_, isUncertain := errors.AsType[uncertainWrite](err)
+			if isUncertain != tc.wantUncertain {
+				t.Errorf("uncertainWrite = %t, want %t", isUncertain, tc.wantUncertain)
+			}
+			if tc.wantUncertain {
+				if got.Cleanup == nil {
+					t.Errorf("Cleanup = nil, want leave-for-sweep error when UsableInventory failed")
+				}
+			} else if got.Cleanup != nil {
+				t.Errorf("Cleanup = %v, want nil", got.Cleanup)
+			}
+			if drop.recordingCalls != 1 {
+				t.Errorf("Recording calls = %d, want 1", drop.recordingCalls)
+			}
+			if store.usableCalls != tc.wantUsableCalls {
+				t.Errorf("UsableInventory calls = %d, want %d", store.usableCalls, tc.wantUsableCalls)
+			}
+			if drop.notRecordedCalls != tc.wantNotRecorded {
+				t.Errorf("NotRecorded calls = %d, want %d", drop.notRecordedCalls, tc.wantNotRecorded)
+			}
+			var wantRemoved []ListingFiles
+			if tc.wantRemoved > 0 {
+				wantRemoved = []ListingFiles{copyOf(storageID, inventoryID)}
+			}
+			if !reflect.DeepEqual(remover.removed, wantRemoved) {
+				t.Errorf("removed listings = %+v, want %+v", remover.removed, wantRemoved)
+			}
+		})
 	}
 }
