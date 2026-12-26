@@ -18,10 +18,6 @@ import (
 // start makes in the background.
 const catchUpDeadline = 30 * time.Second
 
-// beforeOwnFolderWrite, when set by a test, runs before each write of
-// Varve's own rows, where another writer may commit first.
-var beforeOwnFolderWrite func()
-
 // ownHome is home as Varve's own rows are written from it, or false when
 // home's path has a symlink component: its real directory could then
 // change while the process runs, so that process writes no own rows.
@@ -109,9 +105,6 @@ func (folders ownFolders) writeEach(ctx context.Context) {
 func (folders ownFolders) write(ctx context.Context, resource *extid.StorageID) (storage.OwnFolderPlace, bool) {
 	if folders.home == nil {
 		return storage.OwnFolderPlace{}, false
-	}
-	if beforeOwnFolderWrite != nil {
-		beforeOwnFolderWrite()
 	}
 
 	place, ok, err := folders.paths.WriteResourceOwnFolders(ctx, *folders.home, resource)

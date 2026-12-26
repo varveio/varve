@@ -36,7 +36,12 @@ type versionedRecord struct {
 
 func newVersionedRecord(t *testing.T) versionedRecord {
 	t.Helper()
-	return versionedRecord{VersionedRecord: swathtest.NewVersionedRecord(t, openListerBackend)}
+	return newVersionedRecordWith(t, testOptions())
+}
+
+func newVersionedRecordWith(t *testing.T, options Options) versionedRecord {
+	t.Helper()
+	return versionedRecord{VersionedRecord: swathtest.NewVersionedRecord(t, openListerBackendWith(options))}
 }
 
 // versionReads is what each read of the selected inventory version answers.

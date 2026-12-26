@@ -41,6 +41,10 @@ type Server struct {
 	// closeRecord closes the record; Close calls it once the lister's
 	// workers have returned (closeAfterListings).
 	closeRecord func() error
+
+	// closeAllowance bounds Close (listingStopAllowance and
+	// listingSettleAllowance by default).
+	closeAllowance time.Duration
 }
 
 // OpenServer opens the record of home, creating it when it has none, and
@@ -77,7 +81,8 @@ func OpenServerWith(ctx context.Context, home Home, version string, logger *slog
 			return errors.Join(record.DropOffs.Clean(ctx),
 				swathlist.SweepAllAbandonedStaging(ctx, record.ListingHome, inventoriesDirectoryName, time.Now()))
 		},
-		closeRecord: record.close,
+		closeRecord:    record.close,
+		closeAllowance: options.listingCloseAllowance(),
 	}, nil
 }
 
@@ -156,7 +161,7 @@ func (selected *Server) Close() error {
 	if selected.backend.ReadOnly {
 		return selected.closeRecord()
 	}
-	return closeAfterListings(selected.backend, selected.closeRecord)()
+	return closeAfterListingsWithin(selected.backend, selected.closeRecord, selected.closeAllowance)()
 }
 
 // startBehind runs work in the background under its own cancelable context.

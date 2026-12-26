@@ -169,13 +169,13 @@ func TestCancelAnswersCancelingAndTheListingEndsCanceled(t *testing.T) {
 // and the inventory ends canceled instead of staying canceling.
 func TestACancelIsBoundedWhenTheListerIgnoresIt(t *testing.T) {
 	skipWithoutSIGTERM(t)
-	allowance := listingStopAllowance
-	listingStopAllowance = 300 * time.Millisecond
-	t.Cleanup(func() { listingStopAllowance = allowance })
+	const allowance = 300 * time.Millisecond
+	options := testOptions()
+	options.stopAllowance = allowance
 	ready := filepath.Join(t.TempDir(), "ready")
 	t.Setenv(deafListerVariable, "1")
 	t.Setenv(readyFileVariable, ready)
-	record := newListerRecord(t)
+	record := newListerRecordWith(t, options)
 	id := record.startListing(t)
 	waitForFile(t, ready)
 
@@ -189,7 +189,7 @@ func TestACancelIsBoundedWhenTheListerIgnoresIt(t *testing.T) {
 	if ended["status"] != "canceled" {
 		t.Fatalf("a deaf lister's canceled listing reads %v", ended)
 	}
-	if waited := time.Since(asked); waited < listingStopAllowance {
+	if waited := time.Since(asked); waited < allowance {
 		t.Fatalf("the listing ended %v after the cancel, before the allowance: the lister was not deaf", waited)
 	}
 }

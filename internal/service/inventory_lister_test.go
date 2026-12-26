@@ -40,7 +40,7 @@ const hangingListerVariable = "VARVE_TEST_HANGING_LISTER"
 // Filesystem work of the home it names, and wait to be killed.
 const listingHelperVariable = "VARVE_TEST_LISTING_HELPER"
 
-// stopAllowanceVariable sets the listing helper's listingStopAllowance.
+// stopAllowanceVariable sets the listing helper's stop allowance.
 const stopAllowanceVariable = "VARVE_TEST_STOP_ALLOWANCE"
 
 // progressListerVariable makes this test binary, started as an
@@ -222,7 +222,14 @@ func newListerRecord(t *testing.T) *listerRecord {
 
 func newListerRecordWithLimits(t *testing.T, limits ReadLimits) *listerRecord {
 	t.Helper()
-	return wrapListerRecord(swathtest.NewListerRecord(t, openListerBackendWithLimits(limits)))
+	options := testOptions()
+	options.Limits = limits
+	return newListerRecordWith(t, options)
+}
+
+func newListerRecordWith(t *testing.T, options Options) *listerRecord {
+	t.Helper()
+	return wrapListerRecord(swathtest.NewListerRecord(t, openListerBackendWith(options)))
 }
 
 // TestCreateInventoryListsAFilesystemAndRegistersItsFolder lists a
@@ -888,10 +895,11 @@ func TestAListingWhoseFolderIsRenamedOnceRecordedIsSettledFailed(t *testing.T) {
 // inventory's ID once it reads running; then it waits to be killed.
 func carryListingUntilKilled(home Home) int {
 	ctx := context.Background()
+	options := testOptions()
 	if allowance, err := time.ParseDuration(os.Getenv(stopAllowanceVariable)); err == nil {
-		listingStopAllowance = allowance
+		options.stopAllowance = allowance
 	}
-	backend, _, err := OpenBackendWith(ctx, home, "test", testOptions())
+	backend, _, err := OpenBackendWith(ctx, home, "test", options)
 	if err != nil {
 		fmt.Println(err)
 		return 1

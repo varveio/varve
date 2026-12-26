@@ -26,13 +26,20 @@ import (
 // backend, with the function OpenReadBackend returned.
 func openOrphanRead(t *testing.T) (*listerRecord, string, func(method, target, body string) (int, map[string]any), func() error) {
 	t.Helper()
+	return openOrphanReadWith(t, testOptions())
+}
+
+// openOrphanReadWith is openOrphanRead with construction-time options for the
+// read backend.
+func openOrphanReadWith(t *testing.T, options Options) (*listerRecord, string, func(method, target, body string) (int, map[string]any), func() error) {
+	t.Helper()
 	record := newListerRecord(t)
 	id := record.recordOrphan(t)
 	if err := record.closeRecord(); err != nil {
 		t.Fatal(err)
 	}
 
-	backend, closeRead, err := OpenReadBackendWith(t.Context(), record.home, "test", testOptions())
+	backend, closeRead, err := OpenReadBackendWith(t.Context(), record.home, "test", options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +53,13 @@ func openOrphanRead(t *testing.T) (*listerRecord, string, func(method, target, b
 // writing: the close ends that open and returns at once.
 func TestClosingTheReadRecordEndsASettlementWaitingToOpenIt(t *testing.T) {
 	opening := make(chan struct{})
-	open := openSettlingRecord
-	openSettlingRecord = func(ctx context.Context, path string) (*sqlite.Store, error) {
+	options := testOptions()
+	options.openSettling = func(ctx context.Context, path string) (*sqlite.Store, error) {
 		close(opening)
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	t.Cleanup(func() { openSettlingRecord = open })
-	_, id, serve, closeRead := openOrphanRead(t)
+	_, id, serve, closeRead := openOrphanReadWith(t, options)
 
 	read := make(chan reply, 1)
 	go func() {
@@ -119,27 +125,31 @@ func TestASettlementThroughTheReadRecordSetsNothingUp(t *testing.T) {
 		t.Fatalf("the settlement made the migration lock: %v", err)
 	}
 
-	other, otherID, serveOther, _ := openOrphanRead(t)
-	database = other.home.DatabasePath()
-	missing := database
+	var missing string
 	var attempted bool
 	var openErr error
+	var expectedDB string
+	otherOptions := testOptions()
 	if runtime.GOOS == "windows" {
 		// SQLite's open read handle prevents renaming the database on Windows.
 		missing = filepath.Join(t.TempDir(), "missing.db")
-		open := openSettlingRecord
-		t.Cleanup(func() { openSettlingRecord = open })
-		openSettlingRecord = func(ctx context.Context, path string) (*sqlite.Store, error) {
-			if path != database {
-				t.Fatalf("settlement opened %q, want %q", path, database)
+		otherOptions.openSettling = func(ctx context.Context, path string) (*sqlite.Store, error) {
+			if path != expectedDB {
+				t.Fatalf("settlement opened %q, want %q", path, expectedDB)
 			}
 			attempted = true
-			store, err := open(ctx, missing)
+			store, err := sqlite.OpenExisting(ctx, missing)
 			openErr = err
 			return store, err
 		}
-	} else if err := os.Rename(database, database+".moved"); err != nil {
-		t.Fatal(err)
+	}
+	other, otherID, serveOther, _ := openOrphanReadWith(t, otherOptions)
+	expectedDB = other.home.DatabasePath()
+	if runtime.GOOS != "windows" {
+		missing = expectedDB
+		if err := os.Rename(expectedDB, expectedDB+".moved"); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	serveOther(http.MethodGet, "/api/v1/inventories/"+otherID, "")
