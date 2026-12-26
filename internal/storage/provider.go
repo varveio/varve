@@ -126,7 +126,7 @@ var knownRules = []protocolRules{
 		required: []string{OptionRegion},
 		presets: []BucketPreset{
 			{"Cloudflare R2", map[string]string{OptionEndpointURL: "https://ACCOUNT_ID.r2.cloudflarestorage.com", OptionRegion: "auto"}},
-			{"Backblaze B2", map[string]string{OptionEndpointURL: "https://s3.REGION.backblazeb2.com"}},
+			{"Backblaze B2", map[string]string{OptionEndpointURL: "https://s3.REGION.backblazeb2.com", OptionRegion: "REGION"}},
 			{"Tigris", map[string]string{OptionEndpointURL: "https://t3.storage.dev", OptionRegion: "auto", OptionPathStyle: "false"}},
 			{"MinIO", map[string]string{OptionEndpointURL: "https://HOST:9000", OptionRegion: "us-east-1"}},
 		},

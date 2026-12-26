@@ -120,7 +120,8 @@
         {
           "label": "Backblaze B2",
           "options": {
-            "endpoint_url": "https://s3.REGION.backblazeb2.com"
+            "endpoint_url": "https://s3.REGION.backblazeb2.com",
+            "region": "REGION"
           }
         },
         {

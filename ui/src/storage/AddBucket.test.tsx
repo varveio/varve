@@ -110,14 +110,14 @@ describe("adding a Bucket", () => {
 describe("adding a Bucket at a named store", () => {
   it.each([
     { label: "Cloudflare R2", flags: "--endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com --s3-region auto" },
-    { label: "Backblaze B2", flags: "--endpoint-url https://s3.REGION.backblazeb2.com", region: " --s3-region REGION" },
+    { label: "Backblaze B2", flags: "--endpoint-url https://s3.REGION.backblazeb2.com --s3-region REGION" },
     { label: "Tigris", flags: "--endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto" },
     { label: "MinIO", flags: "--endpoint-url https://HOST:9000 --s3-region us-east-1" },
-  ])("starts from the options of $label and gives the commands", async ({ label, flags, region = "" }) => {
+  ])("starts from the options of $label and gives the commands", async ({ label, flags }) => {
     renderAdd();
     await userEvent.click(await screen.findByRole("radio", { name: label }));
     await userEvent.type(text("Bucket"), "logs");
-    expect(commands()).toEqual([`varve storage check s3://logs ${flags}`, `varve storage add s3://logs ${flags}${region}`]);
+    expect(commands()).toEqual([`varve storage check s3://logs ${flags}`, `varve storage add s3://logs ${flags}`]);
   });
 
   it("never takes a Bucket whose endpoint was cleared for one of Amazon S3", async () => {

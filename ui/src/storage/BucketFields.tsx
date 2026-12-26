@@ -65,7 +65,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
       />
       {index === protocol.address.length - 1 && <p className="meta">You can also paste the whole address, such as <code>{addressPlaceholder(protocol)}</code>.</p>}
     </div>)}
-    {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace the uppercase placeholder. "}A browser session cannot set an endpoint, so this page gives you the command to run.</p>}
+    {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace each uppercase placeholder. "}A browser session cannot set an endpoint, so this page gives you the command to run.</p>}
     {shown.map(field)}
     <div className="flex flex-col gap-1">
       {protocol.anonymous && <label className="add-storage-check window-choice">
