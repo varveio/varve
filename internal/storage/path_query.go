@@ -96,10 +96,12 @@ type GroupOwn struct {
 	Modified  *time.Time
 	Truncated bool
 	Observed  *time.Time
-	Classes   []usage.OwnClass
-	Listed    bool
-	Uncounted bool
-	Holder    *string
+	// FromReport is a figure read from a store's own report.
+	FromReport bool
+	Classes    []usage.OwnClass
+	Listed     bool
+	Uncounted  bool
+	Holder     *string
 	// OutsideScope keeps the listing time for the partition exceptions
 	// while recording that the listing of a Filesystem contributes no
 	// figure for this path.

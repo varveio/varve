@@ -204,6 +204,23 @@ func Extension(manifest map[string]any) map[string]any {
 	return manifest["extensions"].(map[string]any)["swath"].(map[string]any)
 }
 
+// MakeReport makes the dataset one converted from a store's own report of the
+// kind format, which states the time at, "" for none.
+func MakeReport(t *testing.T, directory, format, at string) {
+	t.Helper()
+	EditManifest(t, directory, func(manifest map[string]any) {
+		extension := Extension(manifest)
+		coverage := extension["coverage"].(map[string]any)
+		delete(coverage, "listing_started_at")
+		delete(coverage, "listing_finished_at")
+		coverage["consistency"] = "eventual"
+		extension["origin"] = map[string]any{"kind": format}
+		if at != "" {
+			extension["source_time"] = map[string]any{"basis": "report", "at": at}
+		}
+	})
+}
+
 // SetSourceBucket names another bucket as the dataset's source.
 func SetSourceBucket(t *testing.T, directory, bucket string) {
 	t.Helper()

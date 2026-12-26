@@ -25,7 +25,7 @@ function page(items: Entry[], nextCursor: string | null): EntryPage {
     total: nextCursor === null ? items.length : null,
     next_cursor: nextCursor,
     hidden_automatic_count: 0,
-    listing: { source: "live", inventory_id: null, observed_at: "2026-11-25T16:51:10.000912004Z", coverage: "full" },
+    listing: { source: "live", inventory_id: null, observed_at: "2026-11-25T16:51:10.000912004Z", current_through: "2026-11-25T16:51:10.000912004Z", coverage: "full" },
     warnings: [],
   };
 }

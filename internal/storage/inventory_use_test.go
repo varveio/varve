@@ -119,13 +119,13 @@ func TestImportKeepsInUse(t *testing.T) {
 		imported, inUse storage.ListingExtent
 		want            bool
 	}{
-		{"older whole over whole", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{FinishedAt: &tuesday}, true},
-		{"newer whole over whole", storage.ListingExtent{FinishedAt: &tuesday}, storage.ListingExtent{FinishedAt: &monday}, false},
-		{"whole over whole of the same time", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{FinishedAt: &monday}, false},
-		{"whole over whole of no time", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{}, false},
-		{"older whole over prefix", storage.ListingExtent{FinishedAt: &monday}, storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, false},
-		{"newer prefix over whole", storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, storage.ListingExtent{FinishedAt: &monday}, true},
-		{"older prefix over prefix", storage.ListingExtent{Scoped: true, FinishedAt: &monday}, storage.ListingExtent{Scoped: true, FinishedAt: &tuesday}, false},
+		{"older whole over whole", storage.ListingExtent{CurrentThrough: &monday}, storage.ListingExtent{CurrentThrough: &tuesday}, true},
+		{"newer whole over whole", storage.ListingExtent{CurrentThrough: &tuesday}, storage.ListingExtent{CurrentThrough: &monday}, false},
+		{"whole over whole of the same time", storage.ListingExtent{CurrentThrough: &monday}, storage.ListingExtent{CurrentThrough: &monday}, false},
+		{"whole over whole of no time", storage.ListingExtent{CurrentThrough: &monday}, storage.ListingExtent{}, false},
+		{"older whole over prefix", storage.ListingExtent{CurrentThrough: &monday}, storage.ListingExtent{Scoped: true, CurrentThrough: &tuesday}, false},
+		{"newer prefix over whole", storage.ListingExtent{Scoped: true, CurrentThrough: &tuesday}, storage.ListingExtent{CurrentThrough: &monday}, true},
+		{"older prefix over prefix", storage.ListingExtent{Scoped: true, CurrentThrough: &monday}, storage.ListingExtent{Scoped: true, CurrentThrough: &tuesday}, false},
 	} {
 		if got := storage.ImportKeepsInUse(test.imported, test.inUse); got != test.want {
 			t.Errorf("%s: ImportKeepsInUse = %t, want %t", test.name, got, test.want)

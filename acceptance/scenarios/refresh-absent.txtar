@@ -59,6 +59,7 @@ beta
 -- want/absent.json --
 {
   "coverage": "full",
+  "current_through": "TIME",
   "entry": null,
   "exclusions": null,
   "inventory_id": null,

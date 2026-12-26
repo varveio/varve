@@ -103,7 +103,7 @@ When N exceeds 1,000, the most `--group-limit` takes, the note ends at `shown`.
 
 With --group-by in `table` or `wide`, consider the `storages` of groups with a printed value.
 Select those read from the inventory in use: their `basis` is `partition`.
-Count matching paths whose stored observation is newer than the end of that inventory's listing and does not name that inventory (`Observation.inventory_id`).
+Count matching paths whose stored observation is newer than that inventory, by [`current_through`](../../api/schemas/InventoryResult.md#current_through), and does not name that inventory (`Observation.inventory_id`).
 Leave out a path that carries a tag of its own (`Path.tags`) whose key starts with `varve.`, a key only Varve writes ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
 Where the query reaches the paths below them (a storage or path TARGET, or --include-varve), a path that carries no such tag of its own counts, though it inherits one.
 

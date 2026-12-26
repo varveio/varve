@@ -111,7 +111,7 @@ export const archiveRoot = {
   registered_at: "2026-11-19T11:41:20.118204530Z",
   updated_at: "2026-11-19T11:41:20.118204530Z",
   observation: {
-    observed_at: "2026-11-20T08:00:00.000000000Z",
+    observed_at: "2026-11-20T08:00:00.000000000Z", current_through: "2026-11-20T08:00:00.000000000Z",
     source: "inventory",
     inventory_id: "inv_d6jd41gfctc5g3p2m7j0",
     kind: "prefix",

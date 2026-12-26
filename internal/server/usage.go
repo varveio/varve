@@ -125,6 +125,7 @@ func usageReport(summary explore.Summary) (apiv1.PathUsage, error) {
 	body := apiv1.PathUsage{
 		Path:                 summary.Path,
 		ObservedAt:           timestamp(summary.ObservedAt),
+		CurrentThrough:       timestamp(storage.CurrentThrough(summary.ObservedAt, summary.FromReport)),
 		RowObservedAt:        optionalTimestamp(summary.RowObservedAt),
 		Coverage:             apiv1.CoverageFull,
 		UnreadEntries:        summary.UnreadEntries,

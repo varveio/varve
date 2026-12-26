@@ -606,6 +606,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 			Modified:       own.Newest,
 			Truncated:      stamp.Coverage != storage.InventoryCoverageFull,
 			Observed:       handle.ListingFinishedAt,
+			FromReport:     handle.FromReport,
 			Classes:        own.Classes,
 			Listed:         own.Objects > 0 || storage.OwnObjectBelow(counted, path, func(below string) int64 { return owns[below].Objects }),
 		}

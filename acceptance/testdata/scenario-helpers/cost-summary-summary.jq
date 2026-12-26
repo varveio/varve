@@ -39,7 +39,7 @@ def field:
      width: [.fixed_width, .calendar_timestamp],
      top: [.top_values[] | need(["value", "file_count"]) | [.value, .file_count]]};
 
-need(["storage_id", "path", "inventory_id", "observed_at", "coverage", "subtree", "direct", "algorithm_version",
+need(["storage_id", "path", "inventory_id", "observed_at", "current_through", "coverage", "subtree", "direct", "algorithm_version",
       "sampled_file_count", "candidate_count", "caps", "abstained", "rows", "covered", "outside",
       "outside_unnamed_count", "outside_examples", "descriptors", "descriptor_files",
       "immediate_folders", "uncovered_branches", "largest_files"])
@@ -47,7 +47,8 @@ need(["storage_id", "path", "inventory_id", "observed_at", "coverage", "subtree"
          (.inventory_id | test("^inv_[0-9a-v]{20}$")) and .inventory_id == $storage[0].inventory_id
            and .inventory_id == $list[0].items[0].id,
          (.observed_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{9}Z$"))
-           and .observed_at == $list[0].items[0].result.listing_finished_at],
+           and .observed_at == $list[0].items[0].result.listing_finished_at
+           and .current_through == .observed_at],
    made: [(.algorithm_version | type == "string" and length > 0), .candidate_count],
    path, coverage, sampled_file_count, caps, abstained,
    subtree: (.subtree | measure), covered: (.covered | measure), outside: (.outside | measure),

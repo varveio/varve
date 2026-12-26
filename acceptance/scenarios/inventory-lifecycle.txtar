@@ -221,10 +221,12 @@ def need($names):
         "allocated_bytes": "ALLOCATED",
         "artifact_state": "available",
         "coverage": "COVERAGE",
+        "current_through": "TIME",
         "file_count": "COUNT",
         "listing_finished_at": "TIME",
         "listing_started_at": "TIME",
         "manifest_digest": "DIGEST",
+        "report": null,
         "size_bytes": "SIZE",
         "unmeasured_entries": 0,
         "unsized_files": 0
@@ -242,6 +244,7 @@ def need($names):
 -- want/data-from-inventory.json --
 {
   "coverage": "full",
+  "current_through": "TIME",
   "entry": null,
   "exclusions": {
     "io_error": 0,

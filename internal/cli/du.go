@@ -163,7 +163,7 @@ func (a *app) newDu() *cobra.Command {
 				}
 				if measured == nil {
 					var err error
-					if measured, err = s.measuredAfterNote(ctx, at.storage, scope, &at.path, usage.ObservedAt.Time); err != nil {
+					if measured, err = s.measuredAfterNote(ctx, at.storage, scope, &at.path, usage.CurrentThrough.Time); err != nil {
 						return err
 					}
 				}

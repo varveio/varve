@@ -232,7 +232,7 @@ The [note of the estimate](../output-cost.md#cost-rendering) is printed whenever
 ## Report newer stored observations
 
 With `table` and `wide`, consider registered paths in the scope of an answer read from the inventory in use.
-Count paths whose stored observation is newer than the end of that inventory's listing.
+Count paths whose stored observation is newer than that inventory, by [`current_through`](../../api/schemas/InventoryResult.md#current_through).
 Exclude a path if that observation names the inventory (`Observation.inventory_id`).
 Leave out a path that carries a tag of its own (`Path.tags`) whose key starts with `varve.`, a key only Varve writes ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
 A path below one of them that carries no such tag of its own counts, though it inherits one.

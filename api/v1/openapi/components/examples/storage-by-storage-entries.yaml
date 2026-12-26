@@ -55,6 +55,7 @@ EntryPageRuns:
           registration_method: manual
           observation:
             observed_at: '2026-11-25T16:48:43.007311000Z'
+            current_through: '2026-11-25T16:48:43.007311000Z'
             source: live
             inventory_id: null
             kind: directory
@@ -139,6 +140,7 @@ EntryPageRuns:
       source: live
       inventory_id: null
       observed_at: '2026-11-25T16:51:10.000912000Z'
+      current_through: '2026-11-25T16:51:10.000912000Z'
       coverage: full
     warnings: []
 EntryPageNamesOnly:
@@ -211,6 +213,7 @@ EntryPageNamesOnly:
       source: inventory
       inventory_id: inv_d6jh7c0fctc5g3p2m7n0
       observed_at: '2026-11-23T22:40:00.000000000Z'
+      current_through: '2026-11-23T22:40:00.000000000Z'
       coverage: full
     warnings:
       - code: unknown_lengths

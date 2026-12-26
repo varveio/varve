@@ -100,6 +100,7 @@ type InventoryInUse struct {
 	ID                extid.Payload
 	Completed         bool
 	Truncated         bool
+	FromReport        bool
 	Totals            InventoryTotals
 	ListingStartedAt  *time.Time
 	ListingFinishedAt *time.Time
@@ -113,6 +114,7 @@ type InventoryInUse struct {
 type RegisteredPathState struct {
 	Path         string
 	ObservedAt   *time.Time
+	FromReport   bool
 	Coverage     observation.Coverage
 	InventoryID  *extid.Payload
 	RegisteredAt time.Time
@@ -138,6 +140,8 @@ type PathRead struct {
 	WrittenInto *InventoryVersion
 	BeganAt     time.Time
 	EndedAt     time.Time
+	// FromReport is a read from an inventory that is a store's own report.
+	FromReport  bool
 	LeftOut     bool
 	RequireFull bool
 	Captured    map[string]bool
@@ -357,7 +361,7 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if uncaptured && read.ClientRead {
 		return ObservationRecord{}, unchangedUncaptured
 	}
-	if read.superseded(row.ObservedAt, row.InventoryID) {
+	if read.superseded(CurrentThroughPtr(row.ObservedAt, row.FromReport), row.InventoryID) {
 		return ObservationRecord{}, UnchangedSuperseded
 	}
 	if record, found := read.Found[row.Path]; found {
@@ -369,32 +373,33 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	if uncaptured {
 		return ObservationRecord{}, unchangedUncaptured
 	}
-	if cmp := CompareTimes(&row.RegisteredAt, &read.BeganAt); cmp == TimeEqual || cmp == TimeLater {
+	began := CurrentThrough(read.BeganAt, read.FromReport)
+	if cmp := CompareTimes(&row.RegisteredAt, &began); cmp == TimeEqual || cmp == TimeLater {
 		return ObservationRecord{}, UnchangedRegisteredLater
 	}
 	return read.stamped(ObservationRecord{Kind: observation.KindAbsent, Coverage: observation.CoverageFull}), ""
 }
 
-// superseded reports whether an existing observation dated observedAt and
+// superseded reports whether an existing observation current through current and
 // naming inventoryID is kept over read. Rule 2 (before rule 1): a read written
 // into a new version of an inventory never keeps an observation that names
 // that same inventory. Rule 1: a client's read compares against BeganAt, and
 // any other read against EndedAt, both truncated to microseconds.
-func (read PathRead) superseded(observedAt *time.Time, inventoryID *extid.Payload) bool {
+func (read PathRead) superseded(current *time.Time, inventoryID *extid.Payload) bool {
 	if read.WrittenInto != nil && inventoryID != nil && *inventoryID == read.WrittenInto.InventoryID {
 		return false
 	}
-	cutoff := Instant(read.EndedAt)
+	cutoff := Instant(CurrentThrough(read.EndedAt, read.FromReport))
 	if read.ClientRead {
 		cutoff = Instant(read.BeganAt)
 	}
-	return CompareTimes(InstantPtr(observedAt), &cutoff) == TimeLater
+	return CompareTimes(InstantPtr(current), &cutoff) == TimeLater
 }
 
 // stamped is record as this read publishes it: observed at the read's end,
 // with the read's source.
 func (read PathRead) stamped(record ObservationRecord) ObservationRecord {
-	record.ObservedAt = read.EndedAt
+	record.ObservedAt, record.FromReport = read.EndedAt, read.FromReport
 	record.Source = read.Source
 	record.Run = read.Run
 	record.InventoryID = read.InventoryID

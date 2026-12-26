@@ -407,6 +407,7 @@ components:
     InventoryStatus: {$ref: components/schemas/InventoryStatus.yaml}
     StorageMatch: {$ref: components/schemas/StorageMatch.yaml}
     InventoryProgress: {$ref: components/schemas/InventoryProgress.yaml}
+    InventoryReport: {$ref: components/schemas/InventoryReport.yaml}
     InventoryResult: {$ref: components/schemas/InventoryResult.yaml}
     InventoryPage: {$ref: components/schemas/InventoryPage.yaml}
     CreateInventoryRequest: {$ref: components/schemas/CreateInventoryRequest.yaml}

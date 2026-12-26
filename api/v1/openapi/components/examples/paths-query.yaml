@@ -42,6 +42,7 @@ PathQueryResultByTag:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:41.192735000Z'
+          current_through: '2026-11-25T16:48:41.192735000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -88,6 +89,7 @@ PathQueryResultByTag:
         registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:43.007311000Z'
+          current_through: '2026-11-25T16:48:43.007311000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -123,6 +125,7 @@ PathQueryResultByTag:
         registration_method: manual
         observation:
           observed_at: '2026-11-24T03:10:00.000000000Z'
+          current_through: '2026-11-24T03:10:00.000000000Z'
           source: inventory
           inventory_id: inv_d6jd41gfctc5g3p2m7j0
           kind: prefix
@@ -250,6 +253,7 @@ PathQueryResultSearch:
         registration_method: manual
         observation:
           observed_at: '2026-11-24T03:10:00.000000000Z'
+          current_through: '2026-11-24T03:10:00.000000000Z'
           source: inventory
           inventory_id: inv_d6jd41gfctc5g3p2m7j0
           kind: prefix

@@ -2569,6 +2569,8 @@ commands:
       - 'On disk: For a Filesystem with a result, show the space the listed entries take on disk. [Rules](spec/cli/commands/inventory-show.md#the-on-disk-line).'
       - 'Size: With a result, show the total length of the files. [Rules](spec/cli/commands/inventory-show.md#the-size-line).'
       - 'Listed: With a result, show the start and end times of the listing. [Rules](spec/cli/commands/inventory-show.md#the-listed-line).'
+      - 'Report: For a store''s own report, show its format and time in place of the listing''s times. [Rules](spec/cli/commands/inventory-show.md#the-report-and-current-through-lines).'
+      - 'Current through: For a store''s own report, show `result.current_through`.'
       - 'Artifact: When the result includes an artifact state, show it. [Rules](spec/cli/commands/inventory-show.md#the-artifact-line).'
       - 'Error: With a listing error, show `error.message`.'
       - 'Not in use because: With a selection error, show `use_error.message`.'

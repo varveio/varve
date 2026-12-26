@@ -145,18 +145,18 @@ func (use InventoryUse) CheckPreparedManifest(inventory InventoryRecord) error {
 	return nil
 }
 
-// ListingExtent is what a listing covers and when it ended, nil when the
-// record lacks the time. Scoped is a listing of one prefix.
+// ListingExtent is what an inventory covers and the time it is current
+// through, nil when the record lacks its time. Scoped is one of one prefix.
 type ListingExtent struct {
-	Scoped     bool
-	FinishedAt *time.Time
+	Scoped         bool
+	CurrentThrough *time.Time
 }
 
 // Extent is the extent of the inventory's listing.
 func (inventory InventoryRecord) Extent() ListingExtent {
 	extent := ListingExtent{Scoped: inventory.ScopePrefix != nil}
 	if inventory.Result != nil {
-		extent.FinishedAt = &inventory.Result.ListingFinishedAt
+		extent.CurrentThrough = new(inventory.Result.CurrentThrough())
 	}
 	return extent
 }
@@ -166,7 +166,7 @@ func (inventory InventoryRecord) Extent() ListingExtent {
 // storage gives way neither to one of a prefix nor to an older one. Putting an
 // inventory in use by its ID does not ask this.
 func ImportKeepsInUse(imported, inUse ListingExtent) bool {
-	return !inUse.Scoped && (imported.Scoped || CompareTimes(imported.FinishedAt, inUse.FinishedAt) == TimeEarlier)
+	return !inUse.Scoped && (imported.Scoped || CompareTimes(imported.CurrentThrough, inUse.CurrentThrough) == TimeEarlier)
 }
 
 // InventoryNotUsable is INVENTORY_NOT_USABLE for putting inventory in use
@@ -243,6 +243,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		Truncated:         result.Coverage != InventoryCoverageFull,
 		ListingStartedAt:  result.ListingStartedAt,
 		ListingFinishedAt: &result.ListingFinishedAt,
+		FromReport:        result.FromReport(),
 	}
 
 	binding, err := service.repository.InventoryAttachmentBinding(ctx, id)
@@ -270,6 +271,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 			Run:         handle.ManifestSHA256,
 			BeganAt:     result.ListingStartedAt.UTC(),
 			EndedAt:     result.ListingFinishedAt.UTC(),
+			FromReport:  result.FromReport(),
 			LeftOut:     inUse.Truncated,
 			Captured:    map[string]bool{},
 		}}, nil

@@ -58,7 +58,7 @@ func duRoutes(usage ...standInAnswer) map[string][]standInAnswer {
 // duUsage is a getUsage answer of path in the storage id from the
 // inventory in use, with members.
 func duUsage(id, path, members string) standInAnswer {
-	return ok(`{"storage_id": "` + id + `", "path": "` + path + `", "inventory_id": "` + standInInventoryID + `", "observed_at": "` + duListed + `", ` + members + `}`)
+	return ok(`{"storage_id": "` + id + `", "path": "` + path + `", "inventory_id": "` + standInInventoryID + `", "observed_at": "` + duListed + `", "current_through": "` + duListed + `", ` + members + `}`)
 }
 
 // duArchiveRoot is getUsage of archive: at depth 1 from the inventory of

@@ -147,6 +147,7 @@ SELECT
   i.status,
   i.observed_from,
   i.observed_through,
+  i.report_format,
   i.coverage,
   i.object_count,
   i.total_bytes,
@@ -165,6 +166,7 @@ type GetRefreshInventoryRow struct {
 	Status            string         `db:"status"`
 	ObservedFrom      sql.NullString `db:"observed_from"`
 	ObservedThrough   sql.NullString `db:"observed_through"`
+	ReportFormat      sql.NullString `db:"report_format"`
 	Coverage          sql.NullString `db:"coverage"`
 	ObjectCount       sql.NullInt64  `db:"object_count"`
 	TotalBytes        sql.NullInt64  `db:"total_bytes"`
@@ -181,6 +183,7 @@ func (q *Queries) GetRefreshInventory(ctx context.Context, storagePk int64) (Get
 		&i.Status,
 		&i.ObservedFrom,
 		&i.ObservedThrough,
+		&i.ReportFormat,
 		&i.Coverage,
 		&i.ObjectCount,
 		&i.TotalBytes,
@@ -195,6 +198,7 @@ const listRefreshTargetPaths = `-- name: ListRefreshTargetPaths :many
 SELECT
   path,
   observed_at,
+  observation_from_report,
   coverage,
   registered_at,
   registration_method,
@@ -229,6 +233,7 @@ type ListRefreshTargetPathsParams struct {
 type ListRefreshTargetPathsRow struct {
 	Path                   string      `db:"path"`
 	ObservedAt             interface{} `db:"observed_at"`
+	ObservationFromReport  int64       `db:"observation_from_report"`
 	Coverage               interface{} `db:"coverage"`
 	RegisteredAt           string      `db:"registered_at"`
 	RegistrationMethod     string      `db:"registration_method"`
@@ -248,6 +253,7 @@ func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTar
 		if err := rows.Scan(
 			&i.Path,
 			&i.ObservedAt,
+			&i.ObservationFromReport,
 			&i.Coverage,
 			&i.RegisteredAt,
 			&i.RegistrationMethod,
@@ -282,25 +288,26 @@ SET
   subtree_unsized_files = ?10,
   subtree_unmeasured_entries = ?11,
   observed_at = ?12,
-  permission_denied_count = ?13,
-  nested_mount_count = ?14,
-  symlink_count = ?15,
-  over_budget_count = ?16,
-  io_error_count = ?17,
-  unread_entries_only = ?18,
-  observation_source = ?19,
-  observation_inventory_id = ?20,
-  observation_run = ?21,
-  version_inventory_id = ?22,
-  version_manifest_sha256 = ?23,
+  observation_from_report = ?13,
+  permission_denied_count = ?14,
+  nested_mount_count = ?15,
+  symlink_count = ?16,
+  over_budget_count = ?17,
+  io_error_count = ?18,
+  unread_entries_only = ?19,
+  observation_source = ?20,
+  observation_inventory_id = ?21,
+  observation_run = ?22,
+  version_inventory_id = ?23,
+  version_manifest_sha256 = ?24,
   refresh_generation = CASE
-    WHEN CAST(?24 AS BOOLEAN)
+    WHEN CAST(?25 AS BOOLEAN)
       AND refresh_generation < 9223372036854775807 THEN refresh_generation + 1
     ELSE refresh_generation
   END
-WHERE storage_pk = ?25
-  AND path = ?26
-  AND refresh_generation = ?27
+WHERE storage_pk = ?26
+  AND path = ?27
+  AND refresh_generation = ?28
 `
 
 type PublishFirstObservationParams struct {
@@ -316,6 +323,7 @@ type PublishFirstObservationParams struct {
 	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
 	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
 	ObservedAt               interface{}   `db:"observed_at"`
+	ObservationFromReport    int64         `db:"observation_from_report"`
 	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
 	NestedMountCount         interface{}   `db:"nested_mount_count"`
 	SymlinkCount             interface{}   `db:"symlink_count"`
@@ -347,6 +355,7 @@ func (q *Queries) PublishFirstObservation(ctx context.Context, arg PublishFirstO
 		arg.SubtreeUnsizedFiles,
 		arg.SubtreeUnmeasuredEntries,
 		arg.ObservedAt,
+		arg.ObservationFromReport,
 		arg.PermissionDeniedCount,
 		arg.NestedMountCount,
 		arg.SymlinkCount,
@@ -380,23 +389,24 @@ SET
   subtree_unsized_files = ?10,
   subtree_unmeasured_entries = ?11,
   observed_at = ?12,
-  permission_denied_count = ?13,
-  nested_mount_count = ?14,
-  symlink_count = ?15,
-  over_budget_count = ?16,
-  io_error_count = ?17,
-  unread_entries_only = ?18,
-  observation_source = ?19,
-  observation_inventory_id = ?20,
-  observation_run = ?21,
-  version_inventory_id = ?22,
-  version_manifest_sha256 = ?23,
+  observation_from_report = ?13,
+  permission_denied_count = ?14,
+  nested_mount_count = ?15,
+  symlink_count = ?16,
+  over_budget_count = ?17,
+  io_error_count = ?18,
+  unread_entries_only = ?19,
+  observation_source = ?20,
+  observation_inventory_id = ?21,
+  observation_run = ?22,
+  version_inventory_id = ?23,
+  version_manifest_sha256 = ?24,
   refresh_generation = CASE
     WHEN refresh_generation < 9223372036854775807 THEN refresh_generation + 1
     ELSE refresh_generation
   END
-WHERE storage_pk = ?24
-  AND path = ?25
+WHERE storage_pk = ?25
+  AND path = ?26
 `
 
 type PublishPathObservationParams struct {
@@ -412,6 +422,7 @@ type PublishPathObservationParams struct {
 	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
 	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
 	ObservedAt               interface{}   `db:"observed_at"`
+	ObservationFromReport    int64         `db:"observation_from_report"`
 	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
 	NestedMountCount         interface{}   `db:"nested_mount_count"`
 	SymlinkCount             interface{}   `db:"symlink_count"`
@@ -441,6 +452,7 @@ func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObs
 		arg.SubtreeUnsizedFiles,
 		arg.SubtreeUnmeasuredEntries,
 		arg.ObservedAt,
+		arg.ObservationFromReport,
 		arg.PermissionDeniedCount,
 		arg.NestedMountCount,
 		arg.SymlinkCount,

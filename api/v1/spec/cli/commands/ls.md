@@ -90,7 +90,7 @@ With --all, apply these rules to the [joined body](../output-formats.md#pages-jo
 
 For `table` and `wide` answers read from the inventory in use, the note below reports qualifying paths.
 A registered path qualifies if it lies in the answer's scope and its stored observation meets both conditions.
-The observation must be newer than the end of that inventory's listing and must not name that inventory ([`Observation.inventory_id`](../../../openapi/components/schemas/Observation.yaml)).
+The observation must be newer than that inventory, by [`current_through`](../../api/schemas/InventoryResult.md#current_through), and must not name that inventory ([`Observation.inventory_id`](../../../openapi/components/schemas/Observation.yaml)).
 Leave out a path that carries a tag of its own (`Path.tags`) whose key starts with `varve.`, a key only Varve writes ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
 A path below one of them that carries no such tag of its own counts, though it inherits one.
 

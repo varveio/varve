@@ -238,7 +238,7 @@ func TestReadRefreshThenReads(t *testing.T) {
 	routes := readRefreshRoutes()
 	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
 	routes[refresh] = []standInAnswer{ok(`{"source":"live","inventory_id":"` + standInInventoryID + `","updated_count":1,"unchanged":[],"unchanged_count":0}`)}
-	routes[usage] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z",
+	routes[usage] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z",
 		"subtree":{"file_count":2,"size_bytes":10,"allocated_bytes":8192},"children":[{"path":"data/sub","display_name":"sub","kind":"directory","subtree":{"file_count":2,"size_bytes":10,"allocated_bytes":8192},"children":[]}]}`)}
 	server, stand := serveRoutes(t, routes)
 
@@ -289,7 +289,7 @@ func TestReadRefreshDirectoryBucketRefusal(t *testing.T) {
 // server is taken not to be read-only, so the steps are printed.
 func TestStepsWithoutTheRecord(t *testing.T) {
 	const listing = `{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory","inventory_id":"` + standInInventoryID +
-		`","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`
+		`","observed_at":"2026-12-01T09:04:00.000000000Z","current_through":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`
 	for _, test := range []struct {
 		name   string
 		stalls bool
@@ -460,7 +460,7 @@ func TestInventoryAgeOfABucketReadOnClient(t *testing.T) {
 			stored := &routes["GET /api/v1/storage/lake"][0]
 			stored.body = strings.NewReplacer(`"reader":"server"`, `"reader":"client"`, "logs--use1-az4--x-s3", test.bucket).Replace(stored.body)
 			routes["GET "+readRefreshDirectoryBucket+"/entries"] = []standInAnswer{ok(`{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory",
-				"inventory_id":"` + standInInventoryID + `","observed_at":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`)}
+				"inventory_id":"` + standInInventoryID + `","observed_at":"2026-12-01T09:04:00.000000000Z","current_through":"2026-12-01T09:04:00.000000000Z","coverage":"full"},"warnings":[]}`)}
 			routes["GET /api/v1/record"] = []standInAnswer{ok(fmt.Sprintf(`{"server":{"read_only":%t}}`, test.readOnly))}
 			server, _ := serveRoutes(t, routes)
 

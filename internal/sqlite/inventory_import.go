@@ -135,6 +135,7 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sq
 		UnmeasuredEntries: result.UnmeasuredEntries,
 		ObservedFrom:      nullTime(result.ListingStartedAt),
 		ObservedThrough:   nullTime(&result.ListingFinishedAt),
+		ReportFormat:      nullString(result.ReportFormat),
 		ManifestSha256:    nullString(result.ManifestSHA256),
 		ArtifactState:     nullString("available"),
 		UseError:          useError,

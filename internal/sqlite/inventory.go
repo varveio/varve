@@ -206,6 +206,7 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		Managed:           row.Managed,
 		Received:          row.Received,
 		ListingFinishedAt: finishedAt,
+		FromReport:        row.FromReport,
 		UnreadEntriesOnly: int64Pointer(row.UnreadEntriesOnly),
 		Coverage:          storage.InventoryCoverage(row.Coverage.String),
 	}, nil

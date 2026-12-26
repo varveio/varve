@@ -291,7 +291,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 
 	s.inventoryAgeNote(ctx, at, word, now.Sub(listing.ObservedAt.Time))()
 	scope := apiv1.PathFilter{UnderPath: &path}
-	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.ObservedAt.Time)
+	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.CurrentThrough.Time)
 }
 
 // sortRefusal is SORT_READ_LIMIT for people, in text output: the target

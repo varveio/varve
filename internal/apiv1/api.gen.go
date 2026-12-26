@@ -2325,7 +2325,7 @@ type CreateInventoryResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -2635,12 +2635,15 @@ type EntryKind string
 
 // EntryListing Where a page of entries was read from, and when.
 //
-// Example: {"coverage":"full","inventory_id":"inv_d6jd41gfctc5g3p2m7j0","observed_at":"2026-11-24T03:10:00.000000000Z","source":"inventory"}
+// Example: {"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","inventory_id":"inv_d6jd41gfctc5g3p2m7j0","observed_at":"2026-11-24T03:10:00.000000000Z","source":"inventory"}
 type EntryListing struct {
 	// Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 	//
 	// Example: full
 	Coverage Coverage `json:"coverage"`
+
+	// CurrentThrough The time the entries are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp `json:"current_through"`
 
 	// InventoryID The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`); otherwise null.
 	InventoryID *InventoryID `json:"inventory_id"`
@@ -2648,7 +2651,7 @@ type EntryListing struct {
 	// NestedMountCount The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
 	NestedMountCount *int64 `json:"nested_mount_count,omitempty"`
 
-	// ObservedAt When the read ended. For a live listing that is now; for an inventory, the end of its listing.
+	// ObservedAt When the read ended. For a live listing that is now; for an inventory, the end of its listing, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// Source Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
@@ -2662,7 +2665,7 @@ type EntryListing struct {
 
 // EntryPage One page of the entries directly inside a folder or under a key prefix.
 //
-// Example: {"hidden_automatic_count":0,"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912000Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
+// Example: {"hidden_automatic_count":0,"items":[],"listing":{"coverage":"full","current_through":"2026-11-25T16:51:10.000912000Z","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912000Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
 type EntryPage struct {
 	// HiddenAutomaticCount How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page hides, leaving it null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
 	HiddenAutomaticCount int64   `json:"hidden_automatic_count"`
@@ -2670,7 +2673,7 @@ type EntryPage struct {
 
 	// Listing Where a page of entries was read from, and when.
 	//
-	// Example: {"coverage":"full","inventory_id":"inv_d6jd41gfctc5g3p2m7j0","observed_at":"2026-11-24T03:10:00.000000000Z","source":"inventory"}
+	// Example: {"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","inventory_id":"inv_d6jd41gfctc5g3p2m7j0","observed_at":"2026-11-24T03:10:00.000000000Z","source":"inventory"}
 	Listing EntryListing `json:"listing"`
 
 	// NextCursor A cursor continues with the source that issued it.
@@ -2732,7 +2735,7 @@ type ErrorBody struct {
 	// | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 	// | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 	// | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+	// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
 	// | `UNAUTHORIZED` | 401 | No valid credential | |
 	// | `FORBIDDEN` | 403 | The credential does not allow this | |
 	// | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -2825,7 +2828,7 @@ type ErrorBody struct {
 // | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
 // | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
 // | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+// | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
 // | `UNAUTHORIZED` | 401 | No valid credential | |
 // | `FORBIDDEN` | 403 | The credential does not allow this | |
 // | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -3062,7 +3065,7 @@ type GCSLocationType string
 //
 // The full rules are in spec/api/schemas/Inventory.md, beside this file.
 //
-// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
 	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`.
 	Anonymous bool `json:"anonymous"`
@@ -3121,7 +3124,7 @@ type Inventory struct {
 	// Refreshable Whether a live refresh of a folder or prefix may write what it read
 	// into this inventory, as a new version. True for a `completed`
 	// listing of the whole storage whose files are `in_record`,
-	// whatever its `origin`, and false otherwise.
+	// whatever its `origin`, except a store's report, and false otherwise.
 	//
 	// The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
 	Refreshable bool `json:"refreshable"`
@@ -3271,7 +3274,7 @@ type InventoryChangeResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -3330,9 +3333,20 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
+// InventoryReport A store's own report of what it holds, such as an S3 Inventory report, that an inventory was converted from.
+//
+// Example: {"format":"s3-inventory","reported_at":"2026-11-24T00:00:00.000000000Z"}
+type InventoryReport struct {
+	// Format What the report is, as the program that converted it names it, such as `s3-inventory` or `gcs-inventory`; `unknown` when it does not say. A client accepts one it does not know.
+	Format string `json:"format"`
+
+	// ReportedAt The time the report gives for itself. It is the `observed_at` of every observation read from this inventory.
+	ReportedAt Timestamp `json:"reported_at"`
+}
+
 // InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An inventory of a whole Bucket kept in place in an object store (`Inventory.files_kept`) is the exception: its rows are not summed, so its `size_bytes` and `unsized_files` are null unless it lists no object (`commitInventory`, *What is recorded* in spec/api/commitInventory.md), until an inventory analysis sums them (`analyzeInventory`).
 //
-// Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
+// Example: {"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
 	// AllocatedBytes Their space on disk, as `SubtreeFacts.allocated_bytes` defines it; null for a Bucket, and where the listing records it for no entry.
 	AllocatedBytes *int64 `json:"allocated_bytes"`
@@ -3348,19 +3362,28 @@ type InventoryResult struct {
 	// The full rules are in spec/api/schemas/InventoryResult.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
 
+	// CurrentThrough The time this inventory is current through: `listing_finished_at`,
+	// or 48 hours before a report's `reported_at`.
+	//
+	// The full rules are in spec/api/schemas/InventoryResult.md#current_through, beside this file.
+	CurrentThrough Timestamp `json:"current_through"`
+
 	// FileCount The files and objects listed. Folders are not counted, and a file with several hard links counts once. A listing of names alone is the exception: it does not record which names are one file, so it counts every name, and a file with several hard links once for each name; every other listing counts it once.
 	FileCount int64 `json:"file_count"`
 
-	// ListingFinishedAt When the lister finished reading the storage, which is the end of its last attempt. It is the `observed_at` of every observation read from this inventory but those of the registered paths above a folder or prefix a refresh wrote into it, which are observed when that refresh's read ended (`refreshPath`).
-	ListingFinishedAt Timestamp `json:"listing_finished_at"`
+	// ListingFinishedAt When the lister finished reading the storage, which is the end of its last attempt. It is the `observed_at` of every observation read from this inventory but those of the registered paths above a folder or prefix a refresh wrote into it, which are observed when that refresh's read ended (`refreshPath`). Null for a `report`.
+	ListingFinishedAt *Timestamp `json:"listing_finished_at"`
 
-	// ListingStartedAt When the lister began to read the storage: the beginning of the earliest attempt from which the result keeps anything (`createInventory`, *Attempts* in spec/api/createInventory.md). A path registered at or after this time is never reported `absent` from this inventory (`refreshPath`).
-	ListingStartedAt Timestamp `json:"listing_started_at"`
+	// ListingStartedAt When the lister began to read the storage: the beginning of the earliest attempt from which the result keeps anything (`createInventory`, *Attempts* in spec/api/createInventory.md). A path registered at or after this time is never reported `absent` from this inventory (`refreshPath`). Null for a `report`.
+	ListingStartedAt *Timestamp `json:"listing_started_at"`
 
 	// ManifestDigest The SHA-256 of the bytes of a listing's `manifest.json`, exactly as the file holds them: `sha256:` and 64 lowercase hexadecimal digits.
 	//
 	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
 	ManifestDigest ManifestDigest `json:"manifest_digest"`
+
+	// Report The store's own report this inventory was converted from; null when a lister read the storage.
+	Report *InventoryReport `json:"report"`
 
 	// SizeBytes The sum of their lengths that the listing records, by the rule of `SubtreeFacts.size_bytes`, whose figure it is (`Measure`, *A sum of what is known* in spec/api/schemas/Measure.md). `coverage` and `file_count` mean what they mean beside a figure: a listing of names alone that read every entry is `full`. Where it lists a file its size is null and every file is in `unsized_files`; where it lists none its size is 0.
 	SizeBytes *int64 `json:"size_bytes"`
@@ -3873,14 +3896,17 @@ type NullValue = any
 //
 // The full rules are in spec/api/schemas/Observation.md, beside this file.
 //
-// Example: {"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311000Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
+// Example: {"coverage":"full","current_through":"2026-11-25T16:48:43.007311000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311000Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
 type Observation struct {
 	// Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 	//
 	// Example: full
-	Coverage   Coverage    `json:"coverage"`
-	Entry      *EntryFacts `json:"entry"`
-	Exclusions *Exclusions `json:"exclusions"`
+	Coverage Coverage `json:"coverage"`
+
+	// CurrentThrough The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp   `json:"current_through"`
+	Entry          *EntryFacts `json:"entry"`
+	Exclusions     *Exclusions `json:"exclusions"`
 
 	// InventoryID The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`); otherwise null.
 	InventoryID *InventoryID `json:"inventory_id"`
@@ -3890,7 +3916,7 @@ type Observation struct {
 	// Example: directory
 	Kind ObservedKind `json:"kind"`
 
-	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing, or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`).
+	// ObservedAt When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`).
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// Source Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
@@ -3910,7 +3936,7 @@ type ObservedKind string
 
 // Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
-// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735000Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
+// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","current_through":"2026-11-25T16:48:41.192735000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735000Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
 type Path struct {
 	// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 	//
@@ -4183,7 +4209,7 @@ type PathGroupValue struct {
 	// NewestObservedAt The newest of the same reads.
 	NewestObservedAt *Timestamp `json:"newest_observed_at"`
 
-	// OldestObservedAt The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing under `partition`. Null when nothing was read.
+	// OldestObservedAt The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing, or the time of a store's report, under `partition`. Null when nothing was read.
 	OldestObservedAt *Timestamp `json:"oldest_observed_at"`
 
 	// PathCount The matching paths with this value that the list shows. Its figures also count the automatic registrations with it that the list leaves out, and on `partition` the registered paths with it inside a matching path that the filter does not match.
@@ -4202,7 +4228,7 @@ type PathGroupValue struct {
 	// lower bounds: under `subtree`, the path's observation is
 	// truncated; under `partition`, the inventory could not read
 	// everything the path holds, or the path's stored observation is
-	// newer than the end of the inventory's listing and does not
+	// newer than the inventory, by `current_through`, and does not
 	// name that inventory, which has no figure for it then (`PathGroup`).
 	//
 	// The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
@@ -4211,7 +4237,7 @@ type PathGroupValue struct {
 	// UnmeasuredEntries The entries the paths add whose space on disk is not known (`Measure.unmeasured_entries`).
 	UnmeasuredEntries int64 `json:"unmeasured_entries"`
 
-	// UnobservedCount Paths with this value that were never refreshed and so add nothing to the sizes, and of which nothing says what they hold. In a storage on the `subtree` rule, that is each such path. On `partition`, it is one registered after the end of the inventory's listing of which the inventory lists nothing, at the path or below it (`PathGroup`). A relink registers the path anew. Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
+	// UnobservedCount Paths with this value that were never refreshed and so add nothing to the sizes, and of which nothing says what they hold. In a storage on the `subtree` rule, that is each such path. On `partition`, it is one registered after the inventory's `current_through` of which the inventory lists nothing, at the path or below it (`PathGroup`). A relink registers the path anew. Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
 	UnobservedCount int64 `json:"unobserved_count"`
 
 	// UnsizedFiles The files the paths add whose length is not known (`Measure.unsized_files`).
@@ -4220,7 +4246,7 @@ type PathGroupValue struct {
 	// Value The effective value; null for the paths that have none for this key.
 	Value *string `json:"value"`
 
-	// WithoutStoredTotalsCount Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
+	// WithoutStoredTotalsCount Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the inventory's `current_through`, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
 	WithoutStoredTotalsCount int64 `json:"without_stored_totals_count"`
 }
 
@@ -4467,6 +4493,9 @@ type PathPatternFields struct {
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
 	Covered Measure `json:"covered"`
 
+	// CurrentThrough The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp `json:"current_through"`
+
 	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
 	DescriptorFiles []PathPatternDescriptor `json:"descriptor_files"`
 
@@ -4492,7 +4521,7 @@ type PathPatternFields struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
-	// ObservedAt When the inventory's listing ended.
+	// ObservedAt When the inventory's listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
@@ -4626,6 +4655,9 @@ type PathPatterns struct {
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
 	Covered Measure `json:"covered"`
 
+	// CurrentThrough The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp `json:"current_through"`
+
 	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
 	DescriptorFiles []PathPatternDescriptor `json:"descriptor_files"`
 
@@ -4651,7 +4683,7 @@ type PathPatterns struct {
 	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
 	LargestFiles []PathPatternFile `json:"largest_files"`
 
-	// ObservedAt When the inventory's listing ended.
+	// ObservedAt When the inventory's listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
@@ -5050,6 +5082,9 @@ type PathUsage struct {
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
 
+	// CurrentThrough The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp `json:"current_through"`
+
 	// Described The files with a description at or above them, above the path included.
 	Described *Measure `json:"described,omitempty"`
 
@@ -5125,7 +5160,7 @@ type PathUsage struct {
 	// NestedMountCount The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
 	NestedMountCount *int64 `json:"nested_mount_count,omitempty"`
 
-	// ObservedAt When the listing ended.
+	// ObservedAt When the listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
@@ -5231,6 +5266,9 @@ type PathUsageFields struct {
 	// The full rules are in spec/api/schemas/UsageFigures.md#coverage, beside this file.
 	Coverage Coverage `json:"coverage"`
 
+	// CurrentThrough The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer.
+	CurrentThrough Timestamp `json:"current_through"`
+
 	// Described The files with a description at or above them, above the path included.
 	Described *Measure `json:"described,omitempty"`
 
@@ -5306,7 +5344,7 @@ type PathUsageFields struct {
 	// NestedMountCount The same count as `Observation.exclusions.nested_mount` for the scope of this answer. Absent when the count is unknown.
 	NestedMountCount *int64 `json:"nested_mount_count,omitempty"`
 
-	// ObservedAt When the listing ended.
+	// ObservedAt When the listing ended, or the time of a store's report.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
@@ -5696,7 +5734,7 @@ type RecordStatus struct {
 		// NeverRefreshedPathCount Of the paths `counts.registered_path_count` counts, those with no observation: the paths `refresh:never` matches in `PathFilter.query`.
 		NeverRefreshedPathCount int64 `json:"never_refreshed_path_count"`
 
-		// NewerObservationStorageCount The storages that have an inventory in use and at least one path, of those `counts.registered_path_count` counts, whose observation is newer than it: its `observed_at` is after the end of that inventory's listing (`InventoryResult.listing_finished_at`), the inventory in use of the same storage and no other, and it does not name that inventory (`Observation.inventory_id`).
+		// NewerObservationStorageCount The storages that have an inventory in use and at least one path, of those `counts.registered_path_count` counts, whose observation is newer than it: its `current_through` is after that inventory's (`InventoryResult.current_through`), the inventory in use of the same storage and no other, and it does not name that inventory (`Observation.inventory_id`).
 		NewerObservationStorageCount int64 `json:"newer_observation_storage_count"`
 	} `json:"measurements"`
 }
@@ -5747,7 +5785,7 @@ type RefreshRequest struct {
 
 // RefreshResult What one refresh published. `updated_count` and `unchanged_count` together are the number of registered paths the read served: the path named, when it is registered, and every registered path it is above.
 //
-// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012000Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012000Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481000Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
+// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012000Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","current_through":"2026-11-26T09:02:31.550012000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012000Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481000Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
 type RefreshResult struct {
 	// Coverage Whether this live read left anything out at or under the path named, when `registration` is null: `truncated` makes the `subtree` figures lower bounds. Otherwise the member is left out (`refreshPath`, *What the answer says of the folder* in spec/api/refreshPath-unregistered-folder.md).
 	Coverage *Coverage `json:"coverage,omitempty"`
@@ -5758,7 +5796,7 @@ type RefreshResult struct {
 	// InventoryID The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`), which it always did when `registration` is null; otherwise null.
 	InventoryID *InventoryID `json:"inventory_id"`
 
-	// ObservedAt When this read of storage ended, which is the `observed_at` of every observation it published: the end of the walk for a live read, the inventory's `result.listing_finished_at` otherwise.
+	// ObservedAt When this read of storage ended, which is the `observed_at` of every observation it published: the end of the walk for a live read, otherwise the inventory's `result.listing_finished_at`, or its `result.report.reported_at`.
 	ObservedAt Timestamp `json:"observed_at"`
 
 	// Registration The path named, as it is registered after the refresh. Null only for a folder or key prefix that is not registered, which the read was written into the inventory for (`refreshPath`, *A folder that is not registered* in spec/api/refreshPath-unregistered-folder.md).
@@ -5796,14 +5834,14 @@ type RegistrationRefresh struct {
 	// Error Why the read failed; null unless `outcome` is `failed`.
 	Error *ErrorBody `json:"error"`
 
-	// Outcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+	// Outcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
 	Outcome RegistrationRefreshOutcome `json:"outcome"`
 
 	// Source What the observation was read from; null when nothing was read for one.
 	Source *Source `json:"source"`
 }
 
-// RegistrationRefreshOutcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+// RegistrationRefreshOutcome `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
 type RegistrationRefreshOutcome string
 
 // RelinkRequest Where a registered path is registered after a relink.

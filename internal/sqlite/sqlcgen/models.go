@@ -88,6 +88,7 @@ type Inventory struct {
 	CommitKey                 sql.NullString `db:"commit_key"`
 	CommittedManifestSha256   sql.NullString `db:"committed_manifest_sha256"`
 	ImportedFrom              sql.NullString `db:"imported_from"`
+	ReportFormat              sql.NullString `db:"report_format"`
 }
 
 type InventoryHandle struct {
@@ -156,6 +157,7 @@ type Path struct {
 	OwnNewestFiles           sql.NullInt64  `db:"own_newest_files"`
 	OwnCoverage              sql.NullString `db:"own_coverage"`
 	RegistrationMethod       string         `db:"registration_method"`
+	ObservationFromReport    int64          `db:"observation_from_report"`
 }
 
 type PathAttribute struct {

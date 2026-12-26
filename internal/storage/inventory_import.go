@@ -99,6 +99,8 @@ type ImportedListing struct {
 	// and ended, nil when the manifest does not say.
 	ListingStartedAt  *time.Time
 	ListingFinishedAt *time.Time
+	// ReportFormat is InventoryResult.ReportFormat.
+	ReportFormat string
 
 	// PublishedAt is when the listing was published, nil when the manifest does
 	// not say. A refresh gives what it observes that time.
@@ -241,6 +243,7 @@ const (
 	InventoryTooLarge           InvalidInventoryReason = "too_large"
 	InventoryOtherStorage       InvalidInventoryReason = "other_storage"
 	InventoryScoped             InvalidInventoryReason = "scoped"
+	InventoryReportTimeMissing  InvalidInventoryReason = "report_time_missing"
 	InventoryEndsInFuture       InvalidInventoryReason = "ends_in_future"
 	InventoryPartMissing        InvalidInventoryReason = "part_missing"
 	InventoryPartMismatch       InvalidInventoryReason = "part_mismatch"
@@ -269,6 +272,7 @@ var invalidInventoryMessages = map[InvalidInventoryReason]string{
 	InventoryDigestMismatch:     "the manifest of %s does not have the expected digest",
 	InventoryVersions:           "%s is of the versions of a bucket's objects, not of the current ones alone",
 	InventoryOtherStorage:       "%s is not of this storage",
+	InventoryReportTimeMissing:  "%s is a converted report that gives no time",
 	InventoryScoped:             "%s is of part of the storage, not of the whole of it",
 }
 
@@ -372,8 +376,8 @@ func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.Stor
 		return false, err
 	}
 	return ImportKeepsInUse(
-		ListingExtent{Scoped: listing.ScopePrefix != "", FinishedAt: listing.ListingFinishedAt},
-		ListingExtent{Scoped: selected.Handle != nil && selected.Handle.ScopePrefix != "", FinishedAt: selected.ListingFinishedAt},
+		ListingExtent{Scoped: listing.ScopePrefix != "", CurrentThrough: CurrentThroughPtr(listing.ListingFinishedAt, listing.ReportFormat != "")},
+		ListingExtent{Scoped: selected.Handle != nil && selected.Handle.ScopePrefix != "", CurrentThrough: CurrentThroughPtr(selected.ListingFinishedAt, selected.FromReport)},
 	), nil
 }
 
@@ -400,7 +404,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	checked := importedListing(id, location)
 
 	check := func(listing ImportedListing) error {
-		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, scoped: true, maxBytes: maxListingBytes})
+		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, imported: true, maxBytes: maxListingBytes})
 	}
 	listing, err := importer.listings.ReadListing(ctx, location, binding, check)
 	if err != nil {
@@ -416,8 +420,9 @@ type listingTerms struct {
 	// manifestSHA256 is the hex digest the manifest must have, empty for any.
 	manifestSHA256 string
 
-	// scoped takes a listing of one folder or key prefix.
-	scoped bool
+	// imported takes a listing of one folder or key prefix, and a store's
+	// own report: both come of an import, and not of a client's listing.
+	imported bool
 
 	// maxBytes is the most bytes the listing's files hold together.
 	maxBytes int64
@@ -428,13 +433,16 @@ type listingTerms struct {
 // and are made again once the rows are read. The cause
 // UseRefusedNotOneFilesystem is given as a new listing can mend it.
 func (importer *InventoryImporter) refusal(checked checkedListing, listing ImportedListing, terms listingTerms) error {
+	untimed := listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil
 	switch {
 	case terms.manifestSHA256 != "" && terms.manifestSHA256 != listing.ManifestSHA256:
 		return checked.refuse(InventoryDigestMismatch)
-	case listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil || !validSHA256(listing.ManifestSHA256):
+	case !validSHA256(listing.ManifestSHA256), untimed && listing.ReportFormat == "":
 		return checked.refuse(InventoryNotAListing)
-	case listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
+	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
+	case listing.ReportFormat != "" && !terms.imported:
+		return checked.refuseWith(InventoryNotAListing, checked.name+" is a converted report, which only an import takes", nil)
 	case listing.Versions:
 		return checked.refuse(InventoryVersions)
 	case listing.StatedBytes > terms.maxBytes:
@@ -442,12 +450,14 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 		return checked.refuseWith(InventoryTooLarge, message, map[string]any{"limit_bytes": terms.maxBytes})
 	case !listing.OfStorage:
 		return checked.refuse(InventoryOtherStorage)
-	case !listing.Whole && (listing.ScopePrefix == "" || !terms.scoped):
+	case !listing.Whole && (listing.ScopePrefix == "" || !terms.imported):
 		var more map[string]any
-		if terms.scoped && listing.NotOneFilesystem {
+		if terms.imported && listing.NotOneFilesystem {
 			more = map[string]any{"cause": UseRefusedNotOneFilesystem}
 		}
 		return checked.refuseMore(InventoryScoped, more)
+	case untimed:
+		return checked.refuse(InventoryReportTimeMissing)
 	}
 
 	if said := importer.inFuture(listing); said != "" {
@@ -464,6 +474,8 @@ func (importer *InventoryImporter) inFuture(listing ImportedListing) string {
 
 	var said string
 	switch {
+	case listing.ReportFormat != "" && listing.ListingFinishedAt.After(latest):
+		said = "is dated " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingFinishedAt.After(latest):
 		said = "ended at " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingStartedAt.After(latest):
@@ -513,6 +525,7 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 			LeftOut:           listing.LeftOut,
 			ListingStartedAt:  listing.ListingStartedAt,
 			ListingFinishedAt: *listing.ListingFinishedAt,
+			ReportFormat:      listing.ReportFormat,
 			ManifestSHA256:    listing.ManifestSHA256,
 		},
 	}, nil

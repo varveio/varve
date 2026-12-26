@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 function renderRecord(tags: Tags, attributes: PathRow["attributes"] = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-  const row = { storage_id: storageID, path: "runs/a", registered: true, registered_at: null, description: null, attributes, tags, kind: null, exact: null, coverage: null, stats: null, observed_at: null, observation_source: null, observation_run: null, exclusions: null } satisfies PathRow;
+  const row = { storage_id: storageID, path: "runs/a", registered: true, registered_at: null, description: null, attributes, tags, kind: null, exact: null, coverage: null, stats: null, observed_at: null, current_through: null, observation_source: null, observation_run: null, exclusions: null } satisfies PathRow;
   const root = createRootRoute({
     component: () => <PathRecord canEdit layout="card" path="runs/a" row={row} storage={{ id: storageID, kind: "filesystem", name: "work", href: (path) => `/s/work/${path}` }} />,
   });

@@ -161,6 +161,7 @@ func ancestorState(id extid.StorageID, path string, row sqlcgen.GetRegisteredPat
 	if observation := record.Observation; observation != nil {
 		observedAt := observation.ObservedAt
 		state.ObservedAt = &observedAt
+		state.FromReport = observation.FromReport
 		if version, ok := observation.FromVersion(); ok {
 			state.Version = &version
 		}

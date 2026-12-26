@@ -33,7 +33,7 @@ function row(path: string, overrides: Partial<PathRow> = {}): PathRow {
     exact: null,
     coverage: "full",
     stats: { count: 3, bytes: 2048, modified_at: null },
-    observed_at: "2026-08-25T10:00:00Z",
+    observed_at: "2026-08-25T10:00:00Z", current_through: "2026-08-25T10:00:00Z",
     exclusions: null,
     ...overrides,
   } as PathRow;

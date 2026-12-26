@@ -45,8 +45,8 @@ properties:
     description: >-
       When this read of storage ended, which is the `observed_at`
       of every observation it published: the end of the walk for a
-      live read, the inventory's `result.listing_finished_at`
-      otherwise.
+      live read, otherwise the inventory's
+      `result.listing_finished_at`, or its `result.report.reported_at`.
   updated_count:
     type: integer
     format: int64
@@ -143,6 +143,7 @@ example:
     registration_method: manual
     observation:
       observed_at: '2026-11-26T09:02:31.550012000Z'
+      current_through: '2026-11-26T09:02:31.550012000Z'
       source: live
       inventory_id: null
       kind: directory

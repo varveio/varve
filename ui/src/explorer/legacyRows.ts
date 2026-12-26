@@ -61,6 +61,8 @@ export type PathRow = {
   unread_entries_only?: number;
   stats: Stats | null;
   observed_at: string | null;
+  /** The time the observation is current through (`Observation.current_through`): what decides which of two is newer. */
+  current_through: string | null;
   observation_source: "live" | "inventory" | null;
   /** The inventory the observation is in (`Observation.inventory_id`); absent or null for none. */
   observation_inventory_id?: string | null;
@@ -126,6 +128,7 @@ export function pathRowFromRegistration(path: Path): PathRow {
     unread_entries_only: observation?.unread_entries_only,
     stats: subtree ? { count: subtree.file_count, bytes: subtree.size_bytes, allocated_bytes: subtree.allocated_bytes, modified_at: subtree.last_modified_at } : null,
     observed_at: observation?.observed_at ?? null,
+    current_through: observation?.current_through ?? null,
     observation_source: observation?.source ?? null,
     observation_inventory_id: observation?.inventory_id ?? null,
     observation_run: null,
@@ -153,6 +156,7 @@ function unregisteredPathRow(storageID: string, path: string): PathRow {
     coverage: null,
     stats: null,
     observed_at: null,
+    current_through: null,
     observation_source: null,
     observation_run: null,
     exclusions: null,

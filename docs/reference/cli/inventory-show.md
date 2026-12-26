@@ -74,6 +74,8 @@ Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 | On disk | For a Filesystem with a result, show the space the listed entries take on disk. |
 | Size | With a result, show the total length of the files. |
 | Listed | With a result, show the start and end times of the listing. |
+| Report | For a store's own report, show its format and time in place of the listing's times. |
+| Current through | For a store's own report, show `result.current_through`. |
 | Artifact | When the result includes an artifact state, show it. |
 | Error | With a listing error, show `error.message`. |
 | Not in use because | With a selection error, show `use_error.message`. |

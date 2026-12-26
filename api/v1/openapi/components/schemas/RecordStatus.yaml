@@ -140,9 +140,8 @@ properties:
         description: >-
           The storages that have an inventory in use and at least
           one path, of those `counts.registered_path_count` counts,
-          whose observation is newer than it: its `observed_at` is after
-          the end of that inventory's listing
-          (`InventoryResult.listing_finished_at`), the inventory in
+          whose observation is newer than it: its `current_through` is after
+          that inventory's (`InventoryResult.current_through`), the inventory in
           use of the same storage and no other, and it does not name
           that inventory (`Observation.inventory_id`).
       example_storage_id:

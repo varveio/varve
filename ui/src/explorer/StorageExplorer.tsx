@@ -39,7 +39,7 @@ import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStr
 import { bounded, costFact, costWords, filesLabel, sizeLabel, UsdText } from "../overview/cost";
 import { PathInspector } from "../paths/PathInspector";
 import type { PathStorage } from "../paths/PathRecord";
-import { RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
+import { isAfter, RelativeTime, relativeTime, utcDate, utcTime } from "../paths/RelativeTime";
 import { applyPathWrite, invalidatePathReads } from "../paths/pathMetadataCache";
 import { type ListColumn, ListColumnsMenu, useListDisplay } from "../components/ListDisplay";
 import { CopySelector, locationName, pathSelector, PathText, SizeText } from "../components/PathRowParts";
@@ -227,19 +227,15 @@ function browseName(row: { child: Child } | { folder: BrowseFolder }, parentPref
 }
 
 /**
- * measuredAfter says that child's own measurement is later than a listing read at observedAt, of
+ * measuredAfter says that child's own measurement is later than a listing current through listedThrough, of
  * the inventory listed when one was: a measurement in that inventory, which a refresh wrote into
  * it, is one of its figures however late it was taken.
  */
-function measuredAfter(child: Child, observedAt: string, listed: string | null) {
-  if (!child.observed_at) return false;
+function measuredAfter(child: Child, listedThrough: string, listed: string | null) {
+  if (!child.current_through) return false;
   if (listed !== null && child.observation_inventory_id === listed) return false;
 
-  const measured = Date.parse(child.observed_at);
-  const readTime = Date.parse(observedAt);
-  // The v1 UTC timestamps have nine fractional digits. Date only compares three.
-  return measured > readTime || (measured === readTime
-    && child.observed_at.length === observedAt.length && child.observed_at > observedAt);
+  return isAfter(child.current_through, listedThrough);
 }
 
 /**
@@ -1258,15 +1254,15 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   const inspector = useRowInspector([...items, ...recordRows.flatMap((row) => "child" in row ? [row.child] : [])].filter((child) => child.key_base64 === undefined), (child) => child.path);
   const measurementTrigger = useRef<HTMLButtonElement | null>(null);
   const listedInventory = pages[0]?.listing.inventory_id ?? null;
-  const newerThan = (path: string, observedAt: string) => {
+  const newerThan = (path: string, listedThrough: string) => {
     const below = path.endsWith("/") ? path : `${path}/`;
-    return measurements.find((child) => child.path !== path && (path === "" || child.path.startsWith(below)) && measuredAfter(child, observedAt, listedInventory));
+    return measurements.find((child) => child.path !== path && (path === "" || child.path.startsWith(below)) && measuredAfter(child, listedThrough, listedInventory));
   };
   const measurements = [...registered, ...items].filter((child) => child.registered && child.key_base64 === undefined);
-  /** newerMeasurement links to a registered path measured after the listing read at observedAt: the row itself first, when given, and otherwise one under path. */
-  function newerMeasurement(path: string, observedAt: string, row?: Child) {
-    const own = row?.registered && measuredAfter(row, observedAt, listedInventory);
-    const newer = own ? row : newerThan(path, observedAt);
+  /** newerMeasurement links to a registered path measured after a listing current through listedThrough: the row itself first, when given, and otherwise one under path. */
+  function newerMeasurement(path: string, listedThrough: string, row?: Child) {
+    const own = row?.registered && measuredAfter(row, listedThrough, listedInventory);
+    const newer = own ? row : newerThan(path, listedThrough);
     if (!newer) return null;
 
     return <Button className="header-link" variant="link" onClick={(event) => {
@@ -1354,7 +1350,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
     kind={kind}
     listedInventory={listedInventory}
     newer={!ancestorScope && !live && first?.listing.source === "inventory" && (child.listing_stats || child.registered) && inspectable(child)
-      ? newerMeasurement(child.path, first.listing.observed_at, child)
+      ? newerMeasurement(child.path, first.listing.current_through, child)
       : undefined}
     onOpen={inspectable(child) ? (event) => {
       measurementTrigger.current = null;
@@ -1385,7 +1381,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
       : entries > 0 && kind === "filesystem" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>
     {diskNote && <p className="meta">{diskNote}</p>}
     {live && <p className="meta"><span>To see folder totals here, use a saved listing.</span>{" "}This listing saves nothing.</p>}
-    {!ancestorScope && !live && first?.listing.source === "inventory" && newerMeasurement(relativePath, first.listing.observed_at)}
+    {!ancestorScope && !live && first?.listing.source === "inventory" && newerMeasurement(relativePath, first.listing.current_through)}
     {pinnedRows.length === 0 && items.length === 0 && recordOnly.length === 0 ? <div className="panel empty-region"><h2>{listing?.coverage === "truncated" ? "No files listed" : "No files at this level"}</h2></div> : <div className="contents-region"><Table aria-label="Files" className="contents-table" data-inside={inside || undefined} data-no-about={!cols.about || undefined} data-testid="files-table">{header}<TableBody>
       {pinnedRows}
       {items.map(contentsRow)}

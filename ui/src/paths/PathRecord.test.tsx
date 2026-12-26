@@ -53,7 +53,7 @@ const busy: PathRow = {
   exact: null,
   coverage: "full",
   stats: { count: 130, bytes: 113629008989, modified_at: null },
-  observed_at: "2026-12-06T18:20:35Z",
+  observed_at: "2026-12-06T18:20:35Z", current_through: "2026-12-06T18:20:35Z",
   observation_source: "inventory",
   observation_run: null,
   exclusions: null,

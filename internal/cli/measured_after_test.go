@@ -21,23 +21,23 @@ func TestNoteMeasuredAfter(t *testing.T) {
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
 	const listed = "2026-11-29T09:00:00.000000000Z"
 	storage := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "inventory_id": "` + standInInventoryID + `"}`
-	entries := `{"items": [{"display_name": "run-1", "path": "proj/run-1", "kind": "directory", "subtree": {"file_count": 1, "size_bytes": 1048576}}], "next_cursor": null, "total": 1, "listing": {"source": "inventory", "coverage": "full", "observed_at": "` + listed + `", "inventory_id": "` + standInInventoryID + `"}, "warnings": []}`
+	entries := `{"items": [{"display_name": "run-1", "path": "proj/run-1", "kind": "directory", "subtree": {"file_count": 1, "size_bytes": 1048576}}], "next_cursor": null, "total": 1, "listing": {"source": "inventory", "coverage": "full", "observed_at": "` + listed + `", "current_through": "` + listed + `", "inventory_id": "` + standInInventoryID + `"}, "warnings": []}`
 	usage := func(path string) string {
-		return `{"storage_id": "` + id + `", "path": "` + path + `", "kind": "directory", "inventory_id": "` + standInInventoryID + `", "observed_at": "` + listed + `", "coverage": "full", "subtree": {"file_count": 1, "size_bytes": 1048576}, "children": [], "classes": [], "registered": []}`
+		return `{"storage_id": "` + id + `", "path": "` + path + `", "kind": "directory", "inventory_id": "` + standInInventoryID + `", "observed_at": "` + listed + `", "current_through": "` + listed + `", "coverage": "full", "subtree": {"file_count": 1, "size_bytes": 1048576}, "children": [], "classes": [], "registered": []}`
 	}
-	inventory := `{"id": "` + standInInventoryID + `", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `"}}`
+	inventory := `{"id": "` + standInInventoryID + `", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `", "current_through": "` + listed + `"}}`
 	groups := ok(`{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "` + id + `", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 1, "file_count": null, "size_bytes": null, "truncated_count": 1, "cost_unknown_count": 1}]}}}`)
 	// proj/run-0 was refreshed live after the listing too, and its figure
 	// was written into the inventory in use, which it names; proj, above
 	// it, was summed from that inventory's new version. The inventory has
 	// both, and the note counts neither.
-	settled := `{"storage_id": "` + id + `", "path": "proj/run-0", "observation": {"kind": "directory", "coverage": "full", "source": "live", "inventory_id": "` + standInInventoryID + `", "observed_at": "2026-11-29T10:00:00.000000000Z"}}`
-	above := `{"storage_id": "` + id + `", "path": "proj", "observation": {"kind": "directory", "coverage": "full", "source": "inventory", "inventory_id": "` + standInInventoryID + `", "observed_at": "2026-11-29T10:00:00.000000000Z"}}`
-	newer := ok(`{"items": [` + above + `, ` + settled + `, {"storage_id": "` + id + `", "path": "proj/run-1"}, {"storage_id": "` + id + `", "path": "proj/run-2"}], "next_cursor": null, "total": 4}`)
+	settled := `{"storage_id": "` + id + `", "path": "proj/run-0", "observation": {"kind": "directory", "coverage": "full", "source": "live", "inventory_id": "` + standInInventoryID + `", "observed_at": "2026-11-29T10:00:00.000000000Z", "current_through": "2026-11-29T10:00:00.000000000Z"}}`
+	above := `{"storage_id": "` + id + `", "path": "proj", "observation": {"kind": "directory", "coverage": "full", "source": "inventory", "inventory_id": "` + standInInventoryID + `", "observed_at": "2026-11-29T10:00:00.000000000Z", "current_through": "2026-11-29T10:00:00.000000000Z"}}`
+	newer := ok(`{"items": [` + above + `, ` + settled + `, {"storage_id": "` + id + `", "path": "proj/run-1", "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}}, {"storage_id": "` + id + `", "path": "proj/run-2", "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}}], "next_cursor": null, "total": 4}`)
 	// An inventory's own folder, which Varve registered as the inventory
 	// ended, and a folder a person registered beside it.
-	own := ok(`{"items": [{"storage_id": "` + id + `", "path": ".varveio/inventories/` + id + `/` + standInInventoryID + `", "tags": {"varve.in_use": "true", "varve.inventory_status": "completed"}},
-		{"storage_id": "` + id + `", "path": ".varveio/inventories/notes", "tags": {}}], "next_cursor": null, "total": 2}`)
+	own := ok(`{"items": [{"storage_id": "` + id + `", "path": ".varveio/inventories/` + id + `/` + standInInventoryID + `", "tags": {"varve.in_use": "true", "varve.inventory_status": "completed"}, "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}},
+		{"storage_id": "` + id + `", "path": ".varveio/inventories/notes", "tags": {}, "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}}], "next_cursor": null, "total": 2}`)
 
 	relative := "note: 2 registered paths here were measured after this inventory (run-1, run-2); it does not have their newer figures\n" +
 		"  for the newer figure: varve show work:proj/run-1\n" +
@@ -109,8 +109,8 @@ func TestNoteMeasuredAfter(t *testing.T) {
 // here."; -o json prints no note.
 func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
-	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/"}],"next_cursor":null,"total":1}`
+	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","current_through":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/","observation":{"current_through":"2026-11-29T10:00:00.000000000Z"}}],"next_cursor":null,"total":1}`
 	note := "note: 1 registered path here was measured after this inventory (archive:proj/run-2/); it does not have its newer figure\n" +
 		"  for the newer figure: varve show archive:proj/run-2/\n"
 	for _, tc := range []struct {
@@ -159,9 +159,9 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 	const listed = "2026-11-29T09:00:00.000000000Z"
 	bucket := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server"}`
 	storage := `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_id": "` + standInInventoryID + `"}`
-	inventory := `{"id": "` + standInInventoryID + `", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `"}}`
+	inventory := `{"id": "` + standInInventoryID + `", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `", "current_through": "` + listed + `"}}`
 	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "partition", "pricing": null}, {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 2, "file_count": null, "size_bytes": null, "truncated_count": 1, "cost_unknown_count": 1}]}}}`
-	newer := `{"items": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "other/"}, {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "proj/run-1"}], "next_cursor": null, "total": 2}`
+	newer := `{"items": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "other/", "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}}, {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "proj/run-1", "observation": {"current_through": "2026-11-29T10:00:00.000000000Z"}}], "next_cursor": null, "total": 2}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":   {ok(bucket)},
 		"GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0":   {ok(storage)},

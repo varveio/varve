@@ -327,11 +327,13 @@ type ObservationRecord struct {
 	// UnreadEntriesOnly counts unread entries when they alone truncated coverage.
 	UnreadEntriesOnly *int64
 
-	Kind                  observation.Kind
-	Coverage              observation.Coverage
-	Exact                 *ExactRecord
-	Stats                 *StatsRecord
-	ObservedAt            time.Time
+	Kind       observation.Kind
+	Coverage   observation.Coverage
+	Exact      *ExactRecord
+	Stats      *StatsRecord
+	ObservedAt time.Time
+	// FromReport is an observation read from a store's own report.
+	FromReport            bool
 	PermissionDeniedCount int64
 	NestedMountCount      int64
 	SymlinkCount          int64
@@ -354,6 +356,11 @@ type ObservationRecord struct {
 	// its version. A later version that carries the figure
 	// (InventoryVersionUpdate.KeepsOthers) names itself here.
 	WrittenInto *InventoryVersion
+}
+
+// CurrentThrough is the time up to which the observation is taken to be current.
+func (record ObservationRecord) CurrentThrough() time.Time {
+	return CurrentThrough(record.ObservedAt, record.FromReport)
 }
 
 // FromVersion is the version of an inventory the figure belongs to: the

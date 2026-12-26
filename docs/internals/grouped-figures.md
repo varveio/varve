@@ -43,8 +43,8 @@ measured zero.
 | No stored totals for the inventory in use and the paths registered now | Add nothing; count the path as uncounted. Run an inventory analysis. |
 | A path registered with no own totals under complete ones | Add nothing. Its files add under the nearest path above with own totals (its holder): count the path as counted above where the holder adds in the group, and as uncounted otherwise (`holderAdds`). |
 | A class counted at another minimum than the Bucket's rate card has now | Add nothing for any path of the storage; count each as uncounted (`PriceGroupFigures`). Run an inventory analysis. |
-| Observation is newer than the listing end and independent of the inventory | Set the path's figure aside and count it as truncated. A figure written into this inventory still belongs to it. |
-| Path registered, or relinked, after the listing ended, never observed and unlisted | Count it as unobserved, on a Bucket as on a Filesystem: nothing says what it holds. A refresh reads it. A listed path owning zero files, and one registered before the listing ended, contribute zero. |
+| Observation is newer than the inventory, by `current_through`, and independent of it | Set the path's figure aside and count it as truncated. A figure written into this inventory still belongs to it. |
+| Path registered, or relinked, after the inventory's `current_through`, never observed and unlisted | Count it as unobserved, on a Bucket as on a Filesystem: nothing says what it holds. A refresh reads it. A listed path owning zero files, and one registered before then, contribute zero. |
 
 An unlisted member, a path inside a match, counts in the counts of paths of its value
 only where its own totals are not whole: a Bucket path that adds counts in

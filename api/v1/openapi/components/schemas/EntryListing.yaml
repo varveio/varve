@@ -1,6 +1,6 @@
 type: object
 description: Where a page of entries was read from, and when.
-required: [source, inventory_id, observed_at, coverage]
+required: [source, inventory_id, observed_at, current_through, coverage]
 properties:
   source:
     $ref: 'Source.yaml'
@@ -21,7 +21,15 @@ properties:
       - $ref: 'Timestamp.yaml'
     description: >-
       When the read ended. For a live listing that is now; for an
-      inventory, the end of its listing.
+      inventory, the end of its listing, or the time of a store's report.
+  current_through:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      The time the entries are current through: `observed_at`, or for what
+      comes from a store's own report the earlier time its inventory
+      gives (`InventoryResult.current_through`). Compare this, not
+      `observed_at`, to tell which of two answers is newer.
   coverage:
     $ref: 'Coverage.yaml'
   unread_entries_only:
@@ -47,4 +55,5 @@ example:
   source: inventory
   inventory_id: inv_d6jd41gfctc5g3p2m7j0
   observed_at: '2026-11-24T03:10:00.000000000Z'
+  current_through: '2026-11-24T03:10:00.000000000Z'
   coverage: full

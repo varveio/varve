@@ -48,7 +48,7 @@ export function v1Path(row: Row): Path {
     registration_method: "manual",
     observation: observed
       ? {
-        observed_at: str(row.observed_at) ?? TIME,
+        observed_at: str(row.observed_at) ?? TIME, current_through: str(row.observed_at) ?? TIME,
         source: row.observation_source === "inventory" ? "inventory" : "live",
         inventory_id: str(row.observation_inventory_id),
         kind: (row.kind ?? "directory") as components["schemas"]["ObservedKind"],
@@ -86,7 +86,7 @@ export function v1Entry(row: Row, parent: string): Entry {
 /** A one-level live listing prices the object and leaves the prefix total unknown. */
 export const pricedLivePage: EntryPage = {
   path: "",
-  listing: { source: "live", inventory_id: null, coverage: "full", observed_at: TIME },
+  listing: { source: "live", inventory_id: null, coverage: "full", observed_at: TIME, current_through: TIME },
   pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" },
   items: [
     v1Entry({ path: "logs/" }, ""),
@@ -146,7 +146,7 @@ async function refreshed(answer: Response) {
     registration,
     source: scope.observation_source === "inventory" ? "inventory" : "live",
     inventory_id: null,
-    observed_at: str(scope.observed_at) ?? TIME,
+    observed_at: str(scope.observed_at) ?? TIME, current_through: str(scope.observed_at) ?? TIME,
     updated_count: Number(row.updated_prefix_count ?? 0),
     unchanged_count: Number(row.unchanged_prefix_count ?? 0),
     unchanged: kept.map((sample) => ({ path: String(sample.path), reason: sample.reason ?? "superseded" })),
@@ -221,7 +221,7 @@ export function v1Wire(handler: Handler): Handler {
       total: typeof page.total === "number" ? page.total : null,
       next_cursor: str(page.next_cursor),
       hidden_automatic_count: 0,
-      listing: { source: (listing.source ?? url.searchParams.get("source")) === "inventory" ? "inventory" : "live", inventory_id: str(listing.inventory_id), observed_at: str(listing.observed_at) ?? TIME, coverage: listing.coverage === "truncated" ? "truncated" : "full", nested_mount_count: typeof listing.nested_mount_count === "number" ? listing.nested_mount_count : undefined },
+      listing: { source: (listing.source ?? url.searchParams.get("source")) === "inventory" ? "inventory" : "live", inventory_id: str(listing.inventory_id), observed_at: str(listing.observed_at) ?? TIME, current_through: str(listing.observed_at) ?? TIME, coverage: listing.coverage === "truncated" ? "truncated" : "full", nested_mount_count: typeof listing.nested_mount_count === "number" ? listing.nested_mount_count : undefined },
       warnings: (page.warnings ?? []) as EntryPage["warnings"],
       ...(page.pricing ? { pricing: page.pricing as EntryPage["pricing"] } : {}),
     };

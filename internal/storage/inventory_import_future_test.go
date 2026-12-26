@@ -39,6 +39,7 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 	for name, test := range map[string]struct {
 		started, finished time.Time
 		published         *time.Time
+		report            string
 		whole             bool
 		reason            string
 		message           string
@@ -82,6 +83,23 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 			finished: late.Add(-time.Nanosecond),
 			whole:    true,
 		},
+		"a report stated late": {
+			started:  late,
+			finished: late,
+			report:   "s3-inventory",
+			whole:    true,
+			reason:   "ends_in_future",
+			message:  "the listing says it is dated 2026-11-27T12:05:00.000001000Z, later than now",
+		},
+		"a report published late": {
+			started:   now,
+			finished:  now,
+			published: &late,
+			report:    "s3-inventory",
+			whole:     true,
+			reason:    "ends_in_future",
+			message:   "the listing says it was published at 2026-11-27T12:05:00.000001000Z, later than now",
+		},
 		"ended late, of one prefix": {
 			started:  now,
 			finished: late,
@@ -97,6 +115,7 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 				ListingStartedAt:  &test.started,
 				ListingFinishedAt: &test.finished,
 				PublishedAt:       test.published,
+				ReportFormat:      test.report,
 			},
 			now: func() time.Time { return now },
 		}

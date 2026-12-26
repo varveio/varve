@@ -27,7 +27,7 @@ import { MeasureSwitch, StorageOverview } from "../overview/StorageOverview";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, savedSizeBound, sizeFacts, swathRunSuffix } from "../paths/metrics";
 import { LocationBreadcrumb, type LocationSegment } from "../paths/LocationBreadcrumb";
-import { type AttachedRun, HeaderLine } from "../paths/Observation";
+import { attachedRun, type AttachedRun, HeaderLine } from "../paths/Observation";
 import { relativeTime } from "../paths/RelativeTime";
 import { RecordPage } from "../record/RecordPage";
 import { scopeCountQuery } from "../record/reads";
@@ -289,8 +289,7 @@ function MachineTree({ count, features, machine, machineRefresh, own, search, st
   // registered root's, so until it is read there are none.
   const inventoryID = top.inventory_id;
   const inventory = useQuery({ ...inventoryQuery(inventoryID ?? ""), enabled: inventoryID !== null });
-  const listingEnded = inventory.data ? inventory.data.result?.listing_finished_at : undefined;
-  const run: AttachedRun | undefined = listingEnded ? { publishedAt: listingEnded } : undefined;
+  const run: AttachedRun | undefined = attachedRun(inventory.data?.result);
   const root = useQuery(pathRecordQuery(top.id, ""));
   const current = root.data ?? undefined;
   // What a refresh could not open is known on the Filesystem's own page, whose Details has it.

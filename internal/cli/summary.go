@@ -167,7 +167,7 @@ func (a *app) newSummary() *cobra.Command {
 				}
 				s.inventoryAgeNote(ctx, at, target.word, now.Sub(response.JSON200.ObservedAt.Time))()
 				scope := response.JSON200.Path
-				return s.noteMeasuredAfter(ctx, at.storage, apiv1.PathFilter{UnderPath: &scope}, &scope, response.JSON200.ObservedAt.Time)
+				return s.noteMeasuredAfter(ctx, at.storage, apiv1.PathFilter{UnderPath: &scope}, &scope, response.JSON200.CurrentThrough.Time)
 			}
 		})
 	}

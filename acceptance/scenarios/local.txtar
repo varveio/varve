@@ -171,6 +171,7 @@ with space.txt	@SPACE@
   ],
   "listing": {
     "coverage": "full",
+    "current_through": "@LISTED@",
     "inventory_id": null,
     "nested_mount_count": 0,
     "observed_at": "@LISTED@",

@@ -603,6 +603,7 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 		return storage.PathRecord{}, err
 	}
 	observation.InventoryID = inventoryID
+	observation.FromReport = row.ObservationFromReport != 0
 	if err := observationProvenance(&observation, row.ObservationSource, row.ObservationRun); err != nil {
 		return storage.PathRecord{}, err
 	}

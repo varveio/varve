@@ -17,7 +17,7 @@ properties:
       already registered and the request did not explicitly say
       `refresh: true`, the path is the storage's root, the inventory
       in use has something at the already registered path and its
-      stored `observed_at` is later than that listing's end, or the
+      stored `current_through` is later than that inventory's, or the
       inventory supplied no observation and a live read was not
       allowed. `failed`: a read was
       tried and gave no observation, so `registration.observation`

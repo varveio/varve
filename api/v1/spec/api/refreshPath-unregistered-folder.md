@@ -34,7 +34,7 @@ Refuse every other unregistered path with `PATH_NOT_REGISTERED`.
 | Condition for an unregistered non-root path | When the refusal applies |
 |---|---|
 | No inventory in use | At any path of that storage. |
-| Inventory in use not `refreshable`: one kept in place, or an imported listing of one prefix | At any path of that storage, inside the prefix or outside it. |
+| Inventory in use not `refreshable`: one kept in place, a store's report, or an imported listing of one prefix | At any path of that storage, inside the prefix or outside it. |
 | Inventory in use cannot take a live read | At any path of that storage. |
 | Bucket key | When the key does not end in `/`. |
 | Filesystem path where the read finds no folder | A file, a symbolic link or nothing, even where the inventory lists a folder. The read does not follow the link. |

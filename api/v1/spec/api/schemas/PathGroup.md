@@ -19,7 +19,7 @@ Take every figure from the inventory in use and none from the paths' observation
 For a Bucket, take the own totals an inventory analysis stored from it (`analyzeInventory`); no request reads a Bucket's inventory.
 For a Filesystem, read its inventory in use for the request.
 Counts, sizes and modification times describe the files the inventory lists.
-The observation time is the end of its listing.
+The observation time is the end of its listing, or the time of a store's report.
 Count a path as truncated when the inventory could not read everything it holds.
 A Bucket may not be analyzed for the inventory in use and the paths registered now, or its stored totals may have been counted at a class minimum other than the one the Bucket's price line has now.
 Then no path of the storage adds: each adds nothing and is counted in `without_stored_totals_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
@@ -35,9 +35,9 @@ A path adds its own
 files whether or not it was ever refreshed, and zero when the
 inventory lists none for it, except where the inventory has no
 figure for it: a path whose stored observation is newer than the
-end of the inventory's listing and does not name that inventory
+inventory, by [`current_through`](InventoryResult.md#current_through), and does not name that inventory
 (`Observation.inventory_id`) adds nothing and is counted in
-`truncated_count`, and a path registered after that end, never
+`truncated_count`, and a path registered after the inventory's `current_through`, never
 refreshed, of which the inventory lists nothing, at the path or below
 it, adds nothing and is counted in `unobserved_count`. Nothing says
 what such a path holds, and a zero is shown only where it is known. An automatic
@@ -46,7 +46,7 @@ inventory there. A relink
 registers the path anew. On a Bucket, a refresh of such a folder reads
 its keys into the inventory in use and gives it its figures; an
 inventory analysis does not, as it reads the same listing. A path
-registered before that end, of which the inventory lists nothing,
+registered before then, of which the inventory lists nothing,
 adds a real zero.
 
 Count each of these two cases in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.

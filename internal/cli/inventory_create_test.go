@@ -227,7 +227,7 @@ func TestInventoryImport(t *testing.T) {
 		`"scope_prefix": "lab", "result": {"artifact_state":"available","listing_started_at":"2026-11-19T13:00:00Z","listing_finished_at":"2026-11-19T13:50:00Z","coverage": "full", "file_count": 3, "size_bytes": 12, "allocated_bytes": 24576, "unsized_files": 0, "unmeasured_entries": 1}`, 1)
 	ofLab = strings.TrimSuffix(ofLab, "}") + `,"created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z"}`
 	notUsed := strings.Replace(standInNotUsed, `"origin": "server", "files_kept": "in_record", "refreshable": true`, `"origin": "imported", "files_kept": "in_place", "refreshable": false`, 1)
-	notUsed = strings.Replace(notUsed, `"result": {`, `"created_at": "2026-11-20T16:00:00Z", "result": {"listing_started_at": "2026-11-20T14:00:00Z", "listing_finished_at": "2026-11-20T15:00:00Z",`, 1)
+	notUsed = strings.Replace(notUsed, `"result": {`, `"created_at": "2026-11-20T16:00:00Z", "result": {`, 1)
 	clientListing := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "unreadable", "cause": "client_reader", "bucket_storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
 	notOneFilesystem := strings.Replace(external, `"use_error": null`, `"use_error": {"code": "INVENTORY_NOT_USABLE", "details": {"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "not_one_filesystem", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0"}, "message": "the inventory could not be put in use", "request_id": null}`, 1)
 	for _, test := range []struct {

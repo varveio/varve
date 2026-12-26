@@ -103,7 +103,7 @@ function InventoriesTable({ items, names }: { items: Inventory[]; names: Map<str
           <TableHead className="text-right" scope="col">Listed size</TableHead>
           <TableHead className="text-right" scope="col">On disk</TableHead>
           <TableHead scope="col">Origin</TableHead>
-          <TableHead scope="col">Observed through</TableHead>
+          <TableHead scope="col">Current through</TableHead>
           <TableHead scope="col">ID</TableHead>
         </TableRow>
       </TableHeader>
@@ -139,7 +139,7 @@ function InventoryRow({ item, storage }: { item: Inventory; storage: StorageName
     <TableCell className="contents-number" data-label="Listed size" title={result ? sizeFacts(bucket ? "bucket" : "filesystem", sizeLabel(result.size_bytes, bound), listed) : undefined}>{listed}{result && !bucket && <span className="phone-facts"> · {apparentSizeFact(sizeLabel(result.size_bytes, bound))}</span>}</TableCell>
     <TableCell className="contents-number" data-label="On disk">{formatBytes(item.stored_bytes ?? null)}</TableCell>
     <TableCell data-label="Origin">{item.origin}</TableCell>
-    <TableCell data-label="Observed through">{result ? <RelativeTime value={result.listing_finished_at} /> : "—"}</TableCell>
+    <TableCell data-label="Current through">{result ? <RelativeTime value={result.current_through} /> : "—"}</TableCell>
     <TableCell data-label="ID"><code className="inventory-id">{item.id}</code></TableCell>
   </TableRow>;
 }

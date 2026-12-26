@@ -9,9 +9,9 @@ import { HeaderLine, observationFacts, ReadGaps, RefreshDetails } from "./Observ
 afterEach(cleanup);
 
 const unrefreshed = { storage_id: "bk_00000000000000000000", path: "runs", registered: true, kind: null, observed_at: null, coverage: null, stats: null, exact: null, exclusions: null, tags: {}, attributes: {} } as unknown as PathRow;
-const run = { publishedAt: "2026-11-20T17:44:56Z" };
+const run = { publishedAt: "2026-11-20T17:44:56Z", currentThrough: "2026-11-20T17:44:56Z" };
 const none = { permission_denied: 0, nested_mount: 0, symlink: 0, budget: 0, io_error: 0 };
-const measured = (overrides: Partial<PathRow> = {}) => ({ ...unrefreshed, storage_id: "fs_00000000000000000000", kind: "directory", coverage: "full", stats: { bytes: 41 * 1024 ** 3, count: 310442, modified_at: null }, observed_at: "2026-11-20T15:00:00Z", observation_source: "live", exclusions: none, ...overrides }) as unknown as PathRow;
+const measured = (overrides: Partial<PathRow> = {}) => ({ ...unrefreshed, storage_id: "fs_00000000000000000000", kind: "directory", coverage: "full", stats: { bytes: 41 * 1024 ** 3, count: 310442, modified_at: null }, observed_at: "2026-11-20T15:00:00Z", current_through: "2026-11-20T15:00:00Z", observation_source: "live", exclusions: none, ...overrides }) as unknown as PathRow;
 const line = () => screen.getByLabelText("Path facts").textContent;
 
 it("says a never-refreshed path is not refreshed yet when its storage has no inventory", () => {
@@ -114,7 +114,7 @@ it("says a missing path was missing, in the same one line", () => {
 });
 
 it("says what the button does when a newer inventory is in use, by the button's label", () => {
-  const observed = { ...unrefreshed, kind: "prefix", observed_at: "2026-11-01T00:00:00Z", observation_source: "live" } as unknown as PathRow;
+  const observed = { ...unrefreshed, kind: "prefix", observed_at: "2026-11-01T00:00:00Z", current_through: "2026-11-01T00:00:00Z", observation_source: "live" } as unknown as PathRow;
   const newer = () => screen.getByText(/A newer inventory is in use/).textContent;
 
   const { rerender } = render(<HeaderLine row={observed} refresh={{ reads: "live" }} run={run} />);
@@ -133,6 +133,14 @@ it("says what the button does when a newer inventory is in use, by the button's 
   expect(newer()).toMatch(/ ago\.$/);
 });
 
+it("tells a newer inventory by the digits a Date drops", () => {
+  const at = (digits: string) => `2026-11-24T03:10:00.${digits}Z`;
+  const observed = { ...unrefreshed, kind: "prefix", observed_at: at("000000000"), current_through: at("000000000"), observation_source: "live" } as unknown as PathRow;
+
+  render(<HeaderLine row={observed} run={{ publishedAt: at("000001000"), currentThrough: at("000001000") }} />);
+  expect(screen.getByText(/A newer inventory is in use/)).toBeTruthy();
+});
+
 it("says in its details what show says of a stored observation whose only shortfall is unread entries", () => {
   const path = {
     storage_id: "fs_d6jc2s8fctc5g3p2m7g0",
@@ -145,7 +153,7 @@ it("says in its details what show says of a stored observation whose only shortf
     attributes: {},
     registration_method: "manual",
     observation: {
-      observed_at: "2026-11-25T16:48:43.007311250Z",
+      observed_at: "2026-11-25T16:48:43.007311250Z", current_through: "2026-11-25T16:48:43.007311250Z",
       source: "inventory",
       inventory_id: "inv_d6jd41gfctc5g3p2m7k0",
       kind: "directory",

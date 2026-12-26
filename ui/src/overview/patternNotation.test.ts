@@ -28,7 +28,7 @@ function report(rows: Row[], extra: Partial<Summary> = {}): Summary {
   const files = rows.reduce((sum, item) => sum + (item.matched.file_count ?? 0), 0);
   const bytes = rows.reduce((sum, item) => sum + (item.matched.size_bytes ?? 0), 0);
   return {
-    storage_id: "bk_d6jc2s8fctc5g3p2m7g0", inventory_id: "inv_d6jd41gfctc5g3p2m7j0", path: "runs/", observed_at: "2026-11-24T03:10:00Z",
+    storage_id: "bk_d6jc2s8fctc5g3p2m7g0", inventory_id: "inv_d6jd41gfctc5g3p2m7j0", path: "runs/", observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z",
     algorithm_version: "sample-frozen-8", candidate_count: rows.length, coverage: "full", abstained: false, caps: [],
     sampled_file_count: files, subtree: measure(files, bytes), direct: measure(0, 0), covered: measure(files, bytes), outside: measure(0, 0),
     outside_unnamed_count: 0, outside_examples: [], descriptors: measure(0, 0), descriptor_files: [], immediate_folders: [], uncovered_branches: [],

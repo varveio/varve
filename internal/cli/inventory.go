@@ -483,9 +483,17 @@ func resultFields(result *apiv1.InventoryResult, disk bool) []field {
 		lines = append(lines, field{"On disk", sizeOrUnknown(result.AllocatedBytes)})
 	}
 
-	return append(lines,
-		field{"Size", sizeOrUnknown(result.SizeBytes)},
-		field{"Listed", lineTime(result.ListingStartedAt) + " to " + lineTime(result.ListingFinishedAt)})
+	lines = append(lines, field{"Size", sizeOrUnknown(result.SizeBytes)})
+
+	if report := result.Report; report != nil {
+		return append(lines,
+			field{"Report", printable(report.Format) + " from " + lineTime(report.ReportedAt)},
+			field{"Current through", lineTime(result.CurrentThrough)})
+	}
+	if result.ListingStartedAt != nil && result.ListingFinishedAt != nil {
+		lines = append(lines, field{"Listed", lineTime(*result.ListingStartedAt) + " to " + lineTime(*result.ListingFinishedAt)})
+	}
+	return lines
 }
 
 // sizeOrUnknown is an inventory result's size as it prints in a line or the

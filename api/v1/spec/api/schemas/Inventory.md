@@ -39,7 +39,8 @@ Each operation that reads an inventory opens its files at `location`, whichever 
 
 | Inventory | `refreshable` |
 |---|---|
-| `completed`, of the whole storage, with `files_kept` `in_record`, whatever its `origin` | true |
+| `completed`, of the whole storage, with `files_kept` `in_record`, whatever its `origin`, except a report | true |
+| `completed`, converted from [a store's own report](InventoryResult.md#report) | false |
 | `completed`, with `files_kept` `in_place` | false |
 | `completed`, of one folder or key prefix | false |
 | Any other `status` | false |

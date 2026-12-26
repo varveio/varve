@@ -293,9 +293,18 @@ func TestPublicBucketCommandParity(t *testing.T) {
 					t.Fatalf("unexpected live classes or price: %s", &out)
 				}
 			}
+			times := body
+			if cmd == "ls" {
+				times = body["listing"].(map[string]any)
+			}
+			if at, _ := times["observed_at"].(string); at == "" || times["current_through"] != at {
+				t.Errorf("%s: observed_at %v and current_through %v, want one time", cmd, times["observed_at"], times["current_through"])
+			}
 			delete(body, "observed_at")
+			delete(body, "current_through")
 			if cmd == "ls" {
 				delete(body["listing"].(map[string]any), "observed_at")
+				delete(body["listing"].(map[string]any), "current_through")
 				items := body["items"].([]any)
 				if len(items) != 1 || items[0].(map[string]any)["estimated_storage_cost"].(map[string]any)["billable_bytes"] != float64(131072) {
 					t.Fatalf("unexpected entry cost: %s", &out)

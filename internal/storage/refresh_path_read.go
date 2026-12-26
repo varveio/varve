@@ -315,6 +315,7 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 		Run:         handle.ManifestSHA256,
 		BeganAt:     inventory.ListingStartedAt.UTC(),
 		EndedAt:     inventory.ListingFinishedAt.UTC(),
+		FromReport:  inventory.FromReport,
 		LeftOut:     inventory.Truncated,
 	}
 	results, err := service.observe(ctx, &read, observer, observation.Limits{}, scope)

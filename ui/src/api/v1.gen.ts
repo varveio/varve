@@ -1386,7 +1386,7 @@ export interface components {
          *     | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
          *     | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
          *     | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-         *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
+         *     | `INVALID_INVENTORY` | 400 | The listing at the drop-off, or at the location named, cannot be an inventory of the storage, or the server cannot read it there (*Check the listing* in spec/api/commitInventory.md) | `storage_id`, `location` (null for a drop-off), `reason`: `location_unreadable`, `not_a_listing`, `not_a_regular_file`, `digest_mismatch`, `versions_unsupported`, `too_large`, `part_missing`, `part_mismatch`, `index_too_large`, `other_storage`, `scoped`, `report_time_missing` or `ends_in_future`; for `too_large`, also `limit_bytes`; for `part_missing`, `part_mismatch` and `not_a_regular_file` of a part, also `part`, the part's path; for `scoped`, also `cause` `not_one_filesystem` when a listing of part of a Filesystem is refused only because it was not kept to one filesystem |
          *     | `UNAUTHORIZED` | 401 | No valid credential | |
          *     | `FORBIDDEN` | 403 | The credential does not allow this | |
          *     | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |
@@ -1720,6 +1720,7 @@ export interface components {
          *       "registration_method": "manual",
          *       "observation": {
          *         "observed_at": "2026-11-25T16:48:41.192735000Z",
+         *         "current_through": "2026-11-25T16:48:41.192735000Z",
          *         "source": "live",
          *         "inventory_id": null,
          *         "kind": "directory",
@@ -1811,6 +1812,7 @@ export interface components {
          *     The full rules are in spec/api/schemas/Observation.md, beside this file.
          * @example {
          *       "observed_at": "2026-11-25T16:48:43.007311000Z",
+         *       "current_through": "2026-11-25T16:48:43.007311000Z",
          *       "source": "live",
          *       "inventory_id": null,
          *       "kind": "directory",
@@ -1834,8 +1836,10 @@ export interface components {
          *     }
          */
         Observation: {
-            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing, or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`). */
+            /** @description When the read of storage that produced these figures ended: the end of the walk for a live read; for a figure read from an inventory, the end of its listing or the time of a store's report (`InventoryResult.report`), or, for a registered path above a folder or prefix a refresh wrote into it, the end of that refresh's read (`refreshPath`). */
             observed_at: components["schemas"]["Timestamp"];
+            /** @description The time these figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
+            current_through: components["schemas"]["Timestamp"];
             source: components["schemas"]["Source"];
             /** @description The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`); otherwise null. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
@@ -2022,7 +2026,7 @@ export interface components {
          */
         RegistrationRefresh: {
             /**
-             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `current_through` is later than that inventory's, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
              * @enum {string}
              */
             outcome: "succeeded" | "skipped" | "failed";
@@ -2448,6 +2452,7 @@ export interface components {
          *       "registration_method": "manual",
          *       "observation": {
          *         "observed_at": "2026-11-24T03:10:00.000000000Z",
+         *         "current_through": "2026-11-24T03:10:00.000000000Z",
          *         "source": "inventory",
          *         "inventory_id": "inv_d6jd41gfctc5g3p2m7j0",
          *         "kind": "prefix",
@@ -2665,12 +2670,12 @@ export interface components {
             last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: int64
-             * @description Paths with this value that were never refreshed and so add nothing to the sizes, and of which nothing says what they hold. In a storage on the `subtree` rule, that is each such path. On `partition`, it is one registered after the end of the inventory's listing of which the inventory lists nothing, at the path or below it (`PathGroup`). A relink registers the path anew. Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
+             * @description Paths with this value that were never refreshed and so add nothing to the sizes, and of which nothing says what they hold. In a storage on the `subtree` rule, that is each such path. On `partition`, it is one registered after the inventory's `current_through` of which the inventory lists nothing, at the path or below it (`PathGroup`). A relink registers the path anew. Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
              */
             unobserved_count: number;
             /**
              * Format: int64
-             * @description Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
+             * @description Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the inventory's `current_through`, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
              */
             without_stored_totals_count: number;
             /**
@@ -2684,13 +2689,13 @@ export interface components {
              *     lower bounds: under `subtree`, the path's observation is
              *     truncated; under `partition`, the inventory could not read
              *     everything the path holds, or the path's stored observation is
-             *     newer than the end of the inventory's listing and does not
+             *     newer than the inventory, by `current_through`, and does not
              *     name that inventory, which has no figure for it then (`PathGroup`).
              *
              *     The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
              */
             truncated_count: number;
-            /** @description The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing under `partition`. Null when nothing was read. */
+            /** @description The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing, or the time of a store's report, under `partition`. Null when nothing was read. */
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description The newest of the same reads. */
             newest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
@@ -3062,6 +3067,7 @@ export interface components {
          *         "source": "live",
          *         "inventory_id": null,
          *         "observed_at": "2026-11-25T16:51:10.000912000Z",
+         *         "current_through": "2026-11-25T16:51:10.000912000Z",
          *         "coverage": "full"
          *       },
          *       "warnings": []
@@ -3095,6 +3101,7 @@ export interface components {
          *       "source": "inventory",
          *       "inventory_id": "inv_d6jd41gfctc5g3p2m7j0",
          *       "observed_at": "2026-11-24T03:10:00.000000000Z",
+         *       "current_through": "2026-11-24T03:10:00.000000000Z",
          *       "coverage": "full"
          *     }
          */
@@ -3102,8 +3109,10 @@ export interface components {
             source: components["schemas"]["Source"];
             /** @description The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`); otherwise null. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the read ended. For a live listing that is now; for an inventory, the end of its listing. */
+            /** @description When the read ended. For a live listing that is now; for an inventory, the end of its listing, or the time of a store's report. */
             observed_at: components["schemas"]["Timestamp"];
+            /** @description The time the entries are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
+            current_through: components["schemas"]["Timestamp"];
             coverage: components["schemas"]["Coverage"];
             /** @description The entries the read counted and could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise. On a page read from an inventory it is the count the page's warning `unread_entries` gives: where the inventory records where its unread entries lie (`InventoryResult`), those at or under the page's folder, or above it; otherwise the inventory's, the same on every page. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
@@ -3134,8 +3143,10 @@ export interface components {
             issue?: (components["schemas"]["EntryIssue"] | components["schemas"]["NullValue"]) | null;
             /** @description The inventory read, or null for a live answer. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the listing ended. */
+            /** @description When the listing ended, or the time of a store's report. */
             observed_at: components["schemas"]["Timestamp"];
+            /** @description The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
+            current_through: components["schemas"]["Timestamp"];
             /** @description The finish of the oldest read the selected path's figures draw on. */
             row_observed_at?: components["schemas"]["Timestamp"];
             /**
@@ -3161,6 +3172,7 @@ export interface components {
          *       "entry": null,
          *       "inventory_id": "inv_d6jd41gfctc5g3p2m7j0",
          *       "observed_at": "2026-11-24T03:10:00.000000000Z",
+         *       "current_through": "2026-11-24T03:10:00.000000000Z",
          *       "coverage": "full",
          *       "unread_entries": 0,
          *       "pricing": {
@@ -3920,8 +3932,10 @@ export interface components {
             path: string;
             /** @description The inventory read, or null for a live answer. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When the inventory's listing ended. */
+            /** @description When the inventory's listing ended, or the time of a store's report. */
             observed_at: components["schemas"]["Timestamp"];
+            /** @description The time the figures are current through: `observed_at`, or for what comes from a store's own report the earlier time its inventory gives (`InventoryResult.current_through`). Compare this, not `observed_at`, to tell which of two answers is newer. */
+            current_through: components["schemas"]["Timestamp"];
             /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
             coverage: components["schemas"]["Coverage"];
             /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
@@ -4001,6 +4015,7 @@ export interface components {
          *       "path": "atlas/2026/",
          *       "inventory_id": "inv_d6jd41gfctc5g3p2m7j0",
          *       "observed_at": "2026-11-24T03:10:00.000000000Z",
+         *       "current_through": "2026-11-24T03:10:00.000000000Z",
          *       "coverage": "full",
          *       "subtree": {
          *         "file_count": 310,
@@ -5608,7 +5623,7 @@ export interface components {
                 never_refreshed_path_count: number;
                 /**
                  * Format: int64
-                 * @description The storages that have an inventory in use and at least one path, of those `counts.registered_path_count` counts, whose observation is newer than it: its `observed_at` is after the end of that inventory's listing (`InventoryResult.listing_finished_at`), the inventory in use of the same storage and no other, and it does not name that inventory (`Observation.inventory_id`).
+                 * @description The storages that have an inventory in use and at least one path, of those `counts.registered_path_count` counts, whose observation is newer than it: its `current_through` is after that inventory's (`InventoryResult.current_through`), the inventory in use of the same storage and no other, and it does not name that inventory (`Observation.inventory_id`).
                  */
                 newer_observation_storage_count: number;
                 /** @description One of the storages `newer_observation_storage_count` counts, to look at first: the one with the smallest ID, comparing bytes. Null when that count is 0. */
@@ -6248,6 +6263,8 @@ export interface components {
          *         "unmeasured_entries": 0,
          *         "listing_started_at": "2026-11-24T02:58:07.912000000Z",
          *         "listing_finished_at": "2026-11-24T03:10:00.000000000Z",
+         *         "report": null,
+         *         "current_through": "2026-11-24T03:10:00.000000000Z",
          *         "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2"
          *       },
          *       "error": null,
@@ -6270,7 +6287,7 @@ export interface components {
              * @description Whether a live refresh of a folder or prefix may write what it read
              *     into this inventory, as a new version. True for a `completed`
              *     listing of the whole storage whose files are `in_record`,
-             *     whatever its `origin`, and false otherwise.
+             *     whatever its `origin`, except a store's report, and false otherwise.
              *
              *     The full rules are in spec/api/schemas/Inventory.md#refreshable, beside this file.
              */
@@ -6417,6 +6434,19 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
+         * @description A store's own report of what it holds, such as an S3 Inventory report, that an inventory was converted from.
+         * @example {
+         *       "format": "s3-inventory",
+         *       "reported_at": "2026-11-24T00:00:00.000000000Z"
+         *     }
+         */
+        InventoryReport: {
+            /** @description What the report is, as the program that converted it names it, such as `s3-inventory` or `gcs-inventory`; `unknown` when it does not say. A client accepts one it does not know. */
+            format: string;
+            /** @description The time the report gives for itself. It is the `observed_at` of every observation read from this inventory. */
+            reported_at: components["schemas"]["Timestamp"];
+        };
+        /**
          * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An inventory of a whole Bucket kept in place in an object store (`Inventory.files_kept`) is the exception: its rows are not summed, so its `size_bytes` and `unsized_files` are null unless it lists no object (`commitInventory`, *What is recorded* in spec/api/commitInventory.md), until an inventory analysis sums them (`analyzeInventory`).
          * @example {
          *       "coverage": "full",
@@ -6427,6 +6457,8 @@ export interface components {
          *       "unmeasured_entries": 0,
          *       "listing_started_at": "2026-11-24T02:58:07.912000000Z",
          *       "listing_finished_at": "2026-11-24T03:10:00.000000000Z",
+         *       "report": null,
+         *       "current_through": "2026-11-24T03:10:00.000000000Z",
          *       "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2"
          *     }
          */
@@ -6467,10 +6499,19 @@ export interface components {
              * @description The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).
              */
             unmeasured_entries: number;
-            /** @description When the lister began to read the storage: the beginning of the earliest attempt from which the result keeps anything (`createInventory`, *Attempts* in spec/api/createInventory.md). A path registered at or after this time is never reported `absent` from this inventory (`refreshPath`). */
-            listing_started_at: components["schemas"]["Timestamp"];
-            /** @description When the lister finished reading the storage, which is the end of its last attempt. It is the `observed_at` of every observation read from this inventory but those of the registered paths above a folder or prefix a refresh wrote into it, which are observed when that refresh's read ended (`refreshPath`). */
-            listing_finished_at: components["schemas"]["Timestamp"];
+            /** @description When the lister began to read the storage: the beginning of the earliest attempt from which the result keeps anything (`createInventory`, *Attempts* in spec/api/createInventory.md). A path registered at or after this time is never reported `absent` from this inventory (`refreshPath`). Null for a `report`. */
+            listing_started_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** @description When the lister finished reading the storage, which is the end of its last attempt. It is the `observed_at` of every observation read from this inventory but those of the registered paths above a folder or prefix a refresh wrote into it, which are observed when that refresh's read ended (`refreshPath`). Null for a `report`. */
+            listing_finished_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
+            /** @description The store's own report this inventory was converted from; null when a lister read the storage. */
+            report: (components["schemas"]["InventoryReport"] | components["schemas"]["NullValue"]) | null;
+            /**
+             * @description The time this inventory is current through: `listing_finished_at`,
+             *     or 48 hours before a report's `reported_at`.
+             *
+             *     The full rules are in spec/api/schemas/InventoryResult.md#current_through, beside this file.
+             */
+            current_through: components["schemas"]["Timestamp"];
             manifest_digest: components["schemas"]["ManifestDigest"];
             /**
              * @description Whether the inventory's files are there to read: `available`, `archived` to a class that must be restored first, or `deleted`.
@@ -7162,6 +7203,7 @@ export interface components {
          *         "registration_method": "manual",
          *         "observation": {
          *           "observed_at": "2026-11-26T09:02:31.550012000Z",
+         *           "current_through": "2026-11-26T09:02:31.550012000Z",
          *           "source": "live",
          *           "inventory_id": null,
          *           "kind": "directory",
@@ -7201,7 +7243,7 @@ export interface components {
             source: components["schemas"]["Source"];
             /** @description The inventory the figure is in: the inventory read, when `source` is `inventory`; the inventory in use a live refresh of a folder or prefix wrote the path into, when it did (`refreshPath`), which it always did when `registration` is null; otherwise null. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
-            /** @description When this read of storage ended, which is the `observed_at` of every observation it published: the end of the walk for a live read, the inventory's `result.listing_finished_at` otherwise. */
+            /** @description When this read of storage ended, which is the `observed_at` of every observation it published: the end of the walk for a live read, otherwise the inventory's `result.listing_finished_at`, or its `result.report.reported_at`. */
             observed_at: components["schemas"]["Timestamp"];
             /**
              * Format: int64

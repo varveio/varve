@@ -237,10 +237,10 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 
 	usage := response.JSON200
 	if measuredAfterUnlisted(usage, path.Observation) {
-		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
+		return pathCost{line: "not known: the inventory current through " + lineTime(usage.CurrentThrough) + " lists nothing here, and the path was measured after it"}
 	}
 	if registeredAfterUnlisted(usage, path) {
-		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was registered after it"}
+		return pathCost{line: "not known: the inventory current through " + lineTime(usage.CurrentThrough) + " lists nothing here, and the path was registered after it"}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {
@@ -287,23 +287,23 @@ func costQualifiers(usage *apiv1.PathUsage) string {
 
 // registeredAfterUnlisted reports that the inventory usage was read from
 // has nothing at the path or below it, and the path, never refreshed, was
-// registered, or relinked, after that inventory's listing ended: nothing
+// registered, or relinked, after what that inventory is current through: nothing
 // says what it holds, as for find --group-by (PathGroup). A refresh reads
 // it.
 func registeredAfterUnlisted(usage *apiv1.PathUsage, path apiv1.Path) bool {
-	return usage.Kind == nil && path.Observation == nil && path.RegisteredAt.After(usage.ObservedAt.Time)
+	return usage.Kind == nil && path.Observation == nil && path.RegisteredAt.After(usage.CurrentThrough.Time)
 }
 
 // measuredAfterUnlisted reports that the inventory usage report was read from
-// has nothing at the path, and the path's stored observation, made after
-// that inventory's listing ended, found something there: the inventory's
+// has nothing at the path, and the path's stored observation, newer than
+// that inventory, found something there: the inventory's
 // zero is then no figure for the path.
 func measuredAfterUnlisted(usage *apiv1.PathUsage, observation *apiv1.Observation) bool {
 	if usage.Kind != nil || observation == nil || observation.Kind == apiv1.ObservedKindAbsent {
 		return false
 	}
 
-	return observation.ObservedAt.Time.After(usage.ObservedAt.Time)
+	return observation.CurrentThrough.After(usage.CurrentThrough.Time)
 }
 
 // observationFields are the lines of what the last refresh found; disk

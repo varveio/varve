@@ -3,7 +3,7 @@ description: Fields shared by recorded and public Bucket reads.
 allOf:
   - $ref: 'UsageFigures.yaml'
   - $ref: 'UsageParts.yaml'
-required: [path, inventory_id, observed_at, folder_markers]
+required: [path, inventory_id, observed_at, current_through, folder_markers]
 properties:
   path:
     type: string
@@ -30,7 +30,15 @@ properties:
   observed_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When the listing ended.
+    description: When the listing ended, or the time of a store's report.
+  current_through:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      The time the figures are current through: `observed_at`, or for what
+      comes from a store's own report the earlier time its inventory
+      gives (`InventoryResult.current_through`). Compare this, not
+      `observed_at`, to tell which of two answers is newer.
   row_observed_at:
     allOf:
       - $ref: 'Timestamp.yaml'

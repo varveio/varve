@@ -47,7 +47,7 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 		StorageID:         record.StorageID.String(),
 		Origin:            apiv1.InventoryOrigin(record.Origin),
 		FilesKept:         inventoryFilesKept(record.Ownership),
-		Refreshable:       status == storage.InventoryCompleted && record.ScopePrefix == nil && record.Ownership.InRecord(),
+		Refreshable:       status == storage.InventoryCompleted && record.ScopePrefix == nil && record.Ownership.InRecord() && !record.Result.FromReport(),
 		Status:            apiv1.InventoryStatus(status),
 		InUse:             record.InUse,
 		ScopePrefix:       record.ScopePrefix,
@@ -190,9 +190,14 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		SizeBytes:         result.SizeBytes,
 		AllocatedBytes:    result.AllocatedBytes,
 		UnmeasuredEntries: result.UnmeasuredEntries,
-		ListingStartedAt:  wire.Time{Time: *result.ListingStartedAt},
-		ListingFinishedAt: wire.Time{Time: result.ListingFinishedAt},
+		CurrentThrough:    timestamp(result.CurrentThrough()),
 		ManifestDigest:    digest,
+	}
+	if result.FromReport() {
+		shown.Report = &apiv1.InventoryReport{Format: result.ReportFormat, ReportedAt: timestamp(result.ListingFinishedAt)}
+	} else {
+		shown.ListingStartedAt = optionalTimestamp(result.ListingStartedAt)
+		shown.ListingFinishedAt = optionalTimestamp(&result.ListingFinishedAt)
 	}
 	if result.SizesSummed() {
 		shown.UnsizedFiles = &result.UnsizedFiles

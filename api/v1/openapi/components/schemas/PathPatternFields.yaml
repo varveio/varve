@@ -4,6 +4,7 @@ required:
   - path
   - inventory_id
   - observed_at
+  - current_through
   - coverage
   - subtree
   - direct
@@ -39,7 +40,15 @@ properties:
   observed_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When the inventory's listing ended.
+    description: When the inventory's listing ended, or the time of a store's report.
+  current_through:
+    allOf:
+      - $ref: 'Timestamp.yaml'
+    description: >-
+      The time the figures are current through: `observed_at`, or for what
+      comes from a store's own report the earlier time its inventory
+      gives (`InventoryResult.current_through`). Compare this, not
+      `observed_at`, to tell which of two answers is newer.
   coverage:
     allOf:
       - $ref: 'Coverage.yaml'

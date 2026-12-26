@@ -28,7 +28,7 @@ export type PathFigures = Omit<PathGroupValue, "value" | "columns">;
  * RowFields is a registered path in the shape the shared row and its details still take: its
  * effective tags under `tags`, an inherited one naming the path it is set on in `inherited_from`.
  */
-export type RowFields = Pick<PathListRowData, "attributes" | "coverage" | "description" | "exact" | "exclusions" | "kind" | "observation_run" | "observation_source" | "observed_at" | "path" | "registered" | "registered_at" | "registration_method" | "stats" | "storage_id" | "tags" | "unread_entries_only">;
+export type RowFields = Pick<PathListRowData, "attributes" | "coverage" | "description" | "exact" | "exclusions" | "kind" | "observation_run" | "observation_source" | "observed_at" | "current_through" | "path" | "registered" | "registered_at" | "registration_method" | "stats" | "storage_id" | "tags" | "unread_entries_only">;
 
 /** RecordRow is a listed path with its storage's identity; rootName names a storage's root row. */
 export type RecordRow = PathListRowData & { rootName?: string; selectorRef: StorageAddress };
@@ -146,6 +146,7 @@ export function rowFields(path: Path): RowFields {
     exact: entry ? { bytes: entry.size_bytes, allocated_bytes: entry.allocated_bytes, modified_at: entry.last_modified_at } : null,
     stats: subtree ? { bytes: subtree.size_bytes, allocated_bytes: subtree.allocated_bytes, count: subtree.file_count, modified_at: subtree.last_modified_at } : null,
     observed_at: observation?.observed_at ?? null,
+    current_through: observation?.current_through ?? null,
     observation_source: observation?.source ?? null,
     observation_run: null,
     exclusions: exclusions ? { budget: exclusions.over_budget, io_error: exclusions.io_error, nested_mount: exclusions.nested_mount, permission_denied: exclusions.permission_denied, symlink: exclusions.symlink } : null,

@@ -30,6 +30,7 @@ SET
   subtree_unsized_files = 0,
   subtree_unmeasured_entries = 0,
   observed_at = NULL,
+  observation_from_report = 0,
   permission_denied_count = NULL,
   nested_mount_count = NULL,
   symlink_count = NULL,
@@ -362,6 +363,7 @@ SELECT
   subtree_unsized_files,
   subtree_unmeasured_entries,
   observed_at,
+  observation_from_report,
   permission_denied_count,
   nested_mount_count,
   symlink_count,
@@ -402,6 +404,7 @@ type GetRegisteredPathRow struct {
 	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
 	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
 	ObservedAt               interface{}   `db:"observed_at"`
+	ObservationFromReport    int64         `db:"observation_from_report"`
 	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
 	NestedMountCount         interface{}   `db:"nested_mount_count"`
 	SymlinkCount             interface{}   `db:"symlink_count"`
@@ -437,6 +440,7 @@ func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathPa
 		&i.SubtreeUnsizedFiles,
 		&i.SubtreeUnmeasuredEntries,
 		&i.ObservedAt,
+		&i.ObservationFromReport,
 		&i.PermissionDeniedCount,
 		&i.NestedMountCount,
 		&i.SymlinkCount,
