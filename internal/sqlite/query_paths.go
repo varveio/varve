@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -82,7 +83,7 @@ func appendFilterAncestor(statement *strings.Builder, arguments *[]any, resource
 	}
 	statement.WriteString(" AND path COLLATE BINARY <> ?")
 	*arguments = append(*arguments, ancestor)
-	if resourceType == extid.Bucket && ancestor != "" && !strings.HasSuffix(ancestor, "/") {
+	if storagepath.IsBucketObject(resourceType, ancestor) {
 		statement.WriteString(" AND path COLLATE BINARY <> ?")
 		*arguments = append(*arguments, ancestor+"/")
 	}
@@ -96,7 +97,7 @@ func appendAncestorCondition(statement *strings.Builder, arguments *[]any, resou
 	if ancestor == "" {
 		return
 	}
-	if resourceType == extid.Filesystem || !strings.HasSuffix(ancestor, "/") {
+	if !storagepath.IsBucketPrefix(resourceType, ancestor) {
 		statement.WriteString(" AND " + filesystemSubtreeCondition)
 		*arguments = append(*arguments, ancestor, ancestor, ancestor)
 		return

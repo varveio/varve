@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/varveio/pathshape"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -122,7 +123,7 @@ func newPatternReadWithBudget(limit, budget int, sample bool, rules map[string]*
 	read := &patternRead{budget: budget, sample: sample, scanFileLimit: ScanFileLimit, counts: map[string]*pathshape.Count{}}
 	read.limit.Store(int64(limit))
 	for path, r := range rules {
-		if r != nil && (path == "" || strings.HasSuffix(path, "/")) {
+		if r != nil && storagepath.IsKeyPrefix(path) {
 			read.counts[path] = r.Count(files)
 		}
 	}
@@ -213,7 +214,7 @@ func patternLeaf(scopes []string, path string) bool {
 // registered path below it, and a folder of more than scanLimit
 // objects, which a summary does not read on request.
 func patternCountable(scopes []string, path string, files, scanLimit int64) bool {
-	return path == "" || strings.HasSuffix(path, "/") && (patternLeaf(scopes, path) || files > scanLimit)
+	return path == "" || storagepath.IsKeyPrefix(path) && (patternLeaf(scopes, path) || files > scanLimit)
 }
 
 // patternParent is the nearest registered path above path, the root above
@@ -504,7 +505,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 
 	// A registration of an object's key is no folder: it has no patterns.
 	scopes := patternScopes(paths)
-	paths = slices.DeleteFunc(slices.Clone(scopes), func(path string) bool { return path != "" && !strings.HasSuffix(path, "/") })
+	paths = slices.DeleteFunc(slices.Clone(scopes), func(path string) bool { return !storagepath.IsKeyPrefix(path) })
 	results := make([]patternScope, len(paths))
 	err := forEach(ctx, len(paths), workers, func(ctx context.Context, i int) error {
 		result, err := read.settle(ctx, paths[i], figures.Paths[paths[i]], counts, countedRules, mode)

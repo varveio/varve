@@ -326,7 +326,7 @@ func TestPersistently(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				began, calls := time.Now(), 0
-				_, err := persistently(t.Context(), untoldCommit, func() (int, error) {
+				_, err := persistently(t.Context(), untoldCommit, nil, func() (int, error) {
 					calls++
 					return calls, test.fails(calls)
 				})
@@ -340,11 +340,53 @@ func TestPersistently(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, stop := context.WithTimeout(t.Context(), 500*time.Millisecond)
 			defer stop()
-			if _, err := persistently(ctx, untoldCommit, func() (int, error) { return 0, busy }); !errors.Is(err, context.DeadlineExceeded) {
+			if _, err := persistently(ctx, untoldCommit, nil, func() (int, error) { return 0, busy }); !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("persistently = %v, want the context's end", err)
 			}
 		})
 	})
+
+	timeout := apierr.New(apierr.CodeUnavailable, "timed out", nil).WithHTTPStatus(http.StatusRequestTimeout)
+	proxyTimeout := apierr.New(apierr.CodeUnavailable, "proxy timed out", map[string]any{"status": http.StatusRequestTimeout}).WithHTTPStatus(http.StatusRequestTimeout)
+	for _, test := range []struct {
+		name  string
+		fails func(call int) error
+		calls int
+		want  error
+	}{
+		{"retryOnce INTERNAL retried once", func(call int) error {
+			if call == 1 {
+				return fault
+			}
+			return nil
+		}, 2, nil},
+		{"retryOnce 408 retried once", func(call int) error {
+			if call == 1 {
+				return timeout
+			}
+			return nil
+		}, 2, nil},
+		{"retryOnce proxy 408 not retried", func(int) error { return proxyTimeout }, 1, proxyTimeout},
+		{"retryOnce lost answer and INTERNAL share one retry", func(call int) error {
+			if call == 1 {
+				return lost
+			}
+			return fault
+		}, 2, fault},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				_, err := persistently(t.Context(), busyServer, completeRetryOnce, func() (int, error) {
+					calls++
+					return calls, test.fails(calls)
+				})
+				if calls != test.calls || !errors.Is(err, test.want) {
+					t.Errorf("%d calls, %v, want %d, %v", calls, err, test.calls, test.want)
+				}
+			})
+		})
+	}
 }
 
 // TestGivingUpOnACommit has the server fail the commit for the whole minute.

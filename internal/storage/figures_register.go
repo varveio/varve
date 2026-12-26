@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -79,7 +80,7 @@ func (figures RegistrationFigures) CountedUnder(holder string) (prefix *string, 
 		}
 		read = holder
 	}
-	if read != "" && !strings.HasSuffix(read, "/") {
+	if !storagepath.IsKeyPrefix(read) {
 		return nil, true
 	}
 	return &read, true
@@ -255,7 +256,7 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 // be read here, and the context's error where it ended.
 func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, source *FiguresSource, scope, path string, request usage.FiguresRequest) (*usage.Figures, error) {
 	request.Paths = []string{scope, path}
-	if scope == "" || strings.HasSuffix(scope, "/") {
+	if storagepath.IsKeyPrefix(scope) {
 		for _, registered := range pathsUnder(source.Paths, scope) {
 			if registered != scope && strings.HasPrefix(registered, scope) && !source.Uncounted[registered] {
 				request.Paths = append(request.Paths, registered)
@@ -277,7 +278,7 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 // of path from the read's samples of figures, adopted: its summary and its
 // rules, each nil where it stores none, as for a path that is no folder.
 func (read *patternRead) pathPatterns(ctx context.Context, figures usage.Figures, path string) (layouts, rules []byte, err error) {
-	if path != "" && !strings.HasSuffix(path, "/") {
+	if !storagepath.IsKeyPrefix(path) {
 		return nil, nil, nil
 	}
 	if err := read.fold(slices.Collect(maps.Keys(figures.Paths))); err != nil {

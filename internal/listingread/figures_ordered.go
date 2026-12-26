@@ -8,12 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -94,7 +94,7 @@ func (listing orderedListing) Ranges(ctx context.Context, n int) ([]usage.Ordere
 // that begin with a path ending in "/", and any other path's exact key.
 // The root's is every key.
 func keySpan(path string) seekparquet.Span {
-	if path == "" || strings.HasSuffix(path, "/") {
+	if storagepath.IsKeyPrefix(path) {
 		return seekparquet.PrefixSpan([]byte(path))
 	}
 	// No key holds a NUL, so the key after path is past every key but it.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // errRelinkChanged reports that the record or the disk changed while a
@@ -133,7 +134,7 @@ func checkRelinkTarget(id extid.StorageID, path, toPath string) error {
 		refusal = "is above the path"
 	case slices.Contains(PathAndAbove(id, toPath), path):
 		refusal = "is under the path"
-	case id.Type == extid.Bucket && strings.HasSuffix(path, "/") != strings.HasSuffix(toPath, "/"):
+	case storagepath.IsBucketObject(id.Type, path) != storagepath.IsBucketObject(id.Type, toPath):
 		refusal = `must end in "/" when the path does, and only then`
 	}
 	if refusal != "" {

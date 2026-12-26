@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // readLimit bounds one command that reads the record.
@@ -103,7 +104,7 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 		}
 	}
 
-	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && at.path != "" && !strings.HasSuffix(at.path, "/") && details.text("folder_path") == "" {
+	if folder := at.path + "/"; at.storage.Kind == apiv1.StorageKindBucket && !storagepath.IsKeyPrefix(at.path) && details.text("folder_path") == "" {
 		response, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: folder})
 		if readErr == nil && response.JSON200 != nil && s.marked(response.JSON200) {
 			shown := []step{{"to show the registered folder", s.app.commandLine(programName+" show", at.at(folder))}}

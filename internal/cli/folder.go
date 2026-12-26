@@ -6,10 +6,10 @@ package cli
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // A path of a recorded Bucket typed without its final slash is sent as
@@ -26,7 +26,7 @@ import (
 // key PATH. ok is false for a target that is always as typed: the root, a
 // path that ends in "/", a Filesystem's path and an unrecorded Bucket.
 func (r resolved) folder() (resolved, bool) {
-	if r.public != nil || r.storage.Kind != apiv1.StorageKindBucket || r.path == "" || strings.HasSuffix(r.path, "/") {
+	if r.public != nil || r.storage.Kind != apiv1.StorageKindBucket || storagepath.IsKeyPrefix(r.path) {
 		return resolved{}, false
 	}
 	r.path += "/"

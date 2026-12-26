@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // AncestorIterator walks one canonical path nearest-first through the
@@ -73,13 +74,8 @@ func NearestAbove(kind extid.Type, path string, in func(above string) bool) (str
 // "", with which every path begins, the root too. It is nil for any other
 // Bucket path, a key, which no path is under.
 func PrefixUnder(kind extid.Type, path string) *string {
-	switch {
-	case path == "":
-		return &path
-	case kind == extid.Filesystem:
-		return new(path + "/")
-	case strings.HasSuffix(path, "/"):
-		return &path
+	if prefix, ok := storagepath.ChildPrefix(kind, path); ok {
+		return &prefix
 	}
 	return nil
 }

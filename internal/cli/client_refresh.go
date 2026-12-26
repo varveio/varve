@@ -16,7 +16,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
@@ -178,7 +177,7 @@ func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, pl
 		body.PatchManifestDigest = &digest
 	}
 
-	response, err := persistentlyComplete(ctx, func() (*apiv1.CompletePathRefreshResponse, error) {
+	response, err := persistently(ctx, busyServer, completeRetryOnce, func() (*apiv1.CompletePathRefreshResponse, error) {
 		resp, err := s.client.CompletePathRefreshWithResponse(ctx, string(job.at.storage.ID), &apiv1.CompletePathRefreshParams{Path: job.at.path}, body)
 		if err != nil {
 			return nil, err
@@ -209,7 +208,7 @@ func (s *session) uploadRefreshPatch(ctx context.Context, storageID, planToken s
 	if err := json.Unmarshal(patch.written, &listed); err != nil {
 		return "", "", localFailure("the refresh patch could not be read", err)
 	}
-	reserved, err := persistently(ctx, busyServer, func() (*apiv1.ReserveDropOffResponse, error) {
+	reserved, err := persistently(ctx, busyServer, nil, func() (*apiv1.ReserveDropOffResponse, error) {
 		resp, err := s.client.ReserveDropOffWithResponse(ctx, storageID, apiv1.ReserveDropOffRequest{
 			Kind:      apiv1.DropOffKindUpload,
 			PlanToken: &planToken,
@@ -228,7 +227,9 @@ func (s *session) uploadRefreshPatch(ctx context.Context, storageID, planToken s
 	handle := reserved.JSON201.Handle
 
 	// Upload patch.json first, then each part in listed order.
-	if err := s.uploadDropOffBytes(ctx, storageID, handle, storage.PatchManifestName, patch.written); err != nil {
+	if err := s.uploadDropOffFile(ctx, storageID, handle, storage.PatchManifestName, func() (io.ReadCloser, int64, error) {
+		return io.NopCloser(bytes.NewReader(patch.written)), int64(len(patch.written)), nil
+	}); err != nil {
 		return "", "", err
 	}
 	if len(listed.Parts) > 0 {
@@ -238,7 +239,19 @@ func (s *session) uploadRefreshPatch(ctx context.Context, storageID, planToken s
 		}
 		defer dir.Close()
 		for _, part := range listed.Parts {
-			if err := s.uploadDropOffFolderFile(ctx, storageID, handle, dir, part.Path); err != nil {
+			err := s.uploadDropOffFile(ctx, storageID, handle, part.Path, func() (io.ReadCloser, int64, error) {
+				content, err := dir.OpenPath(part.Path)
+				if err != nil {
+					return nil, 0, &heldFileError{err}
+				}
+				info, err := content.Stat()
+				if err != nil {
+					_ = content.Close()
+					return nil, 0, &heldFileError{err}
+				}
+				return content, info.Size(), nil
+			})
+			if err != nil {
 				var local *heldFileError
 				if errors.As(err, &local) {
 					return "", "", localFailure("the refresh patch could not be read", local.err)
@@ -252,82 +265,14 @@ func (s *session) uploadRefreshPatch(ctx context.Context, storageID, planToken s
 	return handle, storage.ManifestDigest(hex.EncodeToString(sum[:])), nil
 }
 
-func (s *session) uploadDropOffBytes(ctx context.Context, storageID, handle, name string, data []byte) error {
-	_, err := persistently(ctx, busyServer, func() (*apiv1.UploadDropOffFileResponse, error) {
-		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
-		resp, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, storageID, params, "application/octet-stream", io.NopCloser(bytes.NewReader(data)), wholeBody(int64(len(data))))
-		if err != nil {
-			return nil, err
-		}
-		_, err = answered(resp.JSON200, resp.Status())
-		return resp, err
-	})
-	return err
-}
-
-func (s *session) uploadDropOffFolderFile(ctx context.Context, storageID, handle string, dir *localfs.Folder, name string) error {
-	_, err := persistently(ctx, busyServer, func() (*apiv1.UploadDropOffFileResponse, error) {
-		content, err := dir.OpenPath(name)
-		if err != nil {
-			return nil, &heldFileError{err}
-		}
-		defer content.Close()
-		info, err := content.Stat()
-		if err != nil {
-			return nil, &heldFileError{err}
-		}
-		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
-		resp, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, storageID, params, "application/octet-stream", io.NopCloser(content), wholeBody(info.Size()))
-		if err != nil {
-			return nil, err
-		}
-		_, err = answered(resp.JSON200, resp.Status())
-		return resp, err
-	})
-	return err
-}
-
-// persistentlyComplete retries completePathRefresh on transient failures per
-// the contract: UNAVAILABLE once a second up to one minute, and a lost answer,
-// INTERNAL, or 408 once.
-func persistentlyComplete[R any](ctx context.Context, send func() (R, error)) (R, error) {
-	var since time.Time
-	retriedOnce := false
-	for {
-		response, err := send()
-		switch {
-		case err == nil || ctx.Err() != nil:
-			return response, err
-		case apiclient.Unanswered(err) || serverFailed(err, apierr.CodeInternal) || isRequestTimeout(err):
-			if retriedOnce {
-				return response, err
-			}
-			retriedOnce = true
-		case busyServer(err):
-			if since.IsZero() {
-				since = time.Now()
-			}
-			if time.Since(since) >= busyAllowance {
-				return response, err
-			}
-			select {
-			case <-ctx.Done():
-				return response, ctx.Err()
-			case <-time.After(busyPause):
-			}
-		default:
-			return response, err
-		}
+// completeRetryOnce reports whether completePathRefresh retries err once
+// (INTERNAL or 408 answered by the server itself).
+func completeRetryOnce(err error) bool {
+	if serverFailed(err, apierr.CodeInternal) {
+		return true
 	}
-}
-
-func isRequestTimeout(err error) bool {
-	var failure *apierr.Error
-	if !errors.As(err, &failure) {
-		return false
-	}
-	_, foreign := failure.Details()["status"]
-	return !foreign && failure.HTTPStatus() == http.StatusRequestTimeout
+	failure, ok := serverError(err)
+	return ok && failure.HTTPStatus() == http.StatusRequestTimeout
 }
 
 // readDiskOnClient reads path and paths in one walk. It enters no other device

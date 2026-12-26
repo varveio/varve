@@ -5,12 +5,12 @@ package storage
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/pathcond"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // QueryRepository filters, sorts and pages registered paths.
@@ -99,7 +99,7 @@ func (filter PathFilter) InPlace(id extid.StorageID, path string) bool {
 		return true
 	}
 	// A Bucket ancestor named without its trailing / names that prefix too.
-	prefix := id.Type == extid.Bucket && *ancestor != "" && !strings.HasSuffix(*ancestor, "/")
+	prefix := storagepath.IsBucketObject(id.Type, *ancestor)
 	return path != *ancestor && (!prefix || path != *ancestor+"/")
 }
 
@@ -164,6 +164,66 @@ func ObservedStateOf(kind observation.Kind, coverage observation.Coverage) Obser
 
 // TimeRange is pathcond.TimeRange.
 type TimeRange = pathcond.TimeRange
+
+// emptyTimeBound is a valid UTC microsecond Instant used for both GTE and LT
+// when a normalized TimeRange cannot match any stored instant, so even a
+// caller that ignores the empty return value evaluates an unsatisfiable
+// predicate (v >= t AND v < t).
+var emptyTimeBound = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// NormalizeTimeRange normalizes r's bounds to microsecond-precision Instants
+// via CeilInstant so every record store compares timestamps at the microsecond
+// precision the record keeps.
+//
+// It reports empty for clearly unsatisfiable ranges (GTE at or after LT after
+// ceiling, GTE past year 9999, or LT before year 0). When empty is true,
+// normalized holds an unsatisfiable microsecond range [t, t) with Given set.
+// When a non-nil bound is dropped as always satisfied (for example, LT rolling
+// past year 9999), Given is set so null timestamps remain excluded.
+func NormalizeTimeRange(r TimeRange) (normalized TimeRange, empty bool) {
+	if !r.Given && r.GTE == nil && r.LT == nil {
+		return TimeRange{}, false
+	}
+
+	var gte, lt *time.Time
+	if r.GTE != nil {
+		gte = new(CeilInstant(*r.GTE))
+	}
+	if r.LT != nil {
+		lt = new(CeilInstant(*r.LT))
+	}
+
+	switch {
+	case gte != nil && lt != nil && !gte.Before(*lt),
+		gte != nil && gte.Year() > 9999,
+		lt != nil && lt.Year() < 0:
+		return TimeRange{GTE: new(emptyTimeBound), LT: new(emptyTimeBound), Given: true}, true
+	}
+
+	normalized.Given = true
+	if gte != nil && gte.Year() >= 0 {
+		normalized.GTE = gte
+	}
+	if lt != nil && lt.Year() <= 9999 {
+		normalized.LT = lt
+	}
+
+	return normalized, false
+}
+
+// NormalizeTimeBounds returns filter with RegisteredAt, ObservedAt and
+// ModifiedAt normalized to microsecond-precision Instants via
+// NormalizeTimeRange. It reports empty when any normalized time range cannot
+// match any stored instant.
+func (filter PathFilter) NormalizeTimeBounds() (normalized PathFilter, empty bool) {
+	normalized = filter
+	var regEmpty, obsEmpty, modEmpty bool
+	normalized.RegisteredAt, regEmpty = NormalizeTimeRange(filter.RegisteredAt)
+	normalized.ObservedAt, obsEmpty = NormalizeTimeRange(filter.ObservedAt)
+	normalized.ModifiedAt, modEmpty = NormalizeTimeRange(filter.ModifiedAt)
+
+	return normalized, regEmpty || obsEmpty || modEmpty
+}
 
 // ByteRange is pathcond.ByteRange.
 type ByteRange = pathcond.ByteRange

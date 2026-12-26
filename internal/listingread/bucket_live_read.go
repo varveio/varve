@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -123,7 +124,7 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 	}
 	defer lister.Close()
 
-	if path != "" && !strings.HasSuffix(path, "/") {
+	if !storagepath.IsKeyPrefix(path) {
 		found, err := lister.Lookup(ctx, []byte(path))
 		if bucket.PublicEndpoint() && err == nil && found.State == listing.LookupUnknown {
 			err = found.Reason

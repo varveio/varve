@@ -128,7 +128,7 @@ func AtOrUnder(id extid.StorageID, ancestor, path string) bool {
 	if ancestor == "" || path == ancestor {
 		return true
 	}
-	if id.Type == extid.Bucket && strings.HasSuffix(ancestor, "/") {
+	if storagepath.IsBucketPrefix(id.Type, ancestor) {
 		return strings.HasPrefix(path, ancestor)
 	}
 

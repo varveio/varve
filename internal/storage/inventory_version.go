@@ -121,7 +121,7 @@ func (update InventoryVersionUpdate) Check(id extid.StorageID) error {
 	switch {
 	case update.Read.StorageID != id:
 		return errors.New("inventory version: the read is of another storage")
-	case !validSHA256(update.ManifestSHA256):
+	case !ValidSHA256(update.ManifestSHA256):
 		return errors.New("inventory version: the manifest's SHA-256 is not 64 lowercase hexadecimal digits")
 	case update.PublishedAt.IsZero():
 		return errors.New("inventory version: the manifest has no publication time")

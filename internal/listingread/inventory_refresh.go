@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -536,7 +537,7 @@ func (observer *inventoryObserver) summarize(ctx context.Context, paths []string
 
 	targets := make([]listing.Target, len(paths))
 	for index, path := range paths {
-		targets[index] = listing.Target{Key: []byte(path), Subtree: path == "" || strings.HasSuffix(path, "/")}
+		targets[index] = listing.Target{Key: []byte(path), Subtree: storagepath.IsKeyPrefix(path)}
 	}
 	summaries, _, err := observer.inventory.Summarize(ctx, targets, listing.SummaryOptions{})
 	return summaries, err

@@ -60,12 +60,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // ErrInvalidRequest reports a request Compute cannot answer: no dataset, a
@@ -1069,7 +1069,7 @@ func validate(ctx context.Context, run Run, request Request) error {
 	if ctx == nil || run.Objects == nil {
 		return fmt.Errorf("%w: missing context or objects", ErrInvalidRequest)
 	}
-	if request.Scope != "" && !strings.HasSuffix(request.Scope, "/") {
+	if !storagepath.IsKeyPrefix(request.Scope) {
 		return fmt.Errorf("%w: scope must be empty or end in /", ErrInvalidRequest)
 	}
 	if request.TopChildren < 0 {

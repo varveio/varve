@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -241,13 +242,8 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 // parent: a run of them, found by search, so that a listing of many gaps
 // beside many registered paths reads only those below each.
 func matchesBelow(id extid.StorageID, sorted []string, parent string) []string {
-	prefix := parent + "/"
-	switch {
-	case parent == "":
-		prefix = ""
-	case id.Type == extid.Bucket && strings.HasSuffix(parent, "/"):
-		prefix = parent
-	case id.Type == extid.Bucket:
+	prefix, ok := storagepath.ChildPrefix(id.Type, parent)
+	if !ok {
 		return nil
 	}
 	start, _ := slices.BinarySearch(sorted, prefix)

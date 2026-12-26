@@ -153,7 +153,7 @@ func (s *session) sendHeld(ctx context.Context, id, label string, listing *swath
 		return nil, nil, sendAgain(err)
 	}
 	digest := storage.ManifestDigest(listing.ManifestSHA256)
-	response, err := persistently(ctx, untoldCommit, func() (*apiv1.CommitInventoryResponse, error) {
+	response, err := persistently(ctx, untoldCommit, nil, func() (*apiv1.CommitInventoryResponse, error) {
 		return s.client.CommitInventoryWithResponse(ctx, id, apiv1.CommitInventoryRequest{Handle: &handle, ManifestDigest: &digest, ImportedFrom: sent.importedFrom, Use: sent.use})
 	})
 	if untoldCommit(err) {
@@ -218,25 +218,38 @@ func (failure *heldFileError) Unwrap() error { return failure.err }
 // uploadListing sends each file of the listing in a request of its own.
 func (s *session) uploadListing(ctx context.Context, id, handle string, listing *swathlist.HeldListing) error {
 	for _, file := range listing.Files {
-		_, err := persistently(ctx, busyServer, func() (*apiv1.UploadDropOffFileResponse, error) {
+		err := s.uploadDropOffFile(ctx, id, handle, file.Name, func() (io.ReadCloser, int64, error) {
 			content, err := listing.Open(file)
 			if err != nil {
-				return nil, &heldFileError{err}
+				return nil, 0, &heldFileError{err}
 			}
-			defer content.Close()
-			params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: file.Name}
-			response, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, id, params, "application/octet-stream", io.NopCloser(content), wholeBody(file.Bytes))
-			if err != nil {
-				return nil, err
-			}
-			_, err = answered(response.JSON200, response.Status())
-			return response, err
+			return content, file.Bytes, nil
 		})
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// uploadDropOffFile uploads one file to a drop-off, reopening it via open on
+// each retry.
+func (s *session) uploadDropOffFile(ctx context.Context, id, handle, name string, open func() (io.ReadCloser, int64, error)) error {
+	_, err := persistently(ctx, busyServer, nil, func() (*apiv1.UploadDropOffFileResponse, error) {
+		content, size, err := open()
+		if err != nil {
+			return nil, err
+		}
+		defer content.Close()
+		params := &apiv1.UploadDropOffFileParams{Handle: handle, Name: name}
+		response, err := s.client.UploadDropOffFileWithBodyWithResponse(ctx, id, params, "application/octet-stream", io.NopCloser(content), wholeBody(size))
+		if err != nil {
+			return nil, err
+		}
+		_, err = answered(response.JSON200, response.Status())
+		return response, err
+	})
+	return err
 }
 
 // wholeBody states the length of a request's body and has the server accept it
@@ -314,8 +327,8 @@ const (
 )
 
 // persistently sends the request again while passing accepts its failure, and
-// once when the connection ended before an answer.
-func persistently[R any](ctx context.Context, passing func(error) bool, send func() (R, error)) (R, error) {
+// once when the connection ended before an answer or retryOnce accepts it.
+func persistently[R any](ctx context.Context, passing, retryOnce func(error) bool, send func() (R, error)) (R, error) {
 	var since time.Time
 	resent := false
 	for {
@@ -323,7 +336,7 @@ func persistently[R any](ctx context.Context, passing func(error) bool, send fun
 		switch {
 		case err == nil || ctx.Err() != nil:
 			return response, err
-		case apiclient.Unanswered(err):
+		case apiclient.Unanswered(err) || (retryOnce != nil && retryOnce(err)):
 			if resent {
 				return response, err
 			}
@@ -358,17 +371,22 @@ func untoldCommit(err error) bool {
 	return serverFailed(err, apierr.CodeUnavailable, apierr.CodeInternal)
 }
 
-// serverFailed reports whether err is one of codes as the server answered it.
-// An answer from something in front of the server has its status in the
-// details. A redirect, which the client words as INTERNAL, has a status below
-// 500.
-func serverFailed(err error, codes ...apierr.Code) bool {
+// serverError returns err as an *apierr.Error answered by the server itself.
+// An answer from something in front of the server has its status in details.
+func serverError(err error) (*apierr.Error, bool) {
 	var failure *apierr.Error
-	if !errors.As(err, &failure) || !slices.Contains(codes, failure.Code()) {
-		return false
+	if !errors.As(err, &failure) {
+		return nil, false
 	}
 	_, foreign := failure.Details()["status"]
-	return !foreign && failure.HTTPStatus() >= http.StatusInternalServerError
+	return failure, !foreign
+}
+
+// serverFailed reports whether err is one of codes as the server answered it.
+// A redirect, which the client words as INTERNAL, has a status below 500.
+func serverFailed(err error, codes ...apierr.Code) bool {
+	failure, ok := serverError(err)
+	return ok && slices.Contains(codes, failure.Code()) && failure.HTTPStatus() >= http.StatusInternalServerError
 }
 
 // maybeRecorded is err, an untoldCommit that did not pass, with a step to look

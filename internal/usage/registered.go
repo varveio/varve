@@ -8,6 +8,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 const (
@@ -54,7 +56,7 @@ func newRegistry(rows []Registration, components, describeRoot bool) *registry {
 		if components && row.Path != "" {
 			records.slots[row.Path+"/"] = index + 1
 		}
-		if row.Path != "" && !strings.HasSuffix(row.Path, "/") {
+		if !storagepath.IsKeyPrefix(row.Path) {
 			records.exact = true
 		}
 	}

@@ -196,7 +196,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	root := publication.Figures.Paths[""].Profile.Total
 	err = queries.FillInventoryTotals(ctx, sqlcgen.FillInventoryTotalsParams{
 		ObjectCount:    sql.NullInt64{Int64: root.Files, Valid: true},
-		TotalBytes:     sql.NullInt64{Int64: root.Bytes, Valid: root.UnsizedFiles == 0 || root.UnsizedFiles < root.Files},
+		TotalBytes:     nullInt64(storage.SummaryMeasure{Files: root.Files, SizeBytes: root.Bytes, UnsizedFiles: root.UnsizedFiles}.KnownSize()),
 		UnsizedFiles:   root.UnsizedFiles,
 		StoragePk:      storagePK,
 		ID:             publication.InventoryID[:],

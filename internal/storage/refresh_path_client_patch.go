@@ -42,10 +42,7 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 				return err
 			}
 			if refresh.Plan.InventoryBase == nil {
-				return apierr.New(apierr.CodeInvalidRequest, "the refresh plan gave no inventory base", map[string]any{
-					"field":  "plan_token",
-					"reason": PatchReasonNoInventoryBase,
-				})
+				return PlanNoInventoryBase()
 			}
 			return nil
 		},

@@ -95,9 +95,9 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 		if err := checkHandle(*body.Handle); err != nil {
 			return nil, err
 		}
-		var valid bool
-		if patchDigest, valid = storage.ManifestSHA256(*body.PatchManifestDigest); !valid {
-			return nil, invalidMember("patch_manifest_digest", "is not sha256: and 64 lowercase hexadecimal digits")
+		var err error
+		if patchDigest, err = parseManifestDigest("patch_manifest_digest", *body.PatchManifestDigest); err != nil {
+			return nil, err
 		}
 		if ops.backend.DropOffs == nil {
 			return nil, errNotImplemented
@@ -112,10 +112,7 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 	path := request.Params.Path
 
 	// C3: plan_token form, handler signature, storage/path, and paths list.
-	claim, mac, err := ops.plans.open(body.PlanToken)
-	if errors.Is(err, errPlanUnknown) {
-		return nil, storage.PathRefreshConflict(id, path, storage.ReasonPlanUnknown)
-	}
+	claim, mac, err := ops.openPlan(id, &path, body.PlanToken)
 	if err != nil {
 		return nil, err
 	}
@@ -127,20 +124,13 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 	}
 
 	// C4: expiry and single-use table.
-	if !ops.backend.Refresher.Now().Before(claim.ExpiresAt) {
-		return nil, storage.PathRefreshConflict(id, path, storage.ReasonPlanExpired)
-	}
-	undo, err := ops.planUses.Use(ctx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
-	switch {
-	case errors.Is(err, ErrPlanUsed):
-		return nil, storage.PathRefreshConflict(id, path, storage.ReasonPlanUsed)
-	case errors.Is(err, ErrPlanEnded):
-		return nil, storage.PathRefreshConflictSaying(id, path, storage.ReasonPlanExpired,
-			"the server ended the refresh plan before its expires_at, as it holds as many used plans as it keeps; refresh the path again")
-	case err != nil && ctx.Err() == nil:
-		return nil, detachedError(err, request.Storage)
-	case err != nil:
-		return nil, canceled(ctx.Err())
+	var undo func()
+	if err := ops.checkPlanUse(ctx, id, request.Storage, claim, func() error {
+		var useErr error
+		undo, useErr = ops.planUses.Use(ctx, PlanUse{ID: mac, ExpiresAt: claim.ExpiresAt})
+		return useErr
+	}); err != nil {
+		return nil, err
 	}
 
 	var pubState storage.PublicationState
@@ -210,6 +200,42 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 		return nil, err
 	}
 	return apiv1.CompletePathRefresh200JSONResponse(answer), nil
+}
+
+// openPlan verifies token with this handler's key and maps errPlanUnknown to
+// PATH_REFRESH_CONFLICT (with path null when path is nil, as in reserveDropOff).
+func (ops *operations) openPlan(id extid.StorageID, path *string, token string) (planClaim, planMAC, error) {
+	claim, mac, err := ops.plans.open(token)
+	if errors.Is(err, errPlanUnknown) {
+		if path != nil {
+			return planClaim{}, planMAC{}, storage.PathRefreshConflict(id, *path, storage.ReasonPlanUnknown)
+		}
+		return planClaim{}, planMAC{}, storage.PathRefreshConflictAtStorage(id, nil, storage.ReasonPlanUnknown,
+			"this server does not know that refresh plan; refresh the path again")
+	}
+	return claim, mac, err
+}
+
+// checkPlanUse checks that claim has not expired and runs check against the
+// single-use table (Check for reserveDropOff, Use for completePathRefresh),
+// mapping plan-use and context failures to the contract errors.
+func (ops *operations) checkPlanUse(ctx context.Context, id extid.StorageID, storageParam string, claim planClaim, check func() error) error {
+	if !ops.backend.Refresher.Now().Before(claim.ExpiresAt) {
+		return storage.PathRefreshConflict(id, claim.Path, storage.ReasonPlanExpired)
+	}
+	err := check()
+	switch {
+	case errors.Is(err, ErrPlanUsed):
+		return storage.PathRefreshConflict(id, claim.Path, storage.ReasonPlanUsed)
+	case errors.Is(err, ErrPlanEnded):
+		return storage.PathRefreshConflictSaying(id, claim.Path, storage.ReasonPlanExpired,
+			"the server ended the refresh plan before its expires_at, as it holds as many used plans as it keeps; refresh the path again")
+	case err != nil && ctx.Err() == nil:
+		return detachedError(err, storageParam)
+	case err != nil:
+		return canceled(ctx.Err())
+	}
+	return nil
 }
 
 // clientRefreshTarget is the storage a client's path refresh names, which

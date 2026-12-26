@@ -13,6 +13,7 @@ import (
 	"os"
 
 	"github.com/varveio/swath/refresh"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // pruneVersions removes, from the run folder of the inventory files names
@@ -67,22 +68,9 @@ func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files Inven
 func clearCurrent(ctx context.Context, run *os.Root) error {
 	current := ""
 	if raw, err := readRunFile(run, "CURRENT", 65); err == nil && len(raw) == 65 && raw[64] == '\n' {
-		if digest := string(raw[:64]); isLowerHex64(digest) {
+		if digest := string(raw[:64]); storage.ValidSHA256(digest) {
 			current = digest
 		}
 	}
 	return refresh.ClearCurrentIn(ctx, run, current)
-}
-
-func isLowerHex64(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

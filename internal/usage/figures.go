@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 const (
@@ -186,6 +188,18 @@ type OwnClass struct {
 	Minimum int64
 }
 
+// NewOwnClass builds an OwnClass from its flat stored columns.
+func NewOwnClass(label string, objects, bytes, unsized, billable, atMinimum, minimum int64) OwnClass {
+	return OwnClass{
+		ClassGroup: ClassGroup{
+			Group:     Group{Label: label, Measure: Measure{Objects: objects, Bytes: bytes, Unsized: unsized}},
+			Billable:  billable,
+			AtMinimum: atMinimum,
+		},
+		Minimum: minimum,
+	}
+}
+
 // AnalyzeInventory counts every object of a Bucket listing, in one pass over
 // request.Workers ranges of consecutive keys read at once, each in key
 // order. A range keeps the folders open at its key on a stack, each with
@@ -283,7 +297,7 @@ func newInventoryAnalysis(request FiguresRequest) *figuresBuild {
 		reference:  request.Reference.UnixMicro(),
 	}
 	for _, path := range request.Paths {
-		if path == "" || strings.HasSuffix(path, "/") {
+		if storagepath.IsKeyPrefix(path) {
 			build.registered[path] = true
 		} else {
 			build.exact[path] = true

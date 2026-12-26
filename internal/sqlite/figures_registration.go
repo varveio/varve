@@ -359,7 +359,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 		return usage.OwnFigures{}, false, classify(err)
 	}
 	for _, class := range classes {
-		own.Classes = append(own.Classes, storedClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
+		own.Classes = append(own.Classes, usage.NewOwnClass(class.StorageClass, class.ObjectCount, class.SizeBytes, class.UnsizedObjects, class.BillableBytes, class.ObjectsAtMinimum, class.MinimumBytes))
 	}
 	return own, true, nil
 }

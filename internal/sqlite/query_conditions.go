@@ -45,6 +45,12 @@ const filesystemSubtreeCondition = "(path COLLATE BINARY = ? OR (path COLLATE BI
 // appendCandidateConditions writes every condition of filter for one
 // storage resource, in a statement that reads that resource's rows alone.
 func appendCandidateConditions(statement *strings.Builder, arguments *[]any, resource selectedStorage, filter storage.PathFilter) {
+	filter, emptyTime := filter.NormalizeTimeBounds()
+	if emptyTime {
+		statement.WriteString(" AND 0")
+		return
+	}
+
 	appendResourceConditions(statement, arguments, resource, filter)
 
 	// The conditions from here to the terms read the row alone, and so
