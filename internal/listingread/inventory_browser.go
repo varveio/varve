@@ -193,17 +193,14 @@ func (browser *inventoryBrowser) handle(ctx context.Context, id extid.StorageID)
 // again, once, and the inventory leased at the version it names now. The
 // lease's handle is the one it was acquired for.
 func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	reopen := func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-		return browser.reopen(ctx, id, handle, source, cache)
-	}
-	lease, err := browser.acquireWith(ctx, source, id, handle, reopen)
+	lease, err := browser.acquireWith(ctx, source, id, handle, browser.reopen)
 	if errors.Is(err, errManifestMissing) {
 		current, attached, readErr := browser.handle(ctx, id)
 		if readErr != nil || !attached || !laterVersion(handle, current) {
 			return nil, err
 		}
 		handle = current
-		lease, err = browser.acquireWith(ctx, source, id, handle, reopen)
+		lease, err = browser.acquireWith(ctx, source, id, handle, browser.reopen)
 	}
 	if err != nil {
 		return nil, err
@@ -213,11 +210,11 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 }
 
 // reopen opens the inventory handle names again, as reopenSwathListing
-// does, read as the browser's limits say.
-func (browser *inventoryBrowser) reopen(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-	reads := browser.limits.recordedReads().forInventory(id, handle.InventoryID)
-	reads.localOnly = browser.localOnly()
-	return reopenSwathListing(ctx, handle, source, cache, reads)
+// does, read as the browser's limits say. acquireWith enforces refusal
+// (including LocalOnly) before calling reopen, and recordedReads already
+// carries limits.localOnly.
+func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+	return reopenSwathListing(ctx, handle, source, cache, browser.limits.recordedReads())
 }
 
 // recordedReads are the browser's limits' reads of a recorded dataset
@@ -276,7 +273,7 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 		if current.matches(handle) {
 			lease := browser.leaseLocked(current)
 			browser.mu.Unlock()
-			return lease.rechecked(ctx, id, handle)
+			return lease.rechecked(ctx, handle)
 		}
 		replaced = browser.retireLocked(key, current)
 	}
@@ -443,8 +440,8 @@ func (lease *inventoryLease) release() {
 // rechecked returns the lease once the manifest at handle's location is
 // still the one it records, or releases it and returns why not. The entry
 // stays current, so a read after the listing is back is served from it.
-func (lease *inventoryLease) rechecked(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	if err := lease.listing.recheck(ctx, id, handle, lease.browser.recordedReads()); err != nil {
+func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
+	if err := lease.listing.recheck(ctx, handle, lease.browser.recordedReads()); err != nil {
 		lease.release()
 		return nil, err
 	}
@@ -454,10 +451,10 @@ func (lease *inventoryLease) rechecked(ctx context.Context, id extid.StorageID, 
 // recheck proves the manifest at handle's location is still the one
 // listing, opened for handle, records, as recheckManifest does: a remote
 // one through listing's own source, its pins and its store's client, with
-// one metadata request.
-func (listing *swathListing) recheck(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, reads DatasetReads) error {
+// one metadata request. Callers enforce inventoryBrowser.refusal first.
+func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
 	if listing.objects == nil {
-		return recheckManifest(ctx, id, handle, reads)
+		return recheckManifest(ctx, handle, reads)
 	}
 	manifest, err := listing.objects.Open(ctx, seekparquet.ManifestName)
 	if err != nil {
@@ -485,10 +482,10 @@ func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID
 	}
 	reads := browser.recordedReads()
 	if lease == nil {
-		return recheckManifest(ctx, id, handle, reads)
+		return recheckManifest(ctx, handle, reads)
 	}
 	defer lease.release()
-	return lease.listing.recheck(ctx, id, handle, reads)
+	return lease.listing.recheck(ctx, handle, reads)
 }
 
 // evict retires the Bucket's open inventory if it is still listing, so the next

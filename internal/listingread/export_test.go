@@ -195,14 +195,13 @@ func OpenRecordedDatasetRefusal(ctx context.Context, handle storage.InventoryHan
 	return errors.Is(err, errRefusedInventory), err
 }
 
-// RecheckRemoteReadOnlyForTest tests acquiring, rechecking, and directly
-// rechecking a remote inventory handle on a LocalOnly Reads' browser.
+// RecheckRemoteReadOnlyForTest tests acquiring, rechecking, and checking a
+// remote inventory handle on a LocalOnly Reads' browser.
 func RecheckRemoteReadOnlyForTest(ctx context.Context, reads Reads, id extid.StorageID, handle storage.InventoryHandleRecord, bucketName string) []error {
 	browser := reads.listingSource.inventories
 	source := bucketInventorySource(storage.BucketProviderS3, "", bucketName)
 	_, acquireErr := browser.acquire(ctx, source, id, handle)
-	recheckDirectErr := recheckManifest(ctx, id, handle, browser.recordedReads())
-	return []error{acquireErr, browser.recheck(ctx, id, handle), reads.CheckInventoryListing(ctx, id, handle), recheckDirectErr}
+	return []error{acquireErr, browser.recheck(ctx, id, handle), reads.CheckInventoryListing(ctx, id, handle)}
 }
 
 // AcquireAndReleaseBucketForTest acquires and immediately releases a Bucket

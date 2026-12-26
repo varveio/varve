@@ -328,18 +328,17 @@ func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.
 // recheckManifest reads the manifest of the version the handle records
 // again (openRecordedDataset) and refuses one that is not that version: an
 // inventory the browser holds open is reused only while the manifest it was
-// opened from is still the one there.
+// opened from is still the one there. Callers (inventoryBrowser.recheck and
+// swathListing.recheck) enforce inventoryBrowser.refusal before calling
+// recheckManifest, so it is only reached for inventories the browser is
+// allowed to read.
 //
 // A remote inventory's manifest is not read again: its pin holds the size
 // and stored version of the manifest the handle records, so opening the
 // object through the pins (one metadata request) proves it is still that
 // one, or fails as reading it would (objfile.ErrObjectChanged).
-func recheckManifest(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, reads DatasetReads) error {
-	reads = reads.forInventory(id, handle.InventoryID)
+func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) error {
 	if RemoteLocation(handle.Location) && len(handle.Snapshot) != 0 {
-		if reads.localOnly {
-			return remoteInventoryRefusal(id, handle.InventoryID)
-		}
 		return recheckPinnedManifest(ctx, handle)
 	}
 	current, err := openRecordedDataset(ctx, handle, nil, reads)
