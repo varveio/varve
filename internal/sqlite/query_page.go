@@ -102,14 +102,29 @@ SELECT
   p.observation_source,
   p.updated_at,
   p.observation_inventory_id,
-  p.observation_run,
+  CASE
+    WHEN p.observation_run IS NOT NULL
+      AND s.inventory_id IS NOT NULL
+      AND p.observation_inventory_id = s.inventory_id
+      AND p.observation_run = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
+      THEN h.manifest_sha256
+    ELSE p.observation_run
+  END AS observation_run,
   p.version_inventory_id,
-  p.version_manifest_sha256,
+  CASE
+    WHEN p.version_manifest_sha256 IS NOT NULL
+      AND s.inventory_id IS NOT NULL
+      AND p.version_inventory_id = s.inventory_id
+      AND p.version_manifest_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
+      THEN h.manifest_sha256
+    ELSE p.version_manifest_sha256
+  END AS version_manifest_sha256,
   p.registration_method
 FROM requested AS r
 JOIN paths AS p ON p.storage_pk = r.storage_pk
   AND p.path = r.path
-JOIN storage_resources AS s ON s.storage_pk = p.storage_pk`)
+JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = p.storage_pk`)
 
 	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)
 	if err != nil {

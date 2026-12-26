@@ -216,12 +216,16 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 				return err
 			}
 		}
+		lineage, err := readObservationLineage(ctx, sqlcgen.New(tx), resource.StoragePK)
+		if err != nil {
+			return err
+		}
 		rows, err := queryGroupCandidates(ctx, tx, resource, candidateFilter, nil)
 		if err != nil {
 			return err
 		}
 		first := len(result.GroupMembers)
-		err = drainGroupMembers(rows, resource, groupTags, rule.insideFilter.Condition, request.GroupKeys, tags, rule, result)
+		err = drainGroupMembers(rows, resource, lineage, groupTags, rule.insideFilter.Condition, request.GroupKeys, tags, rule, result)
 		if err != nil {
 			return err
 		}
@@ -298,7 +302,7 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, stora
 // drainGroupMembers has no transaction handle by design: it must exhaust
 // and close the candidate cursor before the caller issues another
 // statement.
-func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter storage.GroupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
+func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, lineage observationLineage, filter storage.GroupTagFilter, condition storage.PathCondition, keys []string, tags *storageTags, rule *insideRule, result *storage.PathQueryResult) (err error) {
 	defer func() {
 		if closeErr := rows.Close(); err == nil && closeErr != nil {
 			err = classify(closeErr)
@@ -309,7 +313,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 	var columnValues candidateValues
 	scan := newGroupCandidateScan(candidateColumns{condition: condition}.destinations(&columnValues)...)
 	for rows.Next() {
-		candidate, err := scan.next(rows, resource.ID.Type)
+		candidate, err := scan.next(rows, resource.ID.Type, lineage)
 		if err != nil {
 			return err
 		}
@@ -636,6 +640,10 @@ func addInside(ctx context.Context, tx *sql.Tx, result *storage.PathQueryResult,
 // insideRecords reads the registration time and last refresh of each
 // path of inside, of one resource.
 func insideRecords(ctx context.Context, tx *sql.Tx, resource selectedStorage, inside map[string][]string) (records map[string]groupCandidate, err error) {
+	lineage, err := readObservationLineage(ctx, sqlcgen.New(tx), resource.StoragePK)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := queryGroupCandidates(ctx, tx, resource, storage.PathFilter{}, slices.Collect(maps.Keys(inside)))
 	if err != nil {
 		return nil, err
@@ -648,7 +656,7 @@ func insideRecords(ctx context.Context, tx *sql.Tx, resource selectedStorage, in
 	records = make(map[string]groupCandidate, len(inside))
 	scan := newGroupCandidateScan()
 	for rows.Next() {
-		candidate, err := scan.next(rows, resource.ID.Type)
+		candidate, err := scan.next(rows, resource.ID.Type, lineage)
 		if err != nil {
 			return nil, err
 		}

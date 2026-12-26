@@ -4,6 +4,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -156,18 +157,29 @@ func TestPublishInventoryVersionCarriesNothingToAVersionThatReadsOtherwise(t *te
 	}
 }
 
-// TestCarryPathFiguresToVersionFollowsABucketsKeys: a version that
+// TestPublishInventoryVersionCarryFollowsABucketsKeys: a version that
 // replaced the keys under p/ is named on the object p, on the prefixes
 // pp/ and p-old/ and on q/, which hold none of them, and not on p/, on
-// what is under it, or on the root above it.
-func TestCarryPathFiguresToVersionFollowsABucketsKeys(t *testing.T) {
+// what is under it, or on the root above it, both on the first carrying
+// hop (lineage == replaced) and on a later carrying hop (lineage != replaced).
+func TestPublishInventoryVersionCarryFollowsABucketsKeys(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
 	seen := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
 	id := createProvenanceBucket(t, store, seen)
 	inventory := extid.Payload{0xa1}
+	putExternalInUse(t, store, id, inventory, firstManifest, seen)
 
-	kinds := map[string]reconcile.Kind{"": reconcile.KindPrefix, "p": reconcile.KindObject, "p/": reconcile.KindPrefix, "p/q/": reconcile.KindPrefix, "p/q/o": reconcile.KindObject, "pp/": reconcile.KindPrefix, "p-old/": reconcile.KindPrefix, "q/": reconcile.KindPrefix}
+	kinds := map[string]reconcile.Kind{
+		"":       reconcile.KindPrefix,
+		"p":      reconcile.KindObject,
+		"p/":     reconcile.KindPrefix,
+		"p/q/":   reconcile.KindPrefix,
+		"p/q/o":  reconcile.KindObject,
+		"pp/":    reconcile.KindPrefix,
+		"p-old/": reconcile.KindPrefix,
+		"q/":     reconcile.KindPrefix,
+	}
 	var paths []string
 	for path, kind := range kinds {
 		paths = append(paths, path)
@@ -178,19 +190,30 @@ func TestCarryPathFiguresToVersionFollowsABucketsKeys(t *testing.T) {
 		seedFigure(t, store, id, path, kind, 3, inventory, firstManifest, path == "q/", seen)
 	}
 
-	storagePK, err := getStoragePK(ctx, sqlcgen.New(store.db), id)
-	if err != nil {
-		t.Fatal(err)
+	walked := seen.Add(time.Hour)
+	// Hop 1: replace p/, leaving p/q/ and p/q/o and "" un-updated so their
+	// figures must stay at firstManifest while p, pp/, p-old/, q/ carry to
+	// secondManifest.
+	hop1 := storage.InventoryVersionUpdate{
+		Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: firstManifest},
+		ManifestSHA256: secondManifest,
+		PublishedAt:    walked,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(10)), TotalBytes: new(int64(100))},
+		Coverage:       storage.InventoryCoverageFull,
+		Read: storage.PathRead{
+			StorageID: id,
+			Path:      "p/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   walked,
+			EndedAt:   walked,
+			LeftOut:   true,
+			Captured:  map[string]bool{"p/": true, "p/q/": true, "p/q/o": true},
+			Found:     map[string]storage.ObservationRecord{},
+		},
+		Ancestors:   []storage.AncestorObservation{{Path: "", Unchanged: true}},
+		KeepsOthers: true,
 	}
-	err = sqlcgen.New(store.db).CarryPathFiguresToVersion(ctx, sqlcgen.CarryPathFiguresToVersionParams{
-		ManifestSha256:         secondManifest,
-		StoragePk:              storagePK,
-		InventoryID:            inventory[:],
-		ExpectedManifestSha256: firstManifest,
-		ReplacedPath:           "p/",
-		ResourceKind:           resourceKind(id),
-	})
-	if err != nil {
+	if _, err := store.PublishInventoryVersion(ctx, id, hop1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -201,7 +224,86 @@ func TestCarryPathFiguresToVersionFollowsABucketsKeys(t *testing.T) {
 			manifest = "2"
 		}
 		if !strings.Contains(got, " "+manifest+" files=") {
-			t.Errorf("%q = %s, want it to name manifest %s", path, got, manifest)
+			t.Errorf("hop 1 %q = %s, want it to name manifest %s", path, got, manifest)
+		}
+	}
+
+	// Hop 2: replace pp/ completely so lineage stays at secondManifest while
+	// manifest advances to thirdManifest, then Hop 3 replaces p/ leaving p/q/
+	// un-updated on a lineage != replaced hop.
+	walked2 := walked.Add(time.Hour)
+	hop2 := storage.InventoryVersionUpdate{
+		Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: secondManifest},
+		ManifestSHA256: thirdManifest,
+		PublishedAt:    walked2,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(10)), TotalBytes: new(int64(100))},
+		Coverage:       storage.InventoryCoverageFull,
+		Read: storage.PathRead{
+			StorageID: id,
+			Path:      "p/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   walked2,
+			EndedAt:   walked2,
+			Captured:  map[string]bool{"p/": true, "p/q/": true, "p/q/o": true},
+			Found: map[string]storage.ObservationRecord{
+				"p/":    prefixOf(4),
+				"p/q/":  prefixOf(2),
+				"p/q/o": {Kind: reconcile.KindObject, Coverage: reconcile.CoverageFull, Exact: &storage.ExactRecord{Bytes: 10, SizeBytes: new(int64(10))}},
+			},
+		},
+		Ancestors:   []storage.AncestorObservation{{Path: "", Record: prefixOf(10)}},
+		KeepsOthers: true,
+	}
+	if _, err := store.PublishInventoryVersion(ctx, id, hop2); err != nil {
+		t.Fatal(err)
+	}
+
+	fourthManifest := strings.Repeat("4", 64)
+	walked3 := walked2.Add(time.Hour)
+	hop3 := storage.InventoryVersionUpdate{
+		Expected:       storage.InventoryVersion{InventoryID: inventory, ManifestSHA256: thirdManifest},
+		ManifestSHA256: fourthManifest,
+		PublishedAt:    walked3,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(10)), TotalBytes: new(int64(100))},
+		Coverage:       storage.InventoryCoverageFull,
+		Read: storage.PathRead{
+			StorageID: id,
+			Path:      "p/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   walked3,
+			EndedAt:   walked3,
+			LeftOut:   true,
+			Captured:  map[string]bool{"p/": true, "p/q/": true, "p/q/o": true},
+			Found:     map[string]storage.ObservationRecord{},
+		},
+		Ancestors:   []storage.AncestorObservation{{Path: "", Unchanged: true}},
+		KeepsOthers: true,
+	}
+	if _, err := store.PublishInventoryVersion(ctx, id, hop3); err != nil {
+		t.Fatal(err)
+	}
+
+	for path, got := range figureVersions(t, store, id, paths...) {
+		manifest := "3"
+		if carried[path] {
+			manifest = "4"
+		}
+		if !strings.Contains(got, " "+manifest+" files=") {
+			t.Errorf("hop 3 %q = %s, want it to name manifest %s", path, got, manifest)
+		}
+	}
+	// Verify untouched outside rows still hold secondManifest (the lineage) on disk.
+	for _, outside := range []string{"p", "pp/", "p-old/", "q/"} {
+		var raw sql.NullString
+		col := "observation_run"
+		if outside == "q/" {
+			col = "version_manifest_sha256"
+		}
+		if err := store.db.QueryRowContext(ctx, "SELECT "+col+" FROM paths WHERE path = ?", outside).Scan(&raw); err != nil {
+			t.Fatalf("SELECT %s for %q: %v", col, outside, err)
+		}
+		if !raw.Valid || raw.String != secondManifest {
+			t.Errorf("raw %s for %q = %+v, want lineage %s (untouched on disk)", col, outside, raw, secondManifest)
 		}
 	}
 }

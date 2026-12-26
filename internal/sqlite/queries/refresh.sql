@@ -148,15 +148,105 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: CarryPathFiguresToVersion :exec
+-- name: ListVersionedPathsIn :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path IN (SELECT value FROM json_each(sqlc.arg(paths_json)))
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    OR version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+  );
+
+-- name: ListVersionedPathsInRange :many
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path)
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    OR version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+  );
+
+-- name: PinPathFiguresToVersion :exec
 UPDATE paths
 SET
   observation_run = CASE
-    WHEN observation_source = 'inventory' THEN sqlc.arg(manifest_sha256)
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    THEN sqlc.arg(manifest_sha256)
     ELSE observation_run
   END,
   version_manifest_sha256 = CASE
-    WHEN version_inventory_id IS NOT NULL THEN sqlc.arg(manifest_sha256)
+    WHEN version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+    THEN sqlc.arg(manifest_sha256)
+    ELSE version_manifest_sha256
+  END
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path IN (SELECT value FROM json_each(sqlc.arg(paths_json)))
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    OR version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+  );
+
+-- name: MaterializeObservationLineage :exec
+-- Writes the handle's current manifest onto every path observation of
+-- inventory_id still carrying lineage_sha256 before that lineage is
+-- retired (non-carrying publish, handle replacement, or detach).
+UPDATE paths
+SET
+  observation_run = CASE
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    THEN sqlc.arg(manifest_sha256)
+    ELSE observation_run
+  END,
+  version_manifest_sha256 = CASE
+    WHEN version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+    THEN sqlc.arg(manifest_sha256)
+    ELSE version_manifest_sha256
+  END
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND (
+    observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(lineage_sha256)
+    OR version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
+  );
+
+-- name: RebasePathFiguresOutsideReplaced :exec
+-- Fallback used only on the first carrying hop of a lineage (when the
+-- lineage stamp still equals the replaced manifest) if an un-updated path
+-- at, under, or above replaced_path must keep naming the replaced manifest
+-- while unaffected paths outside replaced_path advance to manifest_sha256.
+UPDATE paths
+SET
+  observation_run = CASE
+    WHEN observation_source = 'inventory'
+      AND observation_inventory_id = sqlc.arg(inventory_id)
+      AND observation_run = sqlc.arg(expected_manifest_sha256)
+    THEN sqlc.arg(manifest_sha256)
+    ELSE observation_run
+  END,
+  version_manifest_sha256 = CASE
+    WHEN version_inventory_id = sqlc.arg(inventory_id)
+      AND version_manifest_sha256 = sqlc.arg(expected_manifest_sha256)
+    THEN sqlc.arg(manifest_sha256)
     ELSE version_manifest_sha256
   END
 WHERE storage_pk = sqlc.arg(storage_pk)
@@ -211,5 +301,6 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 UPDATE inventory_handles
 SET
   manifest_sha256 = sqlc.arg(manifest_sha256),
+  observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256),
   published_at = sqlc.arg(published_at)
 WHERE storage_pk = sqlc.arg(storage_pk);
