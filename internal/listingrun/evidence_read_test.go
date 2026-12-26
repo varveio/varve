@@ -22,20 +22,20 @@ import (
 // TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList.
 func TestManagedListingReadsItsWorkspace(t *testing.T) {
 	evidence, binding := listedWorkspace(t)
-	read, err := evidence.ReadListing(t.Context(), binding)
+	read, err := evidence.ReadListing(t.Context(), binding, nil)
 	if err != nil || !read.Full || read.FileCount != 1 || read.SizeBytes == nil || *read.SizeBytes != 5 {
 		t.Fatalf("settled own output exclusion: full = %t, files = %d, size = %v, err = %v", read.Full, read.FileCount, read.SizeBytes, err)
 	}
 }
 
 // TestASettlementMarksItsImportStageOnceTheListingOpens reads a listing
-// in its workspace as the lister settles it (ReadListingWithImportStage):
+// in its workspace as the lister settles it (ReadListing):
 // the import stage begins once, and the listing is read. A folder whose
 // listing cannot be opened begins no import stage.
 func TestASettlementMarksItsImportStageOnceTheListingOpens(t *testing.T) {
 	evidence, binding := listedWorkspace(t)
 	began := 0
-	read, err := (&listingProcess{workspaceEvidence: evidence}).ReadListingWithImportStage(t.Context(), binding, func() { began++ })
+	read, err := (&listingProcess{workspaceEvidence: evidence}).ReadListing(t.Context(), binding, func() { began++ })
 	if err != nil || read.FileCount != 1 || began != 1 {
 		t.Fatalf("read = %d files, %v, import stage begun %d times, want 1 file and once", read.FileCount, err, began)
 	}
@@ -44,7 +44,7 @@ func TestASettlementMarksItsImportStageOnceTheListingOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	began = 0
-	if _, err := (&listingProcess{workspaceEvidence: evidence}).ReadListingWithImportStage(t.Context(), binding, func() { began++ }); err == nil || began != 0 {
+	if _, err := (&listingProcess{workspaceEvidence: evidence}).ReadListing(t.Context(), binding, func() { began++ }); err == nil || began != 0 {
 		t.Fatalf("a listing without its manifest = %v, import stage begun %d times, want an error and none", err, began)
 	}
 }

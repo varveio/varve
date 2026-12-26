@@ -373,8 +373,10 @@ func (evidence workspaceEvidence) ReachedEnd() bool {
 
 // ReadListing reads the listing in the inventory's folder, through the
 // folder as it is opened in the workspace, as a listing Varve made itself
-// (listingread.Reads.ReadFolderListing).
-func (evidence workspaceEvidence) ReadListing(ctx context.Context, binding storage.RefreshBinding) (storage.ImportedListing, error) {
+// (listingread.Reads.ReadFolderListing). Inspected folders do not record an
+// in-flight importing marker, so beginImport is ignored here; listingProcess
+// overrides ReadListing to forward beginImport while the worker owns cleanup.
+func (evidence workspaceEvidence) ReadListing(ctx context.Context, binding storage.RefreshBinding, _ func()) (storage.ImportedListing, error) {
 	return evidence.readListing(ctx, binding, nil, nil)
 }
 
@@ -466,11 +468,14 @@ type listingProcess struct {
 	start childStart
 }
 
-var _ storage.ListingImportReader = (*listingProcess)(nil)
+var (
+	_ storage.ListingInspection = folderInspection{}
+	_ storage.ListingProcess    = (*listingProcess)(nil)
+)
 
-// ReadListingWithImportStage calls beginImport once the published listing
+// ReadListing reads the published listing and calls beginImport once it
 // has been opened and is about to be read for settlement.
-func (listing *listingProcess) ReadListingWithImportStage(ctx context.Context, binding storage.RefreshBinding, beginImport func()) (storage.ImportedListing, error) {
+func (listing *listingProcess) ReadListing(ctx context.Context, binding storage.RefreshBinding, beginImport func()) (storage.ImportedListing, error) {
 	var volumeID *storage.VolumeID
 	if listing.ended != nil {
 		volumeID = listing.ended.end.VolumeID

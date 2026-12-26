@@ -77,10 +77,14 @@ func (l *Listener) Close() error {
 	return l.listener.Close()
 }
 
+type readOnlyHandler interface {
+	ReadOnly() bool
+}
+
 // readOnlyAPI reports whether api says it answers only reads, as the
 // handler of a read-only server does (server.NewLoggedHandler).
 func readOnlyAPI(api http.Handler) bool {
-	readOnly, ok := api.(interface{ ReadOnly() bool })
+	readOnly, ok := api.(readOnlyHandler)
 	return ok && readOnly.ReadOnly()
 }
 

@@ -491,6 +491,11 @@ func relativeInventoryPath(folder, path string) string {
 	return strings.TrimPrefix(path, folder+"/")
 }
 
+var (
+	_ storage.PathWindowObserver = (*filesystemInventoryObserver)(nil)
+	_ storage.PathWindowObserver = (*inventoryObserver)(nil)
+)
+
 // PathWindow reports the honest observation window [From, At] for path when
 // the listing carries surviving RefreshedRanges; false for a base-only listing
 // so callers keep the inventory's recorded listing window.

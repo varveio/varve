@@ -13,6 +13,8 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
+var _ storage.FiguresCounter = (*listingSource)(nil)
+
 // ReadFigures counts the pinned listing of a Bucket's inventory in use,
 // as source names it, into stored totals (usage.AnalyzeInventory), in one
 // read of every object in request.Workers ranges of consecutive keys, or

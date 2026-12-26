@@ -481,8 +481,10 @@ func (process *inventoryPhaseProcess) Run(context.Context, storage.ListingTarget
 	return nil
 }
 
-func (process *inventoryPhaseProcess) ReadListingWithImportStage(_ context.Context, _ storage.RefreshBinding, begin func()) (storage.ImportedListing, error) {
-	begin()
+func (process *inventoryPhaseProcess) ReadListing(_ context.Context, _ storage.RefreshBinding, begin func()) (storage.ImportedListing, error) {
+	if begin != nil {
+		begin()
+	}
 	process.importing.hold()
 	finished := time.Now().UTC()
 	return storage.ImportedListing{

@@ -80,11 +80,15 @@ func dialOwned(ctx context.Context, path string, owner *windows.SID) (net.Conn, 
 	return conn, nil
 }
 
+type fdConn interface {
+	Fd() uintptr
+}
+
 // checkOwnerOnly reads the owner and the DACL of the connected pipe and
 // requires the shape Listen builds. Any other entry, even one that allows
 // want, could be a grant that let another account create this instance.
 func checkOwnerOnly(conn net.Conn, want *windows.SID) error {
-	file, ok := conn.(interface{ Fd() uintptr })
+	file, ok := conn.(fdConn)
 	if !ok {
 		return fmt.Errorf("read the pipe's security: %T has no handle", conn)
 	}

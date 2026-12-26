@@ -457,6 +457,10 @@ func (resolver *refreshObserverResolver) PatchWriter(_ extid.StorageID, binding 
 
 var _ storage.PatchVersions = (*refreshObserverResolver)(nil)
 
+type folderCapturer interface {
+	Capture(*localfs.FolderCapture)
+}
+
 // ArmPatch arms observer, the live observer of a read on the client, to write
 // its next read's walk of path as a patch (refresh.ReadPatch). observer is a
 // Filesystem's bound source, or a Bucket's that OpenLiveBucket opened. The
@@ -476,7 +480,7 @@ func ArmPatch(observer observation.MultiSource, path string, base []byte, baseLi
 	}
 	var captured rangeCapture
 	switch live := observer.(type) {
-	case interface{ Capture(*localfs.FolderCapture) }:
+	case folderCapturer:
 		prepare.allowUnread, prepare.allowOtherDevice = recordedPlaces(mode, true)
 		capture := folderCapture(prepare, baseListsFolder)
 		live.Capture(capture)

@@ -207,8 +207,10 @@ type ListingEvidence interface {
 	ReachedEnd() bool
 
 	// ReadListing reads the listing in the inventory's folder as
-	// commitInventory reads a listing, so both tally it alike.
-	ReadListing(ctx context.Context, binding RefreshBinding) (ImportedListing, error)
+	// commitInventory reads a listing, so both tally it alike. When
+	// beginImport is non-nil, the reader calls it once the published
+	// listing has been opened and is about to be read for settlement.
+	ReadListing(ctx context.Context, binding RefreshBinding, beginImport func()) (ImportedListing, error)
 }
 
 // ListingInspection is an inventory's files as Inspect opened them.

@@ -194,6 +194,10 @@ func childCommand(child Command, document []byte, log io.Writer) (*exec.Cmd, err
 	return command, nil
 }
 
+type inputWaiter interface {
+	waitForInput() error
+}
+
 // watchChild reads the lines of the started child, asked for a resume
 // (resume) or a fresh listing, and waits for it to exit; Done closes once
 // both are over.
@@ -225,7 +229,7 @@ func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.
 		}
 		// Windows starts its stdin feeder outside os/exec. Closing the
 		// job first releases any stdin handle a descendant still holds.
-		if feeder, ok := owned.(interface{ waitForInput() error }); ok {
+		if feeder, ok := owned.(inputWaiter); ok {
 			if inputErr := feeder.waitForInput(); inputErr != nil {
 				child.endErr = errors.Join(child.endErr, inputErr)
 			}

@@ -149,9 +149,9 @@ func (listing *inProcessListing) ReachedEnd() bool {
 
 // ReadListing reads the listing in the inventory's folder as the lister
 // reads one it made.
-func (listing *inProcessListing) ReadListing(ctx context.Context, binding storage.RefreshBinding) (storage.ImportedListing, error) {
+func (listing *inProcessListing) ReadListing(ctx context.Context, binding storage.RefreshBinding, beginImport func()) (storage.ImportedListing, error) {
 	open := func() (*os.Root, error) { return listing.workspace.OpenFolder(listing.files) }
-	return listing.reads.ReadFolderListing(ctx, binding, open, nil, nil)
+	return listing.reads.ReadFolderListing(ctx, binding, open, beginImport, nil)
 }
 
 // Checkpointed reports none: every attempt lists anew.

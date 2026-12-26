@@ -28,7 +28,7 @@ func TestARunFolderOnAnotherDeviceThanItsFilesIsRead(t *testing.T) {
 		t.Fatal("the manifest reports its folder's device")
 	}
 
-	read, err := evidence.ReadListing(t.Context(), binding)
+	read, err := evidence.ReadListing(t.Context(), binding, nil)
 	if err != nil || !read.Full {
 		t.Fatalf("the run folder on the overlay = (%+v, %v), want full", read, err)
 	}

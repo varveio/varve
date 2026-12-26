@@ -190,7 +190,7 @@ type span struct{ start, end int }
 
 // fill replaces owned's rows with batch's.
 func (owned *ownedBatch) fill(batch Batch) {
-	issues, _ := batch.(interface{ folderIssue(int) FolderIssue })
+	issues, _ := batch.(folderIssueBatch)
 	owned.bytes, owned.rows = owned.bytes[:0], owned.rows[:0]
 	for index := range batch.Len() {
 		row := ownedRow{key: owned.keep(batch.Key(index)), size: batch.Size(index), identity: batch.Identity(index)}

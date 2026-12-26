@@ -139,11 +139,15 @@ func PrintablePath(path string) string {
 	return printablePath(path)
 }
 
+type multiUnwrap interface {
+	Unwrap() []error
+}
+
 // printableError is the text of err made printable. Each error that
 // errors.Join joined stays on a line of its own; any other line break is
 // escaped with the rest of the text.
 func printableError(err error) string {
-	joined, ok := err.(interface{ Unwrap() []error })
+	joined, ok := err.(multiUnwrap)
 	if !ok {
 		return printable(err.Error())
 	}

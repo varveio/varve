@@ -50,6 +50,10 @@ func (source *liveReads) openBucketRead(ctx context.Context, bucket storage.Buck
 	return lister, nil
 }
 
+type bucketDescriber interface {
+	Describe(context.Context) (swath.Description, error)
+}
+
 // PublicGCSLocation describes a transient GCS Bucket through the same unsigned
 // provider binding used to list it. Public bindings ignore emulator endpoints.
 func (source *liveReads) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
@@ -58,9 +62,7 @@ func (source *liveReads) PublicGCSLocation(ctx context.Context, bucket storage.B
 		return storage.BucketLocation{}, err
 	}
 	defer lister.Close()
-	reader, ok := lister.(interface {
-		Describe(context.Context) (swath.Description, error)
-	})
+	reader, ok := lister.(bucketDescriber)
 	if !ok {
 		return storage.BucketLocation{}, nil
 	}

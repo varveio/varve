@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -26,6 +27,10 @@ func (listing *pausedListing) ReadFigures(context.Context, extid.StorageID, stor
 		listing.during()
 	}
 	return listing.figures, nil
+}
+
+func (*pausedListing) ReadFiguresWindows(context.Context, extid.StorageID, storage.FiguresSource, map[string]observation.Kind, *time.Time, *time.Time) (map[string]storage.ObservationWindow, error) {
+	return nil, nil
 }
 
 // A person who registers an automatic registration while a build reads

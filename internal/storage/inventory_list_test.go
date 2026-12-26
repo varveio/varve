@@ -167,7 +167,7 @@ func (finishedEvidence) ReachedEnd() bool {
 	return true
 }
 
-func (evidence *finishedEvidence) ReadListing(context.Context, RefreshBinding) (ImportedListing, error) {
+func (evidence *finishedEvidence) ReadListing(context.Context, RefreshBinding, func()) (ImportedListing, error) {
 	if evidence.err != nil {
 		return ImportedListing{}, evidence.err
 	}

@@ -117,6 +117,10 @@ func (prepare *rangePrepare) walk(ctx context.Context, live *source.Source, requ
 	}
 }
 
+type multiUnwrap interface {
+	Unwrap() []error
+}
+
 // walkObjects runs the one walk of the Bucket's prefix at request.Prefix
 // in live (prepareWalk), and answers as a plain walk of the prefix would:
 // with no error for a prefix no key begins with. A walk swath refused
@@ -137,7 +141,7 @@ func (prepare *rangePrepare) walkObjects(ctx context.Context, live *source.Sourc
 	// Swath wraps a failure of the provider alongside ErrIncompleteWalk.
 	// Return its cause for the usual live read classification. A walk
 	// that only failed its completeness proof keeps its partial counts.
-	if wrapped, ok := err.(interface{ Unwrap() []error }); ok {
+	if wrapped, ok := err.(multiUnwrap); ok {
 		causes := wrapped.Unwrap()
 		if len(causes) == 2 && causes[0] == refresh.ErrIncompleteWalk {
 			return summary, causes[1]

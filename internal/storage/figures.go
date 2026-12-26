@@ -255,6 +255,11 @@ type FiguresCounter interface {
 	// ending in "/" the keys that begin with it, and of any other path
 	// its exact key.
 	ReadPathFigures(ctx context.Context, id extid.StorageID, source FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error)
+
+	// ReadFiguresWindows computes per-path surviving-range observation
+	// windows for an inventory carrying RefreshedRanges, or nil when none
+	// apply.
+	ReadFiguresWindows(ctx context.Context, id extid.StorageID, source FiguresSource, paths map[string]observation.Kind, baseStart, baseEnd *time.Time) (map[string]ObservationWindow, error)
 }
 
 // InventoryAnalysis is what a build stored: the inventory and manifest it
@@ -582,31 +587,22 @@ func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source Fi
 		results = append(results, observation.TargetResult{Path: path, Meaningful: true, Result: result})
 	}
 	read.captureResults(results)
-	if windowed, ok := s.figures.(figuresWindowReader); ok {
-		kinds := make(map[string]observation.Kind, len(read.Captured))
-		for path := range read.Captured {
-			if found, exists := read.Found[path]; exists {
-				kinds[path] = found.Kind
-			} else {
-				kinds[path] = ""
-			}
-		}
-		windows, err := windowed.ReadFiguresWindows(ctx, id, source, kinds, &read.BeganAt, &read.EndedAt)
-		if err != nil {
-			return PathRead{}, err
-		}
-		if len(windows) > 0 {
-			read.PathWindows = windows
+	kinds := make(map[string]observation.Kind, len(read.Captured))
+	for path := range read.Captured {
+		if found, exists := read.Found[path]; exists {
+			kinds[path] = found.Kind
+		} else {
+			kinds[path] = ""
 		}
 	}
+	windows, err := s.figures.ReadFiguresWindows(ctx, id, source, kinds, &read.BeganAt, &read.EndedAt)
+	if err != nil {
+		return PathRead{}, err
+	}
+	if len(windows) > 0 {
+		read.PathWindows = windows
+	}
 	return read, nil
-}
-
-// figuresWindowReader is an optional interface implemented by a FiguresCounter
-// that can compute per-path surviving-range observation windows for an
-// inventory carrying RefreshedRanges.
-type figuresWindowReader interface {
-	ReadFiguresWindows(ctx context.Context, id extid.StorageID, source FiguresSource, paths map[string]observation.Kind, baseStart, baseEnd *time.Time) (map[string]ObservationWindow, error)
 }
 
 // figureObservation is what a read of the listing observes at path, from

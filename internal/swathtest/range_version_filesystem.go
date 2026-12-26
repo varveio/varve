@@ -7,6 +7,7 @@ package swathtest
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -189,7 +190,7 @@ func (record VersionedRecord) MeasuredFromInventory(t *testing.T, resolver stora
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closer, ok := observer.(interface{ Close() error }); ok {
+	if closer, ok := observer.(io.Closer); ok {
 		defer func() { _ = closer.Close() }()
 	}
 

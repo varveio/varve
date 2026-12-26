@@ -109,6 +109,12 @@ func allowedBy(allowed []bool, condition FileCondition, slotTags []map[string]st
 	return allowed
 }
 
+// PanelPathResolver is an optional interface implemented by a Scanner
+// that maps a scanned key to the path used to rank panel rows.
+type PanelPathResolver interface {
+	PanelPath(key string) string
+}
+
 func newScanPlan(run Run, request Request, records *registry, scope string) *scanPlan {
 	plan := &scanPlan{
 		parts:              request.Parts,
@@ -122,7 +128,7 @@ func newScanPlan(run Run, request Request, records *registry, scope string) *sca
 		unfiltered:         request.Filter.IsEmpty(),
 	}
 	plan.dated = plan.parts&(PartAges|PartTimeline) != 0 || plan.filter.modified || plan.filter.condition != nil
-	if scanner, ok := run.Objects.(interface{ PanelPath(string) string }); ok {
+	if scanner, ok := run.Objects.(PanelPathResolver); ok {
 		plan.panelPath = scanner.PanelPath
 	}
 
