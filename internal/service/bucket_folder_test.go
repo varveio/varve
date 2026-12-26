@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/wire"
@@ -55,7 +56,8 @@ func answerOf(t *testing.T, err error, answer func() (int, string)) answered {
 // write takes its path exactly, and a refusal of it names the folder.
 func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 	ctx := t.Context()
-	client := pricedUsageClient(t, newListerRecord(t), []pricedUsageObject{
+	record := newListerRecord(t)
+	client := pricedUsageClient(t, record, []pricedUsageObject{
 		{"both", 1, "STANDARD"},
 		{"both/x", 2, "STANDARD"},
 		{"folder/x", 3, "STANDARD"},
@@ -148,9 +150,17 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 
 		// pages, decided as the folder pages/ first, is then refused for
 		// its two objects, past a limit of one, without being read.
-		withScanLimit(t, 1)
+		backend, closeRecord, err := OpenReadBackendWithLimits(ctx, record.home, "test", scanLimits(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = closeRecord() })
+		limited, err := apiclient.Local(NewAPIHandler(backend))
+		if err != nil {
+			t.Fatal(err)
+		}
 		path := "pages"
-		_, err := client.GetPathPatternsWithResponse(ctx, "priced", &apiv1.GetPathPatternsParams{Path: &path})
+		_, err = limited.GetPathPatternsWithResponse(ctx, "priced", &apiv1.GetPathPatternsParams{Path: &path})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || fmt.Sprint(refusal.Details()["file_count"], refusal.Details()["entries_read"]) != "2 0" {
 			t.Errorf("getPathPatterns of pages past the limit = %v %v", err, refusal)

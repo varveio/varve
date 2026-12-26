@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 )
 
 // errManifestMissing reports that the version the record names has no
@@ -41,15 +43,44 @@ func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleReco
 	if handle.Received {
 		limits, workers = receivedLimitsWithin(reads.Limits), receivedWalkWorkers
 	}
-	folder, err := OpenImportFolder(ctx, handle.Location)
-	if err != nil {
-		return nil, missingDataset(err)
+	var (
+		folder *ImportFolder
+		err    error
+	)
+	if reads.listingHomeFolder != nil && reads.listingHome != "" {
+		rel, ok := relativeUnderHome(reads.listingHome, handle.Location)
+		if !ok {
+			return nil, missingDataset(fs.ErrInvalid)
+		}
+		runRoot, openErr := swathlist.OpenFolderIn(reads.listingHomeFolder, rel)
+		if openErr != nil {
+			return nil, missingDataset(openErr)
+		}
+		folder = ImportFolderOf(runRoot)
+	} else {
+		folder, err = OpenImportFolder(ctx, handle.Location)
+		if err != nil {
+			return nil, missingDataset(err)
+		}
 	}
 	dataset, err := openFolderVersion(ctx, folder, handle.ManifestSHA256, limits)
 	if err != nil {
 		return nil, errors.Join(err, folder.Close())
 	}
 	return &swathListing{dataset: dataset, folder: folder, walkWorkers: workers}, nil
+}
+
+// relativeUnderHome returns the clean slash-separated path of location below
+// home when location is strictly inside home.
+func relativeUnderHome(home, location string) (string, bool) {
+	if home == "" || location == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(filepath.Clean(home), filepath.Clean(location))
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
 }
 
 // openRecordedManifest opens an external or remote dataset at its one

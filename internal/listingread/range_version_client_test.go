@@ -557,3 +557,62 @@ func TestApplyPatchFromHeldDropOffWithRenamedFiles(t *testing.T) {
 		t.Errorf("new version manifest unchanged: %s", prepared.ManifestSHA256)
 	}
 }
+
+// TestClientPatchPreservesBlockedPath verifies that preparing a version from a
+// client refresh patch preserves a client's Blocked path instead of remeasuring
+// it from the new version's rows or declining on noneCreated, even when the
+// patch's rows contain an entry at that path.
+func TestClientPatchPreservesBlockedPath(t *testing.T) {
+	f := newFilesystemPatchFixture(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	received := storage.ReceivedPatch{
+		ReadManifest: func() ([]byte, error) { return f.patchBytes, nil },
+		OpenPart:     f.openDirPart,
+		BeganAt:      now.Add(-time.Minute),
+		EndedAt:      now,
+	}
+
+	w := f.resolver.PatchWriter(f.id, f.binding, received)
+	defer func() { _ = w.(io.Closer).Close() }()
+	inUse := storage.InventoryInUse{ID: extid.Payload{7}, Completed: true, Handle: &f.handle}
+	captured, err := w.CaptureRange(t.Context(), f.id, "sub", inUse, storage.CaptureWhole)
+	if err != nil || !captured {
+		t.Fatalf("CaptureRange = (%t, %v), want (true, nil)", captured, err)
+	}
+
+	// sub/two.txt is present in the patch's new version rows, but the client
+	// reported it blocked (not reached) and not in Found.
+	read := storage.PathRead{
+		StorageID: f.id, Path: "sub", Source: storage.ObservationSourceLive,
+		BeganAt: now.Add(-time.Minute), EndedAt: now, ClientRead: true,
+		Captured: map[string]bool{"sub": true, "sub/two.txt": true},
+		Found: map[string]storage.ObservationRecord{
+			"sub": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 2, SizeBytes: new(int64(11))}},
+		},
+		Blocked: map[string]bool{"sub/two.txt": true},
+	}
+	prepared, err := w.PrepareVersion(t.Context(), read, nil)
+	if err != nil || prepared == nil {
+		t.Fatalf("PrepareVersion = (%+v, %v), want non-nil version", prepared, err)
+	}
+	if !prepared.Read.Blocked["sub/two.txt"] {
+		t.Fatalf("prepared.Read.Blocked = %v, want sub/two.txt preserved", prepared.Read.Blocked)
+	}
+	if _, found := prepared.Read.Found["sub/two.txt"]; found {
+		t.Fatalf("prepared.Read.Found unexpectedly replaced blocked sub/two.txt: %+v", prepared.Read.Found["sub/two.txt"])
+	}
+
+	earlier := now.Add(-time.Hour)
+	settled, err := prepared.VersionRead().SettleRegistered([]storage.RegisteredPathState{
+		{Path: "sub", RegisteredAt: earlier},
+		{Path: "sub/two.txt", RegisteredAt: earlier},
+	})
+	if err != nil {
+		t.Fatalf("SettleRegistered = %v", err)
+	}
+	if settled.Result.UpdatedCount != 1 || settled.Result.UnchangedCount != 1 ||
+		len(settled.Result.Unchanged) != 1 ||
+		settled.Result.Unchanged[0] != (storage.UnchangedPath{Path: "sub/two.txt", Reason: storage.UnchangedNotReached}) {
+		t.Fatalf("settled = %+v, want sub updated and sub/two.txt kept as not_reached", settled.Result)
+	}
+}

@@ -458,10 +458,7 @@ func pathReadResult(result observation.TargetResult) apiv1.PathReadResult {
 // readTime is a time as the wire carries it: nil for a year RFC 3339 cannot
 // write.
 func readTime(at *time.Time) *apiv1.Timestamp {
-	if at == nil {
-		return nil
-	}
-	if year := at.UTC().Year(); year < 1 || year > 9999 {
+	if at == nil || !storage.WritableYear(at) {
 		return nil
 	}
 	return &wire.Time{Time: *at}

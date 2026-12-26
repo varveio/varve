@@ -229,10 +229,12 @@ func openTags(keys func(*storage.TagKeyPage) error, values func(*storage.TagValu
 // openPartial opens a new partialStore.
 func openPartial(t *testing.T) partialStore {
 	t.Helper()
-	store, err := sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "varve.db"))
+	dir := t.TempDir()
+	store, err := sqlite.Open(t.Context(), filepath.Join(dir, "varve.db"))
 	if err != nil {
 		t.Fatalf("Open = %v", err)
 	}
+	store.SetListingHome(dir)
 	t.Cleanup(func() { _ = store.Close() })
 	return partialStore{Store: store}
 }
@@ -292,7 +294,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 132
+	const core = 135
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress
@@ -537,7 +539,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   openBroken(func(addition *storage.FilesystemAddition) { addition.Record.BootVolumeGroup = nil }, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere", "Filesystems/PlacementCheckElsewhere"},
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine", "Filesystems/BootVolumeGroupElsewhere", "Filesystems/PlacementCheckElsewhere"},
 			says:   "GetFilesystemByID group =\n        null\n",
 		},
 		{
@@ -553,7 +555,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			}, nil),
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup"},
+			failed: []string{"Filesystems/AddAtARecordedPlace", "Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine"},
 			says:   "want slug disk and marker expected true",
 		},
 		{
@@ -561,7 +563,7 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			open:   func(t *testing.T) testrecord.Store { return clearingStore{openPartial(t)} },
 			lacks:  everyLack,
 			rules:  "Filesystems",
-			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/BootVolumeGroupElsewhere"},
+			failed: []string{"Filesystems/BootVolumeGroup", "Filesystems/RepeatOnAnotherMachine", "Filesystems/BootVolumeGroupElsewhere"},
 			says:   `"MarkerExpected":true,"BootVolumeGroup":null`,
 		},
 		{
@@ -609,6 +611,14 @@ func TestRunFailsWhatTheStoreDoesNotDeclare(t *testing.T) {
 			change: testrecord.SilentCoreRule,
 			rules:  "Machines",
 			says:   "the run is below the suite's core: Machines/ReadsOfNone did not run",
+		},
+		{
+			name:   "UnlistedNonCoreRule",
+			open:   partial,
+			lacks:  everyLack,
+			change: testrecord.UnlistedNonCoreRule,
+			rules:  "Machines",
+			says:   "Machines/ReadsOfNone is outside the suite's core, which only the known skippable rules may be",
 		},
 		{
 			name:   "OwnMachineRefused",

@@ -31,7 +31,6 @@ var cliRecordImports = []string{
 	"internal/cli/client_refresh_test.go",
 	"internal/cli/disk_spelling_test.go",
 	"internal/cli/du_linux_test.go",
-	"internal/cli/du_test.go",
 	"internal/cli/du_unix_test.go",
 	"internal/cli/errortext_test.go",
 	"internal/cli/failure_test.go",
@@ -41,8 +40,6 @@ var cliRecordImports = []string{
 	"internal/cli/inventory_unix_test.go",
 	"internal/cli/s3_vendor_test.go",
 	"internal/cli/send_listing_test.go",
-	"internal/cli/status_test.go",
-	"internal/cli/summary_test.go",
 }
 
 // TestCLITestsDoNotGrowRecordImports checks the imports of every test file

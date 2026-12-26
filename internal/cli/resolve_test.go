@@ -66,13 +66,14 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 	if err := os.Mkdir(atlas, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: relative, Mount: "test"}, err
-	}))
+	}
 
 	slug := "work"
 	work := filesystemFixture(root, &slug)
@@ -82,7 +83,7 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 	listener, _ := serveRoutes(t, routes)
 
 	explicit := commandRun{stdout: "Path:           work:atlas\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  never\n"}
-	runAgainst(t, listener, "show", "work:atlas").check(t, explicit)
+	runAgainstOn(t, h, listener, "show", "work:atlas").check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", "")
 	refused := commandRun{
@@ -92,11 +93,11 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 			"  to map it: VARVE_PATH_MAP=" + atlas + "=SLUG:path\n" +
 			"  to name the machine this command runs on: VARVE_MACHINE=SLUG\n",
 	}
-	runAgainst(t, listener, "show", atlas).check(t, refused)
-	runAgainst(t, listener, "show", "file://"+disk.Address.Path+"/atlas").check(t, explicit)
+	runAgainstOn(t, h, listener, "show", atlas).check(t, refused)
+	runAgainstOn(t, h, listener, "show", "file://"+disk.Address.Path+"/atlas").check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", root+"=work:")
-	runAgainst(t, listener, "show", atlas).check(t, explicit)
+	runAgainstOn(t, h, listener, "show", atlas).check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", "")
 	marker := filepath.Join(root, localfs.MarkerName)
@@ -106,14 +107,14 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	testtemp.Symlink(t, decoy, marker)
-	runAgainst(t, listener, "show", atlas).check(t, refused)
+	runAgainstOn(t, h, listener, "show", atlas).check(t, refused)
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(marker, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runAgainst(t, listener, "show", atlas).check(t, explicit)
+	runAgainstOn(t, h, listener, "show", atlas).check(t, explicit)
 }
 
 // TestTraceNamesTheTypedWord checks the trace of a TARGET under -v: the
@@ -320,13 +321,14 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 		}
 	}
 	t.Chdir(root)
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
 	const archiveID = "bk_d6jc2u0fctc5g3p2m7hg"
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -379,7 +381,7 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 			"error: no machine, Filesystem or Bucket is called \"nope\"\n" + recorded},
 	}
 	for _, c := range cases {
-		got := runLocal(t, thisHost(), server, c.args...)
+		got := runLocal(t, h, server, c.args...)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
 		}
@@ -405,7 +407,7 @@ func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
 			unplaced("taken")},
 	}
 	for _, c := range served {
-		got := runAgainst(t, server, c.args...)
+		got := runAgainstOn(t, h, server, c.args...)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
 		}
@@ -432,13 +434,14 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(root)
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
 	// The record holds the Filesystem work, the working directory, and
 	// the Buckets audit and taken, each with its root registered.
@@ -516,7 +519,7 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 			notRegistered("audit")},
 	}
 	for _, c := range cases {
-		got := runLocal(t, thisHost(), serve(c.answers), c.args...)
+		got := runLocal(t, h, serve(c.answers), c.args...)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
 		}
@@ -535,7 +538,7 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 		{"nostorage:", "taken", nil, "error: no machine, Filesystem or Bucket is called \"nostorage\"\n  to see what is recorded: varve storage list\n"},
 	} {
 		t.Setenv("VARVE_PATH_MAP", root+"="+c.mapping)
-		got := runAgainst(t, serve(c.answers), "show", c.word)
+		got := runAgainstOn(t, h, serve(c.answers), "show", c.word)
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("show %s mapped to %q: %+v, want exit 1 and stderr %q", c.word, c.mapping, got, c.want)
 		}

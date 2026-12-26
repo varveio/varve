@@ -28,12 +28,14 @@ var removalRules = []rule{
 
 // removalRecord is an inventoryUseRecord with something of everything a
 // removal takes. lake has whole in use, counted, an automatic registration,
-// q/, and a live observation of lab/. It is of a cloud account. Its root, a/
-// and kept/ have metadata, kept/ only a key of Varve's own. home has the slug
-// home, an inventory in use too, seen, and metadata on its root.
+// q/, a received inventory, and a live observation of lab/. It is of a cloud
+// account. Its root, a/ and kept/ have metadata, kept/ only a key of Varve's
+// own. home has the slug home, an inventory in use too, seen, and metadata on
+// its root.
 type removalRecord struct {
 	inventoryUseRecord
-	seen storage.InventoryRecord
+	received storage.InventoryRecord
+	seen     storage.InventoryRecord
 }
 
 func newRemovalRecord(t *testing.T, s *suite) removalRecord {
@@ -43,6 +45,7 @@ func newRemovalRecord(t *testing.T, s *suite) removalRecord {
 	r.register(r.lake, "a/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"n": 1.5}}, at(1))
 	r.register(r.lake, "kept/", storage.RegisterPathInput{Tags: tags("varve.x", "1")}, at(1))
 	r.register(r.home, "", storage.RegisterPathInput{Description: new("the home"), Tags: tags("site", "lab")}, at(1))
+	r.received, _ = r.receive(r.committed(r.lake, storage.OriginImported, 7, 2))
 
 	account := r.cloudAccount(storage.CloudProviderGCP, "research")
 	r.addCloudAccount(account)
@@ -110,6 +113,7 @@ func testRemovalRefused(t *testing.T, s *suite) {
 		}, []storage.RemovedInventory{
 			{ID: r.managed.ID, Status: storage.InventoryCompleted, Ownership: storage.InventoryManaged, Attempt: new(int64(1))},
 			external(r.whole), external(r.other), external(r.prefix),
+			{ID: r.received.ID, Status: storage.InventoryCompleted, Ownership: storage.InventoryReceived},
 		}},
 		{"home", r.home, []storage.WrittenPath{{Path: inventoryFolder, ReservedKeys: true}}, []storage.RemovedInventory{external(r.seen)}},
 	} {
@@ -144,6 +148,7 @@ func testRemovalTakesTheStorage(t *testing.T, s *suite) {
 		name        string
 		id          func(r removalRecord) extid.StorageID
 		inventories func(r removalRecord) []storage.InventoryRecord
+		commits     func(r removalRecord) map[string]extid.Payload
 		// tag is a tag key set on the removed storage alone.
 		tag string
 		add func(r removalRecord) extid.StorageID
@@ -152,7 +157,10 @@ func testRemovalTakesTheStorage(t *testing.T, s *suite) {
 			name: "Bucket", tag: "tier",
 			id: func(r removalRecord) extid.StorageID { return r.lake },
 			inventories: func(r removalRecord) []storage.InventoryRecord {
-				return []storage.InventoryRecord{r.managed, r.whole, r.other, r.prefix}
+				return []storage.InventoryRecord{r.managed, r.whole, r.other, r.prefix, r.received}
+			},
+			commits: func(r removalRecord) map[string]extid.Payload {
+				return map[string]extid.Payload{commitKey(7): r.received.ID}
 			},
 			add: func(r removalRecord) extid.StorageID { return r.addBucket(r.gcsBucket("lake", "lake")) },
 		},
@@ -160,6 +168,7 @@ func testRemovalTakesTheStorage(t *testing.T, s *suite) {
 			name: "Filesystem", tag: "site",
 			id:          func(r removalRecord) extid.StorageID { return r.home },
 			inventories: func(r removalRecord) []storage.InventoryRecord { return []storage.InventoryRecord{r.seen} },
+			commits:     func(removalRecord) map[string]extid.Payload { return nil },
 			add:         func(r removalRecord) extid.StorageID { return r.addFilesystem("file:///mnt/home", new("home")) },
 		},
 	} {
@@ -167,7 +176,7 @@ func testRemovalTakesTheStorage(t *testing.T, s *suite) {
 			r := newRemovalRecord(t, s)
 			id := test.id(r)
 			held := r.everything()
-			had := r.addressed(id, test.inventories(r))
+			had := r.addressed(id, test.inventories(r), test.commits(r))
 
 			plan := storage.RemovalPlan{Listings: []storage.ListingFiles{{StorageID: id, InventoryID: r.managed.ID, Attempts: 1}}}
 			removal, listings, err := r.store.RemoveStorage(r.ctx(), storage.StorageRef{ID: &id}, "", func(snapshot storage.RemovalSnapshot) (storage.RemovalPlan, error) {
@@ -210,17 +219,18 @@ func testRemovalTakesTheStorage(t *testing.T, s *suite) {
 }
 
 // addressed is how the reads of a storage name what it holds: its slug, a
-// Filesystem's locator, its registered paths with their keys, and its
-// inventories.
+// Filesystem's locator, its registered paths with their keys, its
+// inventories and the commit keys of its received inventories.
 type addressed struct {
 	slug, locator string
 	paths         []string
 	keys          []storage.RegistrationKey
 	inventories   []storage.InventoryRecord
+	commits       map[string]extid.Payload
 }
 
-// addressed is that of the storage id, which has inventories.
-func (r removalRecord) addressed(id extid.StorageID, inventories []storage.InventoryRecord) addressed {
+// addressed is that of the storage id, which has inventories and commits.
+func (r removalRecord) addressed(id extid.StorageID, inventories []storage.InventoryRecord, commits map[string]extid.Payload) addressed {
 	r.t.Helper()
 	resource, err := r.store.GetResource(r.ctx(), id)
 	if err != nil {
@@ -230,7 +240,13 @@ func (r removalRecord) addressed(id extid.StorageID, inventories []storage.Inven
 	if err != nil {
 		r.t.Fatalf("RegisteredPathsUnder = %v", err)
 	}
-	had := addressed{inventories: inventories}
+	for key, wantID := range commits {
+		found, ok, err := r.store.FindCommittedInventory(r.ctx(), id, key)
+		if err != nil || !ok || found.ID != wantID {
+			r.t.Fatalf("FindCommittedInventory(%s) before removal = (%s, %t, %v), want %s", key, format(found), ok, err, format(wantID))
+		}
+	}
+	had := addressed{inventories: inventories, commits: commits}
 	had.slug, _ = resource.Slug()
 	if resource.Filesystem != nil {
 		had.locator = resource.Filesystem.CurrentLocator
@@ -294,7 +310,9 @@ func (r removalRecord) wantGone(id extid.StorageID, had addressed) {
 			_, found, err := r.store.FindExternalInventory(ctx, id, *inventory.Location, inventory.Result.ManifestSHA256)
 			r.gone("FindExternalInventory", !found, err)
 		}
-		_, found, err := r.store.FindCommittedInventory(ctx, id, inventory.Result.ManifestSHA256)
+	}
+	for key := range had.commits {
+		_, found, err := r.store.FindCommittedInventory(ctx, id, key)
 		r.gone("FindCommittedInventory", !found, err)
 	}
 

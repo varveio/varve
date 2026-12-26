@@ -157,7 +157,7 @@ func TestUsageLargestOfAFilesystem(t *testing.T) {
 	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir/nested", Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
-	backend, closeBackend, err := OpenBackend(ctx, selected.home, "test")
+	backend, closeBackend, err := OpenBackendWith(ctx, selected.home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

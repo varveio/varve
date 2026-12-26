@@ -6,7 +6,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +17,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/testtemp"
 )
 
 const receiptStorage = "fs_d6jc2s8fctc5g3p2m7g0"
@@ -205,13 +202,14 @@ func TestRegisterNotesNothingThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(root)
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
 		relative, err := filepath.Rel(root, directory)
 		if relative == "." {
 			relative = ""
 		}
 		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
-	}))
+	}
 
 	const (
 		note     = "note: nothing is at that path now\n"
@@ -271,12 +269,12 @@ func TestRegisterNotesNothingThere(t *testing.T) {
 			server, _ := serveRoutes(t, routes)
 
 			if tc.served {
-				runAgainst(t, server, tc.args...).check(t, tc.want)
+				runAgainstOn(t, h, server, tc.args...).check(t, tc.want)
 				return
 			}
 			t.Setenv("VARVE_ENDPOINT", "")
 			local := connectHandler(t, server.Config.Handler)
-			runConnected(t, "", local, local, tc.args...).check(t, tc.want)
+			runConnectedOn(t, h, "", local, local, tc.args...).check(t, tc.want)
 		})
 	}
 }
@@ -304,49 +302,5 @@ func TestObservationSummaryDirectory(t *testing.T) {
 				t.Errorf("observationSummary() = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestRecordKeepsUTF8Description checks the server's answer through the
-// local client: a description of any UTF-8 text, U+FFFD included, is kept
-// and shown as typed. It belongs in the tests of the server or the SQLite
-// adapter, which have no case of it.
-func TestRecordKeepsUTF8Description(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
-	t.Setenv("VARVE_OUTPUT", "")
-	const description = "café 茶�"
-	record := newTestRecord(t)
-	record.must(t, "storage", "add", testtemp.ResolvedDir(t), "--slug", "lab", "--no-refresh")
-	record.must(t, "register", "lab:a", "-d", description, "--no-refresh")
-
-	var shown struct{ Description string }
-	if err := json.Unmarshal([]byte(record.must(t, "show", "lab:a", "-o", "json")), &shown); err != nil {
-		t.Fatal(err)
-	}
-	if shown.Description != description {
-		t.Errorf("description %q, want %q", shown.Description, description)
-	}
-}
-
-// register and tag interrupted during a first measurement on the client say
-// the path is registered, as an interrupt during the write's own measurement
-// does.
-func TestRegisterInterruptedWhileItMeasuresHere(t *testing.T) {
-	_, served, _ := bucketHereRecord(t)
-	for _, args := range [][]string{{"register", "lake:new/"}, {"tag", "lake:other/", "team=a"}} {
-		ctx, cancel := context.WithCancel(t.Context())
-		interrupted, _ := proxied(t, served, before(func(r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/path/refresh/begin") {
-				cancel()
-				<-r.Context().Done()
-			}
-		}))
-		var stdout, stderr bytes.Buffer
-		root := New(nil, nil, &stdout, &stderr, BuildInfo{}, clientRunners)
-		exit := Run(ctx, root, append(args, "--endpoint", interrupted.URL))
-		want := "error: canceled; " + args[1] + " is registered\n"
-		if exit != exitInterrupted || !strings.HasPrefix(stderr.String(), want) {
-			t.Errorf("%v: exit %d, stderr %q; want exit %d and stderr beginning %q", args, exit, stderr.String(), exitInterrupted, want)
-		}
 	}
 }

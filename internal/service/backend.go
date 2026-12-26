@@ -15,6 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/compose"
 	"github.com/varveio/varve/internal/dropoff"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/listingrun"
@@ -31,7 +32,12 @@ var _ compose.Store = (*sqlite.Store)(nil)
 // OpenStampedServer opens a long-running server reporting build, the
 // executable's settled build (server.BuildStamp).
 func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
-	selected, err := OpenServer(ctx, home, build.Version, logger)
+	return OpenStampedServerWith(ctx, home, build, logger, Options{})
+}
+
+// OpenStampedServerWith is OpenStampedServer with construction-time options.
+func OpenStampedServerWith(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger, options Options) (*Server, error) {
+	selected, err := OpenServerWith(ctx, home, build.Version, logger, options)
 	if err != nil {
 		return nil, err
 	}
@@ -39,29 +45,94 @@ func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, 
 	return selected, nil
 }
 
+// Options configures a backend or server opened from a varve home. Zero fields
+// keep the defaults: this machine's mount lookup and default operational read
+// limits.
+type Options struct {
+	Limits       ReadLimits
+	MountLocator storage.MountLocator
+
+	// stopAllowance and settleAllowance override listingStopAllowance and
+	// listingSettleAllowance when positive.
+	stopAllowance   time.Duration
+	settleAllowance time.Duration
+
+	// openSettling overrides sqlite.OpenExisting when a read-only backend
+	// opens the existing record for writing to settle an orphaned listing.
+	openSettling func(context.Context, string) (*sqlite.Store, error)
+
+	// setCurrent overrides refresh.SetCurrent when currentKeeping advances
+	// swath's CURRENT pointer after publishing a range version.
+	setCurrent func(context.Context, string, string, string) error
+}
+
+func (options Options) listingStopAllowance() time.Duration {
+	if options.stopAllowance > 0 {
+		return options.stopAllowance
+	}
+	return listingStopAllowance
+}
+
+func (options Options) listingSettleAllowance() time.Duration {
+	if options.settleAllowance > 0 {
+		return options.settleAllowance
+	}
+	return listingSettleAllowance
+}
+
+func (options Options) listingCloseAllowance() time.Duration {
+	return options.listingStopAllowance() + options.listingSettleAllowance()
+}
+
+// ReadLimits overrides the operational read limits of a backend opened by
+// OpenBackendWithLimits or OpenReadBackendWithLimits. A nil field keeps the
+// default limit.
+type ReadLimits struct {
+	ScanFileLimit *int64
+	Usage         *explore.UsageLimits
+}
+
+func (limits ReadLimits) validate() error {
+	if limits.ScanFileLimit != nil && *limits.ScanFileLimit < 0 {
+		return fmt.Errorf("service: scan file limit must not be negative: %d", *limits.ScanFileLimit)
+	}
+	return nil
+}
+
 // OpenBackend opens the record of home, creating it when it has none, and
 // composes the v1 server's backend over it, for a command that is its own
 // server (ownClient). The caller calls the function returned once, on every
 // path out; it closes the record.
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	record, backend, closeRecord, err := openComposition(ctx, home, version, newCursorSecret())
+	return OpenBackendWith(ctx, home, version, Options{})
+}
+
+// OpenBackendWithLimits is OpenBackend with operational read limits.
+func OpenBackendWithLimits(ctx context.Context, home Home, version string, limits ReadLimits) (server.Backend, func() error, error) {
+	return OpenBackendWith(ctx, home, version, Options{Limits: limits})
+}
+
+// OpenBackendWith is OpenBackend with construction-time options.
+func OpenBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
+	record, backend, closeRecord, err := openCompositionWith(ctx, home, version, newCursorSecret(), options)
 	if err == nil {
 		record.Service.SetPlacement(ownClient)
 	}
 	return backend, closeRecord, err
 }
 
-// openComposition opens the record of home as OpenBackend does, with
-// cursorSecret, and returns the composition the backend serves beside it.
-func openComposition(ctx context.Context, home Home, version string, cursorSecret []byte) (composition, server.Backend, func() error, error) {
+func openCompositionWith(ctx context.Context, home Home, version string, cursorSecret []byte, options Options) (composition, server.Backend, func() error, error) {
+	if err := options.Limits.validate(); err != nil {
+		return composition{}, server.Backend{}, nil, err
+	}
 	store, err := sqlite.Open(ctx, home.DatabasePath())
 	if err != nil {
 		return composition{}, server.Backend{}, nil, err
 	}
 
-	record := composeRecord(store, home, version, cursorSecret, nil)
+	record := composeRecordWith(store, home, version, cursorSecret, nil, options)
 	backend := record.backend()
-	return record, backend, closeAfterListings(backend, record.close), nil
+	return record, backend, closeAfterListingsWithin(backend, record.close, options.listingCloseAllowance()), nil
 }
 
 // OpenReadBackend is OpenBackend for a caller that only reads: it creates
@@ -72,14 +143,27 @@ func openComposition(ctx context.Context, home Home, version string, cursorSecre
 // more opens the existing record for writing to settle it and observe the
 // folders the settlement registers (settlingStore).
 func OpenReadBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+	return OpenReadBackendWith(ctx, home, version, Options{})
+}
+
+// OpenReadBackendWithLimits is OpenReadBackend with operational read limits.
+func OpenReadBackendWithLimits(ctx context.Context, home Home, version string, limits ReadLimits) (server.Backend, func() error, error) {
+	return OpenReadBackendWith(ctx, home, version, Options{Limits: limits})
+}
+
+// OpenReadBackendWith is OpenReadBackend with construction-time options.
+func OpenReadBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
+	if err := options.Limits.validate(); err != nil {
+		return server.Backend{}, nil, err
+	}
 	store, exists, err := sqlite.OpenRead(ctx, home.DatabasePath())
 	if err != nil {
 		return server.Backend{}, nil, err
 	}
 	if exists {
-		record := composeRecord(store, home, version, newCursorSecret(), nil)
+		record := composeRecordWith(store, home, version, newCursorSecret(), nil, options)
 		record.Service.SetPlacement(ownClient)
-		settling := newSettlingStore(store, home.DatabasePath())
+		settling := newSettlingStoreWith(store, home.DatabasePath(), options.openSettling)
 		backend := record.backend()
 		if backend.Lister != nil {
 			_ = backend.Lister.Close(context.Background())
@@ -89,22 +173,22 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 		closeRecord := func() error {
 			return errors.Join(settling.closeWritable(), record.close())
 		}
-		return backend, closeAfterListings(backend, closeRecord), nil
+		return backend, closeAfterListingsWithin(backend, closeRecord, options.listingCloseAllowance()), nil
 	}
 
-	return openEmptyBackend(ctx, home, version)
+	return openEmptyBackendWith(ctx, home, version, options)
 }
 
-// openEmptyBackend composes the backend of home over a new empty record in
+// openEmptyBackendWith composes the backend of home over a new empty record in
 // a private temporary folder, removed with the record when it is closed.
-func openEmptyBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+func openEmptyBackendWith(ctx context.Context, home Home, version string, options Options) (server.Backend, func() error, error) {
 	folder, err := os.MkdirTemp("", "varve-empty-")
 	if err != nil {
 		return server.Backend{}, nil, emptyRecordFolderError{err}
 	}
 	removeFolder := func() error { return os.RemoveAll(folder) }
 
-	backend, closeRecord, err := OpenBackend(ctx, Home(filepath.Join(folder, "home")), version)
+	backend, closeRecord, err := OpenBackendWith(ctx, Home(filepath.Join(folder, "home")), version, options)
 	if err != nil {
 		return server.Backend{}, nil, errors.Join(err, removeFolder())
 	}
@@ -144,7 +228,7 @@ type composition struct {
 	home  Home
 }
 
-// composeRecord builds the domain over store, the record of home: this
+// composeRecordWith builds the domain over store, the record of home: this
 // machine's name, mounts, markers and boot disk, the provider's lookup of
 // a new Bucket's location, cursorSecret for both services, the Bucket
 // children and the removal of what the lister wrote, and the refresher
@@ -155,8 +239,8 @@ type composition struct {
 // home resolved here (listingRoot). Exploration lists a Filesystem's
 // folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
-func composeRecord(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
-	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger})
+func composeRecordWith(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger, options Options) composition {
+	return composeOverOptions(store, store, machineWith(options.MountLocator), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger, Usage: options.Limits.Usage}, options)
 }
 
 // dropOffOffers are the kinds of drop-off that varve serve, varve ui and a
@@ -184,30 +268,41 @@ func newCursorSecret() []byte {
 // that the server takes the cursors of each. Drop-offs are kept under the
 // home the lister writes to (listingRoot).
 func composeOver(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options) composition {
+	return composeOverWithLimits(store, repository, machine, children, home, version, cursorSecret, options, nil)
+}
+
+func composeOverWithLimits(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options, scanFileLimit *int64) composition {
+	return composeOverOptions(store, repository, machine, children, home, version, cursorSecret, options, Options{Limits: ReadLimits{ScanFileLimit: scanFileLimit}})
+}
+
+func composeOverOptions(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options, serviceOptions Options) composition {
 	root := listingRoot(home)
 	store.SetListingHome(string(root))
 	own, valid := ownHome(home)
 
 	built, err := compose.Build(compose.Config{
-		Store:            store,
-		ServiceStore:     repository,
-		ExploreStore:     repository,
-		RefreshStore:     repository,
-		WrapRefreshStore: func(r storage.RefreshRepository) storage.RefreshRepository { return currentKeeping{r} },
-		Machine:          machine,
-		Locations:        storage.ProviderLocations,
-		Children:         children,
-		RecordHome:       string(home),
-		ListingHome:      string(root),
-		InventoriesDir:   inventoriesDirectoryName,
-		Version:          version,
-		CursorSecret:     cursorSecret,
-		ListingReads:     options,
+		Store:        store,
+		ServiceStore: repository,
+		ExploreStore: repository,
+		RefreshStore: repository,
+		WrapRefreshStore: func(r storage.RefreshRepository) storage.RefreshRepository {
+			return currentKeeping{RefreshRepository: r, setCurrent: serviceOptions.setCurrent}
+		},
+		Machine:        machine,
+		Locations:      storage.ProviderLocations,
+		Children:       children,
+		ScanFileLimit:  serviceOptions.Limits.ScanFileLimit,
+		RecordHome:     string(home),
+		ListingHome:    string(root),
+		InventoriesDir: inventoriesDirectoryName,
+		Version:        version,
+		CursorSecret:   cursorSecret,
+		ListingReads:   options,
 		Runner: &listingrun.Options{
 			Program:       thisExecutable,
 			Arguments:     []string{swathlist.ChildArgument},
 			Environment:   os.Environ,
-			StopAllowance: listingStopAllowance,
+			StopAllowance: serviceOptions.listingStopAllowance(),
 		},
 		OwnHome:       own,
 		OwnHomeValid:  valid,
@@ -292,13 +387,12 @@ func thisExecutable() (string, error) {
 // bounds how long an inventory stays canceling in a process that lives:
 // the listing is then settled from what the lister left. A lister whose
 // carrier has died exits once it has passed too (swathlist.FollowCarrier).
-// A variable so that a test can shorten it.
-var listingStopAllowance = 10 * time.Second
+const listingStopAllowance = 10 * time.Second
 
 // listingSettleAllowance is how long closing the record waits, beyond
 // listingStopAllowance, for its stopped listings to be reaped and settled
-// (closeAfterListings). A variable so that a test can shorten it.
-var listingSettleAllowance = 5 * time.Second
+// (closeAfterListings).
+const listingSettleAllowance = 5 * time.Second
 
 // closeAfterListings closes the backend within one deadline,
 // listingStopAllowance and listingSettleAllowance from its call: first the
@@ -308,8 +402,17 @@ var listingSettleAllowance = 5 * time.Second
 // its lister has exited; a record still closing then is reported, and its
 // close goes on.
 func closeAfterListings(backend server.Backend, closeRecord func() error) func() error {
+	return closeAfterListingsWithin(backend, closeRecord, listingStopAllowance+listingSettleAllowance)
+}
+
+// closeAfterListingsWithin is closeAfterListings with an explicit deadline
+// allowance; a non-positive allowance uses the default.
+func closeAfterListingsWithin(backend server.Backend, closeRecord func() error, allowance time.Duration) func() error {
+	if allowance <= 0 {
+		allowance = listingStopAllowance + listingSettleAllowance
+	}
 	return func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), listingStopAllowance+listingSettleAllowance)
+		ctx, cancel := context.WithTimeout(context.Background(), allowance)
 		defer cancel()
 
 		listingsErr := backend.Lister.Close(ctx)

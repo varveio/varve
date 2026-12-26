@@ -56,9 +56,21 @@ func TestOpenMemberRefusesLink(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"folder-link", "link", "..", "."} {
-		if folder, err := OpenMemberDirectory(t.Context(), dir, name); err == nil {
+		folder, err := OpenMemberDirectory(t.Context(), dir, name)
+		if err == nil {
 			folder.Close()
 			t.Errorf("OpenMemberDirectory opened %q", name)
+			continue
 		}
+		if (name == "folder-link" || name == "link") && !RefusedAsLink(dir, name, err) {
+			t.Errorf("RefusedAsLink(%q, %v) = false, want true", name, err)
+		}
+	}
+	if folder, err := OpenMemberDirectory(t.Context(), dir, "regular"); err == nil {
+		folder.Close()
+		t.Errorf("OpenMemberDirectory opened regular file")
+	} else if !isNotDirectory(err) || RefusedAsLink(dir, "regular", err) {
+		t.Errorf("OpenMemberDirectory(regular) = %v (isNotDirectory=%t, RefusedAsLink=%t), want not-a-directory and not a link",
+			err, isNotDirectory(err), RefusedAsLink(dir, "regular", err))
 	}
 }

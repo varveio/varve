@@ -398,11 +398,12 @@ func testFiguresAcrossRegistrations(t *testing.T, s *suite) {
 		if previous := f.readInventory(f.listed.ID); previous.InUse {
 			t.Errorf("the inventory in use before reads %s, want it not in use", format(previous))
 		}
-		// The suite's stores have no home, which FiguresSource of a managed
-		// inventory in use needs. StoredFigures does not.
 		stored := f.stored("", false)
 		if stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &listing.ID) || stored.ManifestSHA256 != manifest(2) {
 			t.Errorf("StoredFigures after the settlement = %s, want it incomplete with no own totals, of the listing settled", format(stored))
+		}
+		if source := f.source(); source.Complete || !same(source.Handle.InventoryID, &listing.ID) || source.Handle.ManifestSHA256 != manifest(2) {
+			t.Errorf("FiguresSource after the settlement = %s, want it incomplete of the listing settled", format(source))
 		}
 	})
 }
@@ -445,6 +446,21 @@ func testAutomaticRegistrations(t *testing.T, s *suite) {
 	if above, err := f.store.NearestRegisteredAncestor(f.ctx(), f.lake.Owner(), "q/r/s"); err != nil || above != "" {
 		t.Errorf("NearestRegisteredAncestor(q/r/s) = (%q, %v), want the root, passing over q/r/ and q/", above, err)
 	}
+	// A refresh targeting an automatic registration as a registered path is
+	// refused with ErrPathRecordNotFound and writes nothing.
+	heldAuto := f.everything()
+	autoRead := storage.PathRead{
+		StorageID: f.lake,
+		Path:      "q/",
+		Source:    storage.ObservationSourceLive,
+		BeganAt:   at(6),
+		EndedAt:   at(6),
+		Captured:  map[string]bool{"q/": true, "q/r/": true},
+		Found:     map[string]storage.ObservationRecord{"q/": subtree(observation.KindPrefix, 6, 1, 10, nil, 1)},
+	}
+	_, err = f.store.PublishPathRefresh(f.ctx(), f.lake, autoRead)
+	wantIs(t, "PublishPathRefresh targeting automatic registration q/", err, storage.ErrPathRecordNotFound)
+	wantHeld(t, "after PublishPathRefresh targeting automatic registration q/", f.everything(), heldAuto)
 	source = f.source()
 	wantSame(t, "FiguresSource automatic", source.Automatic, publication.Register)
 	if !source.Complete {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathrun"
@@ -33,8 +34,9 @@ import (
 // resume reason, detailed progress and stored size for it. Build one with
 // New.
 type Runner struct {
-	home     string
-	bindings Bindings
+	home       string
+	homeFolder *localfs.Folder
+	bindings   Bindings
 	// reads read a listing that ended, with their bounds; zero is the
 	// default.
 	reads listingread.Reads
@@ -97,6 +99,14 @@ type Options struct {
 	// server's Backend.ListingHome.
 	Home string
 
+	// HomeFolder, when non-nil, is the already-open folder for Home (opened
+	// via localfs.OpenFolder, localfs.OpenUnlinkedFolder, or
+	// localfs.FolderOf). Runner uses HomeFolder for workspace opens,
+	// inspections, and listing file removals without reopening Home by path.
+	// The caller owns HomeFolder, must keep it open while the Runner and its
+	// Files remover are in use, and is responsible for closing it.
+	HomeFolder *localfs.Folder
+
 	// Bindings reads a storage's stored binding (Inspect).
 	Bindings Bindings
 
@@ -156,15 +166,19 @@ type Options struct {
 }
 
 // New is the runner of options, or an error naming what options lack: a
-// positive StopAllowance.
+// positive StopAllowance, or a HomeFolder that supports localfs.Folder.OpenRoot.
 func New(options Options) (Runner, error) {
 	if options.StopAllowance <= 0 {
 		return Runner{}, fmt.Errorf("listingrun: Options.StopAllowance is %v; a runner needs a positive allowance", options.StopAllowance)
 	}
+	if options.HomeFolder != nil && !options.HomeFolder.HasRoot() {
+		return Runner{}, fmt.Errorf("listingrun: Options.HomeFolder: %w (open with localfs.OpenFolder, localfs.OpenUnlinkedFolder, or localfs.FolderOf)", localfs.ErrNoRoot)
+	}
 	return Runner{
-		home:     options.Home,
-		bindings: options.Bindings,
-		reads:    options.Reads,
+		home:       options.Home,
+		homeFolder: options.HomeFolder,
+		bindings:   options.Bindings,
+		reads:      options.Reads,
 		start: childStart{
 			program:         options.Program,
 			arguments:       slices.Clone(options.Arguments),
@@ -179,7 +193,11 @@ func New(options Options) (Runner, error) {
 // names and without following a link: the storage.ListingFilesRemover of
 // a composition (swathlist.ListingFiles).
 func (runner Runner) Files() swathlist.ListingFiles {
-	return swathlist.ListingFiles{InventoriesDirectory: filepath.Join(runner.home, inventoriesFolder)}
+	return swathlist.ListingFiles{
+		InventoriesDirectory: filepath.Join(runner.home, inventoriesFolder),
+		Home:                 runner.homeFolder,
+		InventoriesDir:       inventoriesFolder,
+	}
 }
 
 // inventoriesFolder is the folder of the home that holds each storage's
@@ -191,7 +209,15 @@ const inventoriesFolder = "inventories"
 // it writes stays in that folder as it was opened, even when a symbolic
 // link is put in place of one of its folders.
 func (runner Runner) Hold(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
-	workspace, err := swathlist.OpenWorkspace(runner.home, inventoriesFolder, storageID.String())
+	var (
+		workspace *swathlist.Workspace
+		err       error
+	)
+	if runner.homeFolder != nil {
+		workspace, err = swathlist.OpenWorkspaceIn(runner.homeFolder, inventoriesFolder, storageID.String())
+	} else {
+		workspace, err = swathlist.OpenWorkspace(runner.home, inventoriesFolder, storageID.String())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +273,9 @@ func (runner Runner) azureContainer(ctx context.Context, storageID extid.Storage
 }
 
 func (runner Runner) inspect(storageID extid.StorageID) (*swathlist.Workspace, error) {
+	if runner.homeFolder != nil {
+		return swathlist.InspectWorkspaceIn(runner.homeFolder, inventoriesFolder, storageID.String())
+	}
 	return swathlist.InspectWorkspace(runner.home, inventoriesFolder, storageID.String())
 }
 

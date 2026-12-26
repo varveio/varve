@@ -97,7 +97,7 @@ func TestBucketPatternsStopsAtTheRowLimit(t *testing.T) {
 	t.Cleanup(func() { _ = source.Close() })
 
 	const prefix = "a/"
-	keys := swathFixtureKeys(t, dataset)
+	keys := swathtest.FixtureKeys(t, dataset)
 	var under int64
 	for _, key := range keys {
 		if strings.HasPrefix(key, prefix) {
@@ -147,7 +147,7 @@ func TestLargeBucketPatterns(t *testing.T) {
 
 	const prefix = "bulk/"
 	var keys []string
-	for _, key := range swathFixtureKeys(t, dataset) {
+	for _, key := range swathtest.FixtureKeys(t, dataset) {
 		if strings.HasPrefix(key, prefix) {
 			keys = append(keys, key)
 		}

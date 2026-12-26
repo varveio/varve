@@ -4,6 +4,7 @@
 package listingread
 
 import (
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
@@ -18,4 +19,12 @@ import (
 // link is refused. A host can have an inbox for each of several roots.
 func (reads Reads) Inbox(root, inventoriesFolder string) storage.ListingInbox {
 	return swathlist.NewListingInbox(root, inventoriesFolder, reads.ReadReceived)
+}
+
+// InboxIn returns the inbox of a host's receiver anchored to the already-open
+// listing home folder home without reopening home by path. The caller owns
+// home, must keep it open while the inbox is in use, and is responsible for
+// closing it.
+func (reads Reads) InboxIn(home *localfs.Folder, inventoriesFolder string) storage.ListingInbox {
+	return swathlist.NewListingInboxIn(home, inventoriesFolder, reads.ReadReceived)
 }

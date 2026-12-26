@@ -41,6 +41,10 @@ type Server struct {
 	// closeRecord closes the record; Close calls it once the lister's
 	// workers have returned (closeAfterListings).
 	closeRecord func() error
+
+	// closeAllowance bounds Close (listingStopAllowance and
+	// listingSettleAllowance by default).
+	closeAllowance time.Duration
 }
 
 // OpenServer opens the record of home, creating it when it has none, and
@@ -52,12 +56,20 @@ type Server struct {
 // to the default logger, as the handler logs (Handler). The caller
 // calls Close once, on every path out.
 func OpenServer(ctx context.Context, home Home, version string, logger *slog.Logger) (*Server, error) {
+	return OpenServerWith(ctx, home, version, logger, Options{})
+}
+
+// OpenServerWith is OpenServer with construction-time options.
+func OpenServerWith(ctx context.Context, home Home, version string, logger *slog.Logger, options Options) (*Server, error) {
+	if err := options.Limits.validate(); err != nil {
+		return nil, err
+	}
 	store, err := sqlite.Open(ctx, home.DatabasePath())
 	if err != nil {
 		return nil, err
 	}
 
-	record := composeRecord(store, home, version, newCursorSecret(), logger)
+	record := composeRecordWith(store, home, version, newCursorSecret(), logger, options)
 	backend := record.backend()
 	backend.Lister.LoggingTo(slog.Default())
 	backend.DropOffs.LoggingTo(slog.Default())
@@ -69,7 +81,8 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 			return errors.Join(record.DropOffs.Clean(ctx),
 				swathlist.SweepAllAbandonedStaging(ctx, record.ListingHome, inventoriesDirectoryName, time.Now()))
 		},
-		closeRecord: record.close,
+		closeRecord:    record.close,
+		closeAllowance: options.listingCloseAllowance(),
 	}, nil
 }
 
@@ -148,7 +161,7 @@ func (selected *Server) Close() error {
 	if selected.backend.ReadOnly {
 		return selected.closeRecord()
 	}
-	return closeAfterListings(selected.backend, selected.closeRecord)()
+	return closeAfterListingsWithin(selected.backend, selected.closeRecord, selected.closeAllowance)()
 }
 
 // startBehind runs work in the background under its own cancelable context.

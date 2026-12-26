@@ -20,7 +20,7 @@ import (
 // TestListEntriesLiveBucketPrefixes lists slash-ending keys as levels.
 func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
+	id := harness.Bucket(t, "fixture-bucket")
 	page := func(request listing.PageRequest) (listing.Page, error) {
 		switch string(request.Prefix) {
 		case "object/":
@@ -33,7 +33,7 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 			return swathtest.CompletedPage(""), nil
 		}
 	}
-	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return lookupPageLister{
 			PageLister: swathtest.PageLister{Answer: page},
 			lookup: func(_ context.Context, key []byte) (listing.LookupResult, error) {
@@ -45,7 +45,7 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 
 	request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive)}
 	for path, want := range map[string]int{"": 0, "object/": 0, "missing/": 0, "prefix/": 1} {
-		page, err := harness.inventories.ListEntries(t.Context(), id, path, request)
+		page, err := harness.Inventories.ListEntries(t.Context(), id, path, request)
 		if err != nil || page.Truncated || page.Total == nil || *page.Total != int64(want) || len(page.Items) != want {
 			t.Errorf("entries of %q = %v, %v, want %d items", path, page.Items, err, want)
 		}
@@ -54,11 +54,11 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 
 func TestListEntriesInventoryBucketMissingPrefix(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
-	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
+	id := harness.Bucket(t, "fixture-bucket")
+	harness.ImportSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 
 	for _, path := range []string{"zz-empty/", "a/nothing/"} {
-		_, err := harness.inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Limit: 10})
+		_, err := harness.Inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Limit: 10})
 		assertMissingBucketPrefix(t, err, map[string]any{"path": path, "reason": "not_in_inventory"})
 	}
 }
@@ -76,11 +76,11 @@ func assertMissingBucketPrefix(t *testing.T, err error, details map[string]any) 
 
 func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 	harness := newBrowseHarness(t)
-	id := harness.bucket(t, "fixture-bucket")
+	id := harness.Bucket(t, "fixture-bucket")
 	for _, test := range swathtest.BucketKeyLookupCases {
 		t.Run(test.Name, func(t *testing.T) {
 			var keys []string
-			harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+			harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 				return lookupPageLister{lookup: func(ctx context.Context, key []byte) (listing.LookupResult, error) {
 					keys = append(keys, string(key))
 					return test.Lookup(ctx, key)
@@ -88,7 +88,7 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 			})
 
 			request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive), MaxDuration: test.Budget}
-			_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
+			_, err := harness.Inventories.ListEntries(t.Context(), id, "object", request)
 			swathtest.AssertBucketKeyRefusal(t, err, "object", test.Present, false)
 			if !reflect.DeepEqual(keys, []string{"object"}) {
 				t.Errorf("looked up %q, want one exact lookup of object", keys)
@@ -97,12 +97,12 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 	}
 
 	t.Run("inventory requested without one in use", func(t *testing.T) {
-		harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+		harness.SetOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 			t.Fatal("opened live source for an inventory request")
 			return nil, nil
 		})
 		request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceInventory)}
-		_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
+		_, err := harness.Inventories.ListEntries(t.Context(), id, "object", request)
 		swathtest.AssertBucketKeyRefusal(t, err, "object", false, false)
 	})
 }

@@ -98,11 +98,11 @@ func watchOpens(t *testing.T, location string, run func()) folderOpens {
 // registers it and refreshes it into a version of the inventory in use.
 func (record versionedRecord) refreshNewFolder(t *testing.T, name string) {
 	t.Helper()
-	before := record.handle(t).ManifestSHA256
-	record.write(t, name+"/f.txt", 3)
-	record.register(t, name, true)
-	record.refresh(t, name, storage.PathRefreshRequest{})
-	if record.handle(t).ManifestSHA256 == before {
+	before := record.Handle(t).ManifestSHA256
+	record.Write(t, name+"/f.txt", 3)
+	record.Register(t, name, true)
+	record.Refresh(t, name, storage.PathRefreshRequest{})
+	if record.Handle(t).ManifestSHA256 == before {
 		t.Fatalf("the refresh of %s wrote no version", name)
 	}
 }
@@ -115,7 +115,7 @@ func (record versionedRecord) refreshNewFolder(t *testing.T, name string) {
 // before them, so their keys have neighbors of the same kind.
 func TestRegisterAndRefreshOpenNoMoreFilesAfterManyVersions(t *testing.T) {
 	record := newVersionedRecord(t)
-	location := record.handle(t).Location
+	location := record.Handle(t).Location
 
 	counts := map[int]folderOpens{}
 	versions := 0

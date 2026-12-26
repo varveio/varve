@@ -13,9 +13,6 @@ import (
 	"github.com/varveio/varve/internal/swathlist"
 )
 
-// setCurrent is refresh.SetCurrent; a test replaces it to make it fail.
-var setCurrent = refresh.SetCurrent
-
 // currentKeeping is the record as the refresher writes it. Once a new
 // version of a Filesystem's managed listing in a local folder has
 // committed, it points swath's CURRENT in that folder at the version, so
@@ -24,6 +21,7 @@ var setCurrent = refresh.SetCurrent
 // CURRENT.
 type currentKeeping struct {
 	storage.RefreshRepository
+	setCurrent func(context.Context, string, string, string) error
 }
 
 // PublishInventoryVersion publishes update (the embedded RefreshRepository's) and then moves
@@ -70,7 +68,11 @@ func (store currentKeeping) moveCurrent(ctx context.Context, id extid.StorageID,
 	if still, err := store.publishedFolder(ctx, id, update); err != nil || still != location {
 		return err
 	}
-	return setCurrent(ctx, location, update.ManifestSHA256, current)
+	set := store.setCurrent
+	if set == nil {
+		set = refresh.SetCurrent
+	}
+	return set(ctx, location, update.ManifestSHA256, current)
 }
 
 // publishedFolder is the folder of the inventory in use of id while the

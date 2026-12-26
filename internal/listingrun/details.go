@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathrun"
 )
 
@@ -113,7 +114,7 @@ func inventorySamplePhase(state string) storage.InventoryProgressPhase {
 // read the reads admit (listingread.Reads.Admit). An unreadable manifest
 // or listing file, or a read not admitted, leaves the size unknown.
 func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.StorageID, id extid.Payload, digest string) *int64 {
-	if runner.home == "" {
+	if runner.home == "" && runner.homeFolder == nil {
 		return nil
 	}
 	ctx, release, err := runner.reads.Admit(ctx)
@@ -121,10 +122,28 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 		return nil
 	}
 	defer release()
-	location := filepath.Join(runner.home, inventoriesFolder, storageID.String(), extid.NewInventoryID(id).String())
-	folder, err := listingread.OpenImportFolder(ctx, location)
-	if err != nil {
-		return nil
+	var (
+		folder   *listingread.ImportFolder
+		runRoot  *os.Root
+		location string
+	)
+	if runner.homeFolder != nil {
+		workspace, err := swathlist.InspectWorkspaceIn(runner.homeFolder, inventoriesFolder, storageID.String())
+		if err != nil {
+			return nil
+		}
+		runRoot, err = workspace.OpenFolder(workspace.Files(extid.NewInventoryID(id).String()))
+		_ = workspace.Close()
+		if err != nil {
+			return nil
+		}
+		folder = listingread.ImportFolderOf(runRoot)
+	} else {
+		location = filepath.Join(runner.home, inventoriesFolder, storageID.String(), extid.NewInventoryID(id).String())
+		folder, err = listingread.OpenImportFolder(ctx, location)
+		if err != nil {
+			return nil
+		}
 	}
 	defer func() { _ = folder.Close() }()
 
@@ -160,7 +179,12 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 		collect(initial)
 	}
 
-	versions, err := retainedManifestDigests(ctx, location, folder)
+	var versions []string
+	if runRoot != nil {
+		versions, err = retainedManifestDigestsIn(runRoot)
+	} else {
+		versions, err = retainedManifestDigests(ctx, location, folder)
+	}
 	if err != nil {
 		return nil
 	}
@@ -372,6 +396,32 @@ func (input *manifestJSON) trimSpace() []byte {
 
 // inventoryVersionManifestDir is where Swath writes later manifests.
 const inventoryVersionManifestDir = "manifests"
+
+// retainedManifestDigestsIn lists Swath's digest-named version manifests
+// through the already-open inventory run folder root without reopening any
+// path, following links, or blocking on a named pipe.
+func retainedManifestDigestsIn(root *os.Root) ([]string, error) {
+	manifests, err := swathlist.OpenChildFolder(root, inventoryVersionManifestDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer manifests.Close()
+	entries, err := fs.ReadDir(manifests.FS(), ".")
+	if err != nil {
+		return nil, err
+	}
+	var digests []string
+	for _, entry := range entries {
+		digest, ok := strings.CutSuffix(entry.Name(), ".json")
+		if ok && len(digest) == 64 && strings.Trim(digest, "0123456789abcdef") == "" {
+			digests = append(digests, digest)
+		}
+	}
+	return digests, nil
+}
 
 // retainedManifestDigests lists Swath's digest-named version manifests.
 // Match the directory opened for enumeration to the one reached from the

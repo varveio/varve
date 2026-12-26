@@ -157,7 +157,12 @@ type lakeRecord struct {
 // as a whole listing of every object, ended after every object's time.
 func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	t.Helper()
-	service := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: lake})
+	return newLakeRecordWithLimits(t, lake, storage.Limits{})
+}
+
+func newLakeRecordWithLimits(t *testing.T, lake *fakeLake, limits storage.Limits) lakeRecord {
+	t.Helper()
+	service := testServiceWithLimits(t, storage.Machine{}, storage.Readers{Figures: lake}, limits)
 	store := storeOf(t, service)
 	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Options: map[string]string{"region": "us-east-1"}})
 
@@ -597,13 +602,12 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if test.limit > 0 {
-				limit := storage.ScanFileLimit
-				storage.ScanFileLimit = test.limit
-				t.Cleanup(func() { storage.ScanFileLimit = limit })
-			}
 			lake := focusLake()
-			kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
+			var limits storage.Limits
+			if test.limit > 0 {
+				limits.ScanFileLimit = new(test.limit)
+			}
+			kept, fresh := newLakeRecordWithLimits(t, lake, limits), newLakeRecordWithLimits(t, lake, limits)
 			for _, path := range test.registered {
 				kept.register(t, path)
 				fresh.register(t, path)

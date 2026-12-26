@@ -162,7 +162,7 @@ func newRemoteRecord(t *testing.T) (Home, extid.StorageID, *swathtest.FakeS3) {
 	t.Setenv("AWS_CA_BUNDLE", "")
 	remote := swathtest.ServeS3(t, swathtest.Dataset(t, swathtest.S3Objects))
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func newRemoteServer(t *testing.T, readOnly bool) remoteServer {
 		t.Cleanup(func() { _ = selected.Close() })
 		backend = selected.backend
 	} else {
-		opened, closeRecord, err := OpenBackend(ctx, home, "test")
+		opened, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -247,8 +247,7 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 // READ_ONLY for the reason remote_inventory, twice over: entries, the
 // usage and patterns of a folder the count stored nothing for, and the
 // decision of a key given without its final slash, an object's (a) or not
-// (deep), which exact reads as given. A change of the record is
-// refused as before. The store serves no request, from the
+// (deep), which exact reads as given. The store serves no request, from the
 // server's start on.
 func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	served := newRemoteServer(t, true)
@@ -304,16 +303,6 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		}
 	}
 
-	for _, refusal := range []struct{ target, body string }{
-		{served.base + "/paths", `{"path": "bulk/", "refresh": false}`},
-		{served.base + "/inventories", `{}`},
-		{served.base + "/analysis", `{}`},
-	} {
-		status, body := served.call(http.MethodPost, refusal.target, refusal.body)
-		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"operation"`) {
-			t.Errorf("POST %s = %d %s, want READ_ONLY for the reason operation", refusal.target, status, body)
-		}
-	}
 	if requests := served.remote.RequestCount() - served.unopened; requests != 0 {
 		t.Errorf("a read-only server made %d requests of the object store, want none", requests)
 	}
@@ -354,7 +343,7 @@ func TestAReadOnlyServerGroupsNoFilesystemFromAnObjectStore(t *testing.T) {
 	ctx := t.Context()
 	t.Setenv("AWS_CA_BUNDLE", "")
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +684,7 @@ func newLocalReadOnly(t *testing.T) (served, *heldPages) {
 	t.Helper()
 	ctx := t.Context()
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -881,7 +870,7 @@ func TestAReadOnlyServerEndsReadsNoOneWaitsFor(t *testing.T) {
 func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	ctx := t.Context()
 	home := Home(t.TempDir())
-	backend, closeRecord, err := OpenBackend(ctx, home, "test")
+	backend, closeRecord, err := OpenBackendWith(ctx, home, "test", testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}

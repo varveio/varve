@@ -136,6 +136,9 @@ func (service *Refresher) publishUnregistered(measureCtx, publishCtx context.Con
 			// The version could not record what the read left out.
 			return PathRefreshResult{}, service.refuseLeftOut(measureCtx, read)
 		}
+		if err := service.checkUnregisteredNotManual(measureCtx, read.StorageID, path); err != nil {
+			return PathRefreshResult{}, err
+		}
 		return PathRefreshResult{}, ErrPathRecordNotFound
 	}
 	if err := measureCtx.Err(); err != nil {
@@ -152,6 +155,24 @@ func (service *Refresher) publishUnregistered(measureCtx, publishCtx context.Con
 	}
 	result.FolderRead = &anchor
 	return result, nil
+}
+
+// checkUnregisteredNotManual refuses with errPathRegisteredDuringRead when
+// path has been registered by hand since the read began, so a read that could
+// enter no version does not answer a stale PATH_NOT_REGISTERED. An automatic
+// registration counts as none.
+func (service *Refresher) checkUnregisteredNotManual(ctx context.Context, id extid.StorageID, path string) error {
+	record, err := service.repository.GetRegisteredPath(ctx, id.Owner(), path)
+	if errors.Is(err, ErrPathRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if record.RegistrationMethod.Manual() {
+		return errPathRegisteredDuringRead
+	}
+	return nil
 }
 
 // requireFullRefusal is the refusal that requireFull gives read, of a folder

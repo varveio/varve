@@ -6,7 +6,6 @@ package service
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -15,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
@@ -28,81 +25,14 @@ import (
 // refreshHarness is a Filesystem over a temporary folder, served by the v1
 // handler of the production backend over a real record.
 type refreshHarness struct {
-	v1   *apiv1.ClientWithResponses
-	id   extid.StorageID
-	root string
-	home Home
+	swathtest.RefreshHarness
 }
 
 func newRefreshHarness(t *testing.T) refreshHarness {
 	t.Helper()
 	opened := openV1Record(t)
 	id, root := opened.InventoryFilesystemID(t)
-	return refreshHarness{v1: opened.Client, id: id, root: root, home: opened.home}
-}
-
-// write makes the files of a tree under the root, each of its size.
-func (harness refreshHarness) write(t *testing.T, files map[string]int) {
-	t.Helper()
-	for name, size := range files {
-		path := filepath.Join(harness.root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// register registers each path with no first observation.
-func (harness refreshHarness) register(t *testing.T, paths ...string) {
-	t.Helper()
-	off := false
-	for _, path := range paths {
-		response, err := harness.v1.RegisterPathWithResponse(t.Context(), harness.id.String(), apiv1.CreatePathRequest{Path: path, Refresh: &off})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.StatusCode() != http.StatusCreated {
-			t.Fatalf("register %q = %d %s", path, response.StatusCode(), response.Body)
-		}
-	}
-}
-
-// refresh posts body to refreshPath of path and answers the status and the
-// decoded body.
-func (harness refreshHarness) refresh(t *testing.T, ctx context.Context, storage, path, body string) (int, map[string]any) {
-	t.Helper()
-	response, err := harness.v1.RefreshPathWithBodyWithResponse(ctx, storage, &apiv1.RefreshPathParams{Path: path}, "application/json", strings.NewReader(body))
-	var failure *apierr.Error
-	if errors.As(err, &failure) {
-		details := map[string]any{}
-		for key, value := range failure.Details() {
-			details[key] = value
-		}
-		// The client gives the error's details as Go values; the wire's
-		// numbers are decoded as JSON decodes them.
-		wire, err := json.Marshal(map[string]any{"error": map[string]any{"code": string(failure.Code()), "details": details}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return failure.HTTPStatus(), swathtest.Decoded(t, wire)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response.StatusCode(), swathtest.Decoded(t, response.Body)
-}
-
-// path is getPath's body for path.
-func (harness refreshHarness) path(t *testing.T, path string) map[string]any {
-	t.Helper()
-	response, err := harness.v1.GetPathWithResponse(t.Context(), harness.id.String(), &apiv1.GetPathParams{Path: path})
-	if err != nil || response.StatusCode() != http.StatusOK {
-		t.Fatalf("get %q = %v %s", path, err, response.Body)
-	}
-	return swathtest.Decoded(t, response.Body)
+	return refreshHarness{RefreshHarness: swathtest.RefreshHarness{V1: opened.Client, ID: id, Root: root, Home: string(opened.home)}}
 }
 
 // TestRefreshPathReadsLiveThePathAndThoseUnderIt refreshes a registered
@@ -115,16 +45,16 @@ func (harness refreshHarness) path(t *testing.T, path string) map[string]any {
 // removed, calls that folder absent.
 func TestRefreshPathReadsLiveThePathAndThoseUnderIt(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6, "data/sub/b.bin": 5000, "data/sub/c.txt": 5})
+	harness.Write(t, map[string]int{"data/a.txt": 6, "data/sub/b.bin": 5000, "data/sub/c.txt": 5})
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "big.bin"), make([]byte, 1<<20), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testtemp.Symlink(t, outside, filepath.Join(harness.root, "data", "link"))
-	harness.register(t, "data", "data/gone", "data/sub")
-	before := harness.path(t, "data")
+	testtemp.Symlink(t, outside, filepath.Join(harness.Root, "data", "link"))
+	harness.Register(t, "data", "data/gone", "data/sub")
+	before := harness.Path(t, "data")
 
-	status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
+	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 	if status != http.StatusOK {
 		t.Fatalf("refresh = %d %v", status, body)
 	}
@@ -141,32 +71,32 @@ func TestRefreshPathReadsLiveThePathAndThoseUnderIt(t *testing.T) {
 		}
 	}
 
-	sub := harness.path(t, "data/sub")
+	sub := harness.Path(t, "data/sub")
 	if swathtest.At(sub, "observation.observed_at") != observedAt || swathtest.At(sub, "observation.source") != "live" || swathtest.At(sub, "observation.subtree.file_count") != 2.0 || swathtest.At(sub, "observation.subtree.size_bytes") != 5005.0 {
 		t.Fatalf("data/sub = %v", sub)
 	}
-	gone := harness.path(t, "data/gone")
+	gone := harness.Path(t, "data/gone")
 	if swathtest.At(gone, "observation.kind") != "absent" || swathtest.At(gone, "observation.coverage") != "full" {
 		t.Fatalf("data/gone = %v, want absent", gone)
 	}
 
-	store, err := sqlite.Open(t.Context(), harness.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), harness.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if rows, err := store.RegisteredPathsUnder(t.Context(), harness.id, ""); err != nil || len(rows) != 4 {
+	if rows, err := store.RegisteredPathsUnder(t.Context(), harness.ID, ""); err != nil || len(rows) != 4 {
 		t.Fatalf("registered paths = %+v %v, want the root and the three registered", rows, err)
 	}
 
-	if err := os.RemoveAll(filepath.Join(harness.root, "data", "sub")); err != nil {
+	if err := os.RemoveAll(filepath.Join(harness.Root, "data", "sub")); err != nil {
 		t.Fatal(err)
 	}
-	status, body = harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
+	status, body = harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 	if status != http.StatusOK || swathtest.At(body, "updated_count") != 3.0 || swathtest.At(body, "registration.observation.subtree.file_count") != 1.0 {
 		t.Fatalf("second refresh = %d %v", status, body)
 	}
-	if sub := harness.path(t, "data/sub"); swathtest.At(sub, "observation.kind") != "absent" {
+	if sub := harness.Path(t, "data/sub"); swathtest.At(sub, "observation.kind") != "absent" {
 		t.Fatalf("removed data/sub = %v, want absent", sub)
 	}
 }
@@ -183,18 +113,18 @@ func TestRefreshPathStoppedByALimit(t *testing.T) {
 			files["big/"+folder+"/"+file] = 2
 		}
 	}
-	harness.write(t, files)
-	harness.register(t, "big")
+	harness.Write(t, files)
+	harness.Register(t, "big")
 
-	status, body := harness.refresh(t, t.Context(), harness.id.String(), "big", `{"max_entry_count": 2, "require_full": true}`)
+	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "big", `{"max_entry_count": 2, "require_full": true}`)
 	if status != http.StatusUnprocessableEntity || swathtest.At(body, "error.code") != "INCOMPLETE_COVERAGE" || swathtest.At(body, "error.details.truncated_count") != 1.0 || swathtest.At(body, "error.details.not_reached_count") != 0.0 || swathtest.At(body, "error.details.path") != "big" {
 		t.Fatalf("require_full = %d %v", status, body)
 	}
-	if big := harness.path(t, "big"); swathtest.At(big, "observation") != nil {
+	if big := harness.Path(t, "big"); swathtest.At(big, "observation") != nil {
 		t.Fatalf("a refused read published %v", swathtest.At(big, "observation"))
 	}
 
-	status, body = harness.refresh(t, t.Context(), harness.id.String(), "big", `{"max_entry_count": 2}`)
+	status, body = harness.Refresh(t, t.Context(), harness.ID.String(), "big", `{"max_entry_count": 2}`)
 	if status != http.StatusOK || swathtest.At(body, "registration.observation.coverage") != "truncated" || swathtest.At(body, "updated_count") != 1.0 {
 		t.Fatalf("stopped read = %d %v", status, body)
 	}
@@ -207,8 +137,8 @@ func TestRefreshPathStoppedByALimit(t *testing.T) {
 // leaves the member out.
 func TestRefreshPathNamesTheCompleteReadingAPartialOneReplaced(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"big/d1/f1": 2, "big/d1/f2": 2, "big/d2/f1": 2, "big/d2/f2": 2})
-	harness.register(t, "big")
+	harness.Write(t, map[string]int{"big/d1/f1": 2, "big/d1/f2": 2, "big/d2/f1": 2, "big/d2/f2": 2})
+	harness.Register(t, "big")
 
 	steps := []struct {
 		body     string
@@ -222,7 +152,7 @@ func TestRefreshPathNamesTheCompleteReadingAPartialOneReplaced(t *testing.T) {
 	}
 	var first any
 	for index, step := range steps {
-		status, body := harness.refresh(t, t.Context(), harness.id.String(), "big", step.body)
+		status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "big", step.body)
 		if status != http.StatusOK || swathtest.At(body, "registration.observation.coverage") != step.coverage {
 			t.Fatalf("refresh %d = %d %v", index+1, status, body)
 		}
@@ -268,22 +198,22 @@ func (reading canceledReading) ObserveMany(ctx context.Context, target observati
 // observation.
 func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6})
-	harness.register(t, "data")
+	harness.Write(t, map[string]int{"data/a.txt": 6})
+	harness.Register(t, "data")
 
-	store, err := sqlite.Open(t.Context(), harness.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), harness.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	record := composeRecordWith(store, Home(t.TempDir()), "test", newCursorSecret(), nil, testOptions())
 	ctx, cancel := context.WithCancel(t.Context())
 	refresher := storage.NewRefresher(store, cancelingResolver{RefreshResolver: record.Resolver, cancel: cancel}, record.Service, nil)
 
-	if _, err := refresher.RefreshPath(ctx, harness.id, "data", storage.PathRefreshRequest{}); err == nil {
-		t.Fatal("a canceled refresh succeeded")
+	if _, err := refresher.RefreshPath(ctx, harness.ID, "data", storage.PathRefreshRequest{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a canceled refresh returned %v, want context.Canceled", err)
 	}
-	if data := harness.path(t, "data"); swathtest.At(data, "observation") != nil {
+	if data := harness.Path(t, "data"); swathtest.At(data, "observation") != nil {
 		t.Fatalf("a canceled refresh published %v", swathtest.At(data, "observation"))
 	}
 }
@@ -293,9 +223,9 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 // members the source refuses, and the source's own checks.
 func TestRefreshPathRefusals(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6})
-	harness.register(t, "data")
-	fs := harness.id.String()
+	harness.Write(t, map[string]int{"data/a.txt": 6})
+	harness.Register(t, "data")
+	fs := harness.ID.String()
 
 	for _, refusal := range []struct {
 		name, storage, path, body string
@@ -318,7 +248,7 @@ func TestRefreshPathRefusals(t *testing.T) {
 		{"no inventory", fs, "data", `{"source": "inventory"}`, http.StatusConflict, "INVENTORY_REQUIRED", ""},
 		{"a named inventory that is none", fs, "data", `{"inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`, http.StatusNotFound, "INVENTORY_NOT_FOUND", ""},
 	} {
-		status, body := harness.refresh(t, t.Context(), refusal.storage, refusal.path, refusal.body)
+		status, body := harness.Refresh(t, t.Context(), refusal.storage, refusal.path, refusal.body)
 		if status != refusal.status || swathtest.At(body, "error.code") != refusal.code {
 			t.Errorf("%s = %d %v, want %d %s", refusal.name, status, body, refusal.status, refusal.code)
 			continue
@@ -328,27 +258,27 @@ func TestRefreshPathRefusals(t *testing.T) {
 		}
 	}
 
-	_, body := harness.refresh(t, t.Context(), fs, "data", `{"source": "inventory"}`)
+	_, body := harness.Refresh(t, t.Context(), fs, "data", `{"source": "inventory"}`)
 	if swathtest.At(body, "error.details.reason") != "no_inventory" {
 		t.Fatalf("no inventory = %v, want the reason no_inventory", body)
 	}
-	_, body = harness.refresh(t, t.Context(), fs, "data/a.txt", `{}`)
+	_, body = harness.Refresh(t, t.Context(), fs, "data/a.txt", `{}`)
 	if swathtest.At(body, "error.details.nearest_registered_path") != "data" {
 		t.Fatalf("not registered = %v, want data nearest", body)
 	}
 
-	response, err := harness.v1.UpdateStorageWithBodyWithResponse(t.Context(), fs, nil, "application/merge-patch+json", strings.NewReader(`{"slug": "work", "live_listing": false}`))
+	response, err := harness.V1.UpdateStorageWithBodyWithResponse(t.Context(), fs, nil, "application/merge-patch+json", strings.NewReader(`{"slug": "work", "live_listing": false}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if response.StatusCode() != http.StatusOK {
 		t.Fatalf("live listing off = %d %s", response.StatusCode(), response.Body)
 	}
-	status, body := harness.refresh(t, t.Context(), fs, "data", `{"source": "live"}`)
+	status, body := harness.Refresh(t, t.Context(), fs, "data", `{"source": "live"}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_REQUIRED" || swathtest.At(body, "error.details.reason") != "live_listing_off" {
 		t.Fatalf("live with live listing off = %d %v", status, body)
 	}
-	status, body = harness.refresh(t, t.Context(), fs, "data", `{}`)
+	status, body = harness.Refresh(t, t.Context(), fs, "data", `{}`)
 	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "no_inventory" {
 		t.Fatalf("chosen with live listing off = %d %v, want the inventory chosen and none in use", status, body)
 	}
@@ -360,13 +290,13 @@ func TestRefreshPathRefusals(t *testing.T) {
 // rather than the check that the path is registered failing on it.
 func TestRefreshPathReplacesAnObservationTheWireCannotCarry(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6})
-	harness.register(t, "data")
-	if status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`); status != http.StatusOK {
+	harness.Write(t, map[string]int{"data/a.txt": 6})
+	harness.Register(t, "data")
+	if status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`); status != http.StatusOK {
 		t.Fatalf("first refresh = %d %v", status, body)
 	}
 
-	db, err := sql.Open("sqlite", harness.home.DatabasePath())
+	db, err := sql.Open("sqlite", harness.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +305,7 @@ func TestRefreshPathReplacesAnObservationTheWireCannotCarry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
+	status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 	if status != http.StatusOK || swathtest.At(body, "registration.observation.source") != "live" || swathtest.At(body, "updated_count") != 1.0 {
 		t.Fatalf("refresh over an observation the wire cannot carry = %d %v", status, body)
 	}
@@ -416,12 +346,12 @@ func (reading *hookedReading) ObserveMany(ctx context.Context, target observatio
 // its reads hooked.
 func (harness refreshHarness) hookedRefresher(t *testing.T, before, after func()) *storage.Refresher {
 	t.Helper()
-	store, err := sqlite.Open(t.Context(), harness.home.DatabasePath())
+	store, err := sqlite.Open(t.Context(), harness.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := composeRecord(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
+	record := composeRecordWith(store, Home(t.TempDir()), "test", newCursorSecret(), nil, testOptions())
 	return storage.NewRefresher(store, hookedResolver{RefreshResolver: record.Resolver, before: before, after: after}, record.Service, nil)
 }
 
@@ -431,18 +361,18 @@ func (harness refreshHarness) hookedRefresher(t *testing.T, before, after func()
 // there, not registered_later.
 func TestRefreshPathReadsAPathRegisteredWhileItReads(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6, "data/file.txt": 3})
-	harness.register(t, "data")
-	refresher := harness.hookedRefresher(t, func() { harness.register(t, "data/file.txt") }, nil)
+	harness.Write(t, map[string]int{"data/a.txt": 6, "data/file.txt": 3})
+	harness.Register(t, "data")
+	refresher := harness.hookedRefresher(t, func() { harness.Register(t, "data/file.txt") }, nil)
 
-	result, err := refresher.RefreshPath(t.Context(), harness.id, "data", storage.PathRefreshRequest{})
+	result, err := refresher.RefreshPath(t.Context(), harness.ID, "data", storage.PathRefreshRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.UpdatedCount != 2 || result.UnchangedCount != 0 {
 		t.Fatalf("result = %+v, want both paths read", result)
 	}
-	if file := harness.path(t, "data/file.txt"); swathtest.At(file, "observation.kind") != "file" || swathtest.At(file, "observation.entry.size_bytes") != 3.0 {
+	if file := harness.Path(t, "data/file.txt"); swathtest.At(file, "observation.kind") != "file" || swathtest.At(file, "observation.entry.size_bytes") != 3.0 {
 		t.Fatalf("data/file.txt = %v, want the file the walk found", swathtest.At(file, "observation"))
 	}
 }
@@ -453,26 +383,26 @@ func TestRefreshPathReadsAPathRegisteredWhileItReads(t *testing.T) {
 // later read's observation stays.
 func TestRefreshPathEndsWhenItsWalkEnded(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/a.txt": 6})
-	harness.register(t, "data")
+	harness.Write(t, map[string]int{"data/a.txt": 6})
+	harness.Register(t, "data")
 	var later any
 	refresher := harness.hookedRefresher(t, nil, func() {
 		time.Sleep(time.Millisecond)
-		status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
+		status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`)
 		if status != http.StatusOK {
 			t.Fatalf("later refresh = %d %v", status, body)
 		}
 		later = swathtest.At(body, "observed_at")
 	})
 
-	result, err := refresher.RefreshPath(t.Context(), harness.id, "data", storage.PathRefreshRequest{})
+	result, err := refresher.RefreshPath(t.Context(), harness.ID, "data", storage.PathRefreshRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.UpdatedCount != 0 || len(result.Unchanged) != 1 || result.Unchanged[0].Reason != storage.UnchangedSuperseded {
 		t.Fatalf("result = %+v, want data superseded by the later read", result)
 	}
-	if observed := swathtest.At(harness.path(t, "data"), "observation.observed_at"); observed != later {
+	if observed := swathtest.At(harness.Path(t, "data"), "observation.observed_at"); observed != later {
 		t.Fatalf("data observed at %v, want the later read's %v", observed, later)
 	}
 }
@@ -481,10 +411,10 @@ func TestRefreshPathEndsWhenItsWalkEnded(t *testing.T) {
 // path a read publishes: the first path's write is undone with it.
 func TestRefreshPathWritesEveryObservationOrNone(t *testing.T) {
 	harness := newRefreshHarness(t)
-	harness.write(t, map[string]int{"data/b/a.txt": 6})
-	harness.register(t, "data", "data/b")
+	harness.Write(t, map[string]int{"data/b/a.txt": 6})
+	harness.Register(t, "data", "data/b")
 
-	db, err := sql.Open("sqlite", harness.home.DatabasePath())
+	db, err := sql.Open("sqlite", harness.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,10 +423,10 @@ func TestRefreshPathWritesEveryObservationOrNone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`); status == http.StatusOK {
+	if status, body := harness.Refresh(t, t.Context(), harness.ID.String(), "data", `{}`); status == http.StatusOK {
 		t.Fatalf("a refresh whose second write failed = %d %v", status, body)
 	}
-	if data := harness.path(t, "data"); swathtest.At(data, "observation") != nil {
+	if data := harness.Path(t, "data"); swathtest.At(data, "observation") != nil {
 		t.Fatalf("data kept %v from a refresh that failed", swathtest.At(data, "observation"))
 	}
 }

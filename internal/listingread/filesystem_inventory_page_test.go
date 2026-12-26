@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
@@ -38,7 +39,7 @@ func linkedDirectoryPage(t *testing.T, filesBefore, limit int) apiv1.EntryPage {
 	if got := record.ListInventory(t, id.String()); !got.InUse {
 		t.Fatal(got)
 	}
-	record.limits.linkedFiles = 1
+	record.limits.SetLinkedFiles(1)
 	page, err := record.Entries(t.Context(), id.String(), apiv1.ListEntriesParams{Limit: &limit})
 	if err != nil {
 		t.Fatal(err)
@@ -80,14 +81,14 @@ func (inv walkCountingInventory) Walk(ctx context.Context, req listing.WalkReque
 
 func TestInventoryNamePageWalksOnlySelectedDirectories(t *testing.T) {
 	h := newBrowseHarness(t)
-	id, root := h.record.InventoryFilesystemID(t)
-	seedGroupInventory(t, h.record.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
+	id, root := h.Record.InventoryFilesystemID(t)
+	seedGroupInventory(t, h.Backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 	var walks []string
-	h.source.openInventory = func(ds *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(h.Source, func(ds *reader.Dataset) (swathsource.Inventory, error) {
 		inv, err := swathsource.OpenInventory(ds)
 		return walkCountingInventory{inv, &walks}, err
-	}
-	page, err := h.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2})
+	})
+	page, err := h.Inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,22 +115,22 @@ func (inv rootScanCountingInventory) Page(ctx context.Context, req listing.PageR
 
 func TestInventoryContinuationReusesUnknownRootDevice(t *testing.T) {
 	h := newBrowseHarness(t)
-	id, root := h.record.InventoryFilesystemID(t)
+	id, root := h.Record.InventoryFilesystemID(t)
 	for i := range 6 {
 		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("dir%04d", i)), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := h.record.ListInventory(t, id.String()); !got.InUse {
+	if got := h.Record.ListInventory(t, id.String()); !got.InUse {
 		t.Fatal(got)
 	}
 
-	service := teststorage.NewExplore(h.record.store, explore.Readers{Buckets: h.source}, nil)
+	service := teststorage.NewExplore(h.Store, explore.Readers{Buckets: h.Source}, nil)
 	var scans int
-	h.source.openInventory = func(ds *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(h.Source, func(ds *reader.Dataset) (swathsource.Inventory, error) {
 		inv, err := swathsource.OpenInventory(ds)
 		return rootScanCountingInventory{inv, &scans}, err
-	}
+	})
 	req := explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 3}
 	first, err := service.ListEntries(t.Context(), id, "", req)
 	if err != nil || len(first.Items) != 3 || first.NextCursor == nil || scans == 0 {

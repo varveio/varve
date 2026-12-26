@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/varveio/varve/internal/localfs"
 )
 
 const versionLockRetry = 5 * time.Millisecond
@@ -34,40 +37,89 @@ func LockVersions(ctx context.Context, folder string) (*Lock, error) {
 	return lockVersions(ctx, folder, nil)
 }
 
+// LockVersionsIn is LockVersions relative to the already-open listing home
+// folder home without reopening home by path. rel is the slash-separated
+// relative path of the inventory's run folder below home (for example
+// "inventories/bk_xxx/inv_yyy"). The caller owns home and closes it.
+func LockVersionsIn(ctx context.Context, home *localfs.Folder, rel string) (*Lock, error) {
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	default:
+	}
+	if !fs.ValidPath(rel) || rel == "." {
+		return nil, fmt.Errorf("%w: invalid inventory path %q", ErrVersionLock, rel)
+	}
+	dirRel, id := path.Dir(rel), path.Base(rel)
+	if dirRel == "." || id == "." {
+		return nil, fmt.Errorf("%w: invalid inventory path %q", ErrVersionLock, rel)
+	}
+	ownerName := InventoryFiles{id: id}.ownerName()
+	displayPath := path.Join(dirRel, ownerName)
+	storageRoot, err := OpenFolderIn(home, dirRel)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("open lock %s: %w", displayPath, err)
+		}
+		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, displayPath, err)
+	}
+	defer storageRoot.Close()
+	return lockVersionsInRoot(ctx, storageRoot, ownerName, displayPath, nil)
+}
+
 func lockVersions(ctx context.Context, folder string, onLockWait func(int)) (*Lock, error) {
 	select {
 	case <-ctx.Done():
 		return nil, context.Cause(ctx)
 	default:
 	}
-	path := InventoryFiles{dir: filepath.Dir(folder), id: filepath.Base(folder)}.OwnerPath()
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	dir, ownerName := filepath.Dir(folder), InventoryFiles{id: filepath.Base(folder)}.ownerName()
+	displayPath := filepath.Join(dir, ownerName)
+	storageRoot, err := os.OpenRoot(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("open lock %s: %w", path, err)
+			return nil, fmt.Errorf("open lock %s: %w", displayPath, err)
 		}
-		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, path, err)
+		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, displayPath, err)
+	}
+	defer storageRoot.Close()
+	return lockVersionsInRoot(ctx, storageRoot, ownerName, displayPath, onLockWait)
+}
+
+func lockVersionsInRoot(ctx context.Context, storageRoot *os.Root, ownerName, displayPath string, onLockWait func(int)) (*Lock, error) {
+	parent, err := localfs.FolderOf(storageRoot)
+	if err != nil {
+		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, displayPath, err)
+	}
+	defer parent.Close()
+
+	file, err := parent.OpenFile(ownerName)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("open lock %s: %w", displayPath, err)
+		}
+		return nil, fmt.Errorf("%w: open lock %s: %w", ErrVersionLock, displayPath, err)
 	}
 	if err := lockSharedWaiting(ctx, file, onLockWait); err != nil {
 		if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
 			return nil, errors.Join(err, file.Close())
 		}
-		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, path, err), file.Close())
+		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, displayPath, err), file.Close())
 	}
 
 	held, err := file.Stat()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("%w: stat lock %s: %w", ErrVersionLock, path, err), file.Close())
+		return nil, errors.Join(fmt.Errorf("%w: stat lock %s: %w", ErrVersionLock, displayPath, err), file.Close())
 	}
-	named, err := os.Lstat(path)
+	named, err := storageRoot.Lstat(ownerName)
 	if err == nil && !os.SameFile(held, named) {
-		err = &fs.PathError{Op: "lock", Path: path, Err: fs.ErrNotExist}
+		err = &fs.PathError{Op: "lock", Path: displayPath, Err: fs.ErrNotExist}
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), file.Close())
+			return nil, errors.Join(fmt.Errorf("lock %s: %w", displayPath, err), file.Close())
 		}
-		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, path, err), file.Close())
+		return nil, errors.Join(fmt.Errorf("%w: lock %s: %w", ErrVersionLock, displayPath, err), file.Close())
 	}
 	return &Lock{file: file}, nil
 }
@@ -117,9 +169,16 @@ func lockSharedWaiting(ctx context.Context, file *os.File, onLockWait func(int))
 
 // lockOwner takes the inventory's owner lock exclusive, waiting while a
 // folder refresh holds it, and returns it; nil when there is no lock file,
-// where no refresh can write a version (LockVersions).
+// where no refresh can write a version (LockVersions). It opens the lock file
+// without following links or blocking on a named pipe.
 func lockOwner(storageFolder *os.Root, files InventoryFiles, onLockWait func(int)) (*Lock, error) {
-	file, err := storageFolder.OpenFile(files.ownerName(), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	parent, err := localfs.FolderOf(storageFolder)
+	if err != nil {
+		return nil, fmt.Errorf("open lock %s: %w", files.ownerName(), err)
+	}
+	defer parent.Close()
+
+	file, err := parent.OpenFile(files.ownerName())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

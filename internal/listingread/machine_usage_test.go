@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/usage"
@@ -173,7 +174,7 @@ func TestMachineUsageCombinesItsFilesystems(t *testing.T) {
 
 	// Tag and kind panels are machine analysis data. Check the same
 	// mounted tally directly to check its per-mount registration boundaries.
-	source := newListingSource(record.store)
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	var mounts []explore.UsageMount
 	for _, id := range []string{rootID, teamID, emptyID, unlistedID, otherID, volumeID} {
@@ -295,8 +296,8 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 	parent := t.TempDir()
 	earlyFinish := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
 	lateFinish := earlyFinish.AddDate(0, 0, 8)
-	early := importMachineListing(t, record, parent, "early", earlyFinish, lateFinish.Add(time.Hour), false)
-	late := importMachineListing(t, record, parent, "late", lateFinish, lateFinish, false)
+	early := record.ImportMachineListing(t, parent, "early", earlyFinish, lateFinish.Add(time.Hour), false)
+	late := record.ImportMachineListing(t, parent, "late", lateFinish, lateFinish, false)
 
 	scope := storagepath.NativeMachinePath(parent)
 	response, err := record.Client.GetMachineUsageWithResponse(t.Context(), swathtest.FilesystemSettings(t, early).MachineID, &apiv1.GetMachineUsageParams{Path: &scope})
@@ -309,7 +310,7 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 		t.Fatalf("reference %+v at %v with inputs %+v, want the inventory of %s at %v", got.ObservedFrom, got.ObservedAt, got.Inputs, early.ID, earlyFinish)
 	}
 
-	source := newListingSource(record.store)
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	mounts := []explore.UsageMount{
 		machineTestMount(t, record, early, "a"),
@@ -327,7 +328,7 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 	// selected inventory yields a row, both are eligible for the fallback.
 	empty := usage.Scanner(emptyMachineScanner{})
 	mounted := []usage.Mount{{Path: "a/", Objects: empty}, {Path: "b/", Objects: empty}}
-	result, contributors, ref, err := source.computeMounted(t.Context(), mounted, nil, mounts, []int{0, 1}, usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
+	result, contributors, ref, err := listingread.ComputeMountedForTest(t.Context(), source, mounted, mounts, []int{0, 1}, -1, usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
 	if err != nil || result.Scoped.Objects != 0 || len(contributors) != 2 || ref != 0 {
 		t.Fatalf("empty scope: files %d, contributors %v, reference %d, error %v", result.Scoped.Objects, contributors, ref, err)
 	}
@@ -337,13 +338,7 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 
 	// An older listing with only a synthetic root must not set the
 	// reference for the files read from B.
-	lease, err := source.openMountListing(t.Context(), mounts[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.close()
-	mounted[1].Objects = lease.run.Objects
-	result, contributors, ref, err = source.computeMounted(t.Context(), mounted, []usageListing{lease}, mounts, []int{0, 1}, usage.Request{Components: true, FilesystemMeasures: true, Parts: usage.AllParts}, func(key string) string { return "/" + key })
+	result, contributors, ref, err = listingread.ComputeMountedForTest(t.Context(), source, mounted, mounts, []int{0, 1}, 1, usage.Request{Components: true, FilesystemMeasures: true, Parts: usage.AllParts}, func(key string) string { return "/" + key })
 	if err != nil || len(contributors) != 1 || ref != 1 || len(result.Ages) < 2 || result.Ages[1].Label != "7-30 days" || result.Ages[1].Objects != 6 || result.Ages[0].Objects != 0 {
 		t.Fatalf("reference %d, contributors %v, ages %+v, error %v", ref, contributors, result.Ages, err)
 	}
@@ -395,7 +390,7 @@ func TestMachineUsageOfListingOfOnePrefixIsTruncated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := newListingSource(record.store)
+	source := listingread.New(record.store, listingread.Options{})
 	t.Cleanup(func() { _ = source.Close() })
 	atRoot, err := source.MachineUsage(t.Context(), []explore.UsageMount{machineTestMount(t, record, disk, "")},
 		usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
@@ -411,32 +406,6 @@ type emptyMachineScanner struct{}
 
 func (emptyMachineScanner) ScanBatches(ctx context.Context, _ []byte, _ int, _ func(usage.Batch) error) error {
 	return ctx.Err()
-}
-
-func importMachineListing(t *testing.T, record *v1Record, parent, name string, finish, published time.Time, partial bool) apiv1.Storage {
-	t.Helper()
-	path := filepath.Join(parent, name)
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	filesystem := record.AddFilesystem(t, path)
-	dataset := swathtest.OneFilesystemListing(t, path)
-	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
-		extension := swathtest.Extension(manifest)
-		extension["published_at"] = published
-		coverage := extension["coverage"].(map[string]any)
-		coverage["listing_started_at"] = finish.Add(-time.Minute)
-		coverage["listing_finished_at"] = finish
-		if partial {
-			coverage["complete"] = false
-			coverage["unreadable"] = 2
-		}
-	})
-	if err := record.ImportInUse(t.Context(), filesystem.ID, dataset); err != nil {
-		t.Fatal(err)
-	}
-
-	return filesystem
 }
 
 func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, place string) explore.UsageMount {

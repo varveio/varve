@@ -61,10 +61,14 @@ type NewFilesystem struct {
 
 // FilesystemAddition is one Filesystem for the repository to add at the
 // top of a mount, or to find recorded there already, with the folder to
-// register in it, all in one write transaction. On a repeat, a nil
-// BootVolumeGroup in Record clears the recorded group on the record's own
-// machine, whose mount table was read. On another machine nobody looked, and
-// the group is kept.
+// register in it, all in one write transaction. On a repeat, a non-nil
+// BootVolumeGroup in Record replaces any recorded group (and moves the
+// update time to Now when it differs); a nil BootVolumeGroup clears the
+// recorded group on the record's own machine, whose mount table was read,
+// while on another machine nobody looked and the recorded group is kept.
+// A repeat that changes neither the group nor whether the marker is
+// expected leaves the Filesystem row and its update time unchanged (though
+// it may still register Folder).
 type FilesystemAddition struct {
 	// Record is the new Filesystem, its ID, slug, place and times set.
 	Record FilesystemRecord

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
-	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
@@ -22,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // objectSummary sizes a Bucket page's prefixes by their objects, split by
@@ -554,7 +554,7 @@ func (source *listingSource) readAdmittedVersion(ctx context.Context, inventory 
 	if err != nil {
 		outcome := listingOutcome(ctx, ctx, 0, err, outcomeReadFailed)
 		source.inventories.logListing(ctx, lease.openInventory, outcome, time.Since(start))
-		if outcome == outcomeInvalidInventory {
+		if outcome == outcomeInvalidInventory || unreadableListing(err) {
 			source.inventories.evict(id, lease.listing)
 		}
 		return false, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
@@ -647,9 +647,11 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 
 // inventoryListingRefusal is the refusal of a recorded listing that a read
 // cannot use. That is one that is missing or damaged, or not at the version
-// recorded, or that lacks a file its manifest names. So is one that only the
-// server's clients may read (storage.ClientBucketError), or that is past a
-// limit of the reader (readerLimit, indexLimit).
+// recorded, or that the reader or handle check refuses (invalidInventory),
+// except a Bucket whose provider this binary does not know
+// (errUnknownProviderSchema). So is one that only the server's clients may
+// read (storage.ClientBucketError), or that is past a limit of the reader
+// (readerLimit, indexLimit).
 func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
 	if handle.InventoryID == nil {
 		return err
@@ -660,11 +662,12 @@ func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleR
 	if _, ok := errors.AsType[*storage.ClientBucketError](err); ok {
 		return storage.InventoryUnreadable(id, *handle.InventoryID, err)
 	}
-	code := seekparquet.RefusalCodeOf(err)
-	unreadableEntries := code == seekparquet.CodeMissingPart || code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
+	if errors.Is(err, errUnknownProviderSchema) {
+		return err
+	}
 	switch {
-	case unreadableEntries, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission),
-		errors.Is(err, objfile.ErrObjectChanged):
+	case invalidInventory(err), readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission),
+		errors.Is(err, usage.ErrInvalidObject):
 	default:
 		return err
 	}

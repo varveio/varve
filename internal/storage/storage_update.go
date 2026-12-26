@@ -152,13 +152,16 @@ type RecordLookup struct {
 }
 
 // AzurePricingChange returns a sibling container with the named container's
-// pricing, or refuses the patch of that sibling.
+// pricing, or refuses the patch of that sibling. It runs inside the
+// repository's transaction, may run more than once on retry, and must be safe
+// to rerun.
 type AzurePricingChange func(named, sibling BucketRecord) (BucketRecord, error)
 
 // StorageChange returns the storage as an update stores it, from the
 // storage read in the repository's transaction, or the refusal of the
-// update. It runs inside that transaction and must not call the
-// repository; it reads the record through record. A Filesystem's change
+// update. It runs inside that transaction, must not call the repository,
+// may run more than once if the store retries the transaction, and must be
+// safe to rerun; it reads the record through record. A Filesystem's change
 // of place, and that it requires its marker, are written as it returns
 // them; nothing else changes its machine.
 type StorageChange func(current Resource, record RecordLookup) (Resource, error)

@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
@@ -58,17 +59,17 @@ func TestAnInventoryPageReadEndsWithItsRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := compose(store, home, "test", nil)
+	record := composeRecord(store, home, "test", nil)
 	t.Cleanup(func() { _ = record.close() })
 	backend := record.backend()
 	created := v1Over(t, backend, home).SwathTestBucket(t, "fixture-bucket")
 	seedGroupInventory(t, backend, swathtest.StorageIDOf(t, created), swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)))
 
 	started, ended, release := make(chan struct{}, 1), make(chan error, 1), make(chan struct{})
-	record.reads.listingSource.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+	listingread.SetOpenInventoryForTest(record.Reads, func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return stalledInventory{Inventory: inventory, started: started, ended: ended, release: release}, err
-	}
+	})
 	endpoint := httptest.NewServer(apiHandler(backend))
 	t.Cleanup(endpoint.Close)
 	t.Cleanup(func() { close(release) })

@@ -139,7 +139,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	objects, err := usageObjects(ctx, lister, metadata, lengths)
 	if err != nil {
 		listing.close()
-		return usageListing{}, readerLimitRefusal(id, handle, err)
+		return usageListing{}, inventoryListingRefusal(id, handle, err)
 	}
 	objects = indexLimitedScan{Scanner: objects, id: id, handle: handle}
 	scope := scopeKey(metadata)
@@ -316,7 +316,7 @@ func (batch scopedUsageBatch) Key(index int) []byte {
 // re-validates it.
 func (source *listingSource) computeUsage(ctx context.Context, run usage.Run, request usage.Request, listings []usageListing) (usage.Result, error) {
 	result, err := usage.Compute(ctx, run, request)
-	if err != nil && refusedUsage(err) {
+	if err != nil && (refusedUsage(err) || unreadableListing(err)) {
 		for _, listing := range listings {
 			source.inventories.evict(listing.id, listing.opened)
 		}
@@ -403,4 +403,11 @@ func usageCause(cause error) error {
 // (readerLimit), or one that holds an object no count can take.
 func refusedUsage(err error) bool {
 	return invalidInventory(err) || readerLimit(err) || errors.Is(err, usage.ErrInvalidObject)
+}
+
+// unreadableListing reports an INVENTORY_NOT_USABLE refusal with reason
+// unreadable, such as one mapped by indexLimitedScan during a scan.
+func unreadableListing(err error) bool {
+	var refusal *apierr.Error
+	return errors.As(err, &refusal) && refusal.Code() == apierr.CodeInventoryNotUsable && refusal.Details()["reason"] == storage.UseRefusedUnreadable
 }

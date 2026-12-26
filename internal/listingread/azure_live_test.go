@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -39,11 +40,11 @@ func TestAzureContainerReadLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
+	record := composeRecord(store, home, "test", nil)
 
 	size := int64(5)
 	var opened []storage.BucketRecord
-	record.reads.setOpenLive(func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+	listingread.SetOpenLiveForTest(record.Reads, nil, func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		opened = append(opened, bucket)
 		return swathtest.PageLister{Answer: func(request listing.PageRequest) (listing.Page, error) {
 			if string(request.Prefix) == "deep/" {
@@ -58,10 +59,10 @@ func TestAzureContainerReadLive(t *testing.T) {
 	walk := &walkLister{batches: []listing.WalkBatch{{Entries: []listing.Entry{
 		{Key: []byte("shots/2026/x.jpg"), Kind: listing.KindObject, Size: &size},
 	}}}}
-	record.resolver.openLive = func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+	listingread.SetResolverOpenLiveForTest(record.Resolver, func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		opened = append(opened, bucket)
 		return walk, nil
-	}
+	})
 	serve := wiredServer(t, record.backend())
 
 	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "uri": "az://mediastore/images", "live_listing": true}`)

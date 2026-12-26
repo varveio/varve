@@ -8,7 +8,6 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -31,90 +30,47 @@ import (
 	"github.com/varveio/varve/internal/testobjectstore"
 )
 
-// bucketRecord is a record with the S3 Bucket lake, read live at store,
-// anonymously, with its registered paths and a managed inventory in use.
 type bucketRecord struct {
-	lister *listerRecord
-	store  *testobjectstore.Store
-	id     extid.StorageID
+	swathtest.BucketRecord
 }
 
-// newBucketRecord adds lake over a store holding objects, registers each
-// of registered with the tag team=keep, and makes a managed inventory of
-// lake, which completes in use.
-func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
+// withLimits returns a bucketRecord serving the same home with immutable
+// operational read limits.
+func (record bucketRecord) withLimits(t *testing.T, limits ReadLimits) bucketRecord {
 	t.Helper()
-	store := testobjectstore.New(t, "example-lake")
-	for _, key := range slices.Sorted(maps.Keys(objects)) {
-		store.Put(key, objects[key].Size, objects[key].Class)
-	}
-	return newBucketRecordOn(t, store, registered...)
-}
-
-// newBucketRecordOn is newBucketRecord over a store that holds its
-// objects already, which another record may read too.
-func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {
-	t.Helper()
-	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
-	if status != http.StatusCreated {
-		t.Fatalf("add lake: %d %v", status, added)
-	}
-	id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
+	lister := *record.Lister
+	options := testOptions()
+	options.Limits = limits
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), Home(record.Lister.Home), "test", newCursorSecret(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.id = id
-
-	for _, path := range registered {
-		record.register(t, path)
-	}
-	record.list(t)
-	return record
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+	lister.Backend = backend
+	lister.Store = swathtest.RecordStore(t, backend)
+	lister.CloseRecord = closeRecord
+	lister.ServeFunc = wiredServer(t, backend)
+	lister.Lister = swathtest.Lister{Served: &lister}
+	return bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: &lister, Store: record.Store, ID: record.ID}}
 }
 
-func (record bucketRecord) register(t *testing.T, path string) {
+func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
 	t.Helper()
-	body := fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}, "refresh": false}`, path)
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", body); status != http.StatusCreated {
-		t.Fatalf("register %s = %d %v", path, status, answer)
-	}
+	return newBucketRecordWithLimits(t, ReadLimits{}, objects, registered...)
 }
 
-// list makes a managed listing of the whole Bucket, which completes in
-// use, and answers its ID.
-func (record bucketRecord) list(t *testing.T) string {
+func newBucketRecordWithLimits(t *testing.T, limits ReadLimits, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/inventories", "{}")
-	if status != http.StatusCreated {
-		t.Fatalf("createInventory = %d %v", status, answer)
-	}
-	id := swathtest.At(answer, "inventory.id").(string)
-	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
-		t.Fatalf("listing = %v", ended)
-	}
-	return id
+	return bucketRecord{BucketRecord: swathtest.NewBucketRecord(t, openListerBackendWithLimits(limits), objects, registered...)}
 }
 
-func (record bucketRecord) handle(t *testing.T) storage.InventoryHandleRecord {
+func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {
 	t.Helper()
-	handle, attached, err := record.lister.store.GetInventoryHandle(t.Context(), record.id)
-	if err != nil || !attached {
-		t.Fatalf("handle = %v, %v", attached, err)
-	}
-	return handle
-}
-
-// refresh refreshes path through the record's refresher, as refreshPath
-// does.
-func (record bucketRecord) refresh(t *testing.T, path string) storage.PathRefreshResult {
-	t.Helper()
-	result, err := record.lister.backend.Refresher.RefreshPath(t.Context(), record.id, path, storage.PathRefreshRequest{})
-	if err != nil {
-		t.Fatalf("refresh %s: %v", path, err)
-	}
-	return result
+	return bucketRecord{BucketRecord: swathtest.NewBucketRecordOn(t, openListerBackend, store, registered...)}
 }
 
 // volatile are the members a read of the same objects may answer
@@ -154,7 +110,7 @@ func (record bucketRecord) reads(t *testing.T, paths, keys []string) map[string]
 	t.Helper()
 	reads := make(map[string]any)
 	get := func(name, target string) {
-		status, answer := record.lister.serve(http.MethodGet, target, "")
+		status, answer := record.Lister.Serve(http.MethodGet, target, "")
 		if status != http.StatusOK {
 			t.Fatalf("%s = %d %v", target, status, answer)
 		}
@@ -169,19 +125,19 @@ func (record bucketRecord) reads(t *testing.T, paths, keys []string) map[string]
 	}
 	for _, key := range keys {
 		target := "/api/v1/storage/lake/path/refresh?path=" + url.QueryEscape(key)
-		status, answer := record.lister.serve(http.MethodPost, target, `{"source": "inventory"}`)
+		status, answer := record.Lister.Serve(http.MethodPost, target, `{"source": "inventory"}`)
 		if status != http.StatusOK {
 			t.Fatalf("%s = %d %v", target, status, answer)
 		}
 		reads["lookup "+key] = normalized(swathtest.At(answer, "registration.observation"))
 	}
 
-	filter := `"filter": {"storage_ids": ["` + record.id.String() + `"]}`
+	filter := `"filter": {"storage_ids": ["` + record.ID.String() + `"]}`
 	for name, body := range map[string]string{
 		"find":    `{` + filter + `}`,
 		"grouped": `{"include": ["groups"], "group_by": ["team"], ` + filter + `}`,
 	} {
-		status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", body)
+		status, answer := record.Lister.Serve(http.MethodPost, "/api/v1/paths/query", body)
 		if status != http.StatusOK {
 			t.Fatalf("%s = %d %v", name, status, answer)
 		}
@@ -198,7 +154,7 @@ func (record bucketRecord) entries(t *testing.T, path string) []any {
 	var rows []any
 	target := "/api/v1/storage/lake/entries?limit=2&path=" + path
 	for {
-		status, page := record.lister.serve(http.MethodGet, target, "")
+		status, page := record.Lister.Serve(http.MethodGet, target, "")
 		if reason := swathtest.At(page, "error.details.reason"); status == http.StatusBadRequest && rows == nil && reason == "not_in_inventory" {
 			return []any{reason}
 		}
@@ -221,7 +177,7 @@ func (record bucketRecord) entries(t *testing.T, path string) []any {
 func (record bucketRecord) sameAsFreshListing(t *testing.T, paths, keys []string) {
 	t.Helper()
 	refreshed := record.reads(t, paths, keys)
-	record.list(t)
+	record.List(t)
 	fresh := record.reads(t, paths, keys)
 	for name, read := range refreshed {
 		got, _ := json.Marshal(read)
@@ -248,14 +204,14 @@ func TestBucketPrefixRefreshWritesTheInventory(t *testing.T) {
 		"a/c/x":       {Size: 17, Class: "GLACIER"},
 		"z":           {Size: 19, Class: "STANDARD_IA"},
 	}, "a/", "a/b/", "a/b/new", "a/b/gone", "a/b/changed", "a/b")
-	before := record.handle(t)
+	before := record.Handle(t)
 
-	record.store.Put("a/b/new", 200000, "STANDARD_IA")
-	record.store.Put("a/b/changed", 23, "GLACIER")
-	record.store.Remove("a/b/gone")
-	record.refresh(t, "a/b/")
+	record.Store.Put("a/b/new", 200000, "STANDARD_IA")
+	record.Store.Put("a/b/changed", 23, "GLACIER")
+	record.Store.Remove("a/b/gone")
+	record.Refresh(t, "a/b/")
 
-	after := record.handle(t)
+	after := record.Handle(t)
 	if after.ManifestSHA256 == before.ManifestSHA256 || *after.InventoryID != *before.InventoryID {
 		t.Fatalf("the handle after the refresh = %+v, want a new version of %+v", after, before)
 	}
@@ -320,14 +276,14 @@ func TestBucketPrefixRefreshCases(t *testing.T) {
 			record := newBucketRecord(t, swathtest.LakeObjects(), registered...)
 			paths := append([]string{"a/b/", "a/", "e/", "e/f/", "n/", ""}, test.register...)
 			record.reads(t, paths, nil)
-			before := record.handle(t)
+			before := record.Handle(t)
 
-			test.change(record.store)
+			test.change(record.Store)
 			for _, path := range test.refresh {
-				record.refresh(t, path)
+				record.Refresh(t, path)
 			}
 
-			after := record.handle(t)
+			after := record.Handle(t)
 			if after.ManifestSHA256 == before.ManifestSHA256 || *after.InventoryID != *before.InventoryID {
 				t.Fatalf("the handle after the refreshes = %+v, want a later version of %+v", after, before)
 			}
@@ -344,10 +300,10 @@ func TestBucketPrefixRefreshCases(t *testing.T) {
 func TestARefreshWritesIntoNoListingOfOnePrefix(t *testing.T) {
 	record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
 	listing := filepath.Join(t.TempDir(), "listing")
-	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake/a/", Output: listing, Connection: &source.Options{Endpoint: record.store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Stderr: io.Discard}); err != nil {
+	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake/a/", Output: listing, Connection: &source.Options{Endpoint: record.Store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Stderr: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
-	served := swathtest.Wired{Handler: NewAPIHandler(record.lister.backend)}
+	served := swathtest.Wired{Handler: NewAPIHandler(record.Lister.Backend)}
 	status, answer := served.Importing(t, "lake", map[string]any{"location": listing, "use": false})
 	if status != http.StatusCreated || swathtest.At(answer, "inventory.refreshable") != false {
 		t.Fatalf("import of a/ = %d %v, want it not refreshable", status, answer)
@@ -355,9 +311,9 @@ func TestARefreshWritesIntoNoListingOfOnePrefix(t *testing.T) {
 	if status, answer := served.PatchStorage(t, "lake", `{"inventory_id": "`+swathtest.At(answer, "inventory.id").(string)+`"}`); status != http.StatusOK {
 		t.Fatalf("updateStorage = %d %v", status, answer)
 	}
-	before := record.handle(t)
-	record.store.Put("a/b/new", 37, "STANDARD")
-	record.store.Put("a/new/one", 41, "STANDARD")
+	before := record.Handle(t)
+	record.Store.Put("a/b/new", 37, "STANDARD")
+	record.Store.Put("a/new/one", 41, "STANDARD")
 
 	for _, prefix := range []string{"a/new/", "a/", "e/"} {
 		status, answer := served.Call(t, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+prefix, "{}")
@@ -368,7 +324,7 @@ func TestARefreshWritesIntoNoListingOfOnePrefix(t *testing.T) {
 	if status, answer := served.Call(t, http.MethodPost, "/api/v1/storage/lake/path/refresh?path=a/b/", `{"source": "live"}`); status != http.StatusOK || answer["updated_count"] != 1.0 {
 		t.Errorf("refresh of a/b/, registered = %d %v, want its row updated", status, answer)
 	}
-	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
+	if after := record.Handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Errorf("the listing's manifest is %s after the refreshes, want %s", after.ManifestSHA256, before.ManifestSHA256)
 	}
 }
@@ -408,8 +364,8 @@ func TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
 			name: "the prefix under e/ emptied, e/ keeping its own object",
 			path: "e/f/",
 			before: func(t *testing.T, record bucketRecord) {
-				record.store.Put("e/", 61, "STANDARD")
-				record.list(t)
+				record.Store.Put("e/", 61, "STANDARD")
+				record.List(t)
 			},
 			change:  func(store *testobjectstore.Store) { store.Remove("e/f/only") },
 			settled: map[string]bool{"e/": false, "": true},
@@ -420,9 +376,9 @@ func TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
 			if test.before != nil {
 				test.before(t, record)
 			}
-			test.change(record.store)
+			test.change(record.Store)
 
-			refreshed := refreshInto(t, record.lister, record.id, test.path, refreshOptions{})
+			refreshed := refreshInto(t, record.Lister, record.ID, test.path, refreshOptions{})
 			if refreshed.Version == nil {
 				t.Fatal("the read was written into no version")
 			}
@@ -453,7 +409,7 @@ func TestBucketPrefixRefreshFallsBackToFiguresAlone(t *testing.T) {
 			name: "a walk that failed a page",
 			path: "a/b/",
 			prepare: func(_ *testing.T, record bucketRecord) {
-				record.store.RefuseOnce("a/b/keep")
+				record.Store.RefuseOnce("a/b/keep")
 			},
 		},
 	} {
@@ -462,17 +418,17 @@ func TestBucketPrefixRefreshFallsBackToFiguresAlone(t *testing.T) {
 			if test.prepare != nil {
 				test.prepare(t, record)
 			}
-			record.store.Put("a/b/more", 53, "STANDARD")
-			record.store.Put("a/b", 59, "STANDARD")
-			before := record.handle(t)
+			record.Store.Put("a/b/more", 53, "STANDARD")
+			record.Store.Put("a/b", 59, "STANDARD")
+			before := record.Handle(t)
 			files := swathtest.FolderFiles(t, before.Location)
 
-			result, err := record.lister.backend.Refresher.RefreshPath(t.Context(), record.id, test.path, test.request)
+			result, err := record.Lister.Backend.Refresher.RefreshPath(t.Context(), record.ID, test.path, test.request)
 			if err != nil {
 				t.Fatalf("refresh %s: %v", test.path, err)
 			}
-			record.keptAsItWas(t, before, files)
-			row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), test.path)
+			record.KeptAsItWas(t, before, files)
+			row, err := record.Lister.Backend.Store.GetRegisteredPath(t.Context(), record.ID.Owner(), test.path)
 			if err != nil || row.Observation == nil {
 				t.Fatalf("%s = (%+v, %v)", test.path, row, err)
 			}
@@ -490,27 +446,15 @@ func TestBucketPrefixRefreshFallsBackToFiguresAlone(t *testing.T) {
 	}
 }
 
-// keptAsItWas fails unless the inventory in use is still at before's
-// version and its folder holds files, no more.
-func (record bucketRecord) keptAsItWas(t *testing.T, before storage.InventoryHandleRecord, files map[string]bool) {
-	t.Helper()
-	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 || !after.PublishedAt.Equal(before.PublishedAt) {
-		t.Errorf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)
-	}
-	if written, _ := swathtest.Added(files, swathtest.FolderFiles(t, before.Location)); len(written) != 0 {
-		t.Errorf("written into the inventory's folder: %v", written)
-	}
-}
-
 // TestBucketPrefixRefreshWithoutAManagedInventory: a Bucket with no
 // inventory in use, or with one imported, is refreshed as before.
 func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	t.Run("no inventory in use", func(t *testing.T) {
 		store := testobjectstore.New(t, "example-lake")
 		store.Put("a/b/one", 3, "STANDARD")
-		record := bucketRecord{lister: newListerRecord(t), store: store}
+		record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: swathtest.NewListerRecord(t, openListerBackend), Store: store}}
 		body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-		status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
+		status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body)
 		if status != http.StatusCreated {
 			t.Fatalf("add lake: %d %v", status, added)
 		}
@@ -518,10 +462,10 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		record.id = id
-		record.register(t, "a/b/")
+		record.ID = id
+		record.Register(t, "a/b/")
 
-		result := record.refresh(t, "a/b/")
+		result := record.Refresh(t, "a/b/")
 		if result.Source != storage.EntrySourceLive || result.UpdatedCount != 1 {
 			t.Fatalf("refresh = %+v, want one path from a live read", result)
 		}
@@ -530,11 +474,11 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	t.Run("an imported inventory", func(t *testing.T) {
 		record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
 		location := filepath.Join(t.TempDir(), "listing")
-		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", Connection: &source.Options{Endpoint: record.store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Output: location, Stderr: io.Discard}); err != nil {
+		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", Connection: &source.Options{Endpoint: record.Store.URL, Anonymous: true, S3: source.S3Options{Region: "us-east-1", PathStyle: true}}, Output: location, Stderr: io.Discard}); err != nil {
 			t.Fatalf("listing: %v", err)
 		}
-		store := record.lister.store
-		binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
+		store := record.Lister.Store
+		binding, err := store.InventoryAttachmentBinding(t.Context(), record.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -544,23 +488,23 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		}
 		inventory, now := extid.Payload{9, 9, 9}, time.Now().UTC()
 		_, _, err = store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
-			ID: inventory, StorageID: record.id, Location: location, ImportedAt: now,
+			ID: inventory, StorageID: record.ID, Location: location, ImportedAt: now,
 			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &now, ListingFinishedAt: now, ManifestSHA256: handle.ManifestSHA256},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := swathtest.PutInventoryInUse(t.Context(), store, record.id, inventory, handle, now); err != nil {
+		if err := swathtest.PutInventoryInUse(t.Context(), store, record.ID, inventory, handle, now); err != nil {
 			t.Fatal(err)
 		}
 		files := swathtest.FolderFiles(t, location)
 
-		record.store.Put("a/b/more", 53, "STANDARD")
-		result := record.refresh(t, "a/b/")
+		record.Store.Put("a/b/more", 53, "STANDARD")
+		result := record.Refresh(t, "a/b/")
 		if result.Source != storage.EntrySourceLive {
 			t.Fatalf("refresh = %+v, want a live read", result)
 		}
-		record.keptAsItWas(t, handle, files)
+		record.KeptAsItWas(t, handle, files)
 	})
 }
 
@@ -570,17 +514,17 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 // version; the record ends as a fresh listing has it.
 func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 	record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/")
-	record.store.Put("a/b/one", 1, "STANDARD")
-	backend := record.lister.backend
+	record.Store.Put("a/b/one", 1, "STANDARD")
+	backend := record.Lister.Backend
 
-	held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
-	reads := listingread.New(record.lister.store, listingread.Options{})
+	held := &holdingStore{Store: record.Lister.Store, reached: make(chan struct{}), release: make(chan struct{})}
+	reads := listingread.New(record.Lister.Store, listingread.Options{})
 	t.Cleanup(func() { _ = reads.Close() })
 	loser := storage.NewRefresher(held, reads.Resolver("test"), backend.Service, nil)
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := loser.RefreshPath(t.Context(), record.id, "a/b/", storage.PathRefreshRequest{})
+		_, err := loser.RefreshPath(t.Context(), record.ID, "a/b/", storage.PathRefreshRequest{})
 		done <- err
 	}()
 	select {
@@ -591,10 +535,10 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 		t.Fatal("the first refresh never reached its publication")
 	}
 
-	record.store.Put("a/b/three", 3, "GLACIER")
-	record.refresh(t, "a/b/")
-	won := record.handle(t).ManifestSHA256
-	record.store.Put("a/b/four", 4, "STANDARD")
+	record.Store.Put("a/b/three", 3, "GLACIER")
+	record.Refresh(t, "a/b/")
+	won := record.Handle(t).ManifestSHA256
+	record.Store.Put("a/b/four", 4, "STANDARD")
 
 	close(held.release)
 	if err := <-done; err != nil {
@@ -603,7 +547,7 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 	if publishes := held.publishes.Load(); publishes != 2 {
 		t.Fatalf("the first refresh published %d times, want a refused one and a second", publishes)
 	}
-	if final := record.handle(t).ManifestSHA256; final == won {
+	if final := record.Handle(t).ManifestSHA256; final == won {
 		t.Fatal("the first refresh published no version after the one that won")
 	}
 	record.sameAsFreshListing(t, []string{"a/b/", "a/", ""}, nil)
@@ -614,22 +558,22 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 // use, leaves nothing of it.
 func TestRemovingARefreshedBucketInventoryRemovesItsVersions(t *testing.T) {
 	record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
-	listed := record.handle(t)
-	record.store.Put("a/b/new", 3, "STANDARD")
-	record.refresh(t, "a/b/")
-	if versioned := record.handle(t); versioned.ManifestSHA256 == listed.ManifestSHA256 {
+	listed := record.Handle(t)
+	record.Store.Put("a/b/new", 3, "STANDARD")
+	record.Refresh(t, "a/b/")
+	if versioned := record.Handle(t); versioned.ManifestSHA256 == listed.ManifestSHA256 {
 		t.Fatalf("the refresh of a/b/ wrote no version: %+v", versioned)
 	}
 
 	id := extid.NewInventoryID(*listed.InventoryID).String()
-	record.list(t)
-	if status, answer := record.lister.serve(http.MethodDelete, "/api/v1/inventories/"+id, ""); status != http.StatusOK {
+	record.List(t)
+	if status, answer := record.Lister.Serve(http.MethodDelete, "/api/v1/inventories/"+id, ""); status != http.StatusOK {
 		t.Fatalf("deleteInventory = %d %v", status, answer)
 	}
 	if _, err := os.Lstat(listed.Location); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the inventory's folder after its removal: %v, want it gone", err)
 	}
-	if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.lister.home.InventoriesDirectory()), id); len(left) != 0 {
+	if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.Lister.InventoriesDirectory()), id); len(left) != 0 {
 		t.Fatalf("files of the inventory after its removal: %q, want none", left)
 	}
 }

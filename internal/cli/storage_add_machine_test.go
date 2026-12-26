@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -27,17 +28,9 @@ const (
 	scratchID      = "fs_d6jc2t8fctc5g3p2m7h0"
 )
 
-// otherMachineDisks makes two temporary folders the tops of mounts of their
-// own, standing for disks of this machine.
-func otherMachineDisks(t *testing.T) (disks [2]string) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fixture uses POSIX mounts")
-	}
-	for index := range disks {
-		disks[index] = testtemp.NewDisk(t).Path
-	}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+// diskMountLocator treats each folder in disks as the top of its own mount.
+func diskMountLocator(disks ...string) storage.MountLocator {
+	return func(_ context.Context, directory string) (mounts.Location, error) {
 		for index, disk := range disks {
 			relative, err := filepath.Rel(disk, directory)
 			if err != nil || strings.HasPrefix(relative, "..") {
@@ -46,18 +39,32 @@ func otherMachineDisks(t *testing.T) (disks [2]string) {
 			if relative == "." {
 				relative = ""
 			}
-			return mounts.Location{Point: disk, Path: relative, Mount: "disk" + string(rune('0'+index))}, nil
+			return mounts.Location{Point: disk, Path: filepath.ToSlash(relative), Mount: "disk" + string(rune('0'+index))}, nil
 		}
 		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
+	}
+}
+
+// otherMachineDisks creates two temporary folders standing for disks of this
+// machine.
+func otherMachineDisks(t *testing.T) (disks [2]string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture uses POSIX mounts")
+	}
+	for index := range disks {
+		disks[index] = testtemp.NewDisk(t).Path
+	}
 
 	return disks
 }
 
-// disksHost is thisHost with the disks of otherMachineDisks: a folder outside
-// them is on another device, as it is on another mount.
+// disksHost is thisHost with the disks of otherMachineDisks: each disk is the
+// top of its own mount, and a folder outside them is on another device, as it
+// is on another mount.
 func disksHost(disks [2]string) host {
 	h := thisHost()
+	h.locateMount = diskMountLocator(disks[:]...)
 	h.deviceOf = func(path string) (uint64, error) {
 		device, err := localfs.DeviceOf(path)
 		for _, disk := range disks {
@@ -94,6 +101,7 @@ func sandboxRoutes(more map[string][]standInAnswer) map[string][]standInAnswer {
 // again finds it in place.
 func TestStorageAddMachineWritesTheMarkerHere(t *testing.T) {
 	disks := otherMachineDisks(t)
+	h := disksHost(disks)
 	root := disks[0]
 	atlas := filepath.Join(root, "atlas")
 	if err := os.Mkdir(atlas, 0o755); err != nil {
@@ -113,7 +121,7 @@ func TestStorageAddMachineWritesTheMarkerHere(t *testing.T) {
 		getPath:                            {ok(`{"storage_id":"` + scratchID + `","path":"atlas","registered_at":"2026-11-24T03:10:00.000000000Z"}`)},
 	}))
 
-	added := runAgainst(t, server, "storage", "add", root, "--machine", "sandbox", "--slug", "scratch", "--write-marker")
+	added := runAgainstOn(t, h, server, "storage", "add", root, "--machine", "sandbox", "--slug", "scratch", "--write-marker")
 	if added.exit != 0 || !strings.HasPrefix(added.stdout, "Added Filesystem scratch\n") || !strings.HasSuffix(added.stdout, "Wrote marker "+marker+"\n") {
 		t.Fatalf("storage add = %+v", added)
 	}
@@ -123,17 +131,17 @@ func TestStorageAddMachineWritesTheMarkerHere(t *testing.T) {
 
 	t.Setenv("VARVE_PATH_MAP", "")
 	shown := commandRun{stdout: "Path:           scratch:atlas\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  never\n"}
-	runAgainst(t, server, "show", "scratch:atlas").check(t, shown)
-	runAgainst(t, server, "show", atlas).check(t, shown)
+	runAgainstOn(t, h, server, "show", "scratch:atlas").check(t, shown)
+	runAgainstOn(t, h, server, "show", atlas).check(t, shown)
 	if asked := stand.queries(getPath); len(asked) != 2 || !strings.Contains(asked[0], "path=atlas") || asked[1] != asked[0] {
 		t.Errorf("show asked for %q, want atlas both times", asked)
 	}
 
-	again := runAgainst(t, server, "storage", "add", root, "--machine", "sandbox", "--write-marker")
+	again := runAgainstOn(t, h, server, "storage", "add", root, "--machine", "sandbox", "--write-marker")
 	if again.exit != 0 || !strings.HasPrefix(again.stdout, "Filesystem scratch is already added\n") || !strings.HasSuffix(again.stdout, "Marker already at "+marker+"\n") {
 		t.Errorf("storage add again = %+v", again)
 	}
-	result := decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", root, "--machine", "sandbox", "--write-marker", "-o", "json"))
+	result := decoded[apiv1.CreateStorageResult](t, runAgainstOn(t, h, server, "storage", "add", root, "--machine", "sandbox", "--write-marker", "-o", "json"))
 	if result.Marker == nil || result.Marker.Outcome != apiv1.MarkerOutcomeOutcomePresent || result.Marker.Path != marker || result.Storage.ID != scratchID {
 		t.Errorf("storage add -o json = %+v, want %s and its marker in place", result, scratchID)
 	}
@@ -152,6 +160,7 @@ func TestStorageAddMachineWritesTheMarkerHere(t *testing.T) {
 // it: storage edit moves no disk of another machine.
 func TestStorageAddMachineChecksTheDiskHere(t *testing.T) {
 	disks := otherMachineDisks(t)
+	h := disksHost(disks)
 	inside, missing := filepath.Join(disks[0], "atlas"), filepath.Join(disks[0], "missing")
 	if err := os.Mkdir(inside, 0o755); err != nil {
 		t.Fatal(err)
@@ -178,7 +187,7 @@ func TestStorageAddMachineChecksTheDiskHere(t *testing.T) {
 			if err := os.WriteFile(marker, []byte(test.marker+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			runAgainst(t, server, "storage", "add", test.path, "--machine", "sandbox", "--write-marker").check(t, commandRun{exit: 1, stderr: "error: " + test.stderr + "\n"})
+			runAgainstOn(t, h, server, "storage", "add", test.path, "--machine", "sandbox", "--write-marker").check(t, commandRun{exit: 1, stderr: "error: " + test.stderr + "\n"})
 			if content, err := os.ReadFile(marker); err != nil || string(content) != test.marker+"\n" {
 				t.Errorf("marker = %q, %v; want it left alone", content, err)
 			}
@@ -217,6 +226,7 @@ func TestStorageAddMachineOfTheServersOwn(t *testing.T) {
 // variable, and a malformed value is a usage error before any request.
 func TestStorageAddVarveMachine(t *testing.T) {
 	disks := otherMachineDisks(t)
+	h := disksHost(disks)
 	scratch := scratchOn(disks[0], sandboxID, false)
 	server, stand := serveRoutes(t, sandboxRoutes(map[string][]standInAnswer{
 		"POST /api/v1/storage": {
@@ -228,15 +238,15 @@ func TestStorageAddVarveMachine(t *testing.T) {
 	}))
 
 	t.Setenv("VARVE_MACHINE", "sandbox")
-	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--slug", "scratch", "--write-marker", "-o", "json"))
+	decoded[apiv1.CreateStorageResult](t, runAgainstOn(t, h, server, "storage", "add", disks[0], "--slug", "scratch", "--write-marker", "-o", "json"))
 	if content, err := os.ReadFile(filepath.Join(disks[0], localfs.MarkerName)); err != nil || strings.TrimSpace(string(content)) != scratchID {
 		t.Errorf("marker = %q, %v; want %s written here", content, err, scratchID)
 	}
 
 	// The record has no machine elsewhere: an add that asked for it fails.
 	t.Setenv("VARVE_MACHINE", "elsewhere")
-	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--machine", "sandbox", "-o", "json"))
-	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", "gs://example-archive", "--slug", "archive", "-o", "json"))
+	decoded[apiv1.CreateStorageResult](t, runAgainstOn(t, h, server, "storage", "add", disks[0], "--machine", "sandbox", "-o", "json"))
+	decoded[apiv1.CreateStorageResult](t, runAgainstOn(t, h, server, "storage", "add", "gs://example-archive", "--slug", "archive", "-o", "json"))
 	filesystem := `"filesystem":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(disks[0]) + `}`
 	sameWrites(t, stand,
 		`POST /api/v1/storage {`+filesystem+`,"slug":"scratch"}`,
@@ -246,7 +256,7 @@ func TestStorageAddVarveMachine(t *testing.T) {
 
 	t.Setenv("VARVE_MACHINE", "a/b")
 	server, stand = serveRoutes(t, sandboxRoutes(nil))
-	refused := runAgainst(t, server, "storage", "add", disks[1])
+	refused := runAgainstOn(t, h, server, "storage", "add", disks[1])
 	if refused.exit != exitUsage || !strings.Contains(refused.stderr, `VARVE_MACHINE "a/b" is not a machine's slug or ID`) {
 		t.Errorf("storage add with VARVE_MACHINE=a/b = %+v, want exit 2", refused)
 	}
@@ -260,6 +270,7 @@ func TestStorageAddVarveMachine(t *testing.T) {
 // not that of a path that names no folder.
 func TestStorageAddMachineOfAFolderItCannotOpen(t *testing.T) {
 	disks := otherMachineDisks(t)
+	h := disksHost(disks)
 	shut := filepath.Join(disks[0], "shut")
 	if err := os.MkdirAll(filepath.Join(shut, "in"), 0o755); err != nil {
 		t.Fatal(err)
@@ -273,7 +284,7 @@ func TestStorageAddMachineOfAFolderItCannotOpen(t *testing.T) {
 	}
 	server, stand := serveRoutes(t, sandboxRoutes(nil))
 
-	run := runAgainst(t, server, "storage", "add", filepath.Join(shut, "in"), "--machine", "sandbox", "-o", "json")
+	run := runAgainstOn(t, h, server, "storage", "add", filepath.Join(shut, "in"), "--machine", "sandbox", "-o", "json")
 	if run.exit != 1 || !strings.Contains(run.stderr, `"code": "UNAVAILABLE"`) {
 		t.Errorf("storage add of a folder it cannot open = %+v, want UNAVAILABLE", run)
 	}
@@ -299,17 +310,17 @@ func TestStorageAddMachineRefusesSealedMacOSSystemVolume(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses POSIX root")
 	}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		if directory == "/" {
-			return mounts.Location{Point: "/", Mount: "root"}, nil
-		}
-		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
-	}))
 	server, stand := serveRoutes(t, sandboxRoutes(nil))
 	t.Setenv("VARVE_ENDPOINT", server.URL)
 
 	var stdout, stderr bytes.Buffer
 	h := thisHost()
+	h.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
+		if directory == "/" {
+			return mounts.Location{Point: "/", Mount: "root"}, nil
+		}
+		return mounts.Location{Point: "/", Path: strings.TrimPrefix(directory, "/"), Mount: "root"}, nil
+	}
 	h.bootDisk = sealedMacBootDisk{dataPoint: "/System/Volumes/Data"}
 	root := newRoot(h, nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
 	exit := Run(t.Context(), root, []string{"storage", "add", "/", "--machine", "sandbox"})

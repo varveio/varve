@@ -163,7 +163,7 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 	automatic := `{"register_min_objects": 4, "register_parents": false}`
 
 	record := newBucketRecord(t, objects, "man/", "deep/")
-	lake := record.id.String()
+	lake := record.ID.String()
 	serve := rawServer(t, record)
 	reads := automaticReads(lake)
 	checkAutomaticCoverage(t, append(slices.Clone(reads), automaticWrites()...))
@@ -188,11 +188,11 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 		t.Fatalf("a request changed the automatic registration: %v", methods)
 	}
 
-	other := newBucketRecordOn(t, record.store, "man/", "deep/")
+	other := newBucketRecordOn(t, record.Store, "man/", "deep/")
 	other.build(t, unregistered)
 	otherServe := rawServer(t, other)
 	for _, request := range automaticWrites() {
-		want := stamped.ReplaceAll(bytes.ReplaceAll(otherServe(request), []byte(other.id.String()), []byte(lake)), nil)
+		want := stamped.ReplaceAll(bytes.ReplaceAll(otherServe(request), []byte(other.ID.String()), []byte(lake)), nil)
 		got := stamped.ReplaceAll(serve(request), nil)
 		if !bytes.Equal(want, got) {
 			t.Errorf("%s %s %s:\n%s", request.operation, request.method, request.target, firstDifference(want, got))
@@ -203,7 +203,7 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 // rawServer serves record's API and answers each request's status and
 // body as bytes.
 func rawServer(t *testing.T, record bucketRecord) func(automaticCase) []byte {
-	handler := responsecheck.Handler(t, NewAPIHandler(record.lister.backend))
+	handler := responsecheck.Handler(t, NewAPIHandler(record.Lister.Backend))
 	return func(request automaticCase) []byte {
 		t.Helper()
 		var body io.Reader = http.NoBody
@@ -273,7 +273,7 @@ func TestAnAutomaticRegistrationDecidesNoPathWithoutItsSlash(t *testing.T) {
 	if methods, _ := record.methods(t); methods["auto/"] != "object_count" {
 		t.Fatalf("registrations = %v", methods)
 	}
-	other := newBucketRecordOn(t, record.store)
+	other := newBucketRecordOn(t, record.Store)
 	other.build(t, `{"register_min_objects": 1000, "register_parents": false}`)
 
 	serve, otherServe := rawServer(t, record), rawServer(t, other)
@@ -289,7 +289,7 @@ func TestAnAutomaticRegistrationDecidesNoPathWithoutItsSlash(t *testing.T) {
 		{"unregisterPath", http.MethodDelete, "/api/v1/storage/lake/path?path=auto", ""},
 		{"relinkPath", http.MethodPost, "/api/v1/storage/lake/path/relink?path=auto", `{"to_path": "moved"}`},
 	} {
-		want := bytes.ReplaceAll(otherServe(request), []byte(other.id.String()), []byte(record.id.String()))
+		want := bytes.ReplaceAll(otherServe(request), []byte(other.ID.String()), []byte(record.ID.String()))
 		if got := serve(request); !bytes.Equal(want, got) {
 			t.Errorf("%s %s %s:\n%s", request.operation, request.method, request.target, firstDifference(want, got))
 		}

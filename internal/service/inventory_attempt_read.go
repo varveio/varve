@@ -13,10 +13,6 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// openSettlingRecord opens the existing record at path for a settlement
-// (sqlite.OpenExisting). A variable so that a test can hold an open.
-var openSettlingRecord = sqlite.OpenExisting
-
 // errSettlingClosed is a settlement asked for once the record has begun
 // to close.
 var errSettlingClosed = errors.New("the record is closing")
@@ -36,6 +32,7 @@ var errSettlingClosed = errors.New("the record is closing")
 type settlingStore struct {
 	*sqlite.Store
 	path string
+	open func(context.Context, string) (*sqlite.Store, error)
 
 	mu       sync.Mutex
 	closing  chan struct{}
@@ -47,7 +44,13 @@ type settlingStore struct {
 // newSettlingStore is the settling store over store, the record at path
 // opened to read it.
 func newSettlingStore(store *sqlite.Store, path string) *settlingStore {
-	return &settlingStore{Store: store, path: path, closing: make(chan struct{})}
+	return newSettlingStoreWith(store, path, nil)
+}
+
+// newSettlingStoreWith is newSettlingStore with an optional opener for the
+// writable record; nil defaults to sqlite.OpenExisting.
+func newSettlingStoreWith(store *sqlite.Store, path string, open func(context.Context, string) (*sqlite.Store, error)) *settlingStore {
+	return &settlingStore{Store: store, path: path, open: open, closing: make(chan struct{})}
 }
 
 // SettleListing settles through the record opened for writing.
@@ -107,7 +110,11 @@ func (store *settlingStore) openWritable(ctx context.Context) (*sqlite.Store, er
 		case <-ctx.Done():
 		}
 	}()
-	writable, err := openSettlingRecord(ctx, store.path)
+	open := store.open
+	if open == nil {
+		open = sqlite.OpenExisting
+	}
+	writable, err := open(ctx, store.path)
 	if err != nil {
 		return nil, err
 	}

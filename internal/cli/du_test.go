@@ -22,9 +22,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -615,11 +613,10 @@ func TestDuAnswersFromTheRecord(t *testing.T) {
 	t.Setenv("VARVE_PATH_MAP", "")
 	// Each temporary folder is the top of its own mount, so that it is
 	// added as a Filesystem of its own and its listing is of it alone.
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
-	}))
-
 	record := newTestRecord(t)
+	record.locateMount = func(_ context.Context, directory string) (mounts.Location, error) {
+		return mounts.Location{Point: directory}, nil
+	}
 	usage := func(t *testing.T, args ...string) (int, apiv1.PathUsage) {
 		t.Helper()
 		got := record.run(t, append([]string{"du", "-o", "json"}, args...)...)
@@ -631,7 +628,7 @@ func TestDuAnswersFromTheRecord(t *testing.T) {
 	}
 	largest := func(t *testing.T, storage, path string) apiv1.GetUsageResponse {
 		t.Helper()
-		client, closeRecord, err := record.connect(service.OpenReadBackend)(t.Context(), func(string) {})
+		client, closeRecord, err := record.connect(record.openReadBackend)(t.Context(), func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}

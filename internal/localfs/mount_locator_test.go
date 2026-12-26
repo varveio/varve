@@ -31,10 +31,10 @@ func TestLocateMountFollowsNoAncestorSymlink(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "link")
 	testtemp.Symlink(t, real, link)
 
-	if _, err := locateMount(ctx, folder); err != nil {
+	if _, err := LocateMount(ctx, folder); err != nil {
 		t.Fatalf("mount of a real folder = %v", err)
 	}
-	if location, err := locateMount(ctx, filepath.Join(link, "a", "b")); err == nil {
+	if location, err := LocateMount(ctx, filepath.Join(link, "a", "b")); err == nil {
 		t.Fatalf("mount through an ancestor symlink = %+v, want a refusal", location)
 	}
 }
@@ -53,7 +53,7 @@ func TestLocateMountThroughASearchOnlyAncestor(t *testing.T) {
 	}
 	testtemp.SearchOnly(t, ancestor)
 
-	if _, err := locateMount(context.Background(), folder); err != nil {
+	if _, err := LocateMount(context.Background(), folder); err != nil {
 		t.Fatalf("mount below a search-only ancestor = %v", err)
 	}
 }

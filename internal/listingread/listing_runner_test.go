@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
@@ -26,8 +27,8 @@ import (
 // failed, with swath's class as the reason: these tests read listings, and
 // how the lister judges an attempt is service's to test.
 type inProcessLister struct {
-	home   Home
-	limits *settings
+	home  Home
+	reads listingread.Reads
 }
 
 func (lister inProcessLister) workspace(storageID extid.StorageID, id extid.Payload) (*swathlist.Workspace, swathlist.InventoryFiles, error) {
@@ -52,7 +53,7 @@ func (lister inProcessLister) Hold(storageID extid.StorageID, id extid.Payload) 
 	if err := workspace.MakeFolder(files); err != nil {
 		return nil, errors.Join(err, ownership.Abandon(), workspace.Close())
 	}
-	return &inProcessListing{workspace: workspace, files: files, ownership: ownership, limits: lister.limits}, nil
+	return &inProcessListing{workspace: workspace, files: files, ownership: ownership, reads: lister.reads}, nil
 }
 
 // Reopen takes the owner lock of the inventory's folder again.
@@ -68,7 +69,7 @@ func (lister inProcessLister) Reopen(storageID extid.StorageID, id extid.Payload
 	if err != nil {
 		return nil, errors.Join(err, workspace.Close())
 	}
-	return &inProcessListing{workspace: workspace, files: files, ownership: ownership, limits: lister.limits}, nil
+	return &inProcessListing{workspace: workspace, files: files, ownership: ownership, reads: lister.reads}, nil
 }
 
 // Inspect opens the inventory's files; no process carries them once this
@@ -78,7 +79,7 @@ func (lister inProcessLister) Inspect(_ context.Context, storageID extid.Storage
 	if err != nil {
 		return nil, err
 	}
-	return &inProcessListing{workspace: workspace, files: files, limits: lister.limits}, nil
+	return &inProcessListing{workspace: workspace, files: files, reads: lister.reads}, nil
 }
 
 // Progress reports none.
@@ -107,7 +108,7 @@ type inProcessListing struct {
 	files     swathlist.InventoryFiles
 	// ownership is the owner lock, nil for an inspection.
 	ownership *swathlist.Ownership
-	limits    *settings
+	reads     listingread.Reads
 }
 
 // Run lists target into the inventory's folder and writes the attempt's
@@ -150,7 +151,7 @@ func (listing *inProcessListing) ReachedEnd() bool {
 // reads one it made.
 func (listing *inProcessListing) ReadListing(ctx context.Context, binding storage.RefreshBinding) (storage.ImportedListing, error) {
 	open := func() (*os.Root, error) { return listing.workspace.OpenFolder(listing.files) }
-	return readFolderListing(ctx, binding, open, nil, nil, listing.limits)
+	return listing.reads.ReadFolderListing(ctx, binding, open, nil, nil)
 }
 
 // Checkpointed reports none: every attempt lists anew.

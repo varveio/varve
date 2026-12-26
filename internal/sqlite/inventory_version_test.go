@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // versionRecord is a Filesystem with a and a/b/c registered under the
@@ -145,6 +146,134 @@ func TestPublishInventoryVersionRefusesAFolderRegisteredSince(t *testing.T) {
 	}
 	if after := record.state(t); after != before {
 		t.Fatalf("record after a refused publication:\n%s\nwant as before:\n%s", after, before)
+	}
+}
+
+// TestPublishInventoryVersionRefusesAutomaticRegisteredTarget verifies that a
+// registered Bucket folder unregistered and then registered automatically
+// during its refresh is refused with ErrPathRecordNotFound and writes nothing.
+func TestPublishInventoryVersionRefusesAutomaticRegisteredTarget(t *testing.T) {
+	record := newFiguresRecord(t)
+	ctx := t.Context()
+	// Unregister a/b/c/ manually, then register it automatically via analysis.
+	unregister(t, record, "a/b/c/")
+	if _, err := record.store.PublishFigures(ctx, record.automaticPublication(t, []string{"a/b/c/"}, nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	walked := record.listed.Add(time.Hour)
+	update := storage.InventoryVersionUpdate{
+		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: firstManifest},
+		ManifestSHA256: secondManifest,
+		PublishedAt:    walked,
+		Totals:         storage.InventoryTotals{ObjectCount: new(int64(5)), TotalBytes: new(int64(50))},
+		Coverage:       storage.InventoryCoverageFull,
+		Read: storage.PathRead{
+			StorageID: record.id,
+			Path:      "a/b/c/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   walked,
+			EndedAt:   walked,
+			Captured:  map[string]bool{"a/b/c/": true},
+			Found:     map[string]storage.ObservationRecord{"a/b/c/": prefixOf(2)},
+		},
+		Ancestors: []storage.AncestorObservation{
+			{Path: "a/b/", Record: prefixOf(3)},
+			{Path: "a/", Record: prefixOf(4)},
+			{Path: "", Record: prefixOf(5)},
+		},
+		KeepsOthers: true,
+	}
+
+	rowBefore, err := record.store.GetRegisteredPath(ctx, record.id.Owner(), "a/b/c/")
+	if err != nil || !rowBefore.RegistrationMethod.Automatic() {
+		t.Fatalf("a/b/c/ before = (%+v, %v), want automatic registration", rowBefore, err)
+	}
+	_, err = record.store.PublishInventoryVersion(ctx, record.id, update)
+	if !errors.Is(err, storage.ErrPathRecordNotFound) {
+		t.Fatalf("PublishInventoryVersion on automatic target = %v, want ErrPathRecordNotFound", err)
+	}
+	rowAfter, err := record.store.GetRegisteredPath(ctx, record.id.Owner(), "a/b/c/")
+	if err != nil || !reflect.DeepEqual(rowAfter.Observation, rowBefore.Observation) {
+		t.Fatalf("a/b/c/ observation changed after refusal: got %+v, want %+v", rowAfter.Observation, rowBefore.Observation)
+	}
+	inUse, ok, err := record.store.InventoryInUse(ctx, record.id)
+	if err != nil || !ok || inUse.Handle.ManifestSHA256 != firstManifest {
+		t.Fatalf("inventory in use = (%+v, %t, %v), want manifest %s", inUse, ok, err, firstManifest)
+	}
+}
+
+// TestPublishInventoryVersionClearsFiguresWhenFolderRegistrationsChange
+// verifies that when a path inside the refreshed Bucket folder is registered
+// or unregistered between counting VersionFigures and publishing the version,
+// keepVersionFigures declines and clears the replaced range's figures instead
+// of keeping stale complete totals.
+func TestPublishInventoryVersionClearsFiguresWhenFolderRegistrationsChange(t *testing.T) {
+	for _, change := range []string{"registered", "unregistered"} {
+		t.Run(change, func(t *testing.T) {
+			record := newFiguresRecord(t)
+			ctx := t.Context()
+			record.publish(t)
+
+			// Counted figures expect only a/b/ and a/b/c/ under a/b/.
+			own := func(objects int64) usage.OwnFigures {
+				at := record.listed
+				return usage.OwnFigures{Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}, Newest: &at, NewestFiles: objects}
+			}
+			counted := &storage.VersionFigures{
+				Prefix:         "a/b/",
+				InventoryID:    record.inventory,
+				ManifestSHA256: secondManifest,
+				Coverage:       storage.InventoryCoverageFull,
+				Own:            map[string]usage.OwnFigures{"a/b/": own(1), "a/b/c/": own(1)},
+				Old:            map[string]usage.OwnFigures{"a/b/": own(1), "a/b/c/": own(1)},
+			}
+
+			if change == "registered" {
+				registerTestPath(t, record.store, record.id, "a/b/d/", storage.RegisterPathInput{}, record.listed.Add(time.Minute))
+			} else {
+				unregister(t, record, "a/b/c/")
+			}
+
+			walked := record.listed.Add(time.Hour)
+			update := storage.InventoryVersionUpdate{
+				Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: firstManifest},
+				ManifestSHA256: secondManifest,
+				PublishedAt:    walked,
+				Totals:         storage.InventoryTotals{ObjectCount: new(int64(5)), TotalBytes: new(int64(50))},
+				Coverage:       storage.InventoryCoverageFull,
+				Read: storage.PathRead{
+					StorageID:      record.id,
+					Path:           "a/b/",
+					Source:         storage.ObservationSourceLive,
+					BeganAt:        walked,
+					EndedAt:        walked,
+					KeepUncaptured: true,
+					Captured:       map[string]bool{"a/b/": true, "a/b/c/": true},
+					Found:          map[string]storage.ObservationRecord{"a/b/": prefixOf(2), "a/b/c/": prefixOf(1)},
+				},
+				Ancestors: []storage.AncestorObservation{
+					{Path: "a/", Record: prefixOf(3)},
+					{Path: "", Record: prefixOf(5)},
+				},
+				KeepsOthers: true,
+				Figures:     counted,
+			}
+
+			if _, err := record.store.PublishInventoryVersion(ctx, record.id, update); err != nil {
+				t.Fatalf("PublishInventoryVersion = %v", err)
+			}
+			stored, err := record.store.StoredFigures(ctx, record.id, "a/b/", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.Complete {
+				t.Fatalf("StoredFigures.Complete = true after %s path in folder, want false (cleared)", change)
+			}
+			if len(stored.Own) != 0 {
+				t.Fatalf("StoredFigures.Own = %+v after %s path in folder, want cleared", stored.Own, change)
+			}
+		})
 	}
 }
 

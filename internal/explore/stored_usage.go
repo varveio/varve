@@ -25,9 +25,8 @@ import (
 // none of them (PatternReader.BucketFiles); a read of that many takes about half
 // a minute from a local disk, and a read whose rows are not placed so is
 // read within UsageTimeout. It bounds the read the request makes, never the
-// Bucket: a small path of a large Bucket is read. It is a variable so
-// that tests can lower it.
-var UsageReadLimit int64 = DefaultUsageReadLimit
+// Bucket: a small path of a large Bucket is read.
+const UsageReadLimit int64 = DefaultUsageReadLimit
 
 // DefaultUsageReadLimit is UsageReadLimit as a server has it.
 const DefaultUsageReadLimit = 100_000_000
@@ -44,8 +43,8 @@ const DefaultUsageReadLimit = 100_000_000
 // and on 200,000 and 300,000 folders two levels down
 // (service.TestUsageReadMemory and the command itself): at 300,000 a read
 // takes about 0.75 GB, 1.2 GB as JSON, near 1 GB, which a person's own
-// machine holds. It is a variable so that tests can lower it.
-var UsageFolderLimit = DefaultUsageFolderLimit
+// machine holds.
+const UsageFolderLimit int = DefaultUsageFolderLimit
 
 // DefaultUsageFolderLimit is UsageFolderLimit as a server has it.
 const DefaultUsageFolderLimit = 300_000

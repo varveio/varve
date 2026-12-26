@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -34,10 +35,11 @@ func TestFirstObservationOfADeniedBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
-	record.resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	record := composeRecord(store, home, "test", nil)
+	t.Cleanup(func() { _ = record.close() })
+	listingread.SetResolverOpenLiveForTest(record.Resolver, func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return &walkLister{walkErr: fmt.Errorf("secret provider message: %w", listing.ErrAuth)}, nil
-	}
+	})
 	client, err := apiclient.Local(apiHandler(record.backend()))
 	if err != nil {
 		t.Fatal(err)

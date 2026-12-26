@@ -19,12 +19,18 @@ const (
 	SkipCorePart = "SkipCorePart"
 	// SilentCoreRule makes Machines/ReadsOfNone skip itself, naming no lack.
 	SilentCoreRule = "SilentCoreRule"
+	// UnlistedNonCoreRule registers a rule outside the core that is not in skippableWhole.
+	UnlistedNonCoreRule = "UnlistedNonCoreRule"
 )
 
 // RunChanged is Run with one change to the rules of Machines, which a
 // change of the suite could make by mistake.
 func RunChanged(t *testing.T, change string, open Open, lacks ...Lack) Result {
 	t.Helper()
+	readsOfNoneCore := core
+	if change == UnlistedNonCoreRule {
+		readsOfNoneCore = skippable
+	}
 	machines := []rule{
 		{"ReadsOfNone", func(t *testing.T, s *suite) {
 			if change == SkipCoreRule {
@@ -34,7 +40,7 @@ func RunChanged(t *testing.T, change string, open Open, lacks ...Lack) Result {
 				t.Skip()
 			}
 			s.skipPart(t, "Part", NoQueryByPath)
-		}, core},
+		}, readsOfNoneCore},
 		{"OwnMachineCreated", testOwnMachineCreated, skippable},
 		{"ReadsAgree", testMachineReadsAgree, core},
 		{"Update", testMachineUpdate, core},

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -150,6 +151,7 @@ type fakePatchRepo struct {
 	paths      map[string]PathRecord
 	publishErr error
 	publishVer error
+	settleVer  bool
 	published  int
 	onPublish  func()
 }
@@ -209,7 +211,21 @@ func (r *fakePatchRepo) PublishPathRefresh(_ context.Context, _ extid.StorageID,
 	}
 	return PathRefreshResult{UpdatedCount: 1, Unchanged: []UnchangedPath{}}, err
 }
-func (r *fakePatchRepo) PublishInventoryVersion(_ context.Context, _ extid.StorageID, u InventoryVersionUpdate) (PathRefreshResult, error) {
+func (r *fakePatchRepo) PublishInventoryVersion(ctx context.Context, id extid.StorageID, u InventoryVersionUpdate) (PathRefreshResult, error) {
+	if r.settleVer {
+		rows, err := r.RegisteredPathsUnder(ctx, id, u.Read.Path)
+		if err != nil {
+			return PathRefreshResult{}, err
+		}
+		settled, err := u.Read.Settle(rows)
+		if err != nil {
+			return PathRefreshResult{}, err
+		}
+		r.mu.Lock()
+		r.published++
+		r.mu.Unlock()
+		return settled.Result, nil
+	}
 	r.mu.Lock()
 	err := r.publishVer
 	cb := r.onPublish
@@ -249,14 +265,122 @@ func (w fakePatchWriter) PrepareVersion(ctx context.Context, read PathRead, _ []
 
 type fakePatchResolver struct {
 	RefreshResolver
-	writer RangeVersionWriter
+	writer  RangeVersionWriter
+	offerFn func(context.Context, extid.StorageID, RefreshBinding, string, InventoryInUse) (*InventoryBase, error)
 }
 
-func (f fakePatchResolver) OfferInventoryBase(context.Context, extid.StorageID, RefreshBinding, string, InventoryInUse) (*InventoryBase, error) {
+func (f fakePatchResolver) OfferInventoryBase(ctx context.Context, id extid.StorageID, binding RefreshBinding, path string, inUse InventoryInUse) (*InventoryBase, error) {
+	if f.offerFn != nil {
+		return f.offerFn(ctx, id, binding, path, inUse)
+	}
 	return nil, nil
 }
 func (f fakePatchResolver) PatchWriter(extid.StorageID, RefreshBinding, ReceivedPatch) RangeVersionWriter {
 	return f.writer
+}
+
+// TestBeginPathRefreshVersionPlanning verifies that planning a client refresh
+// of a Bucket refuses an unregistered exact key (without a trailing slash)
+// with ErrPathRecordNotFound without offering an inventory base, while
+// planning an unregistered prefix (ending in "/") or a manually registered
+// exact key into the inventory in use.
+func TestBeginPathRefreshVersionPlanning(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	invID := extid.Payload{1}
+	baseVer := InventoryVersion{InventoryID: invID, ManifestSHA256: strings.Repeat("a", 64)}
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	offeredBase := &InventoryBase{InventoryVersion: baseVer, Manifest: []byte(`{}`)}
+
+	for _, tc := range []struct {
+		name        string
+		path        string
+		method      RegistrationMethod
+		registered  bool
+		includeBase bool
+		wantErr     error
+		wantPlan    PathRefreshPlan
+		wantBase    *InventoryBase
+		wantOffers  int
+	}{
+		{
+			name:        "unregistered key without trailing slash",
+			path:        "notes.txt",
+			includeBase: true,
+			wantErr:     ErrPathRecordNotFound,
+		},
+		{
+			name:        "unregistered key without trailing slash and includeBase false",
+			path:        "notes.txt",
+			includeBase: false,
+			wantErr:     ErrPathRecordNotFound,
+		},
+		{
+			name:        "unregistered prefix with trailing slash",
+			path:        "notes/",
+			includeBase: true,
+			wantPlan:    PathRefreshPlan{BeganAt: now, Paths: []string{"notes/"}, Registered: false, InventoryBase: &baseVer},
+			wantBase:    offeredBase,
+			wantOffers:  1,
+		},
+		{
+			name:        "manually registered key without trailing slash",
+			path:        "notes.txt",
+			registered:  true,
+			method:      RegisteredManually,
+			includeBase: true,
+			wantPlan:    PathRefreshPlan{BeganAt: now, Paths: []string{"notes.txt"}, Registered: true, InventoryBase: &baseVer},
+			wantBase:    offeredBase,
+			wantOffers:  1,
+		},
+		{
+			name:        "automatically registered prefix counts as unregistered",
+			path:        "notes/",
+			registered:  true,
+			method:      RegisteredByObjectCount,
+			includeBase: true,
+			wantPlan:    PathRefreshPlan{BeganAt: now, Paths: []string{"notes/"}, Registered: false, InventoryBase: &baseVer},
+			wantBase:    offeredBase,
+			wantOffers:  1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakePatchRepo{
+				bucket: BucketRecord{Provider: BucketProviderS3, Name: "b", LiveListing: true, Reader: ReaderClient},
+				inUse: InventoryInUse{
+					ID: invID, Completed: true,
+					Handle: &InventoryHandleRecord{InventoryID: &invID, ManifestSHA256: baseVer.ManifestSHA256, Managed: true},
+				},
+				hasInUse: true,
+				paths:    map[string]PathRecord{},
+			}
+			if tc.registered {
+				repo.paths[tc.path] = PathRecord{Path: tc.path, RegisteredAt: now.Add(-time.Hour), RegistrationMethod: tc.method}
+			}
+
+			offers := 0
+			resolver := fakePatchResolver{
+				offerFn: func(context.Context, extid.StorageID, RefreshBinding, string, InventoryInUse) (*InventoryBase, error) {
+					offers++
+					return offeredBase, nil
+				},
+			}
+			ref := NewRefresher(repo, resolver, nil, func() time.Time { return now })
+
+			plan, base, err := ref.BeginPathRefresh(t.Context(), id, tc.path, tc.includeBase)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("BeginPathRefresh err = %v, want %v", err, tc.wantErr)
+			}
+			if !reflect.DeepEqual(plan, tc.wantPlan) {
+				t.Errorf("plan = %+v, want %+v", plan, tc.wantPlan)
+			}
+			if !reflect.DeepEqual(base, tc.wantBase) {
+				t.Errorf("base = %+v, want %+v", base, tc.wantBase)
+			}
+			if offers != tc.wantOffers {
+				t.Errorf("OfferInventoryBase calls = %d, want %d", offers, tc.wantOffers)
+			}
+		})
+	}
 }
 
 // TestCompletePathRefreshPatchLifecycleAndOrder verifies C10 before C11 during
@@ -429,6 +553,40 @@ func TestCompletePathRefreshPatchLifecycleAndOrder(t *testing.T) {
 		}
 		if captureCalled {
 			t.Error("CaptureRange was called despite C13 require_full refusal")
+		}
+	})
+
+	t.Run("newly manual target and child after C13 with require_full and allow_new_registrations returns PATH_REFRESH_CONFLICT", func(t *testing.T) {
+		ref, repo, drop, req := newFixture(false)
+		repo.settleVer = true
+		req.RequireFull = true
+		req.AllowNewRegistrations = true
+		ref.resolver = fakePatchResolver{writer: fakePatchWriter{
+			prepareFn: func(_ context.Context, read PathRead) (*InventoryVersionUpdate, error) {
+				// After C13 passes and before publication commits, both the
+				// unregistered target and a child become manually registered.
+				repo.mu.Lock()
+				repo.paths["logs/"] = PathRecord{Path: "logs/", RegisteredAt: now, RegistrationMethod: RegisteredManually}
+				repo.paths["logs/late/"] = PathRecord{Path: "logs/late/", RegisteredAt: now, RegistrationMethod: RegisteredManually}
+				repo.mu.Unlock()
+				return &InventoryVersionUpdate{
+					Expected:       baseVer,
+					ManifestSHA256: strings.Repeat("b", 64),
+					PublishedAt:    read.EndedAt,
+					Coverage:       InventoryCoverageFull,
+					Read:           read,
+				}, nil
+			},
+		}}
+
+		var state PublicationState
+		_, err := ref.CompletePathRefresh(t.Context(), id, "logs/", req, &state)
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodePathRefreshConflict || failure.Details()["reason"] != ReasonPathRegistered {
+			t.Fatalf("err = %v, want PATH_REFRESH_CONFLICT path_registered", err)
+		}
+		if state != PublicationNotPublished || drop.ended != 0 {
+			t.Errorf("state=%v, drop.ended=%d, want NotPublished and 0", state, drop.ended)
 		}
 	})
 }

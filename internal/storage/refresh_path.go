@@ -254,18 +254,28 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 
 	settled := SettledRead{Result: PathRefreshResult{InventoryID: read.InventoryID, ObservedAt: read.EndedAt, Unchanged: []UnchangedPath{}}}
 	var truncated, notReached int64
+	var unregisteredRefused bool
 	for _, row := range rows {
 		if read.UnregisteredTarget && row.Path == read.Path {
 			if row.Automatic {
 				// An automatic registration counts as none.
 				continue
 			}
-			// The folder was registered since: it is read again as a registered path's.
-			return SettledRead{}, errPathRegisteredDuringRead
+			if read.ClientRead {
+				// Client reads check registration conflicts before coverage.
+				return SettledRead{}, errPathRegisteredDuringRead
+			}
+			// Check coverage (step 2) before refusing for the registration (step 3).
+			unregisteredRefused = true
+			continue
 		}
 		record, reason := read.settleOne(row)
 		if reason == unchangedUncaptured {
 			if !read.KeepUncaptured {
+				if read.UnregisteredTarget && !read.ClientRead {
+					unregisteredRefused = true
+					continue
+				}
 				return SettledRead{}, errPathRegisteredDuringRead
 			}
 			reason = UnchangedNotReached
@@ -322,13 +332,16 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 		}
 		return SettledRead{}, apierr.New(codeIncompleteCoverage, message, details)
 	}
+	if unregisteredRefused {
+		return SettledRead{}, errPathRegisteredDuringRead
+	}
 	return settled, nil
 }
 
-// SettleRegistered is Settle for a read whose path must be registered: rows
-// without it are ErrPathRecordNotFound.
+// SettleRegistered is Settle for a read whose path must be registered by hand:
+// rows without a manual registration at read.Path are ErrPathRecordNotFound.
 func (read PathRead) SettleRegistered(rows []RegisteredPathState) (SettledRead, error) {
-	if len(rows) == 0 || rows[0].Path != read.Path {
+	if len(rows) == 0 || rows[0].Path != read.Path || rows[0].Automatic {
 		return SettledRead{}, ErrPathRecordNotFound
 	}
 	return read.Settle(rows)

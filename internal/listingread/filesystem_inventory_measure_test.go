@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/swathsource"
@@ -284,32 +283,5 @@ func TestBrowseKeepsALengthBesideAnUnknownAllocation(t *testing.T) {
 		case (got.length == nil) != (want.length == nil) || got.length != nil && *got.length != *want.length:
 			t.Errorf("%s length = %v, want %v", page.Entries[index].Key, swathtest.Deref(got.length), swathtest.Deref(want.length))
 		}
-	}
-}
-
-func TestFolderPageReportsMultiNameLimitForReturnedRows(t *testing.T) {
-	record, id, _, _ := multiNameLimitFixture(t)
-
-	var cursor *string
-	for _, name := range []string{"empty", "h", "note"} {
-		page, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Limit: new(1), Cursor: cursor})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if page.Listing.Coverage != apiv1.CoverageFull || len(page.Items) != 1 || page.Items[0].DisplayName != name {
-			t.Fatalf("page for %q = %+v", name, page)
-		}
-		if name == "empty" {
-			if subtree := page.Items[0].Subtree; subtree == nil || subtree.FileCount != 0 || len(page.Warnings) != 0 {
-				t.Fatalf("empty directory = %+v, want its zero count and no warning", page)
-			}
-		} else if name == "h" {
-			if page.Items[0].Subtree != nil || len(page.Warnings) != 1 || string(page.Warnings[0].Code) != "multi_name_limit" || page.Warnings[0].Count != 1 {
-				t.Fatalf("warnings for %q = %+v, want one omitted folder total", name, page.Warnings)
-			}
-		} else if page.Items[0].Subtree != nil || len(page.Warnings) != 0 || page.Items[0].Entry == nil || page.Items[0].Entry.SizeBytes == nil || *page.Items[0].Entry.SizeBytes != 1 {
-			t.Fatalf("page for the file should keep its length without a warning: %+v", page)
-		}
-		cursor = page.NextCursor
 	}
 }

@@ -145,7 +145,7 @@ func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.
 func (source *listingSource) scanBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathshape.Summary, stopped bool, err error) {
 	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, false)
 	if err != nil {
-		return pathshape.Summary{}, false, usageCause(err)
+		return pathshape.Summary{}, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	defer listing.close()
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
@@ -169,10 +169,10 @@ func (source *listingSource) scanBucketPatterns(ctx context.Context, bucket stor
 		if refusal, limited := rowLimited(err); limited {
 			return pathshape.Summary{}, false, refusal
 		}
-		if refusedUsage(err) {
+		if refusedUsage(err) || unreadableListing(err) {
 			source.inventories.evict(id, listing.opened)
 		}
-		return pathshape.Summary{}, false, usageCause(err)
+		return pathshape.Summary{}, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	return result, scan.stopped(), nil
 }

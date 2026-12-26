@@ -72,6 +72,24 @@ func TestVercelBlobStoreIsAddedByItsDescription(t *testing.T) {
 	}
 }
 
+// TestAddBucketWithReceiptSkipsLookupForAzure checks that an Azure container
+// has no location the server looks up: LookupLocation reports the lookup
+// skipped, and without it reports false.
+func TestAddBucketWithReceiptSkipsLookupForAzure(t *testing.T) {
+	for _, lookup := range []bool{false, true} {
+		service := testService(t)
+		bucket, err := storage.ParseBucketURI("az://mediastore/media")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bucket.LookupLocation = lookup
+		_, created, skipped, err := service.AddBucketWithReceipt(t.Context(), bucket)
+		if err != nil || !created || skipped != lookup {
+			t.Errorf("lookup=%t: created=%t, skipped=%t, err=%v; want created=true, skipped=%t", lookup, created, skipped, err, lookup)
+		}
+	}
+}
+
 // TestUpdateStorageChangesABucketsOptions sets and removes options of an S3
 // Bucket at an endpoint, and refuses an option its protocol does not have,
 // null included, one that says which Bucket it is, and one it needs.

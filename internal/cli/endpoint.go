@@ -92,8 +92,14 @@ func (a *app) connectEndpoint(ctx context.Context, command *cobra.Command) (*api
 	a.loopback = pinned != nil
 
 	direct := &http.Transport{}
-	if standard, ok := http.DefaultTransport.(*http.Transport); ok && standard != nil {
-		direct = standard.Clone()
+	base := a.transport
+	if base == nil {
+		if standard, ok := http.DefaultTransport.(*http.Transport); ok {
+			base = standard
+		}
+	}
+	if base != nil {
+		direct = base.Clone()
 	}
 	// Environment proxies must never receive requests to the server.
 	direct.Proxy = nil

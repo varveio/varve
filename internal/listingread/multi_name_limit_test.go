@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"net/http"
@@ -60,6 +60,33 @@ func multiNameLimitFixture(t *testing.T) (*v1Record, string, string, string) {
 		t.Fatalf("inventory = %+v, want completed and in use", inventory)
 	}
 
-	record.limits.linkedFiles = 1
+	record.limits.SetLinkedFiles(1)
 	return record, id.String(), inventory.ID, root
+}
+
+func TestFolderPageReportsMultiNameLimitForReturnedRows(t *testing.T) {
+	record, id, _, _ := multiNameLimitFixture(t)
+
+	var cursor *string
+	for _, name := range []string{"empty", "h", "note"} {
+		page, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Limit: new(1), Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Listing.Coverage != apiv1.CoverageFull || len(page.Items) != 1 || page.Items[0].DisplayName != name {
+			t.Fatalf("page for %q = %+v", name, page)
+		}
+		if name == "empty" {
+			if subtree := page.Items[0].Subtree; subtree == nil || subtree.FileCount != 0 || len(page.Warnings) != 0 {
+				t.Fatalf("empty directory = %+v, want its zero count and no warning", page)
+			}
+		} else if name == "h" {
+			if page.Items[0].Subtree != nil || len(page.Warnings) != 1 || string(page.Warnings[0].Code) != "multi_name_limit" || page.Warnings[0].Count != 1 {
+				t.Fatalf("warnings for %q = %+v, want one omitted folder total", name, page.Warnings)
+			}
+		} else if page.Items[0].Subtree != nil || len(page.Warnings) != 0 || page.Items[0].Entry == nil || page.Items[0].Entry.SizeBytes == nil || *page.Items[0].Entry.SizeBytes != 1 {
+			t.Fatalf("page for the file should keep its length without a warning: %+v", page)
+		}
+		cursor = page.NextCursor
+	}
 }

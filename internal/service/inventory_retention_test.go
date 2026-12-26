@@ -23,9 +23,7 @@ import (
 // commit is done.
 func (record *listerRecord) closeLister(t *testing.T) {
 	t.Helper()
-	if err := record.backend.Lister.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	record.CloseLister(t)
 }
 
 // waitUntilSettlementFails asks updateStorage to put the inventory id in

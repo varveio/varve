@@ -8,6 +8,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -98,32 +99,173 @@ func TestOpenRefusesARecordBeingDeleted(t *testing.T) {
 	}
 }
 
+// TestOpenExistingPassesASidecarBeingDeleted calls OpenExisting end-to-end
+// beside a -journal, -wal or -shm file whose deletion is pending. It uses a
+// checkpointed newer-schema record so refuseBeforeWriting reads the database
+// with immutable=1 and refuses it by schema version once databaseExists and
+// inspectSidecars (including sidecarDeleted) have both passed the pending
+// sidecar, without reaching SQLite's non-immutable guard open.
+func TestOpenExistingPassesASidecarBeingDeleted(t *testing.T) {
+	wantRefusal := fmt.Sprintf("schema version %d is newer than supported version %d", latestSchemaVersion+1, latestSchemaVersion)
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		t.Run(suffix, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "varve.db")
+			createWindowsRecord(t, path)
+			db := rawDatabase(t, path)
+			execAll(t, db,
+				fmt.Sprintf("INSERT INTO goose_db_version (version_id, is_applied) VALUES (%d, 1)", latestSchemaVersion+1),
+				"PRAGMA wal_checkpoint(TRUNCATE)",
+			)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			entry := path + suffix
+			if err := os.WriteFile(entry, []byte("pending"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			beginDeletion(t, entry)
+
+			store, err := OpenExisting(context.Background(), path)
+			if store != nil {
+				_ = store.Close()
+				t.Fatal("OpenExisting opened a newer-schema record")
+			}
+			if errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("OpenExisting beside a sidecar being deleted = %v, want schema refusal rather than refused access", err)
+			}
+			wantUnavailable(t, err, wantRefusal)
+		})
+	}
+}
+
 // TestStatSidecarReportsADeniedFile covers a sidecar whose attributes the
 // user may not read: that refusal is no deletion, and stays an error. It
-// names inspectEntry, through a folder opened before the denial, because
-// the denial closes the folder to statSidecar's own look at the entry.
+// covers both a denied parent tree (where openRecordFolder fails) and an
+// accessible parent folder with a denied target entry (where sidecarDeleted
+// opens the parent folder and inspectEntry returns access denied).
 func TestStatSidecarReportsADeniedFile(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "db")
-	if err := os.Mkdir(directory, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	entry := filepath.Join(directory, "varve.db-wal")
-	if err := os.WriteFile(entry, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	folder, err := openRecordFolder(directory)
+	t.Run("unreadable tree", func(t *testing.T) {
+		directory := filepath.Join(t.TempDir(), "db")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		entry := filepath.Join(directory, "varve.db-wal")
+		if err := os.WriteFile(entry, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		folder, err := openRecordFolder(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = windows.CloseHandle(folder) }()
+		testtemp.UnreadableTree(t, directory, entry)
+
+		if found, _, err := statSidecar(entry); found || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("statSidecar of a denied file = %t, %v, want a refused access", found, err)
+		}
+		_, found, err := inspectEntry(folder, filepath.Base(entry))
+		if found || !errors.Is(err, fs.ErrPermission) || errors.Is(err, windows.STATUS_DELETE_PENDING) {
+			t.Errorf("inspectEntry of a denied file = %t, %v, want a refused access and no pending deletion", found, err)
+		}
+	})
+
+	t.Run("accessible parent with denied entry attributes", func(t *testing.T) {
+		directory := filepath.Join(t.TempDir(), "db")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		entry := filepath.Join(directory, "varve.db-wal")
+		if err := os.WriteFile(entry, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// NTFS allows reading a child's attributes when either the child grants
+		// FILE_READ_ATTRIBUTES or the parent grants FILE_LIST_DIRECTORY. Deny
+		// FILE_LIST_DIRECTORY on the parent without inheritance (keeping
+		// FILE_TRAVERSE and FILE_READ_ATTRIBUTES so openRecordFolder still
+		// succeeds) and FILE_READ_ATTRIBUTES on the child.
+		testtemp.SearchOnly(t, directory)
+		denyFileAttributes(t, entry)
+
+		folder, err := openRecordFolder(directory)
+		if err != nil {
+			t.Fatalf("openRecordFolder of search-only parent = %v, want open folder", err)
+		}
+		_, found, err := inspectEntry(folder, filepath.Base(entry))
+		_ = windows.CloseHandle(folder)
+		if found || !errors.Is(err, fs.ErrPermission) || errors.Is(err, windows.STATUS_DELETE_PENDING) {
+			t.Errorf("inspectEntry of a denied entry in an open parent = %t, %v, want a refused access and no pending deletion", found, err)
+		}
+
+		if sidecarDeleted(entry, windows.ERROR_ACCESS_DENIED) {
+			t.Error("sidecarDeleted reported a denied entry as deleted")
+		}
+		if found, _, err := statSidecar(entry); found || !errors.Is(err, fs.ErrPermission) || errors.Is(err, windows.STATUS_DELETE_PENDING) {
+			t.Errorf("statSidecar of a denied entry = %t, %v, want a refused access and no pending deletion", found, err)
+		}
+	})
+}
+
+// denyFileAttributes denies FILE_READ_ATTRIBUTES on path for the current user
+// without inheritance and restores the original DACL on cleanup. The caller
+// must also deny FILE_LIST_DIRECTORY on path's parent (e.g. via
+// testtemp.SearchOnly) so NTFS does not fall back to the parent's list right.
+// It fails on GitHub Actions or skips elsewhere if the deny rule does not stop
+// reading path's attributes.
+func denyFileAttributes(t *testing.T, path string) {
+	t.Helper()
+
+	const dacl = windows.DACL_SECURITY_INFORMATION
+	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, dacl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = windows.CloseHandle(folder) }()
-	testtemp.UnreadableTree(t, directory, entry)
-
-	if found, _, err := statSidecar(entry); found || !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("statSidecar of a denied file = %t, %v, want a refused access", found, err)
+	original, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, found, err := inspectEntry(folder, filepath.Base(entry))
-	if found || !errors.Is(err, fs.ErrPermission) || errors.Is(err, windows.STATUS_DELETE_PENDING) {
-		t.Errorf("inspectEntry of a denied file = %t, %v, want a refused access and no pending deletion", found, err)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	denied, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+		AccessPermissions: windows.FILE_READ_ATTRIBUTES,
+		AccessMode:        windows.DENY_ACCESS,
+		Inheritance:       windows.NO_INHERITANCE,
+		Trustee: windows.TRUSTEE{
+			TrusteeForm:  windows.TRUSTEE_IS_SID,
+			TrusteeType:  windows.TRUSTEE_IS_USER,
+			TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid),
+		},
+	}}, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, dacl, nil, nil, denied, nil); err != nil {
+		if errors.Is(err, windows.ERROR_NOT_SUPPORTED) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			if os.Getenv("GITHUB_ACTIONS") == "true" {
+				t.Fatalf("deny FILE_READ_ATTRIBUTES on %s: %v", path, err)
+			}
+			t.Skipf("deny FILE_READ_ATTRIBUTES unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, dacl, nil, nil, original, nil); err != nil {
+			t.Error(err)
+		}
+	})
+
+	_, err = os.Stat(path)
+	if err == nil {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatalf("deny FILE_READ_ATTRIBUTES did not stop os.Stat(%s) on the CI runner", path)
+		}
+		t.Skip("deny FILE_READ_ATTRIBUTES does not stop this user")
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("probe denied attributes on %s: %v, want permission denied", path, err)
 	}
 }
 

@@ -43,7 +43,7 @@ type wiredRecord struct {
 func newWiredRecord(t *testing.T) wiredRecord {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	_, backend, closeRecord, err := openComposition(t.Context(), home, "test", teststorage.CursorSecret())
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), home, "test", teststorage.CursorSecret(), testOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,12 +55,17 @@ func newWiredRecord(t *testing.T) wiredRecord {
 // with options, as a host builds them.
 func newWiredRecordReading(t *testing.T, options listingread.Options) wiredRecord {
 	t.Helper()
+	return newWiredRecordReadingWithLimits(t, options, nil)
+}
+
+func newWiredRecordReadingWithLimits(t *testing.T, options listingread.Options, scanFileLimit *int64) wiredRecord {
+	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
 	store, err := sqlite.Open(t.Context(), home.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), options)
+	record := composeOverWithLimits(store, store, testMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), options, scanFileLimit)
 	backend := record.backend()
 	backend.Service.SetPlacement(ownClient)
 	return wireRecord(t, home, backend, closeAfterListings(backend, record.close))

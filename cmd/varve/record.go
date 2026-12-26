@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
 )
@@ -22,10 +23,26 @@ func connectLocal(ctx context.Context, note func(string)) (*apiv1.ClientWithResp
 	return connectHome(ctx, service.OpenBackend, note)
 }
 
+func connectLocalWith(options service.Options) cli.Connect {
+	return func(ctx context.Context, note func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		return connectHome(ctx, func(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+			return service.OpenBackendWith(ctx, home, version, options)
+		}, note)
+	}
+}
+
 // readLocal is connectLocal for a command that only reads: a home with no
 // record is left as it is, and read as an empty record.
 func readLocal(ctx context.Context, note func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 	return connectHome(ctx, service.OpenReadBackend, note)
+}
+
+func readLocalWith(options service.Options) cli.Connect {
+	return func(ctx context.Context, note func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		return connectHome(ctx, func(ctx context.Context, home service.Home, version string) (server.Backend, func() error, error) {
+			return service.OpenReadBackendWith(ctx, home, version, options)
+		}, note)
+	}
 }
 
 // openRecord is how a connection opens the record of a home.

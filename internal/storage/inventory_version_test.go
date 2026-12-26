@@ -357,8 +357,9 @@ type liveVersionObserver struct {
 	// that left something out into a version when the capture allows it,
 	// as a version that records where does; without it such a read is
 	// written into none, as the observer answers for one it cannot record.
-	mode        storage.CaptureMode
-	recordsGaps bool
+	mode           storage.CaptureMode
+	recordsGaps    bool
+	declineVersion bool
 
 	// prepared counts the reads the refresh asked to be written into a
 	// version.
@@ -390,7 +391,7 @@ func (observer *liveVersionObserver) CaptureRange(_ context.Context, _ extid.Sto
 // PrepareVersion returns an update for the fixed manifest using the folder read for each ancestor.
 func (observer *liveVersionObserver) PrepareVersion(_ context.Context, read storage.PathRead, ancestors []storage.SavedAncestor) (*storage.InventoryVersionUpdate, error) {
 	observer.prepared++
-	if read.LeftOut && (observer.mode != storage.CaptureFolderWithGaps || !observer.recordsGaps) {
+	if observer.declineVersion || read.LeftOut && (observer.mode != storage.CaptureFolderWithGaps || !observer.recordsGaps) {
 		return nil, nil
 	}
 	prepared := make([]storage.AncestorObservation, len(ancestors))

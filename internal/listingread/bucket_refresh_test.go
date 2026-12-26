@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
@@ -133,17 +134,19 @@ func TestBucketObserverEntryBudgetDoesNotCountTheAddressedObject(t *testing.T) {
 }
 
 func TestBucketObserverDurationBudget(t *testing.T) {
-	limits := observation.Limits{MaxDuration: time.Millisecond}
-	waiting := &walkLister{wait: true}
-	_, err := observation.ObserveMany(context.Background(), &bucketObserver{lister: waiting, version: "test"}, observation.Target{Path: "scope/"}, []string{"scope/"}, limits)
-	assertBucketRefreshCode(t, err, apierr.CodeNoMeaningfulResult)
+	synctest.Test(t, func(t *testing.T) {
+		limits := observation.Limits{MaxDuration: time.Millisecond}
+		waiting := &walkLister{wait: true}
+		_, err := observation.ObserveMany(context.Background(), &bucketObserver{lister: waiting, version: "test"}, observation.Target{Path: "scope/"}, []string{"scope/"}, limits)
+		assertBucketRefreshCode(t, err, apierr.CodeNoMeaningfulResult)
 
-	started := &walkLister{wait: true, batches: []listing.WalkBatch{{Entries: []listing.Entry{object("scope/value", 2)}}}}
-	results := observeBucket(t, started, []string{"scope/", "scope/unreached/"}, limits)
-	assertBucketResult(t, results[0], observation.KindPrefix, observation.CoverageTruncated, 1, 2)
-	if results[1].Meaningful {
-		t.Fatal("a path the walk took nothing at was meaningful")
-	}
+		started := &walkLister{wait: true, batches: []listing.WalkBatch{{Entries: []listing.Entry{object("scope/value", 2)}}}}
+		results := observeBucket(t, started, []string{"scope/", "scope/unreached/"}, limits)
+		assertBucketResult(t, results[0], observation.KindPrefix, observation.CoverageTruncated, 1, 2)
+		if results[1].Meaningful {
+			t.Fatal("a path the walk took nothing at was meaningful")
+		}
+	})
 }
 
 // TestBucketObserverUnreadTruncatesOnlyItsPaths gives a finished walk one
@@ -284,6 +287,19 @@ func TestAzureNotListableByReason(t *testing.T) {
 			t.Errorf("%s: notListable(%v) = %t, want %t", test.name, test.err, got, test.want)
 		}
 	}
+}
+
+func refusedFor(reason, err error) error {
+	return testReasonErr{err, reason}
+}
+
+type testReasonErr struct {
+	error
+	reason error
+}
+
+func (err testReasonErr) Unwrap() []error {
+	return []error{err.error, err.reason}
 }
 
 // TestBucketObserverKeepsWhatTheWalkFoundBeforeTheDeadline holds the page

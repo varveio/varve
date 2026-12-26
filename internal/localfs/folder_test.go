@@ -530,3 +530,91 @@ func TestCreatePathOverwritesNothing(t *testing.T) {
 		t.Errorf("where the link leads there are %v, %v, want nothing", entries, err)
 	}
 }
+
+// TestOpenRootStaysBoundAfterRename verifies OpenRoot stays anchored to the
+// held folder after its path is renamed and replaced by a symlink, across all
+// root-backed constructors.
+func TestOpenRootStaysBoundAfterRename(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	moved := filepath.Join(base, "home-moved")
+	decoy := filepath.Join(base, "decoy")
+	for _, dir := range []string{home, decoy} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, "marker"), []byte("real"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(decoy, "marker"), []byte("decoy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromOpen, err := localfs.OpenFolder(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fromOpen.Close()
+	fromUnlinked, err := localfs.OpenUnlinkedFolder(t.Context(), resolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fromUnlinked.Close()
+	rawRoot, err := os.OpenRoot(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromRoot, err := localfs.FolderOf(rawRoot)
+	_ = rawRoot.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fromRoot.Close()
+
+	if err := os.Rename(home, moved); err != nil {
+		t.Fatalf("rename held folder (must succeed with FILE_SHARE_DELETE on Windows): %v", err)
+	}
+	testtemp.DirectoryLink(t, decoy, home)
+
+	for name, folder := range map[string]*localfs.Folder{
+		"OpenFolder":         fromOpen,
+		"OpenUnlinkedFolder": fromUnlinked,
+		"FolderOf":           fromRoot,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !folder.HasRoot() {
+				t.Fatalf("HasRoot() = false, want true")
+			}
+			root, err := folder.OpenRoot()
+			if err != nil {
+				t.Fatalf("OpenRoot: %v", err)
+			}
+			defer root.Close()
+			got, err := root.ReadFile("marker")
+			if err != nil || string(got) != "real" {
+				t.Fatalf("marker = %q, %v; want %q", got, err, "real")
+			}
+		})
+	}
+
+	// Child folders opened via Folder have no backing os.Root and report ErrNoRoot.
+	if err := fromOpen.MakeFolder("sub"); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := fromOpen.Folder("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	if sub.HasRoot() {
+		t.Fatalf("child Folder.HasRoot() = true, want false")
+	}
+	if _, err := sub.OpenRoot(); !errors.Is(err, localfs.ErrNoRoot) || errors.Is(err, localfs.ErrNotFolder) {
+		t.Fatalf("child Folder.OpenRoot() = %v, want ErrNoRoot (not ErrNotFolder)", err)
+	}
+}

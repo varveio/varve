@@ -269,3 +269,162 @@ func TestRegistrationPassesOverAnInventoryThatKeepsChanging(t *testing.T) {
 		})
 	}
 }
+
+// TestRegistrationPassOverWithReplace exercises Refresher.ObserveRegistration
+// with Replace: true after churning inventories force passOver to a live read:
+// when the refresh generation still matches (even if the inventory changes
+// again right before publication), the passed-over live observation replaces
+// the earlier one and advances the generation; when a concurrent refresh or an
+// inventory put in use moves the generation before publication, the passed-over
+// read publishes nothing and preserves the newer observation.
+func TestRegistrationPassOverWithReplace(t *testing.T) {
+	liveBucket := &firstFigures{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Source: storage.ObservationSourceLive, Count: 1, Size: 42}
+	concurrentRefresh := &firstFigures{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Source: storage.ObservationSourceLive, Count: 2, Size: 900}
+	concurrentInventory := &firstFigures{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Source: storage.ObservationSourceInventory, Inventory: true, Count: 3, Size: 777}
+
+	for _, test := range []struct {
+		name           string
+		beforePublish  func(t *testing.T, on registeredOn, listings *byte)
+		wantPublished  *firstFigures
+		wantStored     *firstFigures
+		wantGenAdvance int64
+	}{
+		{
+			name: "generation matches and replaces even if inventory changes again before publication",
+			beforePublish: func(t *testing.T, on registeredOn, listings *byte) {
+				*listings++
+				putInUse(t, on.store, importedListing(on.id, extid.Payload{*listings}, on.now.Add(-time.Hour+time.Duration(*listings)*time.Minute)))
+			},
+			wantPublished:  liveBucket,
+			wantStored:     liveBucket,
+			wantGenAdvance: 1,
+		},
+		{
+			name: "generation moved by a concurrent refresh before pass-over publication",
+			beforePublish: func(t *testing.T, on registeredOn, _ *byte) {
+				// ObservedAt is earlier than the passed-over live read (on.now+1s),
+				// so only the refresh-generation guard keeps the concurrent refresh.
+				read := storage.PathRead{
+					StorageID: on.id,
+					Path:      on.path,
+					Source:    storage.ObservationSourceLive,
+					BeganAt:   on.now,
+					EndedAt:   on.now,
+					LeftOut:   true,
+					Found: map[string]storage.ObservationRecord{
+						on.path: {Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 2, SizeBytes: new(int64(900))}},
+					},
+				}
+				if _, err := on.store.PublishPathRefresh(context.Background(), on.id, read); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantPublished:  nil,
+			wantStored:     concurrentRefresh,
+			wantGenAdvance: 1,
+		},
+		{
+			name: "generation moved by an inventory put in use observing the path before pass-over publication",
+			beforePublish: func(t *testing.T, on registeredOn, listings *byte) {
+				*listings++
+				invID := extid.Payload{*listings}
+				row := importedListing(on.id, invID, on.now)
+				if _, _, err := on.store.InsertExternalInventory(context.Background(), row); err != nil {
+					t.Fatal(err)
+				}
+				listed, manifest := row.Result.ListingFinishedAt, row.Result.ManifestSHA256
+				use := storage.InventoryUse{
+					StorageID:   on.id,
+					InventoryID: invID,
+					Handle:      storage.InventoryHandleRecord{Location: row.Location, PublishedAt: listed, ManifestSHA256: manifest},
+					Read: storage.PathRead{
+						StorageID:   on.id,
+						Source:      storage.ObservationSourceInventory,
+						InventoryID: &invID,
+						Run:         manifest,
+						BeganAt:     listed,
+						EndedAt:     listed,
+						Captured:    map[string]bool{on.path: true},
+						Found: map[string]storage.ObservationRecord{
+							on.path: {Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 3, SizeBytes: new(int64(777))}},
+						},
+					},
+				}
+				if result, err := on.store.PutInventoryInUse(context.Background(), use, listed); err != nil || result.Refusal != nil {
+					t.Fatalf("put inventory in use = (%+v, %v)", result, err)
+				}
+			},
+			wantPublished:  nil,
+			wantStored:     concurrentInventory,
+			wantGenAdvance: 1,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			on := registeredOnBucket(true)(t)
+
+			// Seed an earlier observation on the registered path so Replace: true is required.
+			earlierAt := on.now.Add(-5 * time.Minute)
+			earlier := storage.PathRead{
+				StorageID: on.id,
+				Path:      on.path,
+				Source:    storage.ObservationSourceLive,
+				BeganAt:   earlierAt,
+				EndedAt:   earlierAt,
+				LeftOut:   true,
+				Found: map[string]storage.ObservationRecord{
+					on.path: {Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 1, SizeBytes: new(int64(100))}},
+				},
+			}
+			if _, err := on.store.PublishPathRefresh(ctx, on.id, earlier); err != nil {
+				t.Fatal(err)
+			}
+			beforeClaim, err := on.store.ClaimRegistrationObservation(ctx, on.id, on.path, 0, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			now := on.now
+			listings := byte(1)
+			putInUse(t, on.store, importedListing(on.id, extid.Payload{listings}, on.now.Add(-time.Hour)))
+			source := &churningStorage{kind: on.kind, clock: &now}
+			source.replace = func() {
+				listings++
+				putInUse(t, on.store, importedListing(on.id, extid.Payload{listings}, on.now.Add(-time.Hour+time.Duration(listings)*time.Minute)))
+			}
+			clock := func() time.Time { return now }
+			store := publicationHook{Store: on.store, before: func() {
+				test.beforePublish(t, on, &listings)
+			}}
+			refresher := storage.NewRefresher(store, source, teststorage.New(on.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+
+			published, err := refresher.ObserveRegistration(ctx, on.id, on.path, beforeClaim.RegistrationKey, storage.RegistrationRead{Live: true, Replace: true})
+			if err != nil {
+				t.Fatalf("ObserveRegistration = %v, want no error", err)
+			}
+			if got := figuresOf(published); !reflect.DeepEqual(got, test.wantPublished) {
+				t.Fatalf("published = %+v, want %+v", got, test.wantPublished)
+			}
+			stored, err := on.store.GetRegisteredPath(ctx, on.id.Owner(), on.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := figuresOf(stored.Observation); !reflect.DeepEqual(got, test.wantStored) {
+				t.Fatalf("stored observation = %+v, want %+v", got, test.wantStored)
+			}
+			afterClaim, err := on.store.ClaimRegistrationObservation(ctx, on.id, on.path, beforeClaim.RegistrationKey, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := afterClaim.Generation - beforeClaim.Generation; got != test.wantGenAdvance {
+				t.Errorf("generation advance = %d, want %d", got, test.wantGenAdvance)
+			}
+			if source.inventoryReads != 3 {
+				t.Errorf("listings read = %d, want 3", source.inventoryReads)
+			}
+			if want := []observation.Limits{{MaxDuration: 5 * time.Second}}; !reflect.DeepEqual(source.limits, want) {
+				t.Errorf("live read limits = %+v, want %+v", source.limits, want)
+			}
+		})
+	}
+}

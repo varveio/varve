@@ -1,12 +1,13 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package listingread
+package listingread_test
 
 import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -23,7 +24,7 @@ type wiredRecord struct {
 	store *sqlite.Store
 	home  Home
 	// limits are the settings of the record's composition.
-	limits *settings
+	limits listingread.TestLimits
 }
 
 func newWiredRecord(t *testing.T) wiredRecord {
@@ -39,5 +40,5 @@ func newWiredRecord(t *testing.T) wiredRecord {
 		}
 	})
 
-	return wiredRecord{Wired: swathtest.Wired{Handler: responsecheck.Handler(t, apiHandler(backend))}, backend: backend, store: swathtest.RecordStore(t, backend), home: home, limits: composed.reads.settings()}
+	return wiredRecord{Wired: swathtest.Wired{Handler: responsecheck.Handler(t, apiHandler(backend))}, backend: backend, store: swathtest.RecordStore(t, backend), home: home, limits: listingread.LimitsForTest(composed.Reads)}
 }

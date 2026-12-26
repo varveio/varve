@@ -19,17 +19,21 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// thisMachine is this machine as every record opened by this package reads
+// machineWith is this machine as every record opened by this package reads
 // it: its Filesystems through the local inspector, its mount lookup,
 // marker disk and mount table, which check a Filesystem's marker before
 // its disk is read, and its boot disk, which records a Mac's boot volume
-// group.
-func thisMachine() storage.Machine {
+// group. When locate is nil, mount lookups inspect the local OS mounts.
+func machineWith(locate storage.MountLocator) storage.Machine {
+	mountLocate := locate
+	if mountLocate == nil {
+		mountLocate = localfs.LocateMount
+	}
 	return storage.Machine{
 		Files:     localfs.Inspector{},
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
+		Locate:    mountLocate,
+		Markers:   localfs.MarkerDisk{Locate: localfs.PathMountLocator(locate)},
+		MountTops: mounts.VisibleTops,
 		BootDisk:  mounts.ThisBootDisk{},
 		Hostname:  os.Hostname,
 	}

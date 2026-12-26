@@ -10,11 +10,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
-	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -60,21 +59,79 @@ func readListing(ctx context.Context, reads listingread.Reads, binding storage.R
 // attachBucketHandle records the dataset at location as an external
 // inventory and puts it in use on id, returning the stored handle.
 func attachBucketHandle(ctx context.Context, databasePath string, id extid.StorageID, location string) (storage.InventoryHandleRecord, error) {
-	store, err := sqlite.Open(ctx, databasePath)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	defer func() { _ = store.Close() }()
+	return swathtest.AttachBucketHandle(ctx, databasePath, id, location, checkInventory)
+}
 
-	binding, err := store.InventoryAttachmentBinding(ctx, id)
+// testOptions returns service options that treat every folder as the top of its
+// own mount, so temporary test directories can be added as Filesystems.
+func testOptions() Options {
+	return Options{MountLocator: swathtest.EveryFolderIsAMount}
+}
+
+// testMachine is this machine with swathtest.EveryFolderIsAMount.
+func testMachine() storage.Machine {
+	return machineWith(swathtest.EveryFolderIsAMount)
+}
+
+// openV1Backend opens a record at home with teststorage's cursor secret and
+// ownClient placement for swathtest harnesses.
+func openV1Backend(ctx context.Context, home string) (server.Backend, func() error, error) {
+	_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", teststorage.CursorSecret(), testOptions())
 	if err != nil {
-		return storage.InventoryHandleRecord{}, err
+		return server.Backend{}, nil, err
 	}
-	handle, err := checkInventory(ctx, binding, location)
+	backend.Service.SetPlacement(ownClient)
+	return backend, closeRecord, nil
+}
+
+// openListerBackend opens a record at home with a fresh cursor secret for
+// swathtest lister harnesses.
+func openListerBackend(ctx context.Context, home string) (server.Backend, func() error, error) {
+	return openListerBackendWith(testOptions())(ctx, home)
+}
+
+// openListerBackendWith opens a record at home with immutable options
+// configured at construction time.
+func openListerBackendWith(options Options) swathtest.OpenBackend {
+	return func(ctx context.Context, home string) (server.Backend, func() error, error) {
+		_, backend, closeRecord, err := openCompositionWith(ctx, Home(home), "test", newCursorSecret(), options)
+		return backend, closeRecord, err
+	}
+}
+
+// openListerBackendWithLimits opens a record at home with immutable read
+// limits configured at construction time.
+func openListerBackendWithLimits(limits ReadLimits) swathtest.OpenBackend {
+	options := testOptions()
+	options.Limits = limits
+	return openListerBackendWith(options)
+}
+
+// scanLimits sets both ScanFileLimit and Usage.Rows to limit while keeping
+// Usage.Folders at explore.UsageFolderLimit.
+func scanLimits(limit int64) ReadLimits {
+	return ReadLimits{
+		ScanFileLimit: new(limit),
+		Usage:         &explore.UsageLimits{Rows: limit, Folders: explore.UsageFolderLimit},
+	}
+}
+
+// serveWithLimits opens a fresh backend over home with immutable limits and
+// returns a handler helper for serving requests against it.
+func serveWithLimits(t *testing.T, home Home, limits ReadLimits) func(method, target, body string) (int, map[string]any) {
+	t.Helper()
+	options := testOptions()
+	options.Limits = limits
+	_, backend, closeRecord, err := openCompositionWith(t.Context(), home, "test", newCursorSecret(), options)
 	if err != nil {
-		return storage.InventoryHandleRecord{}, err
+		t.Fatal(err)
 	}
-	return swathtest.RecordInUse(ctx, store, id, handle)
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+	return wiredServer(t, backend)
 }
 
 // v1Record is a record served through the handler the command line
@@ -94,12 +151,37 @@ func openV1Record(t *testing.T) *v1Record {
 	return openV1RecordAt(t, Home(t.TempDir()))
 }
 
+// openV1RecordWith opens a new record in a temporary home with options.
+func openV1RecordWith(t *testing.T, options Options) *v1Record {
+	t.Helper()
+	return openV1RecordAtWith(t, Home(t.TempDir()), options)
+}
+
+// openV1RecordWithLimits opens a new record in a temporary home with
+// immutable read limits.
+func openV1RecordWithLimits(t *testing.T, limits ReadLimits) *v1Record {
+	t.Helper()
+	return openV1RecordAtWithLimits(t, Home(t.TempDir()), limits)
+}
+
 // openV1RecordAt opens the record of home, creating it when it has none,
 // with teststorage's cursor secret, so that a test may serve its Service
 // beside an Explore of teststorage's. The record closes when the test ends.
 func openV1RecordAt(t *testing.T, home Home) *v1Record {
 	t.Helper()
-	_, backend, closeRecord, err := openComposition(context.Background(), home, "test", teststorage.CursorSecret())
+	return openV1RecordAtWithLimits(t, home, ReadLimits{})
+}
+
+func openV1RecordAtWithLimits(t *testing.T, home Home, limits ReadLimits) *v1Record {
+	t.Helper()
+	options := testOptions()
+	options.Limits = limits
+	return openV1RecordAtWith(t, home, options)
+}
+
+func openV1RecordAtWith(t *testing.T, home Home, options Options) *v1Record {
+	t.Helper()
+	_, backend, closeRecord, err := openCompositionWith(context.Background(), home, "test", teststorage.CursorSecret(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,11 +197,7 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 // v1Over is the v1 record over a backend the caller opened and closes.
 func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
 	t.Helper()
-	client, err := apiclient.Local(responsecheck.Handler(t, NewAPIHandler(backend)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &v1Record{Record: &swathtest.Record{Client: client}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
+	return &v1Record{Record: &swathtest.Record{Client: swathtest.V1Client(t, backend)}, backend: backend, store: swathtest.RecordStore(t, backend), home: home}
 }
 
 // decodeError is the failure that data, the body of an answer with status,

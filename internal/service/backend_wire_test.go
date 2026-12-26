@@ -16,27 +16,14 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // openWired serves the backend open returns over home through the handler
 // the command line builds.
 func openWired(t *testing.T, open func() (server.Backend, func() error, error)) *apiv1.ClientWithResponses {
 	t.Helper()
-	backend, closeRecord, err := open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := closeRecord(); err != nil {
-			t.Error(err)
-		}
-	})
-
-	client, err := apiclient.Local(NewAPIHandler(backend))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
+	return swathtest.OpenWired(t, open)
 }
 
 // recordBody is getRecord's body as the wire carries it.

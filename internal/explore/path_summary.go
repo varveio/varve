@@ -215,9 +215,10 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	if err != nil {
 		return answer, err
 	}
+	scanLimit := s.ScanFileLimit()
 	// A stored estimate answers only a path too large to read on request:
 	// a smaller one is read and counted exactly.
-	if found && (stored.Inference.Estimate == nil || stored.Total.Count > storage.ScanFileLimit) {
+	if found && (stored.Inference.Estimate == nil || stored.Total.Count > scanLimit) {
 		answer.Summary, answer.Stored = stored, true
 		return answer, nil
 	}
@@ -239,12 +240,12 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 				return answer, s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 			}
 		}
-		if !request.ReadLarge && answer.Files != nil && *answer.Files > storage.ScanFileLimit {
+		if !request.ReadLarge && answer.Files != nil && *answer.Files > scanLimit {
 			reason, err := s.patternsLimitReason(ctx, id, *handle, path)
 			if err != nil {
 				return answer, err
 			}
-			return answer, patternsFileLimit(*answer.Files, reason)
+			return answer, patternsFileLimit(*answer.Files, scanLimit, reason)
 		}
 	}
 	readCtx, err := read.start(ctx)
@@ -348,11 +349,11 @@ func (s *Service) patternsLimitReason(ctx context.Context, id extid.StorageID, h
 }
 
 // patternsFileLimit is PATH_PATTERNS_READ_LIMIT for a summary of a Bucket
-// path that holds files objects, more than storage.ScanFileLimit, which is not
+// path that holds files objects, more than limit, which is not
 // read on request, for reason; it has read nothing.
-func patternsFileLimit(files int64, reason string) error {
-	details := map[string]any{"entries_read": int64(0), "limit_entries": storage.ScanFileLimit, "file_count": files, "reason": reason}
-	held := fmt.Sprintf("the path holds %d objects, more than the %d a summary reads on request", files, storage.ScanFileLimit)
+func patternsFileLimit(files, limit int64, reason string) error {
+	details := map[string]any{"entries_read": int64(0), "limit_entries": limit, "file_count": files, "reason": reason}
+	held := fmt.Sprintf("the path holds %d objects, more than the %d a summary reads on request", files, limit)
 	next := "ask with read_large to read it within the time limit"
 	switch reason {
 	case UsageLimitNotRegistered, UsageLimitFiguresNotCounted:

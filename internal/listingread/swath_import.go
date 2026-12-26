@@ -54,7 +54,7 @@ type importListings struct {
 // listing or a provider says never reaches an answer.
 func (listings importListings) ReadListing(ctx context.Context, location string, binding storage.RefreshBinding, check storage.ManifestCheck) (storage.ImportedListing, error) {
 	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
-		return storage.ImportedListing{}, remoteRefusal(nil)
+		return storage.ImportedListing{}, readOnlyOperationRefusal()
 	}
 	return listings.read(ctx, binding, check, func(ctx context.Context, limits seekparquet.Limits) (*swathListing, func(), error) {
 		return openImportListing(ctx, location, limits)
