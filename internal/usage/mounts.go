@@ -257,7 +257,7 @@ func (batch mountedBatch) Identity(i int) Identity {
 }
 
 func (batch mountedBatch) folderIssue(i int) FolderIssue {
-	if issues, ok := batch.Batch.(interface{ folderIssue(int) FolderIssue }); ok {
+	if issues, ok := batch.Batch.(folderIssueBatch); ok {
 		return issues.folderIssue(batch.kept[i])
 	}
 

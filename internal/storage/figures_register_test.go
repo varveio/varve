@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
@@ -60,6 +61,10 @@ func (lake *fakeLake) ReadFigures(ctx context.Context, _ extid.StorageID, _ stor
 		counted()
 	}
 	return figures, err
+}
+
+func (*fakeLake) ReadFiguresWindows(context.Context, extid.StorageID, storage.FiguresSource, map[string]observation.Kind, *time.Time, *time.Time) (map[string]storage.ObservationWindow, error) {
+	return nil, nil
 }
 
 func (lake *fakeLake) ReadPathFigures(ctx context.Context, _ extid.StorageID, _ storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {

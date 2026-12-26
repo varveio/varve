@@ -5,6 +5,7 @@ package storage
 
 import (
 	"errors"
+	"io"
 	"time"
 
 	"github.com/varveio/varve/internal/observation"
@@ -54,7 +55,7 @@ func (claim FirstObservationClaim) MatchesHandle(current *InventoryHandleRecord)
 
 // closeObserver closes an observer that holds resources.
 func closeObserver(observer observation.MultiSource) {
-	if closer, ok := observer.(interface{ Close() error }); ok {
+	if closer, ok := observer.(io.Closer); ok {
 		_ = closer.Close()
 	}
 }

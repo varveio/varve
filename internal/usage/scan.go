@@ -79,6 +79,10 @@ func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, err
 	return merged, nil
 }
 
+type folderIssueBatch interface {
+	folderIssue(int) FolderIssue
+}
+
 // countBatch adds one batch of objects to counts and holds back the names
 // of hard-linked files in linked. The scan has already refused a negative
 // size and an out-of-range time; a missing length is unknownLength, a
@@ -87,7 +91,7 @@ func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, err
 // Nothing borrowed from the batch outlives the call: the tally and linked
 // copy what they keep.
 func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
-	issues, _ := batch.(interface{ folderIssue(int) FolderIssue })
+	issues, _ := batch.(folderIssueBatch)
 	if counts.markers != nil {
 		counts.markers.start()
 		defer counts.markers.end()

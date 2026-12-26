@@ -53,7 +53,7 @@ func TestManifestReadsNoPartOffTheRunFolder(t *testing.T) {
 	home := t.TempDir()
 	evidence, binding, folder := runFolderEvidence(t, home)
 
-	read, err := evidence.ReadListing(t.Context(), binding)
+	read, err := evidence.ReadListing(t.Context(), binding, nil)
 	if err != nil || !read.Full {
 		t.Fatalf("the run folder as written = (%+v, %v), want full", read, err)
 	}
@@ -81,7 +81,7 @@ func TestManifestReadsNoPartOffTheRunFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	read, err = evidence.ReadListing(t.Context(), binding)
+	read, err = evidence.ReadListing(t.Context(), binding, nil)
 	if !errors.Is(err, storage.ErrNotAListing) || read.Full {
 		t.Fatalf("a run folder linked to another device = (%+v, %v), want refused listing", read, err)
 	}
@@ -103,7 +103,7 @@ func TestListingReadKeepsAPermissionError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(data, 0o700) })
 
-	read, err := evidence.ReadListing(t.Context(), binding)
+	read, err := evidence.ReadListing(t.Context(), binding, nil)
 	if !errors.Is(err, fs.ErrPermission) || errors.Is(err, storage.ErrNotAListing) {
 		t.Fatalf("a data folder that cannot be searched = (%+v, %v), want the permission error", read, err)
 	}
@@ -111,7 +111,7 @@ func TestListingReadKeepsAPermissionError(t *testing.T) {
 	if err := os.Chmod(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	read, err = evidence.ReadListing(t.Context(), binding)
+	read, err = evidence.ReadListing(t.Context(), binding, nil)
 	if err != nil || !read.Full {
 		t.Fatalf("the data folder searchable again = (%+v, %v), want full", read, err)
 	}

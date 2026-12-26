@@ -189,6 +189,9 @@ type InventoryImportStore interface {
 	// ErrInventoryNotFound when the record has none.
 	UsableInventory(ctx context.Context, id extid.Payload) (UsableInventory, error)
 
+	// InventoryInUse reads the inventory currently in use for id, if any.
+	InventoryInUse(ctx context.Context, id extid.StorageID) (InventoryInUse, bool, error)
+
 	// PutInventoryInUse puts a prepared inventory in use automatically, in
 	// one transaction that clears its use_error, or records a refusal as it. An
 	// imported inventory that leaves the one in use as it is (ImportKeepsInUse) is
@@ -205,21 +208,31 @@ type InventoryImportStore interface {
 	RecordInventoryUseRefusal(ctx context.Context, inventory extid.Payload, refusal InventoryError) error
 }
 
+// InventoryUsePreparer reads a listing to prepare putting an inventory in use,
+// and reports whether this host may read a named listing location.
+type InventoryUsePreparer interface {
+	PrepareInventoryUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error)
+	Placement() Placement
+	CheckListingRead(ctx context.Context, location string) error
+}
+
+var _ InventoryUsePreparer = (*Refresher)(nil)
+
 // InventoryImporter checks listings that Varve did not make, and uses them.
 type InventoryImporter struct {
 	store    InventoryImportStore
 	listings ListingReader
 
-	// refresher reads an imported listing to put it in use.
-	refresher *Refresher
+	// preparer reads an imported listing to put it in use.
+	preparer InventoryUsePreparer
 
 	now    func() time.Time
 	random io.Reader
 }
 
-// NewInventoryImporter returns the importer over store, listings and refresher.
+// NewInventoryImporter returns the importer over store, listings and preparer.
 // A nil now is time.Now, and a nil random crypto/rand's.
-func NewInventoryImporter(store InventoryImportStore, listings ListingReader, refresher *Refresher, now func() time.Time, random io.Reader) *InventoryImporter {
+func NewInventoryImporter(store InventoryImportStore, listings ListingReader, preparer InventoryUsePreparer, now func() time.Time, random io.Reader) *InventoryImporter {
 	if now == nil {
 		now = time.Now
 	}
@@ -227,7 +240,16 @@ func NewInventoryImporter(store InventoryImportStore, listings ListingReader, re
 		random = rand.Reader
 	}
 
-	return &InventoryImporter{store: store, listings: listings, refresher: refresher, now: now, random: random}
+	return &InventoryImporter{store: store, listings: listings, preparer: preparer, now: now, random: random}
+}
+
+// checkNamedLocation checks that canonical location is allowed by the
+// preparer's placement rules and readable by this server.
+func (importer *InventoryImporter) checkNamedLocation(ctx context.Context, location string) error {
+	if err := importer.preparer.Placement().checkNamed(location); err != nil {
+		return err
+	}
+	return importer.preparer.CheckListingRead(ctx, location)
 }
 
 // InvalidInventoryReason is why a listing is not an inventory of a
@@ -372,7 +394,7 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 // keepsInUse reports whether the commit of listing leaves the inventory that
 // the storage id has in use as it is (ImportKeepsInUse).
 func (importer *InventoryImporter) keepsInUse(ctx context.Context, id extid.StorageID, listing ImportedListing) (bool, error) {
-	selected, found, err := importer.refresher.repository.InventoryInUse(ctx, id)
+	selected, found, err := importer.store.InventoryInUse(ctx, id)
 	if err != nil || !found {
 		return false, err
 	}
@@ -388,7 +410,7 @@ func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, 
 	err := CheckUsable(id, usable.Record)
 	var use InventoryUse
 	if err == nil {
-		use, err = importer.refresher.PrepareInventoryUse(ctx, usable, location)
+		use, err = importer.preparer.PrepareInventoryUse(ctx, usable, location)
 	}
 	if refusal, refused := UseRefusal(err); refused {
 		return importer.store.RecordInventoryUseRefusal(ctx, usable.Record.ID, refusal)

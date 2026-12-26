@@ -163,6 +163,8 @@ type mountedUsageScan struct {
 	panelPath func(string) string
 }
 
+var _ usage.PanelPathResolver = (*mountedUsageScan)(nil)
+
 // PanelPath maps a mounted key to the bytes used to rank panel rows.
 func (scan *mountedUsageScan) PanelPath(key string) string {
 	return scan.panelPath(key)
