@@ -24,9 +24,8 @@ import (
 // summary reads one by one from the inventory in use: above it, its
 // patterns are answered from stored totals or refused; and a
 // registration reads the keys of the path registered above it in its
-// stead no further than this (Service.registrationFigures). It is a
-// variable so that tests can lower it.
-var ScanFileLimit int64 = DefaultScanFileLimit
+// stead no further than this (Service.registrationFigures).
+const ScanFileLimit int64 = DefaultScanFileLimit
 
 // DefaultScanFileLimit is ScanFileLimit as a server has it.
 const DefaultScanFileLimit = 1_000_000
@@ -402,6 +401,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	// The read lowers the limit as it keeps more paths (patternRead.keep).
 	limit := patternLimit(len(patternScopes(first)))
 	read := newPatternRead(limit, true, stored, files)
+	read.scanFileLimit = s.ScanFileLimit()
 	read.request(&request)
 	figures, err := count(request)
 	if err == nil {

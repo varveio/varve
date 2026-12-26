@@ -217,7 +217,12 @@ func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 // the Filesystem work, which holds two files of 6 and 5000 bytes.
 func newListerRecord(t *testing.T) *listerRecord {
 	t.Helper()
-	return wrapListerRecord(swathtest.NewListerRecord(t, openListerBackend))
+	return newListerRecordWithLimits(t, ReadLimits{})
+}
+
+func newListerRecordWithLimits(t *testing.T, limits ReadLimits) *listerRecord {
+	t.Helper()
+	return wrapListerRecord(swathtest.NewListerRecord(t, openListerBackendWithLimits(limits)))
 }
 
 // TestCreateInventoryListsAFilesystemAndRegistersItsFolder lists a

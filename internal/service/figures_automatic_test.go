@@ -514,9 +514,8 @@ func (record bucketRecord) shares(t *testing.T, path string, include ...string) 
 // totals, and a page of the root shows the automatic registrations it lists as
 // registered, sized from their stored totals.
 func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
-	record := automaticLake(t)
 	// Every path above 100 files is answered from its stored totals.
-	withScanLimit(t, 100)
+	record := automaticLake(t).withLimits(t, scanLimits(100))
 	if status, patched := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
 		t.Fatalf("describe tagged/ = %d %v", status, patched)
 	}
@@ -573,13 +572,10 @@ func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 	record.build(t, `{"register_min_objects": 2500, "register_parents": true}`)
 	paths := []string{"", "tagged/", "big/", "big/x/", "tagged/in/"}
 	stored := map[string]map[string]any{}
-	func() {
-		withScanLimit(t, 100)
-		for _, path := range paths {
-			stored[path] = record.shares(t, path)
-		}
-	}()
-	defaultScanLimits()
+	limited := record.withLimits(t, scanLimits(100))
+	for _, path := range paths {
+		stored[path] = limited.shares(t, path)
+	}
 	// The median needs each file: below the limit the report reads the
 	// listing.
 	for _, path := range paths {

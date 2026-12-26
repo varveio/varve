@@ -34,9 +34,36 @@ type bucketRecord struct {
 	swathtest.BucketRecord
 }
 
+// withLimits returns a bucketRecord serving the same home with immutable
+// operational read limits.
+func (record bucketRecord) withLimits(t *testing.T, limits ReadLimits) bucketRecord {
+	t.Helper()
+	lister := *record.Lister
+	_, backend, closeRecord, err := openCompositionWithLimits(t.Context(), Home(record.Lister.Home), "test", newCursorSecret(), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+	lister.Backend = backend
+	lister.Store = swathtest.RecordStore(t, backend)
+	lister.CloseRecord = closeRecord
+	lister.ServeFunc = wiredServer(t, backend)
+	lister.Lister = swathtest.Lister{Served: &lister}
+	return bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: &lister, Store: record.Store, ID: record.ID}}
+}
+
 func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
 	t.Helper()
-	return bucketRecord{BucketRecord: swathtest.NewBucketRecord(t, openListerBackend, objects, registered...)}
+	return newBucketRecordWithLimits(t, ReadLimits{}, objects, registered...)
+}
+
+func newBucketRecordWithLimits(t *testing.T, limits ReadLimits, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
+	t.Helper()
+	return bucketRecord{BucketRecord: swathtest.NewBucketRecord(t, openListerBackendWithLimits(limits), objects, registered...)}
 }
 
 func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {

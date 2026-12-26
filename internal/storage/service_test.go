@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -75,6 +76,11 @@ func testService(t *testing.T) *storage.Service {
 // machine's.
 func testServiceWith(t *testing.T, machine storage.Machine, readers storage.Readers) *storage.Service {
 	t.Helper()
+	return testServiceWithLimits(t, machine, readers, storage.Limits{})
+}
+
+func testServiceWithLimits(t *testing.T, machine storage.Machine, readers storage.Readers, limits storage.Limits) *storage.Service {
+	t.Helper()
 	store := openTestStore(context.Background(), t, filepath.Join(t.TempDir(), "varve.db"))
 
 	random := make([]byte, 256)
@@ -83,7 +89,16 @@ func testServiceWith(t *testing.T, machine storage.Machine, readers storage.Read
 	}
 	now := func() time.Time { return time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC) }
 	machine.Files = localfs.Inspector{}
-	service := teststorage.New(store, machine, readers, now, bytes.NewReader(random))
+	if machine.Hostname == nil {
+		machine.Hostname = os.Hostname
+	}
+	if readers.Locations == nil {
+		readers.Locations = storage.ProviderLocations
+	}
+	service, err := storage.NewWithLimits(store, machine, readers, limits, teststorage.CursorSecret(), now, bytes.NewReader(random))
+	if err != nil {
+		t.Fatal(err)
+	}
 	testStores.Store(service, store)
 
 	return service

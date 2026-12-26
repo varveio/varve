@@ -256,7 +256,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 	}
 	handle.Space = space
 
-	if unmeasured(id, handle, result) {
+	if unmeasured(id, handle, result, service.scanFileLimit()) {
 		return InventoryUse{StorageID: id, InventoryID: inventoryID, Handle: handle, Read: PathRead{
 			StorageID:   id,
 			Source:      ObservationSourceInventory,
@@ -303,13 +303,22 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 	}, nil
 }
 
+// scanFileLimit is the Bucket scan file limit of the service whose paths
+// this refresher refreshes, or ScanFileLimit when the service states none.
+func (service *Refresher) scanFileLimit() int64 {
+	if limited, ok := service.paths.(interface{ ScanFileLimit() int64 }); ok {
+		return limited.ScanFileLimit()
+	}
+	return ScanFileLimit
+}
+
 // unmeasured reports whether putting a listing of a whole Bucket in use
 // leaves the root and every registered path unmeasured, each keeping the
-// observation it has: one holding more than ScanFileLimit files, whose
+// observation it has: one holding more than limit files, whose
 // paths the next inventory analyze measures in one read (AnalyzeInventory).
-func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *InventoryResult) bool {
+func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *InventoryResult, limit int64) bool {
 	return id.Type == extid.Bucket && handle.ScopePrefix == "" && result.ListingStartedAt != nil &&
-		result.FileCount != nil && *result.FileCount > ScanFileLimit
+		result.FileCount != nil && *result.FileCount > limit
 }
 
 // checkVolume refuses conflicting recorded volume IDs before checking

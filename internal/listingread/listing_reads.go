@@ -137,7 +137,10 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if options.OpenLive != nil {
 		reads.listingSource.openLive, reads.liveReads.openLive = options.OpenLive, options.OpenLive
 	}
-	reads.listingSource.usage = options.Usage
+	if options.Usage != nil {
+		copied := *options.Usage
+		reads.listingSource.usage = &copied
+	}
 	if options.SortEntries != 0 {
 		reads.listingSource.sortEntries = options.SortEntries
 	}
