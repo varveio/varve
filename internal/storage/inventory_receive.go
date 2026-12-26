@@ -68,9 +68,11 @@ type InventoryReceiveStore interface {
 	// An error may mean that the row was committed, or still will be, so removing
 	// row's files after one is unsafe. Only a refusal says that nothing was
 	// written: ErrStorageNotFound, an apierr.Error of any code but INTERNAL and
-	// UNAVAILABLE, or the error of ctx with no apierr.Error. The last is the
-	// answer to a ctx that has ended before the call. A store that cannot tell
-	// what a write that ctx ended did returns INTERNAL or UNAVAILABLE.
+	// UNAVAILABLE, an error marked NothingWritten (such as a retryable
+	// UNAVAILABLE returned before any commit could begin), or the error of ctx
+	// with no apierr.Error. The last is the answer to a ctx that has ended before
+	// the call. A store that cannot tell what a write that ctx ended did returns
+	// INTERNAL or UNAVAILABLE without NothingWritten.
 	//
 	// After any other error, a row not visible within
 	// swathlist.AbandonedStagingAge of the files being kept never will be. A store
@@ -234,12 +236,71 @@ func (receiver *InventoryReceiver) record(ctx context.Context, copied CopiedList
 	return result, nil
 }
 
+// ErrNothingWritten marks a write failure that happened before any commit could
+// take effect, such as timing out while waiting for a database connection or
+// rolling back before COMMIT. Wrap a retryable UNAVAILABLE or INTERNAL error
+// with NothingWritten so callers can safely clean up staged files and restore
+// drop-off state without another store read while still returning the wrapped
+// error to the client.
+var ErrNothingWritten = errors.New("storage: write failed before anything was written")
+
+// NothingWritten returns an error matching ErrNothingWritten while preserving
+// err's message, *apierr.Error, and error chain. Returns nil when err is nil.
+func NothingWritten(err error) error {
+	if err == nil {
+		return nil
+	}
+	return nothingWritten{err: err}
+}
+
+type nothingWritten struct {
+	err error
+}
+
+func (w nothingWritten) Error() string { return w.err.Error() }
+
+func (w nothingWritten) Unwrap() []error { return []error{w.err, ErrNothingWritten} }
+
+// allNothingWritten reports whether every error branch in err is wrapped by
+// NothingWritten. A marked sibling in a joined or multi-%w error never clears
+// an unmarked branch whose write outcome remains uncertain.
+func allNothingWritten(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, ok := err.(nothingWritten); ok {
+		return true
+	}
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() error }:
+		return allNothingWritten(wrapped.Unwrap())
+	case interface{ Unwrap() []error }:
+		seen := false
+		for _, sub := range wrapped.Unwrap() {
+			if sub == nil {
+				continue
+			}
+			seen = true
+			if !allNothingWritten(sub) {
+				return false
+			}
+		}
+		return seen
+	default:
+		return false
+	}
+}
+
 // writeUncertain reports whether err, a failed write of the store's, leaves
 // open whether it was written. That is INTERNAL, UNAVAILABLE, or an error with
-// no code that is none of refusals. The first code in err's chain decides,
-// before refusals: of the two, uncertainty is the one that undoes nothing. What
-// the server answers is domainError's to decide, in package server.
+// no code that is none of refusals, unless every branch of err is marked
+// NothingWritten. The first code in err's chain decides, before refusals: of
+// the two, uncertainty is the one that undoes nothing. What the server answers
+// is domainError's to decide, in package server.
 func writeUncertain(err error, refusals ...error) bool {
+	if allNothingWritten(err) {
+		return false
+	}
 	var failure *apierr.Error
 	if !errors.As(err, &failure) {
 		return !slices.ContainsFunc(refusals, func(refusal error) bool { return errors.Is(err, refusal) })
