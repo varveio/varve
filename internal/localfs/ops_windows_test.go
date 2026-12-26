@@ -70,3 +70,55 @@ func TestOpenDirectoryRefusesAWebDAVAnchorBeforeOpening(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenMemberDirectoryRefusesRegularFileWithoutExecute verifies that
+// OpenMemberDirectory reports ERROR_DIRECTORY (not ERROR_ACCESS_DENIED) when
+// a regular file stands where a directory is expected, even when its DACL
+// grants read without FILE_EXECUTE.
+func TestOpenMemberDirectoryRefusesRegularFileWithoutExecute(t *testing.T) {
+	parent := t.TempDir()
+	file := filepath.Join(parent, "data")
+	if err := os.WriteFile(file, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnly, err := windows.SecurityDescriptorFromString("D:P(A;;FR;;;" + user.User.Sid.String() + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := readOnly.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(file, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		full, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")")
+		if err != nil {
+			return
+		}
+		if fullDACL, _, err := full.DACL(); err == nil {
+			_ = windows.SetNamedSecurityInfo(file, windows.SE_FILE_OBJECT,
+				windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, fullDACL, nil)
+		}
+	})
+
+	dir, err := OpenDirectory(t.Context(), parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+
+	opened, err := OpenMemberDirectory(t.Context(), dir, "data")
+	if opened != nil {
+		opened.Close()
+	}
+	if !errors.Is(err, windows.ERROR_DIRECTORY) || RefusedAsLink(dir, "data", err) {
+		t.Fatalf("OpenMemberDirectory(data) = %v (RefusedAsLink=%t), want ERROR_DIRECTORY and not a link", err, RefusedAsLink(dir, "data", err))
+	}
+}

@@ -257,6 +257,22 @@ func TestImportFollowsNoLinkToAPart(t *testing.T) {
 	wantFaultRefused(t, linked, linked)
 }
 
+// TestImportTreatsRegularFileAsPartsFolderMissing imports a listing whose
+// data folder was replaced by a regular file: the part under it is reported
+// as part_missing, not location_unreadable.
+func TestImportTreatsRegularFileAsPartsFolderMissing(t *testing.T) {
+	regularFile := listingFault{11, "", func(t *testing.T, listing *faultyListing) {
+		path := filepath.Join(listing.directory, "data")
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("not a directory"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}, "part_missing", map[string]any{"part": "data/part-00000.parquet"}}
+	wantFaultRefused(t, regularFile, regularFile)
+}
+
 // TestImportOfAnotherStorageReadsNoPart imports a listing of another bucket
 // from an object store, which each read of a part would bill.
 func TestImportOfAnotherStorageReadsNoPart(t *testing.T) {
