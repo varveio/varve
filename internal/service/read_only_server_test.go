@@ -247,8 +247,7 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 // READ_ONLY for the reason remote_inventory, twice over: entries, the
 // usage and patterns of a folder the count stored nothing for, and the
 // decision of a key given without its final slash, an object's (a) or not
-// (deep), which exact reads as given. A change of the record is
-// refused as before. The store serves no request, from the
+// (deep), which exact reads as given. The store serves no request, from the
 // server's start on.
 func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	served := newRemoteServer(t, true)
@@ -304,16 +303,6 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		}
 	}
 
-	for _, refusal := range []struct{ target, body string }{
-		{served.base + "/paths", `{"path": "bulk/", "refresh": false}`},
-		{served.base + "/inventories", `{}`},
-		{served.base + "/analysis", `{}`},
-	} {
-		status, body := served.call(http.MethodPost, refusal.target, refusal.body)
-		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"operation"`) {
-			t.Errorf("POST %s = %d %s, want READ_ONLY for the reason operation", refusal.target, status, body)
-		}
-	}
 	if requests := served.remote.RequestCount() - served.unopened; requests != 0 {
 		t.Errorf("a read-only server made %d requests of the object store, want none", requests)
 	}

@@ -215,10 +215,14 @@ func TestRefreshEntryLimitBelowOneIsRefused(t *testing.T) {
 		if code, details := errorCode(t, refused); refused.exit != 1 || code != "INVALID_REQUEST" || details["field"] != "max_entry_count" {
 			t.Errorf("%v -o json = %+v, want INVALID_REQUEST naming max_entry_count", args, refused)
 		}
+		runAgainst(t, served, "refresh", "--max-entries", "-1", target).check(t, commandRun{stderr: "error: --max-entries needs N, got \"-1\"\n  see: varve refresh --help\n", exit: 2})
 	}
 
 	if requests := store.Requests() - sent; requests != 0 {
 		t.Errorf("the refused refreshes sent the provider %d requests, want none", requests)
+	}
+	if begun := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh/begin"); begun != 0 {
+		t.Errorf("the refused refreshes began %d client reads, want none", begun)
 	}
 	if published := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh/complete"); published != 0 {
 		t.Errorf("the refused refreshes published %d reads, want none", published)
