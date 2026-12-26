@@ -257,6 +257,9 @@ func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 		return nil, err
 	}
 
+	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
+		return nil, err
+	}
 	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK}); err != nil {
 		return nil, classify(err)
 	}

@@ -636,3 +636,110 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 		t.Errorf("auto/ raw observed columns after ChooseRegistration = (%+v, %+v), want both NULL", autoRawFrom, autoRawAt)
 	}
 }
+
+// TestOpenUpgradesSchemaTenBackfillsObservationLineage opens a version 10
+// record holding an inventory handle and path observations at its manifest:
+// upgrading to version 11 backfills observation_lineage_sha256 = manifest_sha256
+// on inventory_handles, enforces the 64-character length constraint, and lets
+// subsequent carrying publishes advance untouched observations in O(1).
+func TestOpenUpgradesSchemaTenBackfillsObservationLineage(t *testing.T) {
+	for _, opening := range recordOpens {
+		t.Run(opening.name, func(t *testing.T) {
+			path, db := versionOneRecord(t)
+			migrateTo(t, db, 10)
+			const (
+				regAt    = "2026-12-20T09:00:00.000000000Z"
+				invAt    = "2026-12-20T10:00:00.000000000Z"
+				manifest = "95891e19de409f7709a12624eac958dffecdcc668ee537429457414671bbdbb7"
+			)
+			execAll(t, db,
+				"INSERT INTO machines (machine_pk, machine_id, name, tags, created_at, updated_at) VALUES (1, X'A10000000000000000000000', 'host', '{}', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO record_machine (singleton, machine_pk) VALUES (1, 1)",
+				"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, declared_locator, current_locator, machine_pk, live_listing, inventory_retention, created_at, updated_at) VALUES (1, X'F10000000000000000000000', 'work', 'filesystem', 'file:///', 'file:///', 1, 1, 'two', '"+regAt+"', '"+regAt+"')",
+				"INSERT INTO inventories (inventory_pk, id, storage_pk, status, imported_at, ownership, location, snapshot, settled_at, launch_options, resupply, coverage, object_count, total_bytes, observed_from, observed_through, manifest_sha256, artifact_state) VALUES (1, X'B10000000000000000000000', 1, 'completed', '"+invAt+"', 'external', '/listings/work', X'', '"+invAt+"', '[]', '[]', 'full', 10, 100, '"+invAt+"', '"+invAt+"', '"+manifest+"', 'available')",
+				"INSERT INTO inventory_handles (storage_pk, location, published_at, manifest_sha256, attached_at) VALUES (1, '/listings/work', '"+invAt+"', '"+manifest+"', '"+invAt+"')",
+				"UPDATE storage_resources SET inventory_id = X'B10000000000000000000000'",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_from, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (1, 1, '', '"+regAt+"', '"+regAt+"', 'directory', 'full', 10, 4096, 100, '"+invAt+"', '"+invAt+"', 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', '"+manifest+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_from, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (2, 1, 'a', '"+regAt+"', '"+regAt+"', 'directory', 'full', 4, 4096, 40, '"+invAt+"', '"+invAt+"', 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', '"+manifest+"')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, observed_from, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (3, 1, 'untouched', '"+regAt+"', '"+regAt+"', 'directory', 'full', 6, 4096, 60, '"+invAt+"', '"+invAt+"', 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', '"+manifest+"')",
+			)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			store, err := opening.open(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			if from, to, ok := store.Upgraded(); !ok || from != 10 || to != latestSchemaVersion {
+				t.Fatalf("Upgraded() = (%d, %d, %t), want (10, %d, true)", from, to, ok, latestSchemaVersion)
+			}
+			assertSchemaVersion(t, path, latestSchemaVersion)
+
+			var lineage sql.NullString
+			if err := store.db.QueryRowContext(t.Context(), "SELECT observation_lineage_sha256 FROM inventory_handles WHERE storage_pk = 1").Scan(&lineage); err != nil {
+				t.Fatal(err)
+			}
+			if !lineage.Valid || lineage.String != manifest {
+				t.Fatalf("observation_lineage_sha256 = %+v, want %q", lineage, manifest)
+			}
+
+			work := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{0xf1}}}
+			invID := extid.Payload{0xb1}
+			got, err := store.GetRegisteredPath(t.Context(), work.Owner(), "untouched")
+			if err != nil || got.Observation == nil || got.Observation.Run != manifest {
+				t.Fatalf("untouched after upgrade = (%+v, %v), want Run=%s", got.Observation, err, manifest)
+			}
+
+			if opening.name == "OpenRead" {
+				return
+			}
+			// CHECK constraint rejects a non-64-byte lineage stamp.
+			if _, err := store.db.ExecContext(t.Context(), "UPDATE inventory_handles SET observation_lineage_sha256 = 'short' WHERE storage_pk = 1"); err == nil {
+				t.Fatal("CHECK constraint allowed a short observation_lineage_sha256")
+			}
+
+			// A carrying publish after upgrade advances untouched via lineage in O(1).
+			walked := time.Date(2026, 12, 20, 11, 0, 0, 0, time.UTC)
+			nextManifest := strings.Repeat("2", 64)
+			size := int64(50)
+			update := storage.InventoryVersionUpdate{
+				Expected:       storage.InventoryVersion{InventoryID: invID, ManifestSHA256: manifest},
+				ManifestSHA256: nextManifest,
+				PublishedAt:    walked,
+				Totals:         storage.InventoryTotals{ObjectCount: new(int64(11)), TotalBytes: new(int64(110))},
+				Coverage:       storage.InventoryCoverageFull,
+				Read: storage.PathRead{
+					StorageID: work,
+					Path:      "a",
+					Source:    storage.ObservationSourceLive,
+					BeganAt:   walked,
+					EndedAt:   walked,
+					Captured:  map[string]bool{"a": true},
+					Found: map[string]storage.ObservationRecord{
+						"a": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 5, Bytes: size, SizeBytes: &size}},
+					},
+				},
+				Ancestors: []storage.AncestorObservation{
+					{Path: "", Record: storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 11, Bytes: 110, SizeBytes: new(int64(110))}}},
+				},
+				KeepsOthers: true,
+			}
+			if _, err := store.PublishInventoryVersion(t.Context(), work, update); err != nil {
+				t.Fatal(err)
+			}
+			var rawRun string
+			if err := store.db.QueryRowContext(t.Context(), "SELECT observation_run FROM paths WHERE path = 'untouched'").Scan(&rawRun); err != nil {
+				t.Fatal(err)
+			}
+			if rawRun != manifest {
+				t.Errorf("untouched raw observation_run = %s, want original lineage %s", rawRun, manifest)
+			}
+			got, err = store.GetRegisteredPath(t.Context(), work.Owner(), "untouched")
+			if err != nil || got.Observation == nil || got.Observation.Run != nextManifest {
+				t.Errorf("untouched after carrying publish = (%+v, %v), want Run=%s", got.Observation, err, nextManifest)
+			}
+		})
+	}
+}

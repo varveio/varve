@@ -201,16 +201,38 @@ func settlePathRead(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 }
 
 // writePathPublications writes each of publications to a path of the
-// storage storagePK names, of type resource, through queries. A
-// publication of a kind the storage cannot hold refuses them all with
-// storage.ErrObservationKindInvalid before any is written.
+// storage storagePK names, of type resource, through queries, mapping any
+// stamp naming the current version of the storage's inventory in use to
+// its active observation lineage stamp. A publication of a kind the
+// storage cannot hold refuses them all with storage.ErrObservationKindInvalid
+// before any is written.
 func writePathPublications(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication) error {
+	lineage, err := readObservationLineage(ctx, queries, storagePK)
+	if err != nil {
+		return err
+	}
+	return writePathPublicationsWithLineage(ctx, queries, resource, storagePK, publications, lineage)
+}
+
+// writePathPublicationsWithLineage writes publications under lineage,
+// validating and translating every publication before writing any row.
+func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication, lineage observationLineage) error {
 	if err := storage.CheckPublications(resource, publications); err != nil {
 		return err
 	}
 
-	for _, publication := range publications {
-		if err := queries.PublishPathObservation(ctx, pathObservationParams(storagePK, publication)); err != nil {
+	params := make([]sqlcgen.PublishPathObservationParams, len(publications))
+	for index, publication := range publications {
+		translated, err := translateWriteObservation(publication.Record, lineage)
+		if err != nil {
+			return err
+		}
+		publication.Record = translated
+		params[index] = pathObservationParams(storagePK, publication)
+	}
+
+	for _, param := range params {
+		if err := queries.PublishPathObservation(ctx, param); err != nil {
 			return classify(err)
 		}
 	}

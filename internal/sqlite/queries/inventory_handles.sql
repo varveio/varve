@@ -4,6 +4,7 @@ INSERT INTO inventory_handles (
   location,
   published_at,
   manifest_sha256,
+  observation_lineage_sha256,
   attached_at,
   snapshot,
   filesystem_total_bytes,
@@ -11,21 +12,23 @@ INSERT INTO inventory_handles (
   filesystem_available_bytes,
   filesystem_measured_at
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?
+  sqlc.arg(storage_pk),
+  sqlc.arg(location),
+  sqlc.arg(published_at),
+  sqlc.arg(manifest_sha256),
+  sqlc.arg(manifest_sha256),
+  sqlc.arg(attached_at),
+  sqlc.arg(snapshot),
+  sqlc.narg(filesystem_total_bytes),
+  sqlc.narg(filesystem_free_bytes),
+  sqlc.narg(filesystem_available_bytes),
+  sqlc.narg(filesystem_measured_at)
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
   location = excluded.location,
   published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
+  observation_lineage_sha256 = excluded.manifest_sha256,
   attached_at = excluded.attached_at,
   snapshot = excluded.snapshot,
   filesystem_total_bytes = excluded.filesystem_total_bytes,
@@ -127,3 +130,14 @@ WHERE s.storage_pk = ?;
 UPDATE storage_resources
 SET inventory_id = sqlc.narg(inventory_id)
 WHERE storage_pk = sqlc.arg(storage_pk);
+
+-- name: GetObservationLineage :one
+SELECT
+  s.inventory_id,
+  h.manifest_sha256,
+  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
+FROM storage_resources AS s
+JOIN inventory_handles AS h
+  ON h.storage_pk = s.storage_pk
+WHERE s.storage_pk = sqlc.arg(storage_pk)
+  AND s.inventory_id IS NOT NULL;

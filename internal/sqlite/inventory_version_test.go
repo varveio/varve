@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -632,4 +633,469 @@ func TestStatusDoesNotCountAVersionsFiguresAsNewer(t *testing.T) {
 	if count := newer(); count != 1 {
 		t.Fatalf("storages with observations newer than their inventory = %d after a live read, want 1", count)
 	}
+}
+
+// TestPublishInventoryVersionObservationLineage verifies O(1) observation
+// lineage carry, O(1) invalidation on KeepsOthers=false, multi-hop
+// M1 -> M2 (true) -> M3 (true) -> M4 (false) including SettleAncestors
+// (FromSaved) and every read path, and that late writers targeting M1 after
+// M2 published cannot spoof M2.
+func TestPublishInventoryVersionObservationLineage(t *testing.T) {
+	ctx := t.Context()
+	fourthManifest := strings.Repeat("4", 64)
+
+	rawPathState := func(t *testing.T, store *Store, path string) (run, ver string, gen int64) {
+		t.Helper()
+		var rawRun, rawVer *string
+		if err := store.db.QueryRowContext(ctx,
+			`SELECT observation_run, version_manifest_sha256, refresh_generation FROM paths WHERE path = ?`, path,
+		).Scan(&rawRun, &rawVer, &gen); err != nil {
+			t.Fatalf("SELECT raw state for %q: %v", path, err)
+		}
+		if rawRun != nil {
+			run = *rawRun
+		}
+		if rawVer != nil {
+			ver = *rawVer
+		}
+		return run, ver, gen
+	}
+
+	rawHandleLineage := func(t *testing.T, store *Store) (manifest, lineage string) {
+		t.Helper()
+		if err := store.db.QueryRowContext(ctx,
+			`SELECT manifest_sha256, observation_lineage_sha256 FROM inventory_handles`,
+		).Scan(&manifest, &lineage); err != nil {
+			t.Fatalf("SELECT handle lineage: %v", err)
+		}
+		return manifest, lineage
+	}
+
+	assertAllReadsReport := func(t *testing.T, store *Store, id extid.StorageID, path string, want storage.InventoryVersion) {
+		t.Helper()
+		// 1. GetRegisteredPath
+		single, err := store.GetRegisteredPath(ctx, id.Owner(), path)
+		if err != nil || single.Observation == nil {
+			t.Fatalf("GetRegisteredPath(%q) = (%+v, %v)", path, single, err)
+		}
+		if got, ok := single.Observation.FromVersion(); !ok || got != want {
+			t.Errorf("GetRegisteredPath(%q).FromVersion() = (%+v, %t), want %+v", path, got, ok, want)
+		}
+
+		// 2. GetMetadataState
+		meta, err := store.GetMetadataState(ctx, id.Owner(), path)
+		if err != nil || meta.Registration == nil || meta.Registration.Observation == nil {
+			t.Fatalf("GetMetadataState(%q) = (%+v, %v)", path, meta, err)
+		}
+		if got, ok := meta.Registration.Observation.FromVersion(); !ok || got != want {
+			t.Errorf("GetMetadataState(%q).FromVersion() = (%+v, %t), want %+v", path, got, ok, want)
+		}
+
+		// 3. ListRegistrationsForPaths
+		children, err := store.ListRegistrationsForPaths(ctx, id, []string{path})
+		if err != nil || len(children) != 1 || children[0].Observation == nil {
+			t.Fatalf("ListRegistrationsForPaths(%q) = (%+v, %v)", path, children, err)
+		}
+		if got, ok := children[0].Observation.FromVersion(); !ok || got != want {
+			t.Errorf("ListRegistrationsForPaths(%q).FromVersion() = (%+v, %t), want %+v", path, got, ok, want)
+		}
+
+		// 4. QueryPaths (page + group members)
+		page, err := store.QueryPaths(ctx, storage.PathQuery{
+			Filter:    storage.PathFilter{StorageIDs: []extid.StorageID{id}, Path: &path},
+			Limit:     10,
+			Summary:   true,
+			GroupKeys: []string{"team"},
+		})
+		if err != nil {
+			t.Fatalf("QueryPaths(%q): %v", path, err)
+		}
+		var foundPage, foundGroup bool
+		for _, rec := range page.Records {
+			if rec.Path != path {
+				continue
+			}
+			foundPage = true
+			if got, ok := rec.Observation.FromVersion(); !ok || got != want {
+				t.Errorf("QueryPaths.Records(%q).FromVersion() = (%+v, %t), want %+v", path, got, ok, want)
+			}
+		}
+		if !foundPage {
+			t.Errorf("QueryPaths.Records omitted %q", path)
+		}
+		for _, member := range page.GroupMembers {
+			if member.Path != path {
+				continue
+			}
+			foundGroup = true
+			// GroupMembers selects WrittenInto (not observation_run); check WrittenInto when live.
+			if member.Observation != nil && member.Observation.WrittenInto != nil && *member.Observation.WrittenInto != want {
+				t.Errorf("QueryPaths.GroupMembers(%q).WrittenInto = %+v, want %+v", path, member.Observation.WrittenInto, want)
+			}
+		}
+		if !foundGroup {
+			t.Errorf("QueryPaths.GroupMembers omitted %q", path)
+		}
+	}
+
+	t.Run("O1CarryAndMultiHopAndKeepsOthersFalse", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		seedFigure(t, store, id, "untouched/inv", observation.KindDirectory, 5, inv, firstManifest, false, record.listed)
+		seedFigure(t, store, id, "untouched/live", observation.KindDirectory, 2, inv, firstManifest, true, record.listed)
+		seedFigure(t, store, id, "a", observation.KindDirectory, 4, inv, firstManifest, false, record.listed)
+		seedFigure(t, store, id, "", observation.KindDirectory, 10, inv, firstManifest, false, record.listed)
+
+		_, _, invGenBefore := rawPathState(t, store, "untouched/inv")
+		_, _, liveGenBefore := rawPathState(t, store, "untouched/live")
+
+		// Hop 1: M1 -> M2 (KeepsOthers=true), with FromSaved=true on "a".
+		hop1 := record.update(firstManifest, secondManifest, 3)
+		hop1.Ancestors[0].FromSaved = true
+		if _, err := store.PublishInventoryVersion(ctx, id, hop1); err != nil {
+			t.Fatalf("hop 1 (M1->M2): %v", err)
+		}
+
+		// Handle advanced manifest to M2 while keeping lineage at M1.
+		gotMan, gotLin := rawHandleLineage(t, store)
+		if gotMan != secondManifest || gotLin != firstManifest {
+			t.Fatalf("after hop 1 handle = (%s, %s), want (%s, %s)", gotMan, gotLin, secondManifest, firstManifest)
+		}
+
+		// Untouched rows were NOT rewritten on disk: raw stamp stays M1, refresh_generation unchanged.
+		if run, _, gen := rawPathState(t, store, "untouched/inv"); run != firstManifest || gen != invGenBefore {
+			t.Errorf("untouched/inv raw after hop 1 = (run=%s, gen=%d), want (%s, %d)", run, gen, firstManifest, invGenBefore)
+		}
+		if _, ver, gen := rawPathState(t, store, "untouched/live"); ver != firstManifest || gen != liveGenBefore {
+			t.Errorf("untouched/live raw after hop 1 = (ver=%s, gen=%d), want (%s, %d)", ver, gen, firstManifest, liveGenBefore)
+		}
+		// Touched rows written in hop 1 are stamped with lineage (M1), NOT M2.
+		if _, ver, _ := rawPathState(t, store, "a/b"); ver != firstManifest {
+			t.Errorf("a/b raw version_manifest_sha256 after hop 1 = %s, want lineage %s", ver, firstManifest)
+		}
+		if run, _, _ := rawPathState(t, store, "a"); run != firstManifest {
+			t.Errorf("a raw observation_run after hop 1 = %s, want lineage %s", run, firstManifest)
+		}
+
+		// Every API read path reports M2 for both untouched and touched paths!
+		v2 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: secondManifest}
+		for _, p := range []string{"untouched/inv", "untouched/live", "a/b", "a/b/c", "a", ""} {
+			assertAllReadsReport(t, store, id, p, v2)
+		}
+
+		// Also verify a PublishPathRefresh / PublishRegistrationObservation at M2 stamps lineage M1 so it carries to M3.
+		registerTestPath(t, store, id, "fresh", storage.RegisterPathInput{}, record.walked)
+		claim, err := store.ClaimRegistrationObservation(ctx, id, "fresh", 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		freshSize := int64(30)
+		freshObs := storage.ObservationRecord{
+			Kind:         observation.KindDirectory,
+			Coverage:     observation.CoverageFull,
+			Stats:        &storage.StatsRecord{Count: 3, Bytes: freshSize, SizeBytes: &freshSize},
+			ObservedFrom: &record.walked,
+			ObservedAt:   record.walked,
+			Source:       storage.ObservationSourceInventory,
+			InventoryID:  &inv,
+			Run:          secondManifest,
+		}
+		if published, err := store.PublishRegistrationObservation(ctx, id, "fresh", claim, freshObs, false); err != nil || !published {
+			t.Fatalf("PublishRegistrationObservation at M2 = (%t, %v), want (true, nil)", published, err)
+		}
+		if run, _, _ := rawPathState(t, store, "fresh"); run != firstManifest {
+			t.Errorf("fresh raw observation_run = %s, want lineage %s", run, firstManifest)
+		}
+
+		// Hop 2: M2 -> M3 (KeepsOthers=true), with FromSaved=true on "a" (proving SettleAncestors translates L -> M2!).
+		record.walked = record.walked.Add(time.Hour)
+		hop2 := record.update(secondManifest, thirdManifest, 4)
+		hop2.Ancestors[0].FromSaved = true
+		if _, err := store.PublishInventoryVersion(ctx, id, hop2); err != nil {
+			t.Fatalf("hop 2 (M2->M3): %v", err)
+		}
+		gotMan, gotLin = rawHandleLineage(t, store)
+		if gotMan != thirdManifest || gotLin != firstManifest {
+			t.Fatalf("after hop 2 handle = (%s, %s), want (%s, %s)", gotMan, gotLin, thirdManifest, firstManifest)
+		}
+		// Untouched rows STILL untouched on disk!
+		if run, _, gen := rawPathState(t, store, "untouched/inv"); run != firstManifest || gen != invGenBefore {
+			t.Errorf("untouched/inv raw after hop 2 = (run=%s, gen=%d), want (%s, %d)", run, gen, firstManifest, invGenBefore)
+		}
+		if _, ver, gen := rawPathState(t, store, "untouched/live"); ver != firstManifest || gen != liveGenBefore {
+			t.Errorf("untouched/live raw after hop 2 = (ver=%s, gen=%d), want (%s, %d)", ver, gen, firstManifest, liveGenBefore)
+		}
+		v3 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: thirdManifest}
+		for _, p := range []string{"untouched/inv", "untouched/live", "fresh", "a/b", "a/b/c", "a", ""} {
+			assertAllReadsReport(t, store, id, p, v3)
+		}
+
+		// Hop 3: M3 -> M4 (KeepsOthers=false) retires the carried lineage (L=M1 != M3),
+		// materializing M3 onto rows carried/written at M3 so they stay at M3 (not M1 or M4).
+		record.walked = record.walked.Add(time.Hour)
+		hop3 := record.update(thirdManifest, fourthManifest, 5)
+		hop3.KeepsOthers = false
+		if _, err := store.PublishInventoryVersion(ctx, id, hop3); err != nil {
+			t.Fatalf("hop 3 (M3->M4 KeepsOthers=false): %v", err)
+		}
+		gotMan, gotLin = rawHandleLineage(t, store)
+		if gotMan != fourthManifest || gotLin != fourthManifest {
+			t.Fatalf("after hop 3 handle = (%s, %s), want (%s, %s)", gotMan, gotLin, fourthManifest, fourthManifest)
+		}
+		// Untouched rows materialized to M3 (with refresh_generation unchanged) and read as M3 (stale vs M4).
+		if run, _, gen := rawPathState(t, store, "untouched/inv"); run != thirdManifest || gen != invGenBefore {
+			t.Errorf("untouched/inv raw after hop 3 = (run=%s, gen=%d), want (%s, %d)", run, gen, thirdManifest, invGenBefore)
+		}
+		v4 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: fourthManifest}
+		for _, p := range []string{"untouched/inv", "untouched/live", "fresh"} {
+			assertAllReadsReport(t, store, id, p, v3)
+		}
+		for _, p := range []string{"a/b", "a/b/c", "a", ""} {
+			assertAllReadsReport(t, store, id, p, v4)
+		}
+	})
+
+	t.Run("SingleHopKeepsOthersFalseIsO1", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		seedFigure(t, store, id, "untouched/inv", observation.KindDirectory, 5, inv, firstManifest, false, record.listed)
+		_, _, genBefore := rawPathState(t, store, "untouched/inv")
+
+		// When L == manifest (M1 == M1), KeepsOthers=false advances lineage in O(1) without touching untouched rows.
+		update := record.update(firstManifest, secondManifest, 3)
+		update.KeepsOthers = false
+		if _, err := store.PublishInventoryVersion(ctx, id, update); err != nil {
+			t.Fatal(err)
+		}
+		gotMan, gotLin := rawHandleLineage(t, store)
+		if gotMan != secondManifest || gotLin != secondManifest {
+			t.Fatalf("handle = (%s, %s), want (%s, %s)", gotMan, gotLin, secondManifest, secondManifest)
+		}
+		if run, _, gen := rawPathState(t, store, "untouched/inv"); run != firstManifest || gen != genBefore {
+			t.Errorf("untouched/inv raw = (run=%s, gen=%d), want (%s, %d)", run, gen, firstManifest, genBefore)
+		}
+		assertAllReadsReport(t, store, id, "untouched/inv", storage.InventoryVersion{InventoryID: inv, ManifestSHA256: firstManifest})
+		assertAllReadsReport(t, store, id, "a/b", storage.InventoryVersion{InventoryID: inv, ManifestSHA256: secondManifest})
+	})
+
+	t.Run("RetireByKeepsOthersFalsePreservesM2", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		seedFigure(t, store, id, "untouched", observation.KindDirectory, 5, inv, firstManifest, false, record.listed)
+
+		// Hop 1: M1 -> M2 (KeepsOthers=true) writes a/b, a/b/c, a, "" with L=M1.
+		if _, err := store.PublishInventoryVersion(ctx, id, record.update(firstManifest, secondManifest, 3)); err != nil {
+			t.Fatal(err)
+		}
+		// Write a fresh path at M2 (stored with L=M1 on disk).
+		registerTestPath(t, store, id, "written-at-m2", storage.RegisterPathInput{}, record.walked)
+		claim, err := store.ClaimRegistrationObservation(ctx, id, "written-at-m2", 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := int64(40)
+		obsAtM2 := storage.ObservationRecord{
+			Kind:         observation.KindDirectory,
+			Coverage:     observation.CoverageFull,
+			Stats:        &storage.StatsRecord{Count: 4, Bytes: size, SizeBytes: &size},
+			ObservedFrom: &record.walked,
+			ObservedAt:   record.walked,
+			Source:       storage.ObservationSourceInventory,
+			InventoryID:  &inv,
+			Run:          secondManifest,
+		}
+		if published, err := store.PublishRegistrationObservation(ctx, id, "written-at-m2", claim, obsAtM2, false); err != nil || !published {
+			t.Fatalf("PublishRegistrationObservation at M2 = (%t, %v)", published, err)
+		}
+		if run, _, _ := rawPathState(t, store, "written-at-m2"); run != firstManifest {
+			t.Fatalf("written-at-m2 raw before retire = %s, want lineage %s", run, firstManifest)
+		}
+
+		// Hop 2: M2 -> M3 (KeepsOthers=false) retires L=M1.
+		record.walked = record.walked.Add(time.Hour)
+		hop2 := record.update(secondManifest, thirdManifest, 6)
+		hop2.KeepsOthers = false
+		if _, err := store.PublishInventoryVersion(ctx, id, hop2); err != nil {
+			t.Fatal(err)
+		}
+		// Both written-at-m2 and untouched (carried to M2) must read as M2, NOT M1!
+		v2 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: secondManifest}
+		v3 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: thirdManifest}
+		assertAllReadsReport(t, store, id, "written-at-m2", v2)
+		assertAllReadsReport(t, store, id, "untouched", v2)
+		assertAllReadsReport(t, store, id, "a/b", v3)
+	})
+
+	t.Run("RetireByClearInventoryPreservesM2", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		seedFigure(t, store, id, "untouched", observation.KindDirectory, 5, inv, firstManifest, false, record.listed)
+
+		// Hop 1: M1 -> M2 (KeepsOthers=true): a/b (live WrittenInto), a (inventory), untouched all hold L=M1 on disk.
+		if _, err := store.PublishInventoryVersion(ctx, id, record.update(firstManifest, secondManifest, 3)); err != nil {
+			t.Fatal(err)
+		}
+		if _, ver, _ := rawPathState(t, store, "a/b"); ver != firstManifest {
+			t.Fatalf("a/b raw before clear = %s, want lineage %s", ver, firstManifest)
+		}
+
+		// Detach the inventory in use via ClearInventory.
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ClearInventory(ctx, sqlcgen.New(tx), id); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Every M2 figure (live WrittenInto and inventory Run) must still read as M2, NOT M1!
+		v2 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: secondManifest}
+		for _, p := range []string{"a/b", "a/b/c", "a", "", "untouched"} {
+			assertAllReadsReport(t, store, id, p, v2)
+		}
+	})
+
+	t.Run("RetireByHandleSwitchAndReattachPreservesM2", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		seedFigure(t, store, id, "untouched", observation.KindDirectory, 5, inv, firstManifest, false, record.listed)
+
+		// Hop 1: M1 -> M2 (KeepsOthers=true): rows hold L=M1 on disk, read as M2.
+		if _, err := store.PublishInventoryVersion(ctx, id, record.update(firstManifest, secondManifest, 3)); err != nil {
+			t.Fatal(err)
+		}
+
+		// Switch handle to another inventory (other at thirdManifest).
+		other := extid.Payload{0xb2}
+		putExternalInUse(t, store, id, other, thirdManifest, record.listed)
+
+		// Observations from inv written/carried at M2 must preserve M2, NOT revert to M1!
+		v2 := storage.InventoryVersion{InventoryID: inv, ManifestSHA256: secondManifest}
+		for _, p := range []string{"a/b", "a/b/c", "a", "", "untouched"} {
+			assertAllReadsReport(t, store, id, p, v2)
+		}
+
+		// Re-attaching inv at M2 keeps those M2 rows current at M2 cleanly!
+		if result, err := store.PutInventoryInUse(ctx, externalUse(id, inv, secondManifest, record.listed), record.walked.Add(time.Hour)); err != nil || result.Refusal != nil {
+			t.Fatalf("re-attach inv at M2 = (%+v, %v)", result, err)
+		}
+		for _, p := range []string{"a/b", "a/b/c", "a", "", "untouched"} {
+			assertAllReadsReport(t, store, id, p, v2)
+		}
+	})
+
+	t.Run("LateWritersTargetingM1AfterM2CannotSpoofM2", func(t *testing.T) {
+		record := newVersionRecord(t)
+		store, id, inv := record.store, record.id, record.inventory
+		registerTestPath(t, store, id, "late", storage.RegisterPathInput{}, record.listed.Add(-time.Hour))
+
+		// Take a registration claim while M1 is in use (M1 == L).
+		claimAtM1, err := store.ClaimRegistrationObservation(ctx, id, "late", 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Publish M1 -> M2 (KeepsOthers=true): now manifest=M2, lineage=M1.
+		if _, err := store.PublishInventoryVersion(ctx, id, record.update(firstManifest, secondManifest, 3)); err != nil {
+			t.Fatal(err)
+		}
+		gotMan, gotLin := rawHandleLineage(t, store)
+		if gotMan != secondManifest || gotLin != firstManifest {
+			t.Fatalf("handle = (%s, %s), want (%s, %s)", gotMan, gotLin, secondManifest, firstManifest)
+		}
+
+		later := record.walked.Add(time.Hour)
+		size := int64(20)
+		staleInvObs := storage.ObservationRecord{
+			Kind:         observation.KindDirectory,
+			Coverage:     observation.CoverageFull,
+			Stats:        &storage.StatsRecord{Count: 2, Bytes: size, SizeBytes: &size},
+			ObservedFrom: &record.listed,
+			ObservedAt:   later,
+			Source:       storage.ObservationSourceInventory,
+			InventoryID:  &inv,
+			Run:          firstManifest,
+		}
+		staleWrittenObs := storage.ObservationRecord{
+			Kind:         observation.KindDirectory,
+			Coverage:     observation.CoverageFull,
+			Stats:        &storage.StatsRecord{Count: 2, Bytes: size, SizeBytes: &size},
+			ObservedFrom: &record.listed,
+			ObservedAt:   later,
+			Source:       storage.ObservationSourceLive,
+			WrittenInto:  &storage.InventoryVersion{InventoryID: inv, ManifestSHA256: firstManifest},
+		}
+
+		// 1. PublishInventoryVersion expecting M1 is refused.
+		if _, err := store.PublishInventoryVersion(ctx, id, record.update(firstManifest, thirdManifest, 9)); !errors.Is(err, storage.ErrInventoryVersionChanged) {
+			t.Errorf("stale PublishInventoryVersion = %v, want ErrInventoryVersionChanged", err)
+		}
+
+		// 2. PublishPathRefresh from inventory M1 is refused.
+		if _, err := store.PublishPathRefresh(ctx, id, storage.PathRead{
+			StorageID:   id,
+			Path:        "late",
+			Source:      storage.ObservationSourceInventory,
+			InventoryID: &inv,
+			Run:         firstManifest,
+			BeganAt:     later,
+			EndedAt:     later,
+			Captured:    map[string]bool{"late": true},
+			Found:       map[string]storage.ObservationRecord{"late": staleInvObs},
+		}); !errors.Is(err, storage.ErrInventoryVersionChanged) {
+			t.Errorf("stale inventory PublishPathRefresh = %v, want ErrInventoryVersionChanged", err)
+		}
+
+		// 3. PublishPathRefresh with live WrittenInto=M1 is refused (cannot spoof M2 via lineage collision).
+		if _, err := store.PublishPathRefresh(ctx, id, storage.PathRead{
+			StorageID:   id,
+			Path:        "late",
+			Source:      storage.ObservationSourceLive,
+			WrittenInto: &storage.InventoryVersion{InventoryID: inv, ManifestSHA256: firstManifest},
+			BeganAt:     later,
+			EndedAt:     later,
+			Captured:    map[string]bool{"late": true},
+			Found:       map[string]storage.ObservationRecord{"late": staleWrittenObs},
+		}); !errors.Is(err, storage.ErrInventoryVersionChanged) {
+			t.Errorf("stale WrittenInto PublishPathRefresh = %v, want ErrInventoryVersionChanged", err)
+		}
+
+		// 4. PublishNamedRefresh fenced at M1 is refused.
+		if _, err := store.PublishNamedRefresh(ctx, id, storage.NamedListingFence{InventoryID: inv, ManifestSHA256: firstManifest}, storage.PathRead{
+			StorageID:   id,
+			Path:        "late",
+			Source:      storage.ObservationSourceInventory,
+			InventoryID: &inv,
+			Run:         firstManifest,
+			BeganAt:     later,
+			EndedAt:     later,
+			Captured:    map[string]bool{"late": true},
+			Found:       map[string]storage.ObservationRecord{"late": staleInvObs},
+		}); err == nil {
+			t.Errorf("stale PublishNamedRefresh succeeded, want refusal")
+		}
+
+		// 5. PublishRegistrationObservation claimed at M1 is refused.
+		if published, err := store.PublishRegistrationObservation(ctx, id, "late", claimAtM1, staleInvObs, false); !errors.Is(err, storage.ErrInventoryHandleChanged) || published {
+			t.Errorf("stale PublishRegistrationObservation = (%t, %v), want (false, ErrInventoryHandleChanged)", published, err)
+		}
+
+		// 6. PublishPassedOverObservation carrying M1 (inventory or WrittenInto) is refused so it cannot spoof M2.
+		if published, err := store.PublishPassedOverObservation(ctx, id, "late", claimAtM1, staleInvObs, false); !errors.Is(err, storage.ErrInventoryVersionChanged) || published {
+			t.Errorf("stale inventory PublishPassedOverObservation = (%t, %v), want (false, ErrInventoryVersionChanged)", published, err)
+		}
+		if published, err := store.PublishPassedOverObservation(ctx, id, "late", claimAtM1, staleWrittenObs, false); !errors.Is(err, storage.ErrInventoryVersionChanged) || published {
+			t.Errorf("stale WrittenInto PublishPassedOverObservation = (%t, %v), want (false, ErrInventoryVersionChanged)", published, err)
+		}
+
+		// Confirm "late" was never written by any of the rejected late writers.
+		row, err := store.GetRegisteredPath(ctx, id.Owner(), "late")
+		if err != nil || row.Observation != nil {
+			t.Fatalf("late after rejected writers = (%+v, %v), want unobserved", row.Observation, err)
+		}
+	})
 }
