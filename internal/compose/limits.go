@@ -19,10 +19,10 @@ import (
 const DefaultInventoriesDir = "inventories"
 
 // BoundedUsageLimits bounds usage reports read from a listing and level sorts
-// by anything other than name, for servers shared across concurrent readers
-// (Varve's read-only server and Varve Cloud): 5,000,000 rows (about a second
-// and a half from a local disk) and 40,000 folders (about 100 MB held for one
-// report, and 40,000 entries for a non-name sort).
+// by anything other than name, for servers shared across concurrent readers:
+// 5,000,000 rows (about a second and a half from a local disk) and 40,000
+// folders (about 100 MB held for one report, and 40,000 entries for a non-name
+// sort).
 var BoundedUsageLimits = explore.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 
 // ReadOnlyDatasets bounds the dataset caches kept by Varve's read-only server

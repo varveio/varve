@@ -10,6 +10,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -113,16 +114,7 @@ func anyTermIn(text string, terms []string) bool {
 
 // foldASCII lowers ASCII letters only: free text matches only those in
 // either case (api/v1/spec/api/schemas/PathFilter.md).
-func foldASCII(text string) string {
-	folded := []byte(text)
-	for index, char := range folded {
-		if 'A' <= char && char <= 'Z' {
-			folded[index] = char + ('a' - 'A')
-		}
-	}
-
-	return string(folded)
-}
+func foldASCII(text string) string { return pathcond.FoldASCII(text) }
 
 // groupFromDomain reports the rule used by each contributing storage, and
 // each value's figures of the attribute keys.

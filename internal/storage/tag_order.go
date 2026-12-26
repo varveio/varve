@@ -58,8 +58,9 @@ func (index TagSortIndex) Effective(id extid.StorageID, path string) []TagSortPa
 	return pairs
 }
 
-// compareTagSortPairs must order as explore's copy does: listPaths sorts by tags by EntrySort's rule.
-func compareTagSortPairs(left, right []TagSortPair) int {
+// CompareTagSortPairs orders two sorted effective tag-pair slices bytewise by
+// key then value, matching EntrySortTags and listPaths tag ordering.
+func CompareTagSortPairs(left, right []TagSortPair) int {
 	return slices.CompareFunc(left, right, func(left, right TagSortPair) int {
 		if order := cmp.Compare(left.Key, right.Key); order != 0 {
 			return order

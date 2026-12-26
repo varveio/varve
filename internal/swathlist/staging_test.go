@@ -277,3 +277,21 @@ func TestListingInboxInStaysBoundAfterRename(t *testing.T) {
 		t.Fatalf("decoy holds %q, want %q", got, decoyWant)
 	}
 }
+
+func TestIsStagingEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{".received-67a00000-0123456789abcdef", true},
+		{".received-67a00000-0123456789abcdef.lock", true},
+		{".received-nothex-0123", false},
+		{".received-67a00000", false},
+		{"inv_0123456789abcdef", false},
+		{"", false},
+	} {
+		if got := IsStagingEntry(tc.name); got != tc.want {
+			t.Errorf("IsStagingEntry(%q) = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}

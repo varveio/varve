@@ -42,14 +42,29 @@ func stagingName(now time.Time) (string, error) {
 	return stagingPrefix + strconv.FormatInt(now.Unix(), 16) + "-" + hex.EncodeToString(random[:]), nil
 }
 
+// IsStagingEntry reports whether name, an entry in a storage's inventories
+// folder, names a received-listing staging folder or its lock file.
+func IsStagingEntry(name string) bool {
+	_, ok := stagingTimestamp(name)
+	return ok
+}
+
 func stagedBefore(name string, cutoff time.Time) bool {
+	created, ok := stagingTimestamp(name)
+	return ok && created.Before(cutoff)
+}
+
+func stagingTimestamp(name string) (time.Time, bool) {
 	rest, staging := strings.CutPrefix(name, stagingPrefix)
 	made, _, timed := strings.Cut(rest, "-")
 	if !staging || !timed {
-		return false
+		return time.Time{}, false
 	}
 	seconds, err := strconv.ParseInt(made, 16, 64)
-	return err == nil && time.Unix(seconds, 0).Before(cutoff)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Unix(seconds, 0), true
 }
 
 // staging is a new folder in a storage's folder of inventories. Its lock is
