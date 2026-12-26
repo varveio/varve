@@ -27,41 +27,10 @@ const (
 	// alone there. A repeated AddFilesystem with no boot volume group keeps the
 	// recorded one (storage.FilesystemAddition).
 	NoOwnMachine Lack = iota + 1
-
-	// NoMachinePathReads is a store that does not read a machine as the
-	// root of its paths: GetRegisteredPath, GetMetadataState,
-	// NearestRegisteredAncestor and ListTagsForPaths of a machine's ID, all
-	// or any of them.
-	NoMachinePathReads
-
-	// NoTagPagesWithoutOwn is a store whose ListTagKeyPage and
-	// ListTagValuePage cannot leave out the tags of Varve's own paths
-	// (storage.TagListQuery.LeaveOutOwn) of a record that has such paths.
-	// It still answers LeaveOutOwn of a record that has none, where there
-	// is nothing to leave out: with equal listing contents and counts to
-	// those without it, on pages that may end elsewhere, which the suite
-	// asserts.
-	NoTagPagesWithoutOwn
-
-	// NoQueryByPath is a store whose QueryPaths does not take
-	// storage.PathFilter.Path.
-	NoQueryByPath
-
-	// NoGroupsUnderCondition is a store whose QueryPaths answers no group
-	// members (storage.PathQuery.GroupKeys and Summary) of a query with a
-	// condition that is checked row by row (storage.UnselectedCondition).
-	// It either refuses such a query, NOT_IMPLEMENTED, or answers its page
-	// and total; the suite asserts these either way, of a refused query
-	// asked again without its groups.
-	NoGroupsUnderCondition
 )
 
 var lackNames = map[Lack]string{
-	NoOwnMachine:           "NoOwnMachine",
-	NoMachinePathReads:     "NoMachinePathReads",
-	NoTagPagesWithoutOwn:   "NoTagPagesWithoutOwn",
-	NoQueryByPath:          "NoQueryByPath",
-	NoGroupsUnderCondition: "NoGroupsUnderCondition",
+	NoOwnMachine: "NoOwnMachine",
 }
 
 // String is the name of lack's constant.

@@ -133,8 +133,8 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 	if err != nil {
 		return false, err
 	}
-	storedRecord, err := translateWriteObservation(record, lineage)
-	if err != nil {
+	storedRecord := record
+	if err := lineage.TranslateWriteObservation(&storedRecord); err != nil {
 		return false, err
 	}
 

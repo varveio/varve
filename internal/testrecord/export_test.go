@@ -13,7 +13,7 @@ var CoreSize = len(coreOf(rules))
 
 // The changes RunChanged makes to the suite's rules.
 const (
-	// SkipCoreRule makes Machines/ReadsOfNone need NoQueryByPath.
+	// SkipCoreRule makes Machines/ReadsOfNone need NoOwnMachine.
 	SkipCoreRule = "SkipCoreRule"
 	// SkipCorePart makes a part of Machines/ReadsOfNone need it.
 	SkipCorePart = "SkipCorePart"
@@ -34,12 +34,12 @@ func RunChanged(t *testing.T, change string, open Open, lacks ...Lack) Result {
 	machines := []rule{
 		{"ReadsOfNone", func(t *testing.T, s *suite) {
 			if change == SkipCoreRule {
-				s.needs(t, NoQueryByPath)
+				s.needs(t, NoOwnMachine)
 			}
 			if change == SilentCoreRule {
 				t.Skip()
 			}
-			s.skipPart(t, "Part", NoQueryByPath)
+			s.skipPart(t, "Part", NoOwnMachine)
 		}, readsOfNoneCore},
 		{"OwnMachineCreated", testOwnMachineCreated, skippable},
 		{"ReadsAgree", testMachineReadsAgree, core},
