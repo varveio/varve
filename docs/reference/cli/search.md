@@ -27,6 +27,8 @@ varve search TERM...
 |---|---|
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
+| `--facet KEY` | Count matching paths by attribute value (counts can overlap for string-set attributes). Repeatable. |
+| `--facet-limit N` | Print at most N values of each facet key (default 50, up to 500). Needs `--facet`. |
 | `--in TARGET` | Only paths at or under TARGET. |
 | `--include-automatic` | Also the folders an inventory analysis registered automatically. |
 | `--include-varve` | Also the folders Varve registers for itself. |

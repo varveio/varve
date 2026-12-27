@@ -1122,6 +1122,7 @@ func (e PathQueryGroupSort) Valid() bool {
 // Defines values for PathQueryInclude.
 const (
 	PathQueryIncludeAttributeKeys PathQueryInclude = "attribute_keys"
+	PathQueryIncludeFacets        PathQueryInclude = "facets"
 	PathQueryIncludeGroups        PathQueryInclude = "groups"
 	PathQueryIncludeItems         PathQueryInclude = "items"
 	PathQueryIncludeSummary       PathQueryInclude = "summary"
@@ -1131,6 +1132,8 @@ const (
 func (e PathQueryInclude) Valid() bool {
 	switch e {
 	case PathQueryIncludeAttributeKeys:
+		return true
+	case PathQueryIncludeFacets:
 		return true
 	case PathQueryIncludeGroups:
 		return true
@@ -1782,6 +1785,7 @@ func (e GetMachineUsageParamsResolution) Valid() bool {
 // Defines values for QueryPathsGetParamsInclude.
 const (
 	QueryPathsGetParamsIncludeAttributeKeys QueryPathsGetParamsInclude = "attribute_keys"
+	QueryPathsGetParamsIncludeFacets        QueryPathsGetParamsInclude = "facets"
 	QueryPathsGetParamsIncludeGroups        QueryPathsGetParamsInclude = "groups"
 	QueryPathsGetParamsIncludeItems         QueryPathsGetParamsInclude = "items"
 	QueryPathsGetParamsIncludeSummary       QueryPathsGetParamsInclude = "summary"
@@ -1791,6 +1795,8 @@ const (
 func (e QueryPathsGetParamsInclude) Valid() bool {
 	switch e {
 	case QueryPathsGetParamsIncludeAttributeKeys:
+		return true
+	case QueryPathsGetParamsIncludeFacets:
 		return true
 	case QueryPathsGetParamsIncludeGroups:
 		return true
@@ -4004,6 +4010,22 @@ type Path struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// PathAttributeFacet Distinct matching path counts per typed value bucket for one attribute key (`PathQuery.facets`). Buckets are ordered by `path_count` descending and then by canonical value ascending. Because string-array attributes contribute a path to each member's bucket, bucket counts for one key can overlap.
+//
+// Example: {"buckets":[{"path_count":42,"value":"bam"},{"path_count":19,"value":"fastq"}],"key":"format","truncated":false}
+type PathAttributeFacet struct {
+	// Buckets Up to `facet_limit` typed value buckets for this key; empty when no matching path carries the key.
+	Buckets []PathFacetBucket `json:"buckets"`
+
+	// Key A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit. Keys that begin `varve.` are written by Varve itself; a request that sets or removes one is refused with `INVALID_KEY`. Reading, filtering and grouping by one is allowed.
+	//
+	// Example: git.commit
+	Key Key `json:"key"`
+
+	// Truncated True when more than `facet_limit` distinct value buckets exist for this key on the matching paths.
+	Truncated bool `json:"truncated"`
+}
+
 // PathBatchItem One path to register and what to write on it: the members of a `CreatePathRequest` except `refresh`, with the same meaning.
 //
 // Example: {"path":"atlas/runs/43","tags":{"retention":"scratch"}}
@@ -4066,6 +4088,19 @@ type PathBatchResult struct {
 	//
 	// Example: fs_d6jc2s8fctc5g3p2m7g0
 	StorageID StorageID `json:"storage_id"`
+}
+
+// PathFacetBucket One typed attribute value and how many matching paths carry it. Scalar strings and string-array members share string buckets; numbers and booleans stay in distinct buckets from same-spelled strings.
+//
+// Example: {"path_count":42,"value":"bam"}
+type PathFacetBucket struct {
+	// PathCount Distinct matching paths that carry this value for the facet key. For a string-array attribute, one path contributes to each member's bucket, so bucket counts across a key can overlap.
+	PathCount int64 `json:"path_count"`
+
+	// Value An attribute's value: a JSON string, a sorted deduplicated array of non-empty UTF-8 strings (a string set), a number or a boolean. Attributes are direct facts about one path or storage; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. Strings contain no U+0000; nested arrays and objects are refused. A scalar string is 0 to 2,048 raw UTF-8 bytes; each member of a string array is 1 to 1,024 raw UTF-8 bytes, stored sorted and deduplicated. A value's canonical JSON encoding (including quotes, escapes, brackets and commas for a string array) is at most 4 KiB.
+	//
+	// Example: a1b2c3d
+	Value AttributeValue `json:"value"`
 }
 
 // PathFilter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine`, `include_varve` and `include_automatic` say where; `query` says which. All of it is answered from the record. Every filter leaves out the automatic registrations (`Path.registration_method`) unless `include_automatic` is true or its `query` reads `registration_method` or `automatic`; the answer counts those it leaves out (`PathQueryResult.omitted_automatic_count`).
@@ -4766,6 +4801,15 @@ type PathQuery struct {
 	// Example: asc
 	Direction *Direction `json:"direction,omitempty"`
 
+	// FacetLimit With `facets` in `include`. The most typed value buckets to return for each facet key; `PathAttributeFacet.truncated` says when more exist. Refused when `include` does not contain `facets`.
+	FacetLimit *int `json:"facet_limit,omitempty"`
+
+	// Facets Attribute keys to facet the matching paths by. Required when
+	// `include` contains `facets`, and refused otherwise.
+	//
+	// The full rules are in spec/api/schemas/PathQuery.md#facets, beside this file.
+	Facets *[]Key `json:"facets,omitempty"`
+
 	// Filter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine`, `include_varve` and `include_automatic` say where; `query` says which. All of it is answered from the record. Every filter leaves out the automatic registrations (`Path.registration_method`) unless `include_automatic` is true or its `query` reads `registration_method` or `automatic`; the answer counts those it leaves out (`PathQueryResult.omitted_automatic_count`).
 	//
 	// Example: {"query":"project:atlas -owner:* file_size:\u003e=10GiB","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
@@ -4806,7 +4850,7 @@ type PathQuery struct {
 	// GroupUnfilteredKeys With `group_by`. Count each key of `group_by` without the filter's own conditions on that key, those at the top level of `query` that read it alone, so that the groups show the values the other conditions leave.
 	GroupUnfilteredKeys *bool `json:"group_unfiltered_keys,omitempty"`
 
-	// Include The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`.
+	// Include The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `facets` the typed value counts for the attribute keys in `facets` (`PathQueryResult.facets`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`.
 	Include *[]PathQueryInclude `json:"include,omitempty"`
 
 	// ItemAttributes Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute.
@@ -4896,6 +4940,9 @@ type PathQueryItem struct {
 type PathQueryResult struct {
 	// AttributeKeys With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise.
 	AttributeKeys *[]AttributeKeySummary `json:"attribute_keys,omitempty"`
+
+	// Facets With `facets` in `include`, one typed-bucket facet for each key of `PathQuery.facets`, in the order requested. Absent otherwise.
+	Facets *[]PathAttributeFacet `json:"facets,omitempty"`
 
 	// Groups One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for.
 	Groups map[string]PathGroup `json:"groups"`
@@ -7086,6 +7133,12 @@ type PathDirectionParam = Direction
 // PathParam defines model for PathParam.
 type PathParam = string
 
+// PathQueryFacetLimitParam defines model for PathQueryFacetLimitParam.
+type PathQueryFacetLimitParam = int
+
+// PathQueryFacetsParam defines model for PathQueryFacetsParam.
+type PathQueryFacetsParam = []Key
+
 // PathQueryGroupAttributesParam defines model for PathQueryGroupAttributesParam.
 type PathQueryGroupAttributesParam = []Key
 
@@ -7365,6 +7418,12 @@ type QueryPathsGetParams struct {
 
 	// GroupColumns `PathQuery.group_columns`.
 	GroupColumns *PathQueryGroupColumnsParam `form:"group_columns,omitempty" json:"group_columns,omitempty"`
+
+	// Facets `PathQuery.facets`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
+	Facets *PathQueryFacetsParam `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit `PathQuery.facet_limit`.
+	FacetLimit *PathQueryFacetLimitParam `form:"facet_limit,omitempty" json:"facet_limit,omitempty"`
 }
 
 // QueryPathsGetParamsInclude defines parameters for QueryPathsGet.
@@ -11916,6 +11975,30 @@ func NewQueryPathsGetRequest(server string, params *QueryPathsGetParams) (*http.
 		if params.GroupColumns != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "group_columns", *params.GroupColumns, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Facets != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "facets", *params.Facets, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.FacetLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "facet_limit", *params.FacetLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -22675,6 +22758,32 @@ func (siw *ServerInterfaceWrapper) QueryPathsGet(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_columns"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_columns", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facet_limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facet_limit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facet_limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facet_limit", Err: err})
 		}
 		return
 	}

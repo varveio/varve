@@ -199,6 +199,8 @@ Body: `PathBatchRequest`
 | `group_attributes` | query | no |
 | `group_figures` | query | no |
 | `group_columns` | query | no |
+| `facets` | query | no |
+| `facet_limit` | query | no |
 
 | Status | Answer |
 |---|---|

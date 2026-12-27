@@ -1,10 +1,9 @@
 # SQLite record invariants
 
-A registered path is one row keyed by storage and path text. Keep its metadata and
-latest observation in the record. Listing entries live in the inventory files.
+A registered path is one row in `paths`, identified externally by `(storage_pk, path)` and internally by its surrogate integer key `path_pk`. Keep its written metadata, latest observation and Bucket stored figures in the record. Listing entries live in the inventory files.
 
 Before changing persistence, read the
-[schema migrations](../../internal/sqlite/migrations/) and the
+[v0.5 schema baseline](../../internal/sqlite/migrations/00001_schema.sql) and the
 [fresh-record and constraint tests](../../internal/sqlite/schema_baseline_test.go). To
 inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 
@@ -13,23 +12,55 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | Tables | Identity and writer |
 |---|---|
 | `machines`, `record_machine` | An integer key joins a machine to its Filesystems. The singleton selects the record's own machine. Its first Filesystem or a machine edit can create that machine. `addMachine` creates a row for another machine. [Machine writer](../../internal/sqlite/machines.go) |
-| `storage_resources` | One Filesystem or Bucket, with optional selected inventory. A Filesystem has a machine and declared and current locators. A Bucket needs a slug and has no mount, marker or volume identity. Adding either storage registers its root. [Filesystem creation](../../internal/sqlite/filesystem_add.go) · [Bucket creation](../../internal/sqlite/bucket_create.go) |
-| `cloud_accounts`, `bucket_bindings` | Accounts have separate slugs. A binding relates one storage to its provider, namespace, Bucket name and optional account. Provider settings are JSON. [Account writer](../../internal/sqlite/cloud_accounts.go) |
-| `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. `registration_method` says how the path came to be registered: `manual`, or `object_count` and `parent` for a Bucket folder a build registered automatically. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
-| `path_tags`, `path_attributes` | Direct metadata uses the composite path key plus metadata key. Attribute values are scalar JSON text. The `varve.inventory_id` attribute identifies the managed inventory folder. [Tag writer](../../internal/sqlite/tags.go) |
-| `inventories`, `inventory_handles` | The row records whose the files are (`ownership`), who made the listing (`origin`), the commit that recorded it, attempt, progress and result. The selected handle stores location, manifest digest and listing metadata. Change it together with the storage's selected inventory ID. [Selection](inventory-selection.md) |
-| `path_own_classes`, `path_profiles`, `path_pattern_rules` | Stored totals of a Bucket's paths, counted from the inventory in use: own totals by storage class, and one JSON profile of the whole subtree with the summary of its layouts beside it, keyed like direct metadata. A path's own totals are `own_*` columns on its `paths` row. The rules a later build counts layouts against have a table of their own. The profile, layouts and rules are tagged, compressed JSON. [Stored totals](#stored-totals) |
+| `storage_resources` | One Filesystem or Bucket, with container-level JSON `attributes` (`'{}'` by default). A Filesystem has a machine and declared and current locators. A Bucket needs a slug and has no mount, marker or volume identity. Adding either storage registers its root. [Filesystem creation](../../internal/sqlite/filesystem_add.go) · [Bucket creation](../../internal/sqlite/bucket_create.go) |
+| `cloud_accounts`, `bucket_bindings` | Accounts have separate slugs. A binding relates one storage to its provider, namespace, Bucket name, reader (`server` or `client`) and optional account. Provider options and pricing live in JSON `settings`. [Account writer](../../internal/sqlite/cloud_accounts.go) |
+| `inventories`, `inventory_handles` | An inventory row records `inventory_id` (12 bytes), whose the files are (`ownership`), who made the listing (`origin`), `commit_key`, `report_format`, `hierarchical_namespace`, attempt metadata and result. `inventory_handles` selects the inventory in use by composite `(storage_pk, inventory_pk)` with no circular foreign key on `storage_resources`, and holds `manifest_sha256`, `figures_*`, `profiles_manifest_sha256` and `observation_lineage_sha256`. [Selection](inventory-selection.md) |
+| `paths` | One registration per `(storage_pk, path)`, keyed internally by `path_pk INTEGER PRIMARY KEY AUTOINCREMENT`. Holds `description`, `registration_method` (`manual`, `object_count` or `parent`), `refresh_generation`, `varve_home`, 6 inline `own_*` figure columns and 16 inline observation columns. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
+| `path_tags` | Direct inheriting tags keyed by `(path_pk, key)` in a `STRICT, WITHOUT ROWID` table, with secondary index `path_tags_key_path_idx(key, path_pk)`. [Tag writer](../../internal/sqlite/tags.go) |
+| `path_attributes` | Unified zero-JSON direct attributes keyed by `(path_pk, key, value)` in a `STRICT, WITHOUT ROWID` table (`kind` in `'s'`, `'n'`, `'b'`, `'m'`, with `num REAL` for numbers). The `varve.inventory_id` attribute stores the raw inventory ID with `kind = 's'`. [Path writer](../../internal/sqlite/paths.go) · [Attribute rules](../../internal/storage/attributes.go) |
+| `path_own_classes`, `path_profiles`, `path_pattern_rules` | Stored figures of a Bucket's paths, all keyed by `path_pk` (`ON DELETE CASCADE`): own totals by storage class (`WITHOUT ROWID`), one compressed JSON subtree profile and pattern summary per path, and learned pattern rules that survive inventory swaps. [Stored totals](#stored-totals) |
 
 The `paths` observation writers publish in [refresh_path.go](../../internal/sqlite/refresh_path.go), [first_observation.go](../../internal/sqlite/first_observation.go) and [inventory_version.go](../../internal/sqlite/inventory_version.go), and clear observations by removing rows in [paths_relink.go](../../internal/sqlite/paths_relink.go), [paths_unregister.go](../../internal/sqlite/paths_unregister.go) and [storage_remove.go](../../internal/sqlite/storage_remove.go).
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
 
 Foreign keys are enabled. Deleting a storage cascades to bindings, paths, selected
-listing locations and inventories. Deleting a path cascades to its direct metadata.
+listing locations and inventories. Deleting a path cascades by `path_pk` to its tags, attributes, own classes, profile and pattern rules.
 
 A machine referenced by a Filesystem or the singleton cannot be deleted. A bound
-account cannot be deleted. The selected inventory has a composite foreign key that also
-requires it to belong to that storage.
-Deleting the selected inventory is refused by that key.
+account cannot be deleted. The composite foreign key on `inventory_handles(storage_pk, inventory_pk)` requires the selected inventory to belong to that storage and refuses deletion of the selected inventory (`ON DELETE NO ACTION`).
+
+## Physical layout and design choices
+
+The v0.5 SQLite layout cuts redundant path text, avoids extra write amplification and keeps query plans index-driven.
+
+- **Surrogate `path_pk` everywhere.** Every `path_*` child table references `paths(path_pk) ON DELETE CASCADE`, so `paths.path` lives in one table only. Narrow 8-byte integer keys shrink child tables and secondary indexes substantially compared to repeating `(storage_pk, path)` across five child tables.
+- **`STRICT, WITHOUT ROWID` vs. rowid blob tables.** `path_tags`, `path_attributes` and `path_own_classes` are `STRICT, WITHOUT ROWID` tables whose rows are small and always probed by leading `path_pk`, so clustering on their primary key eliminates a hidden rowid B-tree. `path_profiles` and `path_pattern_rules` stay standard rowid `STRICT` tables because their compressed JSON BLOBs often span overflow pages, and rowid tables keep primary B-tree interior pages compact.
+- **Inline observations and `own_*` on `paths`.** Every observation publication already reads and checks `paths.refresh_generation`, and `own_*` shares the same 1:1 path lifecycle. Keeping the 16 observation columns and 6 `own_*` columns inline keeps each publish to one page write, avoids a foreign-key probe on every refresh and avoids `LEFT JOIN` null-coercion bugs across readers. `path_profiles` stays in a 1:1 side table because profiles are multi-kilobyte blobs rewritten wholesale during analysis and never read by `find`.
+- **No circular foreign key for selection.** `inventory_handles` holds `inventory_pk` and references `inventories(storage_pk, inventory_pk)` directly instead of storing a second `inventory_id` back-pointer on `storage_resources`. One table owns selection, and topological inserts need no deferred constraint workarounds.
+- **Ancestor-first effective-tag plan.** Because `path_tags` clusters on `(path_pk, key)` rather than `(key, storage_pk, path)`, SQL effective-tag filters resolve candidate paths and their registered ancestors through `paths(storage_pk, path)` first and probe `path_tags(path_pk, key)` by primary key. Scoped reads load ancestor and descendant tags in bounded chunks.
+  [Effective-tag queries](../../internal/sqlite/query_effective_tags.go)
+
+## Unified zero-JSON attributes
+
+Direct path attributes live in one zero-JSON table, `path_attributes(path_pk, key, kind, value, num)`, with `kind IN ('s', 'n', 'b', 'm')` for scalar string, canonical number, boolean and string-set member. Every kind stores canonical UTF-8 text in `value`, and `num` holds the IEEE-754 `REAL` value if and only if `kind = 'n'`.
+
+Three indexes serve writes and queries without a separate terms table or JSON parsing in SQL:
+
+- `PRIMARY KEY (path_pk, key, value)` clusters all rows of a path together and deduplicates set members.
+- `path_attributes_scalar_key_idx` (`UNIQUE` on `(path_pk, key) WHERE kind <> 'm'`) allows at most one scalar row per key.
+- `path_attributes_key_value_idx` on `(key, value, kind)` serves equality, prefix globs, `--facet` counts and `varve.inventory_id` lookups.
+- `path_attributes_key_num_idx` on `(key, num) WHERE num IS NOT NULL` serves numeric ranges and numeric sorts.
+
+Five invariants keep writes, reads and queries consistent across SQLite and Go:
+
+1. **Single normalized numeric representation.** Every numeric attribute passes through `internal/storage/attributes.go`, rejecting non-finite numbers and integer-valued numbers outside `±(2^53−1)` and normalizing `-0` to `0`, `1.50` to `1.5` and `1e2` to `100`. Both `value` and `num` come from that normalized value. Queries compile quoted literals against `kind IN ('s', 'm')`, unquoted numeric literals against both the text branch and `kind = 'n' AND num = ?`, numeric ranges against `num`, and prefix globs (`@k:geo*`) into bytewise `>= lower AND < successor(lower)` bounds over `COLLATE BINARY`.
+   [Condition compiler](../../internal/sqlite/query_condition.go) · [Prefix bounds](../../internal/pathcond/prefix.go)
+2. **Serialized replacement writes for scalar/set exclusion.** The partial unique index prevents duplicate scalars, while mutual exclusion between scalar (`'s'`, `'n'`, `'b'`) and set (`'m'`) rows for the same `(path_pk, key)` is enforced by funneling every mutation through one write helper in a write transaction. The helper validates the whole resulting map against the 64 KiB canonical JSON budget, refuses promoting `""` or non-strings to a set, deletes all existing rows for each changed key, and inserts the replacement rows. It never issues a value-keyed upsert that could leave a prior scalar value behind.
+   [Attribute writer](../../internal/sqlite/paths.go) · [Mutation rules](../../internal/storage/attributes.go)
+3. **Reserved `varve.*` keys and promotion trigger.** `varve.inventory_id` is stored as `kind = 's'` with the raw ID string (no JSON quotes) and queried through `path_attributes_key_value_idx`. Because every mutation uses delete-then-insert, `AFTER INSERT ON path_attributes` when `NEW.key NOT GLOB 'varve.*'` promotes automatic paths to `manual` on any user attribute write, including an empty string scalar. Clearing all attributes preserves `varve.*` rows.
+4. **Negation, typed facets, key counts, search and sorting.** Negation (`-@k:v`) compiles to path-level `NOT EXISTS` so paths missing the key match. `--facet @key` groups by `CASE WHEN kind = 'm' THEN 's' ELSE kind END, value` so scalar strings and set members share string buckets while numbers and booleans stay distinct; because `(path_pk, key, value)` is unique and scalars and sets cannot coexist on one key, `count(*)` equals distinct matching paths. `CountAttributeKeys` counts distinct `path_pk` rows per key, and `--sort @key` orders string sets by `min(value)` even on descending sorts.
+   [Attribute facets and key counts](../../internal/sqlite/query_attributes.go) · [Facet sorting](../../internal/storage/facets.go)
+5. **Pragmatic string limits.** `paths.path` remains uncapped so valid long Linux paths and multibyte cloud keys never fail registration. Keys are capped at 128 UTF-8 bytes and set members at 1,024 UTF-8 bytes in SQL `CHECK` constraints; scalar strings (2,048 bytes), tag values (2,048 bytes) and storage class names (256 bytes) are enforced in Go on write alongside the 4 KiB per-value and 64 KiB per-map canonical JSON budgets.
 
 ## Stored totals
 
@@ -193,11 +224,9 @@ ranges and merges them, the same whatever the ranges.
 
 The `profile` and `patterns` columns of `path_profiles` and the `rules`
 column of `path_pattern_rules` are BLOBs of tagged JSON. The first byte
-is the format: `0x00` for the JSON as it is, `0x01` for the JSON as one
-zstd frame. Varve compresses a value unless it is under 128 bytes or
+is the format: `0x00` for raw UTF-8 JSON, `0x01` for one zstd frame. Varve compresses a value unless it is under 128 bytes or
 compression does not shrink it. A `CHECK` constraint lets SQLite refuse
-a value of another format, but only Varve checks the JSON: before
-compressing, it refuses a value that is not one JSON object. A read
+a value of another format, while Go checks that the uncompressed payload is one JSON object. A read
 refuses an unknown format byte, a damaged frame or JSON over 16 MiB.
 The writer compresses before it opens its transaction.
 [Encoding](../../internal/sqlite/stored_json.go) ·
@@ -228,7 +257,7 @@ read of the listing takes each folder it holds from one budget
 (`Request.FolderLimit`), and each worker's tally of a folder takes one,
 so one folder read by several workers counts more than once.
 [Summarize](../../internal/explore/usage_summary.go) ·
-[folderBudget](../../internal/usage/folders.go)
+[folderBudget](../../internal/usage/folders.go) ·
 [Usage from stored totals](../../internal/explore/stored_usage.go) ·
 [Answer](../../internal/usage/stored.go) ·
 [Reader](../../internal/sqlite/stored_figures.go)
@@ -241,11 +270,11 @@ Its first four bytes encode Unix seconds and the remaining eight come from the r
 source. The type comes from the table or storage kind.
 [ID encoding](../../internal/extid/extid.go)
 
-A re-registration must get a fresh `registration_pk` even when its path and timestamp
-match the old row. It is the registration key that batch receipts and observation
+A re-registration must get a fresh `path_pk` even when its path and timestamp
+match the old row. It is the internal key that batch receipts and observation
 claims compare. A cursor whose page ends at a path longer than 1024 bytes carries
 the key and the path's digest in place of the path, encrypted under a key derived
-from the server's cursor key, so that it can be sent back. Preserve the `sqlite_sequence` high-water mark if you copy or
+from the server's cursor key, so that it can be sent back. Preserve the `sqlite_sequence` high-water mark (`MAX(old_seq, max_path_pk)`) if you copy or
 rebuild `paths`. Otherwise a receipt could take a replacement's metadata, or an
 observation claim could write into a replacement registration.
 [testObservationClaim and testObservationPublishFences, rules of the record conformance suite](../../internal/testrecord/observations.go) ·
@@ -263,48 +292,29 @@ updates Varve's corresponding folder tags in the same transaction.
 
 ## Constraints across fields
 
-- The thirteen domain tables are `STRICT`. A lossless conversion is allowed. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
-- A path with an observation has a kind, source, time, coverage and five exclusion counts. Entry and subtree fields depend on the kind. Disk entry allocation belongs to files and subtree allocation to directories. Live files and directories require length. A directory or prefix requires a count. An object that is also a prefix has both entry and subtree facts.
-- A path with no observation has no figures. An absent path has full coverage and no sizes. Preserve the omission counts beside a known sum. A positive `unread_entries_only` requires truncated coverage.
-- Inventory observations record the inventory ID and run digest. A live observation written into an inventory version uses a separate ID and digest pair. Neither provenance ID has a foreign key, so deleting the source inventory leaves the observation intelligible. [Provenance tests](../../internal/sqlite/path_provenance_test.go)
-- Tags require a nonempty key and value. Attributes require a nonempty key and a JSON string, number or boolean. Application-level size and number checks still apply. Machine and cloud-account tags are JSON objects. [Attribute validation](../../internal/storage/attributes.go)
-- An inventory result's coverage, end and manifest digest are present together. An external or received inventory requires an import time and digest. An external one requires a location; a received one has none, its files being in its folder of the home. `imported_from` belongs to origin `imported` alone. Only these two can match by name alone. Only an external inventory has a snapshot. A non-imported attempt requires a request time, attempt number and auth mode. Internal phases refine only active statuses.
+- The thirteen domain tables are `STRICT`. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
+- A path with an observation sets `observed_kind`, `observation_coverage`, `observation_source`, `observed_at` and `current_through`. Entry and subtree fields depend on `observed_kind`. Disk entry allocation belongs to files and subtree allocation to directories. Live files and directories require length. A directory or prefix requires a file count. An object that is also a prefix has both entry and subtree facts.
+- A path with no observation leaves all 16 observation columns `NULL`. An absent path has `full` coverage and no sizes. Non-default exclusion counts, missing-measurement counts and `from_report` provenance live in nullable JSON `observation_details`, which is `NULL` when every field is zero or false; a positive `unread_entries_only_count` requires `truncated` coverage, and omitting it means the sole truncation cause was not established rather than zero. [Observation details](../../internal/storage/observation_details.go) · [Current through](../../internal/storage/time_compare.go)
+- Provenance keeps asymmetric lineage nullability: inventory observations require `observation_version_stamp_sha256` and allow `observation_inventory_id` to be `NULL`, while live observations carry both (when written into an inventory version) or neither. Neither provenance column has a foreign key, so deleting the source inventory leaves the observation intelligible. Readers translate an observation stamp matching `inventory_handles.observation_lineage_sha256` to the handle's current `manifest_sha256`. [Provenance tests](../../internal/sqlite/path_provenance_test.go)
+- `path_tags` requires nonempty keys (at most 128 UTF-8 bytes) and values. `path_attributes` enforces valid `kind`, `(kind = 'n') = (num IS NOT NULL)`, boolean `'true'`/`'false'` text and nonempty set members up to 1,024 UTF-8 bytes. Container `storage_resources.attributes`, machine tags and cloud-account tags are JSON objects. [Attribute validation](../../internal/storage/attributes.go)
+- An inventory result's coverage, end and manifest digest are present together. An external or received inventory requires an import time and digest. An external one requires a location; a received one has none, its files being in its folder of the home. `imported_from` and `report_format` belong to `origin = 'imported'` alone, and a report states one instant (`observed_from IS observed_through`). Only external and received inventories can match by name alone, and only an external inventory has a snapshot. A non-imported attempt requires a request time, attempt number and auth mode. Internal phases refine only active statuses.
 - Unique indexes protect storage slugs, machine mount points, the boot volume group per machine, Bucket identity and provider account identity. Only one inventory per storage may be active. An inventory with a location is unique by storage, location and manifest, and a received inventory by storage and `commit_key`, the SHA-256 of its handle ([Repeats](inventories.md#repeats)).
 - A Filesystem of another machine keeps its path as a `file:` locator in that machine's form, by how the path begins and not by the server's system: `file:///D:/data` for `D:\data`, `file://nas/lab/data` for `\\NAS\Lab\data`, and `file:///C%3A/x` for a POSIX `/C:/x`. `current_locator` folds the case of a share's server and share and identifies the disk; `declared_locator` keeps the case given first, which is answered. [machine_path.go](../../internal/storagepath/machine_path.go) · [Path rules](../../api/v1/spec/api/addStorage.md#the-path-on-another-machine)
 
 ## Opening and changing the schema
 
-Check the application ID (`0x56525631`) and supported schema version before writing an
-existing record. Goose records the migration version in `goose_db_version`. An open
-that is not read-only applies the migrations an older record lacks, under the
-migration lock, and the command reports the upgrade. Refuse a newer version, and
-in a read-only open any other version. Preserve the existing file on refusal.
+Varve v0.5 resets the SQLite baseline to a single squashed migration (`00001_schema.sql`) and stamps the file header with `PRAGMA application_id = 0x56525631` and `PRAGMA user_version = 2`. Goose records applied migrations in `goose_db_version`, starting at version `1` for this baseline.
 
-A migration marked `NO TRANSACTION` commits its changes in one transaction of its
-own, and goose writes the version row after that commit. A crash between the two
-leaves an upgraded record that still says the old version, and the next open
-applies the migration again, which is why each migration must be safe to apply
-again.
+Before invoking Goose, `validateSchemaVersion` inspects `application_id`, `user_version` and `goose_db_version` in one read transaction. It refuses a foreign application ID, a newer `user_version`, or a newer Goose version, and in a read-only open any mismatch. It also detects pre-v0.5 records (`application_id = 0x56525631`, `user_version = 0`, Goose versions 1..12) and returns an actionable error pointing to the standalone migration script [`scripts/migrate-v04-to-v05.py`](../../scripts/migrate-v04-to-v05.py) or a fresh record, without touching the file.
 
-A server of an earlier release still running on the record keeps answering once
-the record is upgraded, and its writes do not follow the new schema's rules: its
-registration of a path that an analysis registered automatically leaves the path
-automatic, so a later analysis can remove it. Stop it before the first open of
-the new release.
+`scripts/migrate-v04-to-v05.py` opens a v0.4 record (schema versions 6..12) read-only, preflights all string caps before creating an output file, initializes the destination directly from `00001_schema.sql` with `goose_db_version = 1`, copies all tables in one transaction with triggers withheld so `registration_generation` and automatic rows stay unchanged, preserves the `paths` `sqlite_sequence` high-water mark, and runs `PRAGMA foreign_key_check` and `PRAGMA integrity_check`.
 
-Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
-order. Every instant reaches the adapter cut to the microsecond
-([storage.Instant](../../internal/storage/instant.go)). A record written by an earlier
-release holds nanoseconds; the adapter reads, compares and answers them as stored, and
-the fixed width keeps them in order with the newer ones. So an old observation at
-`.123456789` reads as later than a new read cut to `.123456000`, though the new read's
-clock gave `.123456900`. [Schema checks](../../internal/sqlite/open_schema.go) ·
+From v0.5 onward, an open that is not read-only applies newer numbered migrations under the migration lock, and the command reports the upgrade. A migration marked `NO TRANSACTION` commits its changes in one transaction of its own, and Goose writes the version row after that commit; a crash between the two leaves an upgraded record at the old version, so such a migration must be safe to apply again. Stop any server of an earlier release before opening a record with a newer release.
+
+Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond order. Every instant reaches the adapter cut to the microsecond ([storage.Instant](../../internal/storage/instant.go)). A record written by an earlier release may hold nanoseconds; the adapter reads, compares and answers them as stored, and the fixed width keeps them in order with newer values.
+[Schema checks](../../internal/sqlite/open_schema.go) ·
 [Timestamp writer](../../internal/sqlite/repository.go) ·
-[Open refusal tests](../../internal/sqlite/open_existing_refusal_test.go)
+[Open refusal tests](../../internal/sqlite/open_existing_refusal_test.go) ·
+[Baseline upgrade refusal tests](../../internal/sqlite/open_upgrade_test.go)
 
-For a schema change, add a numbered migration. Edit the
-[SQL queries](../../internal/sqlite/queries/) and regenerate sqlc output when the
-inputs change.
-
-The adapter enforces that a selected inventory is completed and that the handle agrees
-with it. A schema change must preserve that transaction as well as the foreign keys.
+For a future schema change, add a numbered migration in [internal/sqlite/migrations/](../../internal/sqlite/migrations/), edit the [SQL queries](../../internal/sqlite/queries/) and regenerate sqlc output. The adapter enforces that a selected inventory is completed and that `inventory_handles` agrees with it; any schema change must preserve that transaction and all foreign keys.

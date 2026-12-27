@@ -41,6 +41,8 @@ get:
     - $ref: '../components/parameters.yaml#/PathQueryGroupAttributesParam'
     - $ref: '../components/parameters.yaml#/PathQueryGroupFiguresParam'
     - $ref: '../components/parameters.yaml#/PathQueryGroupColumnsParam'
+    - $ref: '../components/parameters.yaml#/PathQueryFacetsParam'
+    - $ref: '../components/parameters.yaml#/PathQueryFacetLimitParam'
   responses:
     '200':
       description: One page of matching paths, and the groups asked for.

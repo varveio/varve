@@ -58,6 +58,8 @@ varve find [TARGET]
 |---|---|
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
+| `--facet KEY` | Count matching paths by attribute value (counts can overlap for string-set attributes). Repeatable. |
+| `--facet-limit N` | Print at most N values of each facet key (default 50, up to 500). Needs `--facet`. |
 | `--group-by KEY` | Show totals by tag value. Repeatable. Needs a server that lists `query.groups`. |
 | `--group-limit N` | Print at most N values of each key (default 100). Needs `--group-by`. Needs a server that lists `query.groups`. |
 | `--group-sort FIELD` | Sort tag values by size, on_disk, file_size, files or paths. Needs `--group-by`. One of `size`, `on_disk`, `file_size`, `files` or `paths`. Needs a server that lists `query.groups`. |
@@ -85,6 +87,10 @@ varve find [TARGET]
 - `--group-by` and `--limit` cannot be used together.
 - `--group-by` and `--all` cannot be used together.
 - `--group-by` and `--sort` cannot be used together.
+- `--group-by` and `--facet` cannot be used together.
+- `--facet` and `--limit` cannot be used together.
+- `--facet` and `--all` cannot be used together.
+- `--facet` and `--sort` cannot be used together.
 
 ## Global flags
 
@@ -155,6 +161,15 @@ Columns of `groups`:
 | UNMEASURED | `unmeasured_entries` | tsv only |
 | SIZE UNKNOWN | `size_unknown_count` | tsv only |
 | ALLOCATED UNKNOWN | `allocation_unknown_count` | tsv only, the last column |
+
+Columns of `facets`:
+
+| Column | `tsv` header | What it holds |
+|---|---|---|
+| KEY | `key` | Attribute key faceted on. |
+| TYPE | `type` | tsv only; bucket value type (`string`, `number` or `boolean`) so string and numeric or boolean buckets stay unambiguous without quotes. |
+| VALUE | `value` | Typed attribute value in this bucket (scalar string or set member, number or boolean). In table and wide output, string values are quoted (`"137"`, `"true"`) while numbers and booleans are unquoted (`137`, `true`). In TSV, values use standard unquoted TSV encoding alongside `type`. |
+| PATHS | `path_count` | Distinct matching paths carrying this value; counts across buckets of one key can overlap for string-set attributes. |
 
 ## Examples
 

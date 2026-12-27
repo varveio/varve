@@ -72,3 +72,29 @@ group, so each storage's `pricing` is beside the cost. Under `group_unfiltered_k
 counts only in the group of its key is left out. A request with
 `group_attributes` or `group_figures` but neither `group_by` nor
 `summary` is `INVALID_REQUEST`, with that member as the field.
+
+## facets
+
+`facets` names 1 to 32 unique attribute keys (`Key`) to count across the
+matching paths. It is required when `include` contains `facets` and
+refused with `INVALID_REQUEST` (field `facets`) otherwise. `facet_limit`
+(1 to 500, default 50) is allowed only when `include` contains `facets`
+and refused with `INVALID_REQUEST` (field `facet_limit`) otherwise.
+
+For each requested key, Varve counts distinct matching paths per typed
+value bucket (`PathAttributeFacet`):
+
+- Scalar strings and string-array members share string buckets.
+- Numbers and booleans stay in distinct buckets from same-spelled
+  strings (for example, number `137` and string `"137"`, or boolean
+  `true` and string `"true"`, are separate buckets).
+- A path whose value for the key is a string array contributes once to
+  each member's bucket, so bucket counts for one key are overlapping.
+- Buckets are ordered by `path_count` descending and then by canonical
+  value ascending. At most `facet_limit` buckets are returned;
+  `truncated` is true when more distinct value buckets exist.
+
+`PathQueryResult.facets` contains one entry per requested key in request
+order, with empty `buckets` and `truncated: false` when no matching path
+carries the key. `group_unfiltered_keys` applies only to `group_by`, not
+to `facets`.

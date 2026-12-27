@@ -288,6 +288,14 @@ type PathQuery struct {
 	// ListAttributeKeys asks for the attribute keys of the matching rows,
 	// and for Total when neither items nor groups are read.
 	ListAttributeKeys bool
+	// IncludeFacets asks for typed value counts for each attribute key in Facets.
+	IncludeFacets bool
+	// Facets names 1 to MaxFacetKeys unique attribute keys to facet the
+	// matching rows by. Required when IncludeFacets is true and refused otherwise.
+	Facets []string
+	// FacetLimit is the most typed value buckets to return for each facet key
+	// (1 to MaxFacetLimit; 0 uses DefaultFacetLimit when IncludeFacets is true).
+	FacetLimit int
 }
 
 // AttributeKeyCount is one attribute key set on matching paths: the paths
@@ -357,4 +365,7 @@ type PathQueryResult struct {
 	// AttributeKeys are the attribute keys of the matching rows in byte
 	// order, when ListAttributeKeys asks for them.
 	AttributeKeys []AttributeKeyCount
+	// Facets are the typed value counts for the requested facet keys in
+	// request order, when IncludeFacets asks for them.
+	Facets []PathAttributeFacet
 }

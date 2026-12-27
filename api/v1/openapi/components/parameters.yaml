@@ -578,7 +578,7 @@ PathQueryIncludeParam:
     uniqueItems: true
     items:
       type: string
-      enum: [items, groups, attribute_keys, summary]
+      enum: [items, groups, attribute_keys, facets, summary]
   example: [items, groups]
 PathQuerySortParam:
   name: sort
@@ -670,3 +670,27 @@ PathQueryGroupColumnsParam:
   schema:
     $ref: 'schemas/Key.yaml'
   example: area
+PathQueryFacetsParam:
+  name: facets
+  in: query
+  style: form
+  explode: true
+  allowEmptyValue: true
+  description: '`PathQuery.facets`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
+  schema:
+    type: array
+    minItems: 1
+    maxItems: 32
+    uniqueItems: true
+    items:
+      $ref: 'schemas/Key.yaml'
+  example: [format]
+PathQueryFacetLimitParam:
+  name: facet_limit
+  in: query
+  description: '`PathQuery.facet_limit`.'
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 500
+  example: 50

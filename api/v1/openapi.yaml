@@ -511,6 +511,8 @@ paths:
         - $ref: '#/components/parameters/PathQueryGroupAttributesParam'
         - $ref: '#/components/parameters/PathQueryGroupFiguresParam'
         - $ref: '#/components/parameters/PathQueryGroupColumnsParam'
+        - $ref: '#/components/parameters/PathQueryFacetsParam'
+        - $ref: '#/components/parameters/PathQueryFacetLimitParam'
       responses:
         '200':
           description: One page of matching paths, and the groups asked for.
@@ -2621,7 +2623,7 @@ components:
         uniqueItems: true
         items:
           type: string
-          enum: [items, groups, attribute_keys, summary]
+          enum: [items, groups, attribute_keys, facets, summary]
       example: [items, groups]
     PathQuerySortParam:
       name: sort
@@ -2713,6 +2715,30 @@ components:
       schema:
         $ref: '#/components/schemas/Key'
       example: area
+    PathQueryFacetsParam:
+      name: facets
+      in: query
+      style: form
+      explode: true
+      allowEmptyValue: true
+      description: '`PathQuery.facets`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.'
+      schema:
+        type: array
+        minItems: 1
+        maxItems: 32
+        uniqueItems: true
+        items:
+          $ref: '#/components/schemas/Key'
+      example: [format]
+    PathQueryFacetLimitParam:
+      name: facet_limit
+      in: query
+      description: '`PathQuery.facet_limit`.'
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+      example: 50
 
   responses:
     Error:
@@ -4215,14 +4241,15 @@ components:
             The parts of the result to fill: `items` the page of paths,
             `groups` the groups of `group_by`, `attribute_keys` the
             attribute keys of the matching paths
-            (`PathQueryResult.attribute_keys`), `summary` the figures of
-            every matching path (`PathQueryResult.summary`). Absent means
-            `items`.
+            (`PathQueryResult.attribute_keys`), `facets` the typed value
+            counts for the attribute keys in `facets`
+            (`PathQueryResult.facets`), `summary` the figures of every
+            matching path (`PathQueryResult.summary`). Absent means `items`.
           uniqueItems: true
           minItems: 1
           items:
             type: string
-            enum: [items, groups, attribute_keys, summary]
+            enum: [items, groups, attribute_keys, facets, summary]
         sort:
           allOf:
             - $ref: '#/components/schemas/PathSort'
@@ -4310,6 +4337,27 @@ components:
             `PathGroupValue.columns`, for a table of two keys.
 
             The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
+        facets:
+          type: array
+          description: |
+            Attribute keys to facet the matching paths by. Required when
+            `include` contains `facets`, and refused otherwise.
+
+            The full rules are in spec/api/schemas/PathQuery.md#facets, beside this file.
+          uniqueItems: true
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/Key'
+        facet_limit:
+          type: integer
+          description: >-
+            With `facets` in `include`. The most typed value buckets to return
+            for each facet key; `PathAttributeFacet.truncated` says when more
+            exist. Refused when `include` does not contain `facets`.
+          minimum: 1
+          maximum: 500
+          default: 50
       example:
         filter:
           query: 'project:atlas'
@@ -4533,6 +4581,13 @@ components:
             otherwise.
           items:
             $ref: '#/components/schemas/AttributeKeySummary'
+        facets:
+          type: array
+          description: >-
+            With `facets` in `include`, one typed-bucket facet for each key of
+            `PathQuery.facets`, in the order requested. Absent otherwise.
+          items:
+            $ref: '#/components/schemas/PathAttributeFacet'
         summary:
           allOf:
             - $ref: '#/components/schemas/PathSummary'
@@ -5243,6 +5298,60 @@ components:
         array_count: 0
         min: 0.5
         max: 86400
+    PathAttributeFacet:
+      type: object
+      description: >-
+        Distinct matching path counts per typed value bucket for one attribute
+        key (`PathQuery.facets`). Buckets are ordered by `path_count` descending
+        and then by canonical value ascending. Because string-array attributes
+        contribute a path to each member's bucket, bucket counts for one key
+        can overlap.
+      required: [key, buckets, truncated]
+      properties:
+        key:
+          $ref: '#/components/schemas/Key'
+        buckets:
+          type: array
+          description: >-
+            Up to `facet_limit` typed value buckets for this key; empty when no
+            matching path carries the key.
+          items:
+            $ref: '#/components/schemas/PathFacetBucket'
+        truncated:
+          type: boolean
+          description: >-
+            True when more than `facet_limit` distinct value buckets exist for
+            this key on the matching paths.
+      example:
+        key: format
+        buckets:
+          - value: bam
+            path_count: 42
+          - value: fastq
+            path_count: 19
+        truncated: false
+    PathFacetBucket:
+      type: object
+      description: >-
+        One typed attribute value and how many matching paths carry it.
+        Scalar strings and string-array members share string buckets;
+        numbers and booleans stay in distinct buckets from same-spelled
+        strings.
+      required: [value, path_count]
+      properties:
+        value:
+          $ref: '#/components/schemas/AttributeValue'
+        path_count:
+          type: integer
+          format: int64
+          minimum: 1
+          description: >-
+            Distinct matching paths that carry this value for the facet key.
+            For a string-array attribute, one path contributes to each member's
+            bucket, so bucket counts across a key can overlap.
+      example:
+        value: bam
+        path_count: 42
     TagKeyPage:
       type: object
       description: One page of the tag keys in use.

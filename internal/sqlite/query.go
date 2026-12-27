@@ -19,7 +19,16 @@ import (
 // QueryPaths filters effective tags, counts, seeks, pages, and enriches one
 // storage query from a single SQLite read snapshot.
 func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (storage.PathQueryResult, error) {
-	empty := storage.PathQueryResult{Records: []storage.PathRecord{}, Tags: map[string][]storage.TagRecord{}}
+	facetLimit, err := request.ValidateFacets()
+	if err != nil {
+		return storage.PathQueryResult{}, err
+	}
+
+	empty := storage.PathQueryResult{
+		Records: []storage.PathRecord{},
+		Tags:    map[string][]storage.TagRecord{},
+		Facets:  emptyFacets(request),
+	}
 	// A machine scope is checked before any shortcut, so an unknown machine
 	// is reported whatever else the filter says.
 	if request.Filter.MatchNoStorage && request.Filter.Machine == nil {
@@ -101,7 +110,7 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		}
 	}
 
-	if request.ListAttributeKeys {
+	if request.ListAttributeKeys || request.IncludeFacets {
 		// The matching rows are read once: they are the group members, or
 		// the rows the page's scan kept, or else they are read here.
 		matched := page.Matched
@@ -121,8 +130,15 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 				result.Total = int64(len(matched))
 			}
 		}
-		if err := countAttributeKeys(ctx, tx, matched, &result); err != nil {
-			return storage.PathQueryResult{}, err
+		if request.ListAttributeKeys {
+			if err := countAttributeKeys(ctx, tx, matched, &result); err != nil {
+				return storage.PathQueryResult{}, err
+			}
+		}
+		if request.IncludeFacets {
+			if err := countAttributeFacets(ctx, tx, matched, request.Facets, facetLimit, &result); err != nil {
+				return storage.PathQueryResult{}, err
+			}
 		}
 	}
 
@@ -340,6 +356,7 @@ func pageOfMatches(resources []selectedStorage, matched []pathPair, request stor
 		byPK[resource.StoragePK] = resource
 	}
 	request.ListAttributeKeys = false
+	request.IncludeFacets = false
 	scan := filteredPathScan{Request: request}
 	for start := 0; start < len(matched); {
 		end := start + 1
@@ -360,10 +377,11 @@ func pageOfMatches(resources []selectedStorage, matched []pathPair, request stor
 }
 
 // selectPage pages the rows the query matches. When the query lists
-// attribute keys and has no group members to count them from, a page
-// that reads every match in Go keeps them in Matched.
+// attribute keys or facets and has no group members to count them from, a
+// page that reads every match in Go keeps them in Matched.
 func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, grouped bool) (pathSelection, error) {
 	request.ListAttributeKeys = request.ListAttributeKeys && !grouped
+	request.IncludeFacets = request.IncludeFacets && !grouped
 	var extraKeys []string
 	if request.SortField == storage.PathQuerySortTag {
 		extraKeys = append(extraKeys, request.SortKey)
@@ -386,7 +404,7 @@ func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, re
 }
 
 func needsMatched(request storage.PathQuery) bool {
-	return request.ListAttributeKeys
+	return request.ListAttributeKeys || request.IncludeFacets
 }
 
 const sizeSortExpression = `CASE

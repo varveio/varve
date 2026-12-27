@@ -2194,8 +2194,8 @@ export interface components {
          */
         PathQuery: {
             filter?: components["schemas"]["PathFilter"];
-            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. */
-            include?: ("items" | "groups" | "attribute_keys" | "summary")[];
+            /** @description The parts of the result to fill: `items` the page of paths, `groups` the groups of `group_by`, `attribute_keys` the attribute keys of the matching paths (`PathQueryResult.attribute_keys`), `facets` the typed value counts for the attribute keys in `facets` (`PathQueryResult.facets`), `summary` the figures of every matching path (`PathQueryResult.summary`). Absent means `items`. */
+            include?: ("items" | "groups" | "attribute_keys" | "facets" | "summary")[];
             /** @description What to order the paths by. Absent: `path`. */
             sort?: components["schemas"]["PathSort"];
             /** @description Return only the attributes of these keys in each item's `attributes`; an empty list returns none. Absent returns them all. Filters, sorts and groups still read every attribute. */
@@ -2248,6 +2248,18 @@ export interface components {
              *     The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
              */
             group_columns?: components["schemas"]["Key"];
+            /**
+             * @description Attribute keys to facet the matching paths by. Required when
+             *     `include` contains `facets`, and refused otherwise.
+             *
+             *     The full rules are in spec/api/schemas/PathQuery.md#facets, beside this file.
+             */
+            facets?: components["schemas"]["Key"][];
+            /**
+             * @description With `facets` in `include`. The most typed value buckets to return for each facet key; `PathAttributeFacet.truncated` says when more exist. Refused when `include` does not contain `facets`.
+             * @default 50
+             */
+            facet_limit?: number;
         };
         /**
          * @description What to order paths by: a field as `PathFilter.query` names it. One
@@ -2454,6 +2466,8 @@ export interface components {
             };
             /** @description With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise. */
             attribute_keys?: components["schemas"]["AttributeKeySummary"][];
+            /** @description With `facets` in `include`, one typed-bucket facet for each key of `PathQuery.facets`, in the order requested. Absent otherwise. */
+            facets?: components["schemas"]["PathAttributeFacet"][];
             /** @description With `summary` in `include`, the figures of every matching path together. Absent otherwise. */
             summary?: components["schemas"]["PathSummary"];
         };
@@ -2896,6 +2910,45 @@ export interface components {
              * @description The greatest number value; null when no value is a number.
              */
             max: number | null;
+        };
+        /**
+         * @description Distinct matching path counts per typed value bucket for one attribute key (`PathQuery.facets`). Buckets are ordered by `path_count` descending and then by canonical value ascending. Because string-array attributes contribute a path to each member's bucket, bucket counts for one key can overlap.
+         * @example {
+         *       "key": "format",
+         *       "buckets": [
+         *         {
+         *           "value": "bam",
+         *           "path_count": 42
+         *         },
+         *         {
+         *           "value": "fastq",
+         *           "path_count": 19
+         *         }
+         *       ],
+         *       "truncated": false
+         *     }
+         */
+        PathAttributeFacet: {
+            key: components["schemas"]["Key"];
+            /** @description Up to `facet_limit` typed value buckets for this key; empty when no matching path carries the key. */
+            buckets: components["schemas"]["PathFacetBucket"][];
+            /** @description True when more than `facet_limit` distinct value buckets exist for this key on the matching paths. */
+            truncated: boolean;
+        };
+        /**
+         * @description One typed attribute value and how many matching paths carry it. Scalar strings and string-array members share string buckets; numbers and booleans stay in distinct buckets from same-spelled strings.
+         * @example {
+         *       "value": "bam",
+         *       "path_count": 42
+         *     }
+         */
+        PathFacetBucket: {
+            value: components["schemas"]["AttributeValue"];
+            /**
+             * Format: int64
+             * @description Distinct matching paths that carry this value for the facet key. For a string-array attribute, one path contributes to each member's bucket, so bucket counts across a key can overlap.
+             */
+            path_count: number;
         };
         /**
          * @description One page of the tag keys in use.
@@ -7693,7 +7746,7 @@ export interface components {
          *       "groups"
          *     ]
          */
-        PathQueryIncludeParam: ("items" | "groups" | "attribute_keys" | "summary")[];
+        PathQueryIncludeParam: ("items" | "groups" | "attribute_keys" | "facets" | "summary")[];
         /**
          * @description `PathQuery.sort`.
          * @example size
@@ -7745,6 +7798,18 @@ export interface components {
          * @example area
          */
         PathQueryGroupColumnsParam: components["schemas"]["Key"];
+        /**
+         * @description `PathQuery.facets`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
+         * @example [
+         *       "format"
+         *     ]
+         */
+        PathQueryFacetsParam: components["schemas"]["Key"][];
+        /**
+         * @description `PathQuery.facet_limit`.
+         * @example 50
+         */
+        PathQueryFacetLimitParam: number;
     };
     requestBodies: never;
     headers: never;
@@ -8267,6 +8332,18 @@ export interface operations {
                  * @example area
                  */
                 group_columns?: components["parameters"]["PathQueryGroupColumnsParam"];
+                /**
+                 * @description `PathQuery.facets`, the parameter once per element. The empty list is the parameter once with an empty value, never left out.
+                 * @example [
+                 *       "format"
+                 *     ]
+                 */
+                facets?: components["parameters"]["PathQueryFacetsParam"];
+                /**
+                 * @description `PathQuery.facet_limit`.
+                 * @example 50
+                 */
+                facet_limit?: components["parameters"]["PathQueryFacetLimitParam"];
             };
             header?: never;
             path?: never;
