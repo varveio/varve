@@ -112,7 +112,7 @@ func orderedCondition(f field, term *termNode) (node, error) {
 		return nil, queryError(term.start, term.end, "both ends of a range are numbers, or both are text")
 	}
 
-	return all([]node{&comparison{f, ">=", boundValue(f, low)}, &comparison{f, "<=", boundValue(f, high)}}), nil
+	return &between{field: f, low: boundValue(f, low), high: boundValue(f, high)}, nil
 }
 
 func attributeCondition(f field, term *termNode) (node, error) {

@@ -1,7 +1,9 @@
 type: string
 description: >-
-  A tag's value: free text, not empty, without U+0000. Leading and
-  trailing white space is removed when it is stored.
+  A tag's value: free text, not empty, without U+0000, at most 2,048
+  UTF-8 bytes. Leading and trailing white space is removed when it is
+  stored.
 minLength: 1
+maxLength: 2048
 pattern: '^[^\x00]+$'
 example: atlas

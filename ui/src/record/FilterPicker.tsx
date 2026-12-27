@@ -208,9 +208,9 @@ function AttributeStep({ attributeKey, filters, onEscape, onNavigate, search }: 
   const range = { gte: boundText(lows[0], ">="), lt: boundText(highs[0], "<") };
   const presence = not.length ? "not" : has.length ? "has" : "any";
   const numbers = !entry || (entry.numbers ?? 0) > 0;
-  const texts = !entry || (entry.strings ?? 0) > 0 || entry.pathCount > (entry.numbers ?? 0);
+  const texts = !entry || (entry.strings ?? 0) > 0 || (entry.arrays ?? 0) > 0 || entry.pathCount > (entry.numbers ?? 0);
   // A key whose paths hold only numbers takes only numbers; another may be bounded by text, as ISO dates are.
-  const numbersOnly = Boolean(entry && (entry.strings ?? 0) === 0 && (entry.numbers ?? 0) > 0);
+  const numbersOnly = Boolean(entry && (entry.strings ?? 0) === 0 && (entry.arrays ?? 0) === 0 && (entry.numbers ?? 0) > 0);
   const shown = (text: string | undefined) => text === undefined ? "" : formatAttributeBound(attributeKey, numberText(text) ?? text);
   const [atLeast, setAtLeast] = useState(shown(range.gte));
   const [under, setUnder] = useState(shown(range.lt));
@@ -235,7 +235,13 @@ function AttributeStep({ attributeKey, filters, onEscape, onNavigate, search }: 
   const counts = new Map<string, number>();
   for (const item of sample.data?.items ?? []) {
     const value = item.attributes[attributeKey];
-    if (typeof value === "string" || typeof value === "boolean") counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
+    if (Array.isArray(value)) {
+      for (const member of new Set(value)) {
+        if (typeof member === "string") counts.set(member, (counts.get(member) ?? 0) + 1);
+      }
+    } else if (typeof value === "string" || typeof value === "boolean") {
+      counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
+    }
   }
   const complete = sample.data !== undefined && sample.data.next_cursor === null;
   const chosen = fieldValues(query, field);

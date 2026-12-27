@@ -4,6 +4,7 @@
 package pathcond
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -172,8 +173,20 @@ func TestSortKeyConversion(t *testing.T) {
 		if key, err := SortKeyFromValue(PathQuerySortAttribute, int64(9)); err != nil || key.Value != float64(9) {
 			t.Errorf("attribute int64 = (%+v, %v), want Value=float64(9)", key, err)
 		}
+		if key, err := SortKeyFromValue(PathQuerySortAttribute, json.Number("1.5")); err != nil || key.Value != float64(1.5) {
+			t.Errorf("attribute json.Number = (%+v, %v), want Value=float64(1.5)", key, err)
+		}
 		if key, err := SortKeyFromValue(PathQuerySortAttribute, []byte("abc")); err != nil || key.Value != "abc" {
 			t.Errorf("attribute []byte = (%+v, %v), want Value=abc", key, err)
+		}
+		if key, err := SortKeyFromValue(PathQuerySortAttribute, []string{"z", "a", "m"}); err != nil || key.Value != "a" {
+			t.Errorf("attribute []string = (%+v, %v), want Value=a", key, err)
+		}
+		if key, err := SortKeyFromValue(PathQuerySortAttribute, []string{"only"}); err != nil || key.Value != "only" {
+			t.Errorf("attribute singleton []string = (%+v, %v), want Value=only", key, err)
+		}
+		if key, err := SortKeyFromValue(PathQuerySortAttribute, []any{"beta", "alpha"}); err != nil || key.Value != "alpha" {
+			t.Errorf("attribute []any = (%+v, %v), want Value=alpha", key, err)
 		}
 		if key, err := SortKeyFromValue(PathQuerySortTag, []byte("v1")); err != nil || key.Value != "v1" {
 			t.Errorf("tag []byte = (%+v, %v), want Value=v1", key, err)
@@ -183,12 +196,37 @@ func TestSortKeyConversion(t *testing.T) {
 		}
 	})
 
+	t.Run("string set sorts by smallest member in both directions", func(t *testing.T) {
+		// Row A has ["b", "z"] -> min "b"; Row B has ["a", "y"] -> min "a".
+		// Even in DESC, CompareSortedRow compares "b" vs "a" (not "z" vs "y").
+		keyA, err := SortKeyFromValue(PathQuerySortAttribute, []string{"b", "z"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyB, err := SortKeyFromValue(PathQuerySortAttribute, []string{"a", "y"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		valA, _ := SortKeyValue(PathQuerySortAttribute, keyA)
+		valB, _ := SortKeyValue(PathQuerySortAttribute, keyB)
+		if got := CompareSortedRow(valA, valB, false, 0, "p1", "p2"); got <= 0 {
+			t.Errorf("ASC [b,z] vs [a,y] = %d, want > 0", got)
+		}
+		if got := CompareSortedRow(valA, valB, true, 0, "p1", "p2"); got >= 0 {
+			t.Errorf("DESC [b,z] vs [a,y] = %d, want < 0 (smallest member b > a)", got)
+		}
+	})
+
 	t.Run("invalid types", func(t *testing.T) {
 		for _, test := range []struct {
 			field PathQuerySortField
 			raw   any
 		}{
 			{PathQuerySortAttribute, true},
+			{PathQuerySortAttribute, []string{}},
+			{PathQuerySortAttribute, []any{}},
+			{PathQuerySortAttribute, []any{"a", 1.0}},
+			{PathQuerySortAttribute, json.Number("not-a-number")},
 			{PathQuerySortTag, int64(1)},
 			{PathQuerySortSize, "10"},
 			{PathQuerySortObservedAt, "2026-01-01T00:00:00Z"},

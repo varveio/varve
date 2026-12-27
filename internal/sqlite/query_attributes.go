@@ -38,6 +38,7 @@ func countAttributeKeys(ctx context.Context, tx *sql.Tx, matched []pathPair, res
 			key.PathCount += row.PathCount
 			key.NumberCount += row.NumberCount
 			key.StringCount += row.StringCount
+			key.ArrayCount += row.ArrayCount
 			if row.NumberCount > 0 {
 				least := row.Least
 				greatest := row.Greatest

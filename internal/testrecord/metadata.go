@@ -28,6 +28,7 @@ var metadataRules = []rule{
 	{"Machine", testMachineMetadata, core},
 	{"AttributeLimit", testAttributeLimit, core},
 	{"AttributeNUL", testAttributeNUL, core},
+	{"AttributeStringSets", testAttributeStringSets, core},
 }
 
 // testMetadataWrites writes and removes each kind of metadata on a
@@ -553,19 +554,23 @@ func testMachineMetadata(t *testing.T, s *suite) {
 	}
 }
 
-// testAttributeLimit writes a path's attributes in two writes of about 36
-// KiB each, within 64 KiB alone and over it together: the store refuses the
-// second in its own write (INVALID_REQUEST), as two writes that each passed
-// the service's check at once would reach it, and the path keeps the first
-// write's attributes alone.
+// testAttributeLimit checks the per-path 64 KiB attribute budget as well as
+// the per-value limits:
+//   - two writes of ~36 KiB each (18 scalar strings of 2,000 raw UTF-8 bytes)
+//     pass alone and fail together past 64 KiB, keeping the first write alone;
+//   - a scalar string over MaxAttributeStringBytes (2,048 B) is refused;
+//   - a string-set member over MaxAttributeMemberBytes (1,024 B) is refused;
+//   - a value whose raw strings fit those caps but whose canonical JSON
+//     exceeds MaxAttributeValueBytes (4 KiB) is refused (tested with both a
+//     5-member string set and an escaped scalar string).
 func testAttributeLimit(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
-	value := strings.Repeat("x", 4000)
+	value := strings.Repeat("x", 2000)
 	write := func(prefix string) map[string]storage.AttributeValue {
 		attributes := map[string]storage.AttributeValue{}
-		for index := range 9 {
-			attributes[fmt.Sprintf("%s%d", prefix, index)] = value
+		for index := range 18 {
+			attributes[fmt.Sprintf("%s%02d", prefix, index)] = value
 		}
 		return attributes
 	}
@@ -588,6 +593,30 @@ func testAttributeLimit(t *testing.T, s *suite) {
 	}
 	wantSame(t, "attributes of run", state.Registration.Attributes, write("first"))
 	wantHeld(t, "after the refusal", r.everything(), held)
+
+	for _, tc := range []struct {
+		name  string
+		value storage.AttributeValue
+	}{
+		{"ScalarOver2048RawBytes", strings.Repeat("x", storage.MaxAttributeStringBytes+1)},
+		{"SetMemberOver1024RawBytes", []string{strings.Repeat("y", storage.MaxAttributeMemberBytes+1)}},
+		{"StringSetOver4KiBJSON", []string{
+			"a" + strings.Repeat("z", 900),
+			"b" + strings.Repeat("z", 900),
+			"c" + strings.Repeat("z", 900),
+			"d" + strings.Repeat("z", 900),
+			"e" + strings.Repeat("z", 900),
+		}},
+		{"EscapedScalarOver4KiBJSON", strings.Repeat(`"`, storage.MaxAttributeStringBytes)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{
+				Path:  "single",
+				Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"big": tc.value}},
+			}}, at(3))
+			wantCode(t, tc.name, err, apierr.CodeInvalidRequest)
+		})
+	}
 }
 
 // testAttributeNUL registers a path with an attribute whose string holds
@@ -606,4 +635,81 @@ func testAttributeNUL(t *testing.T, s *suite) {
 		t.Errorf("after the refusal, registered %q", got)
 	}
 	wantHeld(t, "after the refusal", r.everything(), held)
+}
+
+// testAttributeStringSets covers string-set (string[]) attribute persistence
+// and mutations: sorted deduplicated storage, AddAttributes promoting a
+// non-empty scalar string (while refusing "" and non-strings),
+// RemoveAttributeValues preserving a 1-element set and deleting on last
+// member removal, and empty-array deletion.
+func testAttributeStringSets(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	id := r.addFilesystem("file:///mnt/a", nil)
+	r.register(id, "run", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"formats": []string{"fastq", "bam", "bam"},
+			"empty":   "",
+			"scalar":  "alpha",
+			"count":   7.0,
+		},
+	}, at(1))
+
+	state := r.state(id, "run")
+	wantSame(t, "initial attributes", state.Registration.Attributes, map[string]storage.AttributeValue{
+		"formats": []string{"bam", "fastq"},
+		"empty":   "",
+		"scalar":  "alpha",
+		"count":   json.Number("7"),
+	})
+
+	// Promote non-empty scalar string and union into existing set.
+	r.register(id, "run", storage.RegisterPathInput{
+		AddAttributes: map[string][]string{
+			"scalar":  {"beta"},
+			"formats": {"vcf", "bam"},
+			"added":   {"only"},
+		},
+	}, at(2))
+	state = r.state(id, "run")
+	wantSame(t, "after AddAttributes", state.Registration.Attributes, map[string]storage.AttributeValue{
+		"formats": []string{"bam", "fastq", "vcf"},
+		"empty":   "",
+		"scalar":  []string{"alpha", "beta"},
+		"count":   json.Number("7"),
+		"added":   []string{"only"},
+	})
+
+	// Removing one member of a 2-element set preserves a singleton []string;
+	// removing the last member of a 1-element set deletes the key.
+	r.register(id, "run", storage.RegisterPathInput{
+		RemoveAttributeValues: map[string][]string{
+			"scalar": {"beta"},
+			"added":  {"only"},
+		},
+	}, at(3))
+	state = r.state(id, "run")
+	wantSame(t, "after RemoveAttributeValues", state.Registration.Attributes, map[string]storage.AttributeValue{
+		"formats": []string{"bam", "fastq", "vcf"},
+		"empty":   "",
+		"scalar":  []string{"alpha"},
+		"count":   json.Number("7"),
+	})
+
+	// Refusals: promoting empty-string scalar "" or numeric scalar, or removing
+	// a member from a scalar string, must fail without modifying stored state.
+	held := r.everything()
+	for _, tc := range []struct {
+		name  string
+		input storage.RegisterPathInput
+	}{
+		{"PromoteEmptyString", storage.RegisterPathInput{AddAttributes: map[string][]string{"empty": {"x"}}}},
+		{"PromoteNumber", storage.RegisterPathInput{AddAttributes: map[string][]string{"count": {"x"}}}},
+		{"RemoveFromScalar", storage.RegisterPathInput{RemoveAttributeValues: map[string][]string{"empty": {"x"}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: "run", Input: tc.input}}, at(4))
+			wantCode(t, tc.name, err, apierr.CodeInvalidRequest)
+			wantHeld(t, tc.name, r.everything(), held)
+		})
+	}
 }

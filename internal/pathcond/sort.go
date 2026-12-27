@@ -5,8 +5,10 @@ package pathcond
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -129,7 +131,9 @@ func SortKeyValue(field PathQuerySortField, key PathQuerySortKey) (any, bool) {
 // PathQuerySortKey. A nil value produces the zero (null) key.
 //
 // Accepted non-nil types by field:
-//   - PathQuerySortAttribute: float64, int64 (converted to float64), string, or []byte
+//   - PathQuerySortAttribute: float64, int64 (converted to float64), json.Number,
+//     string, []byte, or a non-empty string set ([]string or []any of strings,
+//     selecting its lexicographically smallest member for both ASC and DESC)
 //   - PathQuerySortTag: TagOrder, string, or []byte
 //   - number fields: int64
 //   - instant fields: time.Time
@@ -144,10 +148,39 @@ func SortKeyFromValue(field PathQuerySortField, raw any) (PathQuerySortKey, erro
 			return PathQuerySortKey{Value: float64(value)}, nil
 		case float64:
 			return PathQuerySortKey{Value: value}, nil
+		case json.Number:
+			n, err := value.Float64()
+			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+				return PathQuerySortKey{}, fmt.Errorf("invalid numeric attribute sort value %q", value)
+			}
+			return PathQuerySortKey{Value: n}, nil
 		case string:
 			return PathQuerySortKey{Value: value}, nil
 		case []byte:
 			return PathQuerySortKey{Value: string(value)}, nil
+		case []string:
+			if len(value) == 0 {
+				return PathQuerySortKey{}, fmt.Errorf("invalid empty string-set attribute sort value")
+			}
+			return PathQuerySortKey{Value: slices.Min(value)}, nil
+		case []any:
+			if len(value) == 0 {
+				return PathQuerySortKey{}, fmt.Errorf("invalid empty string-set attribute sort value")
+			}
+			smallest, ok := value[0].(string)
+			if !ok {
+				return PathQuerySortKey{}, fmt.Errorf("invalid string-set attribute sort element %T", value[0])
+			}
+			for _, elem := range value[1:] {
+				text, ok := elem.(string)
+				if !ok {
+					return PathQuerySortKey{}, fmt.Errorf("invalid string-set attribute sort element %T", elem)
+				}
+				if text < smallest {
+					smallest = text
+				}
+			}
+			return PathQuerySortKey{Value: smallest}, nil
 		default:
 			return PathQuerySortKey{}, fmt.Errorf("invalid attribute sort value %T", raw)
 		}

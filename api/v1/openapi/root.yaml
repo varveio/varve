@@ -220,8 +220,10 @@ components:
     TagValue: {$ref: components/schemas/TagValue.yaml}
     Tags: {$ref: components/schemas/Tags.yaml}
     AttributeValue: {$ref: components/schemas/AttributeValue.yaml}
+    AttributeInputValue: {$ref: components/schemas/AttributeInputValue.yaml}
     AttributeWriteValue: {$ref: components/schemas/AttributeWriteValue.yaml}
     Attributes: {$ref: components/schemas/Attributes.yaml}
+    InputAttributes: {$ref: components/schemas/InputAttributes.yaml}
     Source: {$ref: components/schemas/Source.yaml}
     Coverage: {$ref: components/schemas/Coverage.yaml}
     UnreadEntriesOnly: {$ref: components/schemas/UnreadEntriesOnly.yaml}

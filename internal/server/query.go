@@ -192,7 +192,15 @@ func (query pathQuery) answer(result storage.PathQueryResult, prices explore.Gro
 	if query.request.ListAttributeKeys {
 		keys := make([]apiv1.AttributeKeySummary, len(result.AttributeKeys))
 		for index, key := range result.AttributeKeys {
-			keys[index] = apiv1.AttributeKeySummary{Key: key.Key, PathCount: key.PathCount, NumberCount: key.NumberCount, StringCount: key.StringCount, Min: key.Min, Max: key.Max}
+			keys[index] = apiv1.AttributeKeySummary{
+				Key:         key.Key,
+				PathCount:   key.PathCount,
+				NumberCount: key.NumberCount,
+				StringCount: key.StringCount,
+				ArrayCount:  key.ArrayCount,
+				Min:         key.Min,
+				Max:         key.Max,
+			}
 		}
 		answer.AttributeKeys = &keys
 	}

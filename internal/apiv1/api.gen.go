@@ -1995,10 +1995,18 @@ type AnalyzeInventoryRequest struct {
 // The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
 type AnalyzeInventoryRequestPatternCounts string
 
+// AttributeInputValue An attribute's value where a request sets it: a JSON string, a non-empty array of non-empty UTF-8 strings (a string set), a number or a boolean. Unlike `AttributeValue` on responses, an input string array need not be sorted or deduplicated: Varve sorts and deduplicates its members before storing and checking the 4 KiB canonical JSON value budget. Strings contain no U+0000; nested arrays and objects are refused. A scalar string is 0 to 2,048 raw UTF-8 bytes; each member of a string array is 1 to 1,024 raw UTF-8 bytes. A number is a finite IEEE-754 binary64 value, with integer-valued numbers from -9007199254740991 through 9007199254740991.
+//
+// Example: a1b2c3d
+type AttributeInputValue = any
+
 // AttributeKeySummary One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
 //
-// Example: {"key":"task.realtime-s","max":86400,"min":0.5,"number_count":1437,"path_count":1437,"string_count":0}
+// Example: {"array_count":0,"key":"task.realtime-s","max":86400,"min":0.5,"number_count":1437,"path_count":1437,"string_count":0}
 type AttributeKeySummary struct {
+	// ArrayCount Those of them whose value is a string array.
+	ArrayCount int64 `json:"array_count"`
+
 	// Key A tag or attribute key: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit. Keys that begin `varve.` are written by Varve itself; a request that sets or removes one is refused with `INVALID_KEY`. Reading, filtering and grouping by one is allowed.
 	//
 	// Example: git.commit
@@ -2013,24 +2021,24 @@ type AttributeKeySummary struct {
 	// NumberCount Those of them whose value is a number.
 	NumberCount int64 `json:"number_count"`
 
-	// PathCount The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+	// PathCount The matching paths that carry the key. The rest of them whose value is not a number, a string or a string array hold a boolean.
 	PathCount int64 `json:"path_count"`
 
 	// StringCount Those of them whose value is a string.
 	StringCount int64 `json:"string_count"`
 }
 
-// AttributeValue An attribute's value: a JSON string, number or boolean. Attributes are facts about one path; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. A string contains no U+0000. A value's canonical JSON encoding, a string's quotes and escapes included, is at most 4 KiB.
+// AttributeValue An attribute's value: a JSON string, a sorted deduplicated array of non-empty UTF-8 strings (a string set), a number or a boolean. Attributes are direct facts about one path or storage; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. Strings contain no U+0000; nested arrays and objects are refused. A scalar string is 0 to 2,048 raw UTF-8 bytes; each member of a string array is 1 to 1,024 raw UTF-8 bytes, stored sorted and deduplicated. A value's canonical JSON encoding (including quotes, escapes, brackets and commas for a string array) is at most 4 KiB.
 //
 // Example: a1b2c3d
 type AttributeValue = any
 
-// AttributeWriteValue An attribute's value where a request writes it: a string, number or boolean sets the attribute and null removes it. An object or an array is refused. A value that reaches attribute validation outside the limits of `AttributeValue` is refused with `INVALID_REQUEST` naming its key: `registerPath` with `attributes.x` set to `9007199254740992` returns 400 with `details.field` `attributes.x`. A number JSON cannot hold as a binary64, such as `1e309`, is refused earlier, when the body is read, with `INVALID_REQUEST` and the `details.field` the member that holds it rather than the key: the same `registerPath` with `1e309` returns `details.field` `attributes`. A write that would leave the path's attributes over the limit of `Attributes` is refused with `INVALID_REQUEST` and `details.field` `attributes`.
+// AttributeWriteValue An attribute's value where a request writes it: a string, non-empty string array, number or boolean sets the attribute, and `null` or `[]` removes it. A string array is normalized by sorting and deduplicating its members. Objects, nested arrays, non-string arrays and arrays containing an empty string are refused. A value that reaches attribute validation outside the limits of `AttributeValue` is refused with `INVALID_REQUEST` naming its key: `registerPath` with `attributes.x` set to `9007199254740992` returns 400 with `details.field` `attributes.x`. A number JSON cannot hold as a binary64, such as `1e309`, is refused earlier, when the body is read, with `INVALID_REQUEST` and the `details.field` the member that holds it rather than the key: the same `registerPath` with `1e309` returns `details.field` `attributes`. A write that would leave the path's or storage's attributes over the limit of `Attributes` is refused with `INVALID_REQUEST` and `details.field` `attributes`.
 //
 // Example: 7
 type AttributeWriteValue = any
 
-// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+// Attributes Attribute values by key. Each key is a `Key`. One path's or storage's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 //
 // Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
 type Attributes map[string]AttributeValue
@@ -2549,7 +2557,7 @@ type EffectiveTag struct {
 	// InheritedFrom The path the value is set on, in the same storage; null when it is set on the path itself. The root is the empty string, which is why `inherited` exists: test that, not this.
 	InheritedFrom *string `json:"inherited_from"`
 
-	// Value A tag's value: free text, not empty, without U+0000. Leading and trailing white space is removed when it is stored.
+	// Value A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`
@@ -3941,7 +3949,7 @@ type ObservedKind string
 //
 // Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","current_through":"2026-11-25T16:48:41.192735000Z","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735000Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
 type Path struct {
-	// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+	// Attributes Attribute values by key. Each key is a `Key`. One path's or storage's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 	//
 	// Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
 	Attributes Attributes `json:"attributes"`
@@ -4155,7 +4163,7 @@ type PathGroupAttribute struct {
 	// Min The least number value; null when `count` is 0.
 	Min *float64 `json:"min"`
 
-	// OtherCount The paths that carry the key with a string or a boolean, which add nothing.
+	// OtherCount The paths that carry the key with a string, string array or boolean, which add nothing.
 	OtherCount int64 `json:"other_count"`
 
 	// Sum The number values added up; null when `count` is 0.
@@ -4287,11 +4295,17 @@ type PathPage struct {
 //
 // Example: {"attributes":{"seed":7},"description":"Run 42: baseline, reranker off","tags":{"retention":"scratch","stage":null}}
 type PathPatch struct {
-	// Attributes A string, number or boolean sets one attribute and null removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays.
+	// AddAttributes String-set members to add, by attribute key (`Key`). Each key maps to a non-empty array of non-empty UTF-8 strings (1 to 1,024 raw UTF-8 bytes each, without U+0000; duplicate input strings are deduplicated). Creates a string array when the key is absent, or promotes an existing non-empty scalar string to a sorted deduplicated string array. Refused with `INVALID_REQUEST` when the existing value is a number, a boolean or the empty string `""`, when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
+	AddAttributes *map[string][]string `json:"add_attributes,omitempty"`
+
+	// Attributes A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`.
 	Attributes wire.Field[map[string]any] `json:"attributes,omitzero"`
 
 	// Description Null removes the description. An empty string is refused.
 	Description wire.Field[string] `json:"description,omitzero"`
+
+	// RemoveAttributeValues String-set members to remove, by attribute key (`Key`). Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Leaves a one-element set as a string array and deletes the key when its last member is removed; removing from an absent key or a missing member changes nothing. Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
+	RemoveAttributeValues *map[string][]string `json:"remove_attribute_values,omitempty"`
 
 	// Tags A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag a request may remove: a tag whose key begins `varve.` stays, and its presence does not refuse the patch.
 	Tags wire.Field[map[string]*string] `json:"tags,omitzero"`
@@ -4815,7 +4829,7 @@ type PathQueryInclude string
 
 // PathQueryItem A registered path as a query returns it, with where the search terms were found.
 type PathQueryItem struct {
-	// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+	// Attributes Attribute values by key. Each key is a `Key`. One path's or storage's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 	//
 	// Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
 	Attributes Attributes `json:"attributes"`
@@ -6314,7 +6328,7 @@ type TagKeySummary struct {
 	ValueCount int64 `json:"value_count"`
 }
 
-// TagValue A tag's value: free text, not empty, without U+0000. Leading and trailing white space is removed when it is stored.
+// TagValue A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
 //
 // Example: atlas
 type TagValue = string
@@ -6340,7 +6354,7 @@ type TagValueSummary struct {
 	// PathCount The registered paths counted under this value: under the basis `set` those the key is set to this value on, and under `effective` those whose effective value of the key is this one, inherited or not (`listTagValues`).
 	PathCount int64 `json:"path_count"`
 
-	// Value A tag's value: free text, not empty, without U+0000. Leading and trailing white space is removed when it is stored.
+	// Value A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`
@@ -6518,7 +6532,7 @@ type UsageClass struct {
 	// EstimatedStorageCost What keeping them stored costs a month.
 	EstimatedStorageCost EstimatedStorageCost `json:"estimated_storage_cost"`
 
-	// StorageClass The class as the listing names it, in the provider's own spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`); null for the objects whose class the listing does not record.
+	// StorageClass The class as the listing names it, in the provider's own spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`), at most 256 UTF-8 bytes; null for the objects whose class the listing does not record.
 	StorageClass *string `json:"storage_class"`
 
 	// Subtree Those objects.
@@ -6884,7 +6898,7 @@ type UsageTagValue struct {
 	// Example: {"allocated_bytes":8246390784,"file_count":310,"size_bytes":8246337208,"unmeasured_entries":1,"unsized_files":0}
 	Subtree Measure `json:"subtree"`
 
-	// Value A tag's value: free text, not empty, without U+0000. Leading and trailing white space is removed when it is stored.
+	// Value A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
 	//
 	// Example: atlas
 	Value TagValue `json:"value"`

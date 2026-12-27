@@ -1,0 +1,15 @@
+type: object
+description: >-
+  Attribute values by key as sent in a request. Each key is a `Key`.
+  String arrays are normalized on write by sorting and deduplicating
+  their members. One path's or storage's complete normalized
+  attributes, as their canonical JSON object with keys included, are
+  at most 64 KiB.
+additionalProperties:
+  $ref: 'AttributeInputValue.yaml'
+# Share the Go map type with Attributes while keeping separate input/output OpenAPI schemas.
+x-go-type: Attributes
+example:
+  git.commit: a1b2c3d
+  seed: 7
+  complete: true

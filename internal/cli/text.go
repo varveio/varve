@@ -4,6 +4,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -134,14 +136,25 @@ func hostile(character rune) bool {
 		character == '\u2028' || character == '\u2029'
 }
 
-// attributeText writes an attribute's JSON scalar as a person reads it: a
-// string without quotes.
+// attributeText writes an attribute's JSON value as a person reads it: a
+// scalar string without quotes, a string array as a compact JSON array,
+// numbers and booleans in canonical form.
 func attributeText(value any) string {
 	switch value := value.(type) {
 	case string:
 		return value
 	case float64:
 		return strconv.FormatFloat(value, 'f', -1, 64)
+	case json.Number:
+		return string(value)
+	case []string, []any:
+		var out bytes.Buffer
+		encoder := json.NewEncoder(&out)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(value); err == nil {
+			return strings.TrimSuffix(out.String(), "\n")
+		}
+		return fmt.Sprint(value)
 	case nil:
 		return "null"
 	default:

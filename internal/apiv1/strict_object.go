@@ -248,3 +248,42 @@ func memberPath(at, name string) string {
 func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
+
+// checkStringListMap validates an optional object member whose values must
+// each be a non-null JSON array of non-null strings (such as add_attributes
+// and remove_attribute_values), naming the exact key at fault.
+func checkStringListMap(members map[string]json.RawMessage, name string) error {
+	raw, present := members[name]
+	if !present || isJSONNull(raw) {
+		return nil
+	}
+	entries, err := readMembers(raw, name)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(entries))
+	for key := range entries {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		field := memberPath(name, key)
+		if isJSONNull(entries[key]) {
+			return memberError(field, "cannot be null")
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(entries[key], &items); err != nil {
+			return memberError(field, "is not an array of strings")
+		}
+		for _, item := range items {
+			if isJSONNull(item) {
+				return memberError(field, "elements cannot be null")
+			}
+			var value string
+			if err := json.Unmarshal(item, &value); err != nil {
+				return memberError(field, "is not an array of strings")
+			}
+		}
+	}
+	return nil
+}

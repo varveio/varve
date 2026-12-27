@@ -88,8 +88,7 @@ func pathMatch(record storage.PathRecord, own apiv1.Tags, terms []string) apiv1.
 	}
 
 	for key, value := range record.Attributes {
-		text, isText := value.(string)
-		if anyTermIn(key, terms) || (isText && anyTermIn(text, terms)) {
+		if anyTermIn(key, terms) || attributeValueMatchesTerms(value, terms) {
 			match.Keys = append(match.Keys, key)
 		}
 	}
@@ -99,6 +98,27 @@ func pathMatch(record storage.PathRecord, own apiv1.Tags, terms []string) apiv1.
 	}
 
 	return match
+}
+
+func attributeValueMatchesTerms(value storage.AttributeValue, terms []string) bool {
+	switch typed := value.(type) {
+	case string:
+		return anyTermIn(typed, terms)
+	case []string:
+		for _, member := range typed {
+			if anyTermIn(member, terms) {
+				return true
+			}
+		}
+	case []any:
+		for _, elem := range typed {
+			if member, ok := elem.(string); ok && anyTermIn(member, terms) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func anyTermIn(text string, terms []string) bool {

@@ -222,7 +222,7 @@ func TestCursorKeepsItsSortValue(t *testing.T) {
 func TestCursorIsReadOnlyAsIssued(t *testing.T) {
 	record := newQueryRecord(t)
 	long := strings.Repeat("<deep & \"quoted\"> ", 64)
-	value := strings.Repeat("v<&>", 4096)
+	value := strings.Repeat("v<&>", 500)
 	record.register(t, "work", "atlas", `,"refresh":false`)
 	record.register(t, "work", "atlas/"+long, `,"tags":{"note":"`+value+`"},"refresh":false`)
 	record.register(t, "work", "atlas/zz", `,"refresh":false`)

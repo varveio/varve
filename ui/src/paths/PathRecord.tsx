@@ -273,13 +273,19 @@ function AttributesPart({ attributes, canEdit, layout, path, storage }: {
     // A link shortened in its middle is shortened again to fit a page's column on one line.
     const shortened = formatted.text.includes("…") && Boolean(formatted.href);
     const text = shortened && layout === "page" ? middle(formatted.text, 40) : formatted.text;
+    const stringList = Array.isArray(value) && value.every((item): item is string => typeof item === "string") ? value : undefined;
     // A categorical value, a word or a short phrase shown as it is stored, filters as a tag chip does;
     // a number, a duration, a size or a date is a figure to read, and a long value is text to copy.
     const categorical = layout === "page" && !formatted.numeric && formatted.text === value && isCategorical(value);
     const filter = categorical ? valueFilter(storage, `@${key}`, value) : undefined;
     return {
       key,
-      content: formatted.href ? <ValueLink value={{ ...formatted, text, title: `Open ${formatted.title ?? formatted.text}${formatted.external ? " in a new tab" : ""}` }}>{breakable(text)}</ValueLink>
+      content: stringList
+        ? <span title={formatted.title}>{stringList.length === 0 ? formatted.text : stringList.map((member, index) => {
+          const itemFilter = layout === "page" && isCategorical(member) ? valueFilter(storage, `@${key}`, member) : undefined;
+          return <Fragment key={member}>{index > 0 && ", "}{itemFilter ? <LocationLink aria-label={itemFilter.hint} className="record-filter" href={itemFilter.href} title={itemFilter.hint}>{breakable(member)}</LocationLink> : breakable(member)}</Fragment>;
+        })}</span>
+        : formatted.href ? <ValueLink value={{ ...formatted, text, title: `Open ${formatted.title ?? formatted.text}${formatted.external ? " in a new tab" : ""}` }}>{breakable(text)}</ValueLink>
         : filter ? <LocationLink aria-label={filter.hint} className="record-filter" href={filter.href} title={filter.hint}>{breakable(formatted.text)}</LocationLink>
         : <span title={formatted.title}>{breakable(formatted.text)}</span>,
       shortened,

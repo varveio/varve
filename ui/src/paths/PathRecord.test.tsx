@@ -16,6 +16,7 @@ const results = "sigma/results-0123456789abcdef0123456789abcdef01234567/";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const VALUES: Record<string, string> = { "my-core.pipeline": "sigma", area: "results", "runner.fusion": "true" };
@@ -438,4 +439,89 @@ it("says what is missing as the person can act on it", async () => {
   expect(screen.queryByRole("region", { name: /^Tags/ })).toBeNull();
   expect(screen.queryByRole("region", { name: "Description" })).toBeNull();
   expect(screen.getByText("Refreshed").nextElementSibling?.textContent).toBe("Not refreshed yet");
+});
+
+it("displays string-array attributes as comma-separated values and filters by individual members on a page", async () => {
+  const attributes = { "data.format": ["bam", "fastq"], "data.notes": ["a, b", "c"] };
+  renderRecord({ layout: "page", row: { ...busy, attributes } });
+  const section = await screen.findByRole("region", { name: /^Attributes/ });
+
+  const formatRow = row(section, "data.format");
+  expect(formatRow.querySelector("dd")?.textContent).toBe("bam, fastq");
+  const bamLink = within(formatRow).getByRole("link", { name: "Show paths in my-core-archive where data.format is bam" });
+  const fastqLink = within(formatRow).getByRole("link", { name: "Show paths in my-core-archive where data.format is fastq" });
+  expect(new URL(bamLink.getAttribute("href")!, "http://x").searchParams.get("q")).toBe("@data.format:bam");
+  expect(new URL(fastqLink.getAttribute("href")!, "http://x").searchParams.get("q")).toBe("@data.format:fastq");
+  cleanup();
+
+  // In a card, string-array values render cleanly as plain text without filter links.
+  renderRecord({ layout: "card", row: { ...busy, attributes } });
+  const card = await screen.findByRole("region", { name: /^Attributes/ });
+  expect(row(card, "data.format").querySelector("dd")?.textContent).toBe("bam, fastq");
+  expect(within(row(card, "data.format")).queryByRole("link")).toBeNull();
+});
+
+it("loads, edits and saves string-array attributes in AttributesField without clobbering arrays into strings", async () => {
+  const user = userEvent.setup();
+  const patches: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    patches.push(body);
+    return Response.json({
+      created: false,
+      changed: true,
+      registration: {
+        storage_id: storageID,
+        path: busy.path,
+        registered_at: busy.registered_at,
+        updated_at: busy.registered_at,
+        description: busy.description,
+        tags: {},
+        effective_tags: {},
+        attributes: { "data.format": ["bam", "fastq"], ...body.attributes },
+        registration_method: "manual",
+        observation: null,
+      },
+      refresh: { outcome: "skipped", source: null, error: null },
+    });
+  }));
+
+  renderRecord({ layout: "page", row: { ...busy, attributes: { "data.format": ["bam", "fastq"], "data.labels": ["a, b", "c"] } } });
+  await user.click(await screen.findByRole("button", { name: "Edit attributes" }));
+  const attributes = section(/^Attributes/);
+
+  // Existing string-array attributes display as comma-separated text and load as type "list".
+  const formatButton = within(attributes).getByRole("button", { name: "Edit attribute data.format" });
+  expect(formatButton.textContent).toBe("bam, fastq");
+  await user.click(formatButton);
+  expect((within(attributes).getByLabelText("Key") as HTMLInputElement).value).toBe("data.format");
+  expect((within(attributes).getByLabelText("Type") as HTMLSelectElement).value).toBe("list");
+  expect((within(attributes).getByLabelText("Value") as HTMLInputElement).value).toBe("bam, fastq");
+
+  await user.type(within(attributes).getByLabelText("Value"), ", cram");
+  await user.click(within(attributes).getByRole("button", { name: "Save attribute" }));
+  await waitFor(() => expect(patches).toHaveLength(1));
+  expect(patches[0]).toEqual({ attributes: { "data.format": ["bam", "fastq", "cram"] } });
+
+  // A member containing a comma loads as JSON so round-tripping does not split it.
+  await user.click(within(attributes).getByRole("button", { name: "Edit attribute data.labels" }));
+  expect((within(attributes).getByLabelText("Type") as HTMLSelectElement).value).toBe("list");
+  expect((within(attributes).getByLabelText("Value") as HTMLInputElement).value).toBe('["a, b","c"]');
+  await user.click(within(attributes).getByRole("button", { name: "Save attribute" }));
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches[1]).toEqual({ attributes: { "data.labels": ["a, b", "c"] } });
+
+  // Creating a new List attribute requires at least one non-empty member.
+  await user.type(within(attributes).getByLabelText("Key"), "data.samples");
+  await user.selectOptions(within(attributes).getByLabelText("Type"), "list");
+  const save = within(attributes).getByRole("button", { name: "Save attribute" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  await user.type(within(attributes).getByLabelText("Value"), " , ");
+  expect(save.disabled).toBe(true);
+  await user.clear(within(attributes).getByLabelText("Value"));
+  await user.type(within(attributes).getByLabelText("Value"), "s1, s2");
+  expect(save.disabled).toBe(false);
+  await user.click(save);
+  await waitFor(() => expect(patches).toHaveLength(3));
+  expect(patches[2]).toEqual({ attributes: { "data.samples": ["s1", "s2"] } });
 });

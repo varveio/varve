@@ -122,12 +122,25 @@ Values:
 - **Text** is matched as written, letter case included. A value in
   double quotes is taken to the letter, wildcards included; `\` takes
   the character after it to the letter, in quotes or out.
-- **Attributes** are typed. An unquoted value that reads as a number
-  matches the number or the same text, and `true` and `false` the
-  boolean or the text: `@task.exit-code:137` matches 137 and `"137"`.
-  A comparison or a range compares numbers when its values are numbers
-  and text otherwise, and a path whose value is of the other type does
-  not meet it: `@n:>5` never meets the text `"9"`.
+- **Attributes** are typed: scalar string, string array (a sorted
+  deduplicated string set), number or boolean. A string-array attribute
+  matches a text equality, list or wildcard condition when any member
+  of the array matches. An unquoted value that reads as a number
+  matches the number or the same text (scalar string or string-array
+  member), and `true` and `false` match the boolean or the same text
+  (scalar string or string-array member): `@task.exit-code:137` matches
+  `137`, `"137"` and `["137","143"]`. A quoted value matches only text
+  (scalar string or string-array member): `@task.exit-code:"137"`
+  matches `"137"` and `["137","143"]`, never the number `137`.
+  A comparison or a range compares numbers when its bounds are unquoted
+  numbers (matching only numeric attributes) and text otherwise
+  (matching scalar strings or any member of a string array); a path
+  whose value is of the other type does not meet it: `@n:>5` never
+  meets the text `"9"` or `["9"]`.
+  Negation (`-@key:match`) is path-level (`NOT EXISTS`): it leaves out
+  every path that matches `@key:match` (for a string array, if any
+  member matches, the path is left out) and keeps paths that do not
+  carry the key.
 - **Sizes** are a number and an optional unit, as the CLI's SIZE:
   `10GiB`, `500M`, `1.5TB`. `files` takes a whole number, with no unit.
 - **Times** are `now`, `now-N` with N as the CLI's DURATION (`now-90d`,
@@ -177,8 +190,8 @@ text. A built-in field reads the text of its value, quoted or not:
 
 Free text is words to look for: `sigma "exit code"` looks for `sigma`
 and for `exit code`, each found in a path, its description, a tag value
-set on it, or an attribute key or text value, and ASCII letters match in
-either case. It goes at the top level only, outside parentheses and `OR`, and not
+set on it, or an attribute key, scalar string value or string-array
+member, and ASCII letters match in either case. It goes at the top level only, outside parentheses and `OR`, and not
 after `-`. A word that starts with a key and `:` is a condition; quote it
 to search for it. A word finds values **set on** a path, in its path,
 description, tags or attributes, while `KEY:word` finds the paths the

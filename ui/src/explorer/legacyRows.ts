@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { listEntries, type Entry, type EntryPage, type EntryRequest } from "../api/v1/contents";
-import { getPath, listPathsPage, observationOf, type Path } from "../api/v1/paths";
+import { getPath, listPathsPage, observationOf, type Attributes as PathAttributes, type Path } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import type { Cost } from "../overview/cost";
 
@@ -20,7 +20,7 @@ export type Tag = { value: string; inherited_from: string | null };
 export type Tags = Record<string, Tag>;
 
 /** Attributes are a path's typed attributes by key. */
-export type Attributes = Record<string, string | number | boolean>;
+export type Attributes = PathAttributes;
 
 /**
  * Exact is what a refresh, or a listing, found of one file or object: its size, its space on disk

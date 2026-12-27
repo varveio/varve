@@ -271,22 +271,9 @@ func patchChanges(state MetadataState, write RegistrationWrite) bool {
 		return true
 	}
 
-	if input.ClearAttributes && hasWritableKey(record.Attributes) {
-		return true
-	}
-	for _, key := range input.RemoveAttributes {
-		if _, ok := record.Attributes[key]; ok {
-			return true
-		}
-	}
-	for key, value := range input.Attributes {
-		current, ok := record.Attributes[key]
-		if !ok {
-			return true
-		}
-		currentJSON, currentErr := CanonicalAttributeValue(current)
-		valueJSON, valueErr := CanonicalAttributeValue(value)
-		if currentErr != nil || valueErr != nil || currentJSON != valueJSON {
+	if input.ClearAttributes || len(input.RemoveAttributes) > 0 || len(input.Attributes) > 0 || len(input.AddAttributes) > 0 || len(input.RemoveAttributeValues) > 0 {
+		_, changed, err := ApplyAttributeMutationsInput(record.Attributes, input)
+		if err != nil || len(changed) > 0 {
 			return true
 		}
 	}

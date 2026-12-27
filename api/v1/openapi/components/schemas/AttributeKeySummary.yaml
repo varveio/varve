@@ -2,7 +2,7 @@ type: object
 description: >-
   One attribute key set on a matching path, and the types
   of its values. Tag keys are listed by `listTagKeys`.
-required: [key, path_count, number_count, string_count, min, max]
+required: [key, path_count, number_count, string_count, array_count, min, max]
 properties:
   key:
     $ref: 'Key.yaml'
@@ -10,7 +10,7 @@ properties:
     type: integer
     format: int64
     minimum: 1
-    description: The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+    description: The matching paths that carry the key. The rest of them whose value is not a number, a string or a string array hold a boolean.
   number_count:
     type: integer
     format: int64
@@ -21,6 +21,11 @@ properties:
     format: int64
     minimum: 0
     description: Those of them whose value is a string.
+  array_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: Those of them whose value is a string array.
   min:
     type: number
     format: double
@@ -36,5 +41,6 @@ example:
   path_count: 1437
   number_count: 1437
   string_count: 0
+  array_count: 0
   min: 0.5
   max: 86400

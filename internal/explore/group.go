@@ -5,6 +5,7 @@ package explore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -682,7 +683,7 @@ func ownSubtree(own *storage.GroupOwn) subtreeFigure {
 // AttributeFigures are the values of one attribute key on a value's
 // paths, each path counted once whatever its storage's rule: Count paths
 // with a number, whose sum, least and greatest are Sum, Min and Max, and
-// OtherCount paths with a string or boolean.
+// OtherCount paths with a string, string array or boolean.
 type AttributeFigures struct {
 	Count      int64
 	OtherCount int64
@@ -699,21 +700,33 @@ func (total *PathGroupValue) addAttributes(values []any) {
 	}
 	for at, value := range values {
 		figures := &total.Attributes[at]
-		switch number := value.(type) {
+		switch typed := value.(type) {
 		case nil:
 		case float64:
-			if figures.Count == 0 || number < figures.Min {
-				figures.Min = number
+			addAttributeNumber(figures, typed)
+		case json.Number:
+			if parsed, err := typed.Float64(); err == nil {
+				addAttributeNumber(figures, parsed)
+			} else {
+				figures.OtherCount++
 			}
-			if figures.Count == 0 || number > figures.Max {
-				figures.Max = number
-			}
-			figures.Count++
-			figures.Sum += number
+		case []string:
+			figures.OtherCount++
 		default:
 			figures.OtherCount++
 		}
 	}
+}
+
+func addAttributeNumber(figures *AttributeFigures, number float64) {
+	if figures.Count == 0 || number < figures.Min {
+		figures.Min = number
+	}
+	if figures.Count == 0 || number > figures.Max {
+		figures.Max = number
+	}
+	figures.Count++
+	figures.Sum += number
 }
 
 // addUnknown counts a path with no figure to add, whose cost and sizes are

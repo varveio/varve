@@ -5,6 +5,7 @@ package explore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -570,5 +571,38 @@ func TestReadGroupInventoriesRefusals(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != tc.reason {
 			t.Errorf("a read failing with %v = %v, want INVENTORY_NOT_USABLE with the reason %s", tc.err, err, tc.reason)
 		}
+	}
+}
+
+// TestGroupAttributesCountsStringSetsAsOther verifies that group_attributes
+// numeric aggregation counts float64 and json.Number values in Count/Sum/Min/Max,
+// counts []string, string, and bool values in OtherCount, and skips nil.
+func TestGroupAttributesCountsStringSetsAsOther(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	members := []storage.GroupMember{
+		{StorageID: id, Path: "a", Values: []*string{text("keep")}, Attributes: []any{2.5, []string{"bam", "fastq"}}},
+		{StorageID: id, Path: "b", Values: []*string{text("keep")}, Attributes: []any{json.Number("7.5"), "bam"}},
+		{StorageID: id, Path: "c", Values: []*string{text("keep")}, Attributes: []any{[]string{"only"}, true}},
+		{StorageID: id, Path: "d", Values: []*string{text("keep")}, Attributes: []any{nil, nil}},
+	}
+
+	group, err := GroupPaths(members, GroupPrices{}, 0, GroupSortPathCount, 10)
+	if err != nil {
+		t.Fatalf("GroupPaths = %v", err)
+	}
+	if len(group.Values) != 1 || len(group.Values[0].Attributes) != 2 {
+		t.Fatalf("got %+v, want 1 value with 2 attribute summaries", group.Values)
+	}
+
+	first := group.Values[0].Attributes[0]
+	wantFirst := AttributeFigures{Count: 2, OtherCount: 1, Sum: 10.0, Min: 2.5, Max: 7.5}
+	if first != wantFirst {
+		t.Errorf("attr[0] = %+v, want %+v", first, wantFirst)
+	}
+
+	second := group.Values[0].Attributes[1]
+	wantSecond := AttributeFigures{Count: 0, OtherCount: 3}
+	if second != wantSecond {
+		t.Errorf("attr[1] = %+v, want %+v", second, wantSecond)
 	}
 }

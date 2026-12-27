@@ -41,10 +41,12 @@ properties:
     type: object
     nullable: true
     description: >-
-      A string, number or boolean sets one attribute and null removes
-      one; other attributes are left alone. Null for the whole member
-      removes every attribute a request may remove: one whose key
-      begins `varve.` stays.
+      A string, non-empty string array, number or boolean sets one attribute
+      and `null` or `[]` removes one; other attributes are left alone. Null
+      for the whole member removes every attribute a request may remove: one
+      whose key begins `varve.` stays. Cannot be `null` alongside
+      `add_attributes` or `remove_attribute_values`, and a key edited here
+      cannot also appear in `add_attributes` or `remove_attribute_values`.
     additionalProperties:
       $ref: 'AttributeWriteValue.yaml'
     x-go-type: wire.Field[map[string]any]
@@ -52,6 +54,46 @@ properties:
       path: github.com/varveio/varve/internal/wire
     x-go-type-skip-optional-pointer: true
     x-omitzero: true
+  add_attributes:
+    type: object
+    description: >-
+      String-set members to add, by attribute key (`Key`). Each key maps to
+      a non-empty array of non-empty UTF-8 strings (1 to 1,024 raw UTF-8
+      bytes each, without U+0000; duplicate input strings are deduplicated).
+      Creates a string array when the key is
+      absent, or promotes an existing non-empty scalar string to a sorted
+      deduplicated string array. Refused with `INVALID_REQUEST` when the
+      existing value is a number, a boolean or the empty string `""`, when
+      `attributes` is `null` (removing all attributes), or when the same
+      key is also given in `attributes`.
+    additionalProperties:
+      type: array
+      minItems: 1
+      items:
+        type: string
+        minLength: 1
+        maxLength: 1024
+        pattern: '^[^\x00]+$'
+  remove_attribute_values:
+    type: object
+    description: >-
+      String-set members to remove, by attribute key (`Key`). Each key maps
+      to a non-empty array of non-empty UTF-8 strings (duplicate input
+      strings are deduplicated). Leaves a one-element
+      set as a string array and deletes the key when its last member is
+      removed; removing from an absent key or a missing member changes
+      nothing. Refused with `INVALID_REQUEST` when the existing value is a
+      scalar (string, number or boolean), when `attributes` is `null`
+      (removing all attributes), or when the same key is also given in
+      `attributes`.
+    additionalProperties:
+      type: array
+      minItems: 1
+      items:
+        type: string
+        minLength: 1
+        maxLength: 1024
+        pattern: '^[^\x00]+$'
 example:
   description: 'Run 42: baseline, reranker off'
   tags:

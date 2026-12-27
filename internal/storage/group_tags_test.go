@@ -296,6 +296,7 @@ func TestPathFilterNeedsOwnMetadata(t *testing.T) {
 		{"direct reserved tag", PathFilter{DirectTags: map[string][]string{ReservedKeyPrefix + "source": {"x"}}}, false},
 		{"direct mixed tags", PathFilter{DirectTags: map[string][]string{ReservedKeyPrefix + "source": {"x"}, "team": {"a"}}}, true},
 		{"attribute conjunct user key", PathFilter{Condition: stubPathCondition{conjuncts: []AttributeTerm{{Key: "runs"}}}}, true},
+		{"negated attribute conjunct user key", PathFilter{Condition: stubPathCondition{conjuncts: []AttributeTerm{{Key: "runs", Negated: true}}}}, false},
 		{"attribute conjunct reserved key", PathFilter{Condition: stubPathCondition{conjuncts: []AttributeTerm{{Key: ReservedKeyPrefix + "inventory_id"}}}}, false},
 		{"condition without attribute conjuncts", PathFilter{Condition: stubPathCondition{}}, false},
 	} {

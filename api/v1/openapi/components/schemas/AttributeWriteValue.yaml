@@ -1,19 +1,25 @@
 description: >-
-  An attribute's value where a request writes it: a string, number or
-  boolean sets the attribute and null removes it. An object or an
-  array is refused. A value that reaches attribute validation outside
-  the limits of `AttributeValue` is refused with `INVALID_REQUEST`
-  naming its key: `registerPath` with `attributes.x` set to
-  `9007199254740992` returns 400 with `details.field` `attributes.x`.
-  A number JSON cannot hold as a binary64, such as `1e309`, is refused
-  earlier, when the body is read, with `INVALID_REQUEST` and the
-  `details.field` the member that holds it rather than the key: the
-  same `registerPath` with `1e309` returns `details.field`
-  `attributes`. A write that would leave the path's
-  attributes over the limit of `Attributes` is refused with
+  An attribute's value where a request writes it: a string, non-empty
+  string array, number or boolean sets the attribute, and `null` or `[]`
+  removes it. A string array is normalized by sorting and deduplicating
+  its members. Objects, nested arrays, non-string arrays and arrays
+  containing an empty string are refused. A value that reaches attribute
+  validation outside the limits of `AttributeValue` is refused with
+  `INVALID_REQUEST` naming its key: `registerPath` with `attributes.x`
+  set to `9007199254740992` returns 400 with `details.field`
+  `attributes.x`. A number JSON cannot hold as a binary64, such as
+  `1e309`, is refused earlier, when the body is read, with
+  `INVALID_REQUEST` and the `details.field` the member that holds it
+  rather than the key: the same `registerPath` with `1e309` returns
+  `details.field` `attributes`. A write that would leave the path's or
+  storage's attributes over the limit of `Attributes` is refused with
   `INVALID_REQUEST` and `details.field` `attributes`.
 oneOf:
-  - $ref: 'AttributeValue.yaml'
+  - $ref: 'AttributeInputValue.yaml'
+  - type: array
+    maxItems: 0
+    items:
+      type: string
   - $ref: 'NullValue.yaml'
 nullable: true
 x-go-type: any

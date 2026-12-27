@@ -91,3 +91,16 @@ it("reads a time or a day with no zone in the style of a zoned one, and says no 
   expect(formatAttribute("run.started", "2026-12-09T14:40:57Z").text).toBe("9 Dec 2026, 14:40 UTC");
   expect(formatAttribute("run.day", "2026-13-45").text).toBe("2026-13-45");
 });
+
+it("formats string arrays as comma-separated text without raw JSON or links, and accepts native arrays in headerSetting", () => {
+  const resolver = { path: (value: string) => `/s/bucket/${value}` };
+  expect(formatAttribute("data.format", ["bam", "fastq"])).toEqual({ text: "bam, fastq", title: undefined, numeric: false });
+  expect(formatAttribute("data.format", ["bam"])).toEqual({ text: "bam", title: undefined, numeric: false });
+  expect(formatAttribute("data.format", [])).toEqual({ text: "—", numeric: false });
+  expect(formatAttribute("run.out-dir", ["https://example.org", "out/"], resolver)).toEqual({ text: "https://example.org, out/", title: undefined, numeric: false });
+
+  const long = ["alpha-01234567890123456789", "beta-01234567890123456789", "gamma-01234567890123456789", "delta"];
+  const joined = long.join(", ");
+  expect(formatAttribute("data.samples", long)).toEqual({ text: joined, title: joined, numeric: false });
+  expect(headerSetting({ "ui.header-attributes": ["nextflow.run-name", "error.process"] })).toEqual(["nextflow.run-name", "error.process"]);
+});

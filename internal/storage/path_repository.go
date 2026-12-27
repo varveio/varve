@@ -87,11 +87,13 @@ type RegisterPathInput struct {
 	Description *string
 	Attributes  map[string]AttributeValue
 
-	RemoveTags       []string
-	ClearTags        bool
-	ClearDescription bool
-	RemoveAttributes []string
-	ClearAttributes  bool
+	RemoveTags            []string
+	ClearTags             bool
+	ClearDescription      bool
+	RemoveAttributes      []string
+	ClearAttributes       bool
+	AddAttributes         map[string][]string
+	RemoveAttributeValues map[string][]string
 
 	// OnlyIfRegistered writes to a path that already has a row and creates
 	// none: on a path that has no row the write changes nothing.

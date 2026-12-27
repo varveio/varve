@@ -5,6 +5,7 @@ package pathquery
 
 import (
 	"cmp"
+	"encoding/json"
 	"math/big"
 	"slices"
 	"strings"
@@ -92,9 +93,10 @@ func (condition *Condition) ReadsFacts() bool {
 
 // Matches reports whether the row meets the condition. A key the row does
 // not carry is absent from its maps, and a figure or time it has none of
-// is nil; either meets no term on it. Attribute values are as JSON
-// decodes them: a string, float64 or bool is matched and compared; null,
-// a list or an object meets only a presence term.
+// is nil; either meets no term on it. Attribute values are scalar strings,
+// sorted deduplicated string sets ([]string or []any of strings), numbers
+// (float64 or json.Number) or booleans; null, objects or non-string arrays
+// meet only a presence term.
 func (condition *Condition) Matches(row pathcond.ConditionRow) bool {
 	return condition.root.holds((*pathRow)(&row))
 }
@@ -153,8 +155,9 @@ func (condition *Condition) AttributeConjuncts() ([]pathcond.AttributeTerm, bool
 	return condition.conjuncts, condition.whole
 }
 
-// attributeConjuncts adds to terms the attribute leaves n is an AND of,
-// and reports whether n is nothing else.
+// attributeConjuncts adds to terms the attribute leaves (including negated
+// simple attribute leaves) n is an AND of, and reports whether n is nothing
+// else.
 func attributeConjuncts(n node, terms *[]pathcond.AttributeTerm) bool {
 	switch n := n.(type) {
 	case *junction:
@@ -166,12 +169,48 @@ func attributeConjuncts(n node, terms *[]pathcond.AttributeTerm) bool {
 			whole = attributeConjuncts(item, terms) && whole
 		}
 		return whole
+	case *negation:
+		term, ok := attributeLeafTerm(n.of)
+		if !ok {
+			return false
+		}
+		term.Negated = true
+		*terms = append(*terms, term)
+		return true
+	default:
+		term, ok := attributeLeafTerm(n)
+		if !ok {
+			return false
+		}
+		*terms = append(*terms, term)
+		return true
+	}
+}
+
+// attributeLeafTerm builds a positive AttributeTerm for a single attribute
+// leaf node, reporting false for non-attribute or non-leaf nodes.
+func attributeLeafTerm(n node) (pathcond.AttributeTerm, bool) {
+	switch n := n.(type) {
 	case *presence:
-		return n.field.attributeTerm(terms, pathcond.AttributeTerm{})
+		if n.field.kind != fieldAttribute {
+			return pathcond.AttributeTerm{}, false
+		}
+		return pathcond.AttributeTerm{Key: n.field.key}, true
 	case *comparison:
-		return n.field.attributeTerm(terms, pathcond.AttributeTerm{Operator: n.operator, Bound: n.bound})
+		if n.field.kind != fieldAttribute {
+			return pathcond.AttributeTerm{}, false
+		}
+		return pathcond.AttributeTerm{Key: n.field.key, Operator: n.operator, Bound: n.bound}, true
+	case *between:
+		if n.field.kind != fieldAttribute {
+			return pathcond.AttributeTerm{}, false
+		}
+		return pathcond.AttributeTerm{Key: n.field.key, Lower: n.low, Upper: n.high}, true
 	case *oneOf:
-		var term pathcond.AttributeTerm
+		if n.field.kind != fieldAttribute || len(n.values) == 0 {
+			return pathcond.AttributeTerm{}, false
+		}
+		term := pathcond.AttributeTerm{Key: n.field.key}
 		for _, value := range n.values {
 			if pattern, isGlob := value.(glob); isGlob {
 				term.Globs = append(term.Globs, pattern)
@@ -179,22 +218,10 @@ func attributeConjuncts(n node, terms *[]pathcond.AttributeTerm) bool {
 				term.Values = append(term.Values, value)
 			}
 		}
-		return len(n.values) > 0 && n.field.attributeTerm(terms, term)
+		return term, true
+	default:
+		return pathcond.AttributeTerm{}, false
 	}
-
-	return false
-}
-
-// attributeTerm adds term, on the field's key, to terms when the field is
-// an attribute, and reports whether it is one.
-func (f field) attributeTerm(terms *[]pathcond.AttributeTerm, term pathcond.AttributeTerm) bool {
-	if f.kind != fieldAttribute {
-		return false
-	}
-	term.Key = f.key
-	*terms = append(*terms, term)
-
-	return true
 }
 
 // node is a part of a condition: a junction, a negation, or a leaf that
@@ -355,8 +382,9 @@ func (leaf *presence) holds(row row) bool {
 func (leaf *presence) keys(to *keySet) { leaf.field.addKey(to) }
 
 // oneOf holds when the field's value is one of values: a string, float64
-// or bool equal to it, or a string a glob matches. A value of another
-// type is never equal.
+// or bool equal to it, a string set carrying a matching member, or a
+// string (or string-set member) a glob matches. A value of another type
+// is never equal.
 type oneOf struct {
 	field  field
 	values []any
@@ -371,11 +399,16 @@ func (leaf *oneOf) holds(row row) bool {
 		var equal bool
 		switch wanted := wanted.(type) {
 		case glob:
-			text, isText := value.(string)
-			equal = isText && wanted.matches(text)
+			equal = anyAttributeString(value, wanted.matches)
+		case string:
+			equal = anyAttributeString(value, func(s string) bool { return s == wanted })
+		case float64:
+			n, isNumber := attributeNumber(value)
+			equal = isNumber && n == wanted
+		case bool:
+			b, isBool := value.(bool)
+			equal = isBool && b == wanted
 		default:
-			// wanted is a string, float64 or bool, so comparing it to a
-			// value of another type, even a list, is false, not a panic.
 			equal = wanted == value
 		}
 		if equal {
@@ -389,10 +422,11 @@ func (leaf *oneOf) holds(row row) bool {
 func (leaf *oneOf) keys(to *keySet) { leaf.field.addKey(to) }
 
 // comparison holds when the field's value is of the bound's type and
-// compares to it by operator: float64 or string for an attribute,
-// *big.Rat or string for a tag, int64 for a figure and time.Time for a
-// time. Text compares by bytes. A tag's value is text, and meets a
-// *big.Rat bound when it reads as a number, compared exactly.
+// compares to it by operator: float64 or string (including string-set
+// members) for an attribute, *big.Rat or string for a tag, int64 for a
+// figure and time.Time for a time. Text compares by bytes. A tag's value
+// is text, and meets a *big.Rat bound when it reads as a number, compared
+// exactly.
 type comparison struct {
 	field    field
 	operator string // ">", ">=", "<" or "<="
@@ -406,7 +440,7 @@ func (leaf *comparison) holds(row row) bool {
 	}
 	switch bound := leaf.bound.(type) {
 	case float64:
-		n, isNumber := value.(float64)
+		n, isNumber := attributeNumber(value)
 		return isNumber && ordered(cmp.Compare(n, bound), leaf.operator)
 	case *big.Rat:
 		text, isText := value.(string)
@@ -416,8 +450,9 @@ func (leaf *comparison) holds(row row) bool {
 		n, isNumber := pathcond.TextNumber(text)
 		return isNumber && ordered(n.Cmp(bound), leaf.operator)
 	case string:
-		text, isText := value.(string)
-		return isText && ordered(strings.Compare(text, bound), leaf.operator)
+		return anyAttributeString(value, func(text string) bool {
+			return ordered(strings.Compare(text, bound), leaf.operator)
+		})
 	case int64:
 		n, isNumber := value.(int64)
 		return isNumber && ordered(cmp.Compare(n, bound), leaf.operator)
@@ -427,6 +462,49 @@ func (leaf *comparison) holds(row row) bool {
 	}
 
 	return false
+}
+
+// attributeNumber extracts a numeric attribute value from float64 or json.Number.
+func attributeNumber(value any) (float64, bool) {
+	switch typed := value.(type) {
+	case float64:
+		return typed, true
+	case json.Number:
+		n, err := typed.Float64()
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// anyAttributeString reports whether value is a scalar string matching match,
+// or a non-empty string set ([]string or []any whose elements are all strings)
+// with at least one member matching match.
+func anyAttributeString(value any, match func(string) bool) bool {
+	switch typed := value.(type) {
+	case string:
+		return match(typed)
+	case []string:
+		return slices.ContainsFunc(typed, match)
+	case []any:
+		if len(typed) == 0 {
+			return false
+		}
+		// Reject mixed/non-string arrays completely before matching.
+		for _, elem := range typed {
+			if _, ok := elem.(string); !ok {
+				return false
+			}
+		}
+		for _, elem := range typed {
+			if match(elem.(string)) {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
 }
 
 // ordered reports whether a value compared to a bound, as cmp.Compare
@@ -447,3 +525,41 @@ func ordered(comparison int, operator string) bool {
 }
 
 func (leaf *comparison) keys(to *keySet) { leaf.field.addKey(to) }
+
+// between holds when a single value (or a single string-set member) satisfies
+// both inclusive bounds: low <= v <= high. low and high have the same type:
+// float64 or string for an attribute, *big.Rat or string for a tag.
+type between struct {
+	field     field
+	low, high any
+}
+
+func (leaf *between) holds(row row) bool {
+	value, carried := row.value(leaf.field)
+	if !carried {
+		return false
+	}
+	switch low := leaf.low.(type) {
+	case float64:
+		high := leaf.high.(float64)
+		n, isNumber := attributeNumber(value)
+		return isNumber && cmp.Compare(n, low) >= 0 && cmp.Compare(n, high) <= 0
+	case *big.Rat:
+		high := leaf.high.(*big.Rat)
+		text, isText := value.(string)
+		if !isText {
+			return false
+		}
+		n, isNumber := pathcond.TextNumber(text)
+		return isNumber && n.Cmp(low) >= 0 && n.Cmp(high) <= 0
+	case string:
+		high := leaf.high.(string)
+		return anyAttributeString(value, func(text string) bool {
+			return strings.Compare(text, low) >= 0 && strings.Compare(text, high) <= 0
+		})
+	}
+
+	return false
+}
+
+func (leaf *between) keys(to *keySet) { leaf.field.addKey(to) }

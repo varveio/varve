@@ -20,8 +20,11 @@ of the response each word refers to.
 A tag orders by its effective value and an attribute by
 its value on the path. Values that are, or for a tag read as, a number
 come first, by value; the rest follow, comparing bytes; a boolean
-orders as the text `true` or `false`. Two values equal as numbers, as
-`1` and `1.0`, are ordered by their bytes. `direct:KEY` is not a sort.
+orders as the text `true` or `false`, and a string-array attribute
+orders by its lexicographically smallest member (`min(value)`,
+comparing bytes) in both ascending and descending directions. Two values
+equal as numbers, as `1` and `1.0`, are ordered by their bytes.
+`direct:KEY` is not a sort.
 
 A path with no value for the field sorts last in either direction.
 Paths equal in the field are ordered by storage ID and then by
