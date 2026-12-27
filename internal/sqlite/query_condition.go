@@ -6,7 +6,6 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -102,16 +101,21 @@ func (columns candidateColumns) destinations(values *candidateValues) []any {
 }
 
 // appendConditionAttributes writes the selected columns of a candidate
-// cursor that hold the row's own value of each key condition reads, as
-// its JSON text. Each is a primary-key read for each candidate.
+// cursor that hold the row's own value of each key condition reads, encoded
+// as one canonical JSON value for Go evaluation via storage.DecodeAttributeValue.
 func appendConditionAttributes(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
 	for _, key := range condition.AttributeKeys() {
 		statement.WriteString(`,
   (
-    SELECT attribute.value_json
+    SELECT CASE
+      WHEN count(*) = 0 THEN NULL
+      WHEN min(attribute.kind) <> max(attribute.kind) THEN '!'
+      WHEN min(attribute.kind) = 'm' THEN json_group_array(attribute.value)
+      WHEN min(attribute.kind) = 's' THEN json_quote(min(attribute.value))
+      ELSE min(attribute.value)
+    END
     FROM path_attributes AS attribute
-    WHERE attribute.storage_pk = paths.storage_pk
-      AND attribute.path = paths.path
+    WHERE attribute.path_pk = paths.path_pk
       AND attribute.key = ?
   )`)
 		*arguments = append(*arguments, key)
@@ -119,42 +123,46 @@ func appendConditionAttributes(statement *strings.Builder, arguments *[]any, con
 }
 
 // appendAttributeConjuncts keeps the rows that meet each attribute test
-// the filter's condition implies. The rows of the storage that meet one
-// are one uncorrelated set, read once. Each test admits exactly what the
-// condition's leaf does, as values are stored: a number as the float64
-// it was given as, and text with no U+0000.
-func appendAttributeConjuncts(statement *strings.Builder, arguments *[]any, storagePK int64, condition storage.PathCondition) {
+// the filter's condition implies, using Option C's covering B-tree indexes.
+func appendAttributeConjuncts(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
 	if condition == nil {
 		return
 	}
 	terms, _ := condition.AttributeConjuncts()
 	for _, term := range terms {
 		statement.WriteString(`
-    AND paths.path IN (
-      SELECT attribute.path
+    AND paths.path_pk IN (
+      SELECT attribute.path_pk
       FROM path_attributes AS attribute
-      WHERE attribute.storage_pk = ?
-        AND attribute.key = ?`)
-		*arguments = append(*arguments, storagePK, term.Key)
+      WHERE attribute.key = ?`)
+		*arguments = append(*arguments, term.Key)
 		appendAttributeTest(statement, arguments, term)
 		statement.WriteString("\n    )")
 	}
 }
 
-// attributeValue and attributeType read an attribute's stored value.
-const (
-	attributeValue = "json_extract(attribute.value_json, '$')"
-	attributeType  = "json_type(attribute.value_json)"
-)
-
 // appendAttributeTest writes what term asks of an attribute's value, as
 // the condition's leaf compares it: a value of another type never meets
-// it. The values of a list are bound as one set of each kind, so a long
-// list stays one shallow expression.
+// it.
 func appendAttributeTest(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
 	if term.Operator != "" {
-		statement.WriteString("\n        AND " + typeTest(term.Bound) + " AND " + attributeValue + " " + comparisonOperator(term.Operator) + " ?")
-		*arguments = append(*arguments, term.Bound)
+		switch bound := term.Bound.(type) {
+		case float64:
+			if math.IsInf(bound, 0) || math.IsNaN(bound) {
+				statement.WriteString("\n        AND 0")
+				return
+			}
+			if bound == 0 {
+				bound = 0
+			}
+			statement.WriteString("\n        AND attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num " + comparisonOperator(term.Operator) + " ?")
+			*arguments = append(*arguments, bound)
+		case string:
+			statement.WriteString("\n        AND attribute.kind IN ('s', 'm') AND attribute.value " + comparisonOperator(term.Operator) + " ?")
+			*arguments = append(*arguments, bound)
+		default:
+			panic("sqlite: an attribute bound is neither a number nor text")
+		}
 		return
 	}
 	if len(term.Values)+len(term.Globs) == 0 {
@@ -166,9 +174,12 @@ func appendAttributeTest(statement *strings.Builder, arguments *[]any, term stor
 	for _, value := range term.Values {
 		switch value := value.(type) {
 		case bool:
-			tests = append(tests, attributeType+" = '"+strconv.FormatBool(value)+"'")
+			tests = append(tests, "(attribute.kind = 'b' AND attribute.value = '"+strconv.FormatBool(value)+"')")
 		case float64:
 			if !math.IsInf(value, 0) && !math.IsNaN(value) {
+				if value == 0 {
+					value = 0
+				}
 				numbers = append(numbers, value)
 			}
 		case string:
@@ -177,13 +188,12 @@ func appendAttributeTest(statement *strings.Builder, arguments *[]any, term stor
 			panic("sqlite: an attribute value is neither a number, text nor a boolean")
 		}
 	}
-	inSet := " AND " + attributeValue + " IN (SELECT value FROM json_each(?)))"
 	if len(numbers) > 0 {
-		tests = append(tests, "("+typeTest(0.0)+inSet)
+		tests = append(tests, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num IN (SELECT value FROM json_each(?)))")
 		*arguments = append(*arguments, jsonArgument(numbers))
 	}
 	if len(texts) > 0 {
-		tests = append(tests, "("+typeTest("")+inSet)
+		tests = append(tests, "(attribute.kind IN ('s', 'm') AND attribute.value IN (SELECT value FROM json_each(?)))")
 		*arguments = append(*arguments, jsonArgument(texts))
 	}
 	if len(term.Globs) > 0 {
@@ -191,7 +201,7 @@ func appendAttributeTest(statement *strings.Builder, arguments *[]any, term stor
 		for index, parts := range term.Globs {
 			patterns[index] = globPattern(parts)
 		}
-		tests = append(tests, "("+typeTest("")+" AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE "+attributeValue+" GLOB pattern.value))")
+		tests = append(tests, "(attribute.kind IN ('s', 'm') AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE attribute.value GLOB pattern.value))")
 		*arguments = append(*arguments, jsonArgument(patterns))
 	}
 	if len(tests) == 0 {
@@ -207,18 +217,6 @@ func comparisonOperator(operator string) string {
 		return operator
 	}
 	panic("sqlite: an attribute comparison's operator is not one of >, >=, < and <=")
-}
-
-// typeTest admits the stored values of value's type: a number for a
-// float64, and text for a string.
-func typeTest(value any) string {
-	switch value.(type) {
-	case float64:
-		return attributeType + " IN ('integer', 'real')"
-	case string:
-		return attributeType + " = 'text'"
-	}
-	panic("sqlite: an attribute bound is neither a number nor text")
 }
 
 // globEscaper writes text that GLOB reads literally.
@@ -247,8 +245,8 @@ func appendConditionFacts(statement *strings.Builder) {
   ` + modifiedSortExpression + `,
   observed_at,
   registered_at,
-  kind,
-  coverage,
+  observed_kind,
+  observation_coverage,
   registration_method`)
 }
 
@@ -341,9 +339,16 @@ func conditionRow(condition storage.PathCondition, path string, tags *storageTag
 	for index, stored := range values.attributes {
 		if stored.Valid {
 			key := condition.AttributeKeys()[index]
-			value, err := decodeAttribute(stored.String)
+			value, err := storage.DecodeAttributeValue(stored.String)
 			if err != nil {
 				return storage.ConditionRow{}, fmt.Errorf("attribute %q of %q: %w", key, path, err)
+			}
+			if num, isNumber := value.(json.Number); isNumber {
+				f, err := num.Float64()
+				if err != nil {
+					return storage.ConditionRow{}, fmt.Errorf("attribute %q of %q: %w", key, path, err)
+				}
+				value = f
 			}
 			if row.Attributes == nil {
 				row.Attributes = make(map[string]any, len(values.attributes))
@@ -360,28 +365,4 @@ func conditionRow(condition storage.PathCondition, path string, tags *storageTag
 	}
 
 	return row, nil
-}
-
-// decodeAttribute is a stored attribute value as JSON decodes it: text,
-// true, false or a number, which the schema requires it to be.
-func decodeAttribute(stored string) (any, error) {
-	switch stored {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	}
-	if strings.HasPrefix(stored, `"`) {
-		var text string
-		if json.Unmarshal([]byte(stored), &text) != nil {
-			return nil, errors.New("database contains invalid attribute text")
-		}
-		return text, nil
-	}
-	number, err := strconv.ParseFloat(stored, 64)
-	if err != nil {
-		return nil, errors.New("database contains invalid attribute number")
-	}
-
-	return number, nil
 }

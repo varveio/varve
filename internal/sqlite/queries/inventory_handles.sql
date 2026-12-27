@@ -1,6 +1,7 @@
 -- name: UpsertInventoryHandle :exec
 INSERT INTO inventory_handles (
   storage_pk,
+  inventory_pk,
   location,
   published_at,
   manifest_sha256,
@@ -13,6 +14,12 @@ INSERT INTO inventory_handles (
   filesystem_measured_at
 ) VALUES (
   sqlc.arg(storage_pk),
+  (
+    SELECT inventory_pk
+    FROM inventories
+    WHERE storage_pk = sqlc.arg(storage_pk)
+      AND inventory_id = sqlc.arg(inventory_id)
+  ),
   sqlc.arg(location),
   sqlc.arg(published_at),
   sqlc.arg(manifest_sha256),
@@ -25,6 +32,7 @@ INSERT INTO inventory_handles (
   sqlc.narg(filesystem_measured_at)
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
+  inventory_pk = excluded.inventory_pk,
   location = excluded.location,
   published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
@@ -45,77 +53,27 @@ WHERE inventory_handles.storage_pk = sqlc.arg(storage_pk);
 
 -- name: GetInventoryHandle :one
 SELECT
-  (SELECT inventory_id FROM storage_resources AS s WHERE s.storage_pk = inventory_handles.storage_pk) AS inventory_id,
-  location,
-  published_at,
-  manifest_sha256,
-  attached_at,
-  snapshot,
-  filesystem_total_bytes,
-  filesystem_free_bytes,
-  filesystem_available_bytes,
-  filesystem_measured_at,
-  (
-    SELECT inventories.observed_through
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS listing_finished_at,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.report_format IS NOT NULL
-  ) AS from_report,
-  (
-    SELECT inventories.unread_entries_only
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS unread_entries_only,
-  (
-    SELECT inventories.coverage
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS coverage,
-  (
-    SELECT inventories.hierarchical_namespace
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS hierarchical_namespace,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.ownership = 'managed'
-  ) AS managed,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.ownership = 'received'
-  ) AS received
-FROM inventory_handles
-WHERE inventory_handles.storage_pk = ?;
+  i.inventory_id,
+  h.location,
+  h.published_at,
+  h.manifest_sha256,
+  h.attached_at,
+  h.snapshot,
+  h.filesystem_total_bytes,
+  h.filesystem_free_bytes,
+  h.filesystem_available_bytes,
+  h.filesystem_measured_at,
+  i.observed_through AS listing_finished_at,
+  CAST(i.report_format IS NOT NULL AS INTEGER) AS from_report,
+  i.unread_entries_only,
+  i.coverage,
+  i.hierarchical_namespace,
+  CAST(i.ownership = 'managed' AS INTEGER) AS managed,
+  CAST(i.ownership = 'received' AS INTEGER) AS received
+FROM inventory_handles AS h
+JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = ?;
 
 -- name: GetInventoryHandleOwner :one
 SELECT
@@ -134,18 +92,12 @@ FROM storage_resources AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
 WHERE s.storage_pk = ?;
 
--- name: SetStorageInventory :exec
-UPDATE storage_resources
-SET inventory_id = sqlc.narg(inventory_id)
-WHERE storage_pk = sqlc.arg(storage_pk);
-
 -- name: GetObservationLineage :one
 SELECT
-  s.inventory_id,
+  i.inventory_id,
   h.manifest_sha256,
   CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
-FROM storage_resources AS s
-JOIN inventory_handles AS h
-  ON h.storage_pk = s.storage_pk
-WHERE s.storage_pk = sqlc.arg(storage_pk)
-  AND s.inventory_id IS NOT NULL;
+FROM inventory_handles AS h
+JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = sqlc.arg(storage_pk);

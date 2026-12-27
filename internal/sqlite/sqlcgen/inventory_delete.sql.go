@@ -11,13 +11,13 @@ import (
 
 const deleteInventoryRow = `-- name: DeleteInventoryRow :exec
 DELETE FROM inventories
-WHERE id = ?1
+WHERE inventory_id = ?1
 `
 
-// Deletes one inventory's row. Its storage's selection names it through a
+// Deletes one inventory's row. Its storage's handle names it through a
 // foreign key, so the deleting transaction refuses the inventory in use
 // before it gets here; observations keep the ID they were read from.
-func (q *Queries) DeleteInventoryRow(ctx context.Context, id []byte) error {
-	_, err := q.db.ExecContext(ctx, deleteInventoryRow, id)
+func (q *Queries) DeleteInventoryRow(ctx context.Context, inventoryID []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteInventoryRow, inventoryID)
 	return err
 }

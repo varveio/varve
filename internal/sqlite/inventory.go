@@ -75,6 +75,7 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storage
 
 	params := sqlcgen.UpsertInventoryHandleParams{
 		StoragePk:      storagePK,
+		InventoryID:    inventoryIDBytes(handle.InventoryID),
 		Location:       handle.Location,
 		PublishedAt:    formatTime(handle.PublishedAt),
 		ManifestSha256: handle.ManifestSHA256,
@@ -89,9 +90,6 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storage
 	}
 	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
 		return err
-	}
-	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK, InventoryID: inventoryIDBytes(handle.InventoryID)}); err != nil {
-		return classify(err)
 	}
 	if err := queries.UpsertInventoryHandle(ctx, params); err != nil {
 		return classify(err)
@@ -183,14 +181,16 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 	if err != nil {
 		return storage.InventoryHandleRecord{}, fmt.Errorf("parse inventory listing end: %w", err)
 	}
+	managed := row.Managed != 0
+	received := row.Received != 0
 	var scope string
 	var volumeID *storage.VolumeID
-	if id != nil && (!row.Managed || storageID.Type == extid.Filesystem) {
+	if id != nil && (!managed || storageID.Type == extid.Filesystem) {
 		inventory, err := queries.GetInventoryByID(ctx, id[:])
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return storage.InventoryHandleRecord{}, classify(err)
 		}
-		if !row.Managed {
+		if !managed {
 			scope = inventory.Inventory.ScopePrefix.String
 		}
 		volumeID = volumeIDFromColumns(inventory.Inventory.VolumeIDKind, inventory.Inventory.VolumeIDValue)
@@ -206,10 +206,10 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		AttachedAt:            attachedAt,
 		Snapshot:              row.Snapshot,
 		Space:                 space,
-		Managed:               row.Managed,
-		Received:              row.Received,
+		Managed:               managed,
+		Received:              received,
 		ListingFinishedAt:     finishedAt,
-		FromReport:            row.FromReport,
+		FromReport:            row.FromReport != 0,
 		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
 		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
 		Coverage:              storage.InventoryCoverage(row.Coverage.String),
@@ -222,7 +222,7 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 // inventories folder, and is read in listingHome, which must be absolute. Any
 // other location is returned as stored.
 func handleLocation(row sqlcgen.GetInventoryHandleRow, storageID extid.StorageID, id *extid.Payload, listingHome string) (string, error) {
-	if !row.Managed && !row.Received {
+	if row.Managed == 0 && row.Received == 0 {
 		return row.Location, nil
 	}
 	if !isManagedLocation(row.Location, storageID, id) {

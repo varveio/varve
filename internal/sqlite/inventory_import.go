@@ -69,7 +69,7 @@ func (store *Store) InsertExternalInventory(ctx context.Context, row storage.Ext
 	}
 
 	// A row just inserted is in no storage's use.
-	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], nil)
+	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], false)
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
@@ -96,11 +96,11 @@ func findExternalInventory(ctx context.Context, queries *sqlcgen.Queries, id ext
 		return storage.InventoryRecord{}, false, classify(err)
 	}
 
-	row, err := queries.GetInventoryByID(ctx, found.ID)
+	row, err := queries.GetInventoryByID(ctx, found.InventoryID)
 	if err != nil {
 		return storage.InventoryRecord{}, false, classify(err)
 	}
-	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 	return record, err == nil, err
 }
 
@@ -116,7 +116,7 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sq
 	}
 	result := row.Result
 	return sqlcgen.InsertImportedInventoryParams{
-		ID:                    row.ID[:],
+		InventoryID:           row.ID[:],
 		StoragePk:             storagePK,
 		ImportedAt:            nullTime(&row.ImportedAt),
 		Ownership:             string(storage.InventoryExternal),

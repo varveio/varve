@@ -67,7 +67,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 		{
 			name: "deleted",
 			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.Exec(t, `DELETE FROM inventories WHERE id = ?`, record.Scoped)
+				record.Exec(t, `DELETE FROM inventories WHERE inventory_id = ?`, record.Scoped)
 			},
 			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
 				if !errors.Is(err, storage.ErrInventoryNotFound) {
@@ -81,7 +81,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 		{
 			name: "replaced",
 			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.Exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE id = ?`, strings.Repeat("b", 64), record.Scoped)
+				record.Exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE inventory_id = ?`, strings.Repeat("b", 64), record.Scoped)
 			},
 			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
 				var refusal *apierr.Error

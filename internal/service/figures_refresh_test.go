@@ -66,7 +66,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "path " + path, method
 	})
-	read(`SELECT path, storage_class, object_count, size_bytes, unsized_objects, billable_bytes, objects_at_minimum, minimum_bytes FROM path_own_classes`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, c.storage_class, c.object_count, c.size_bytes, c.unsized_objects, c.billable_bytes, c.objects_at_minimum, c.minimum_bytes FROM path_own_classes AS c JOIN paths AS p USING (path_pk)`, func(r *sql.Rows) (string, string) {
 		var path, class string
 		var values [6]int64
 		if err := r.Scan(&path, &class, &values[0], &values[1], &values[2], &values[3], &values[4], &values[5]); err != nil {
@@ -74,7 +74,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, h.profiles_manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.patterns, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, h.profiles_manifest_sha256 = h.manifest_sha256, f.profile, coalesce(f.patterns, x'') FROM path_profiles AS f JOIN paths AS p USING (path_pk) JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
 		var profile, layouts []byte
@@ -96,7 +96,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "profile " + path, fmt.Sprintf("%t %x %x", current, sha256.Sum256(profile), sha256.Sum256(layouts))
 	})
-	read(`SELECT path, rules FROM path_pattern_rules`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, r.rules FROM path_pattern_rules AS r JOIN paths AS p USING (path_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var rules []byte
 		if err := r.Scan(&path, &rules); err != nil {

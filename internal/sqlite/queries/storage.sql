@@ -15,7 +15,7 @@ ORDER BY current_locator;
 -- name: GetFilesystemByLocator :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -32,6 +32,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
   AND fs.current_locator = ?;
@@ -39,7 +41,7 @@ WHERE fs.resource_kind = 'filesystem'
 -- name: GetFilesystemByMachineLocator :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -56,6 +58,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = sqlc.arg(machine_pk)
   AND fs.current_locator = sqlc.arg(current_locator);
@@ -63,7 +67,7 @@ WHERE fs.resource_kind = 'filesystem'
 -- name: GetFilesystemBySlug :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -80,6 +84,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.slug = ?;
 
@@ -99,7 +105,7 @@ WHERE name = sqlc.arg(slug);
 -- name: GetFilesystemByID :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -116,13 +122,15 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.storage_id = ?;
 
 -- name: ListFilesystems :many
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -139,6 +147,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
 ORDER BY
   fs.slug,
@@ -241,7 +251,7 @@ WHERE resource_kind = 'bucket'
 -- name: GetBucketByIdentity :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -259,7 +269,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND bindings.provider = sqlc.arg(provider)
   AND bindings.namespace = sqlc.arg(namespace)
@@ -268,7 +281,7 @@ WHERE resources.resource_kind = 'bucket'
 -- name: GetBucketBySlug :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -286,14 +299,17 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND resources.slug = ?;
 
 -- name: GetBucketByID :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -311,7 +327,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND resources.storage_id = ?;
 
@@ -327,7 +346,7 @@ ORDER BY bindings.bucket_name;
 -- name: ListBuckets :many
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -345,7 +364,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
 ORDER BY resources.slug;
 
@@ -438,9 +460,11 @@ SELECT
   tags.key,
   tags.value
 FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = ''
 JOIN path_tags AS tags
-  ON tags.storage_pk = resources.storage_pk
-  AND tags.path = '';
+  ON tags.path_pk = roots.path_pk;
 
 -- name: GetStorageRoot :one
 SELECT
@@ -458,21 +482,21 @@ SELECT
   tags.key,
   tags.value
 FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = ''
 JOIN path_tags AS tags
-  ON tags.storage_pk = resources.storage_pk
-  AND tags.path = ''
+  ON tags.path_pk = roots.path_pk
 WHERE resources.resource_kind = sqlc.arg(resource_kind)
   AND resources.storage_id = sqlc.arg(storage_id);
 
 -- name: InsertStorageRootTag :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
-  sqlc.arg(storage_pk),
-  '',
+  (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = ''),
   sqlc.arg(key),
   sqlc.arg(value)
 );
@@ -492,36 +516,32 @@ SET
 WHERE EXISTS (
   SELECT 1
   FROM path_tags AS owner
-  WHERE owner.storage_pk = paths.storage_pk
-    AND owner.path = paths.path
+  WHERE owner.path_pk = paths.path_pk
     AND owner.key = 'varve.storage_id'
     AND owner.value = sqlc.arg(storage_id)
 )
 AND NOT EXISTS (
   SELECT 1
   FROM path_tags AS slug
-  WHERE slug.storage_pk = paths.storage_pk
-    AND slug.path = paths.path
+  WHERE slug.path_pk = paths.path_pk
     AND slug.key = 'varve.storage_slug'
     AND slug.value = sqlc.arg(new_slug)
 );
 
 -- name: RewriteStorageSlugTags :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 )
 SELECT
-  owner.storage_pk,
-  owner.path,
+  owner.path_pk,
   'varve.storage_slug',
   sqlc.arg(new_slug)
 FROM path_tags AS owner
 WHERE owner.key = 'varve.storage_id'
   AND owner.value = sqlc.arg(storage_id)
-ON CONFLICT (storage_pk, path, key) DO UPDATE
+ON CONFLICT (path_pk, key) DO UPDATE
 SET
   value = excluded.value
 WHERE path_tags.value <> excluded.value;
@@ -536,24 +556,21 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 
 -- name: SetStorageRootTag :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
-  sqlc.arg(storage_pk),
-  '',
+  (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = ''),
   sqlc.arg(key),
   sqlc.arg(value)
 )
-ON CONFLICT (storage_pk, path, key) DO UPDATE
+ON CONFLICT (path_pk, key) DO UPDATE
 SET
   value = excluded.value;
 
 -- name: DeleteStorageRootTag :exec
 DELETE FROM path_tags
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND path = ''
+WHERE path_pk = (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = '')
   AND key = sqlc.arg(key);
 
 -- name: ListStoragePathsWritten :many
@@ -569,15 +586,13 @@ SELECT
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
     ) AS INTEGER
   ) AS reserved_keys,
@@ -585,15 +600,13 @@ SELECT
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) <> sqlc.arg(reserved)
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) <> sqlc.arg(reserved)
     ) AS INTEGER
   ) AS other_keys
@@ -606,7 +619,7 @@ ORDER BY paths.path;
 -- name: ListStorageInventoriesToRemove :many
 -- Every inventory of a storage, in the order they were recorded.
 SELECT
-  id,
+  inventory_id,
   status,
   ownership,
   location,
@@ -632,15 +645,13 @@ WHERE paths.storage_pk = sqlc.arg(storage_pk)
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(sqlc.arg(reserved))) = sqlc.arg(reserved)
     )
   );

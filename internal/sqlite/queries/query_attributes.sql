@@ -1,50 +1,64 @@
 -- name: ListAttributesOfKeys :many
 SELECT
-  attribute.path,
+  p.path,
   attribute.key,
-  attribute.value_json
+  attribute.kind,
+  attribute.value,
+  attribute.num
 FROM json_each(sqlc.arg(paths)) AS member
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = sqlc.arg(storage_pk)
-  AND attribute.path = member.value
-WHERE attribute.key IN (sqlc.slice('keys'));
+JOIN paths AS p
+  ON p.storage_pk = sqlc.arg(storage_pk)
+  AND p.path = member.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+WHERE attribute.key IN (sqlc.slice('keys'))
+ORDER BY
+  p.path,
+  attribute.key,
+  attribute.value;
 
 -- name: CountAttributeKeys :many
 SELECT
   attribute.key,
-  count(*) AS path_count,
-  CAST(sum(json_type(attribute.value_json) IN ('integer', 'real')) AS INTEGER) AS number_count,
-  CAST(sum(json_type(attribute.value_json) = 'text') AS INTEGER) AS string_count,
-  CAST(coalesce(min(CASE WHEN json_type(attribute.value_json) IN ('integer', 'real') THEN json_extract(attribute.value_json, '$') END), 0) AS REAL) AS least,
-  CAST(coalesce(max(CASE WHEN json_type(attribute.value_json) IN ('integer', 'real') THEN json_extract(attribute.value_json, '$') END), 0) AS REAL) AS greatest
+  count(DISTINCT attribute.path_pk) AS path_count,
+  CAST(count(DISTINCT CASE WHEN attribute.kind = 'n' THEN attribute.path_pk END) AS INTEGER) AS number_count,
+  CAST(count(DISTINCT CASE WHEN attribute.kind = 's' THEN attribute.path_pk END) AS INTEGER) AS string_count,
+  CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS least,
+  CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS greatest
 FROM json_each(sqlc.arg(paths)) AS matched
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = sqlc.arg(storage_pk)
-  AND attribute.path = matched.value
+JOIN paths AS p
+  ON p.storage_pk = sqlc.arg(storage_pk)
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
 GROUP BY attribute.key;
 
 -- name: ListAttributeSortKeys :many
 SELECT
-  path,
-  CASE json_type(value_json)
-    WHEN 'true' THEN 'true'
-    WHEN 'false' THEN 'false'
-    ELSE json_extract(value_json, '$')
+  p.path,
+  CASE min(attribute.kind)
+    WHEN 'n' THEN min(attribute.num)
+    ELSE min(attribute.value)
   END AS sort_key
-FROM path_attributes
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND key = sqlc.arg(key);
+FROM paths AS p
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+WHERE p.storage_pk = sqlc.arg(storage_pk)
+  AND attribute.key = sqlc.arg(key)
+GROUP BY p.path_pk, p.path;
 
 -- name: ListAttributeSortKeysOfPaths :many
 SELECT
-  attribute.path,
-  CASE json_type(attribute.value_json)
-    WHEN 'true' THEN 'true'
-    WHEN 'false' THEN 'false'
-    ELSE json_extract(attribute.value_json, '$')
+  p.path,
+  CASE min(attribute.kind)
+    WHEN 'n' THEN min(attribute.num)
+    ELSE min(attribute.value)
   END AS sort_key
 FROM json_each(sqlc.arg(paths)) AS matched
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = sqlc.arg(storage_pk)
-  AND attribute.path = matched.value
-  AND attribute.key = sqlc.arg(key);
+JOIN paths AS p
+  ON p.storage_pk = sqlc.arg(storage_pk)
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+  AND attribute.key = sqlc.arg(key)
+GROUP BY p.path_pk, p.path;

@@ -27,17 +27,18 @@ WHERE s.resource_kind = 'bucket'
 
 -- name: ListRefreshTargetPaths :many
 SELECT
+  path_pk,
   path,
-  observed_from,
+  evidence_started_at,
   observed_at,
-  observation_from_report,
-  kind,
-  coverage,
+  current_through,
+  observed_kind,
+  observation_coverage,
   registered_at,
   registration_method,
   observation_source,
   observation_inventory_id,
-  version_inventory_id
+  observation_details
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND (
@@ -60,31 +61,22 @@ ORDER BY path COLLATE BINARY;
 -- name: PublishFirstObservation :execresult
 UPDATE paths
 SET
-  kind = sqlc.arg(kind),
-  coverage = sqlc.arg(coverage),
+  observed_kind = sqlc.arg(observed_kind),
+  observation_coverage = sqlc.arg(observation_coverage),
   entry_size_bytes = sqlc.narg(entry_size_bytes),
   entry_allocated_bytes = sqlc.narg(entry_allocated_bytes),
-  entry_last_modified_at = sqlc.narg(entry_last_modified_at),
+  entry_modified_at = sqlc.narg(entry_modified_at),
   subtree_file_count = sqlc.narg(subtree_file_count),
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
-  subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
-  subtree_unsized_files = sqlc.arg(subtree_unsized_files),
-  subtree_unmeasured_entries = sqlc.arg(subtree_unmeasured_entries),
-  observed_from = sqlc.narg(observed_from),
+  subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
+  evidence_started_at = sqlc.narg(evidence_started_at),
   observed_at = sqlc.arg(observed_at),
-  observation_from_report = sqlc.arg(observation_from_report),
-  permission_denied_count = sqlc.arg(permission_denied_count),
-  nested_mount_count = sqlc.arg(nested_mount_count),
-  symlink_count = sqlc.arg(symlink_count),
-  over_budget_count = sqlc.arg(over_budget_count),
-  io_error_count = sqlc.arg(io_error_count),
-  unread_entries_only = sqlc.narg(unread_entries_only),
-  observation_source = sqlc.narg(observation_source),
+  current_through = sqlc.arg(current_through),
+  observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
-  observation_run = sqlc.narg(observation_run),
-  version_inventory_id = sqlc.narg(version_inventory_id),
-  version_manifest_sha256 = sqlc.narg(version_manifest_sha256),
+  observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
+  observation_details = sqlc.narg(observation_details),
   refresh_generation = CASE
     WHEN CAST(sqlc.arg(replace_observation) AS BOOLEAN)
       AND refresh_generation < 9223372036854775807 THEN refresh_generation + 1
@@ -96,7 +88,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 
 -- name: GetRefreshInventory :one
 SELECT
-  i.id,
+  i.inventory_id,
   i.status,
   i.observed_from,
   i.observed_through,
@@ -107,40 +99,30 @@ SELECT
   i.allocated_bytes,
   i.unsized_files,
   i.unmeasured_entries
-FROM storage_resources AS s
+FROM inventory_handles AS h
 JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
-WHERE s.storage_pk = ?;
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = ?;
 
 -- name: PublishPathObservation :exec
 UPDATE paths
 SET
-  kind = sqlc.arg(kind),
-  coverage = sqlc.arg(coverage),
+  observed_kind = sqlc.arg(observed_kind),
+  observation_coverage = sqlc.arg(observation_coverage),
   entry_size_bytes = sqlc.narg(entry_size_bytes),
   entry_allocated_bytes = sqlc.narg(entry_allocated_bytes),
-  entry_last_modified_at = sqlc.narg(entry_last_modified_at),
+  entry_modified_at = sqlc.narg(entry_modified_at),
   subtree_file_count = sqlc.narg(subtree_file_count),
   subtree_size_bytes = sqlc.narg(subtree_size_bytes),
   subtree_allocated_bytes = sqlc.narg(subtree_allocated_bytes),
-  subtree_last_modified_at = sqlc.narg(subtree_last_modified_at),
-  subtree_unsized_files = sqlc.arg(subtree_unsized_files),
-  subtree_unmeasured_entries = sqlc.arg(subtree_unmeasured_entries),
-  observed_from = sqlc.narg(observed_from),
+  subtree_newest_modified_at = sqlc.narg(subtree_newest_modified_at),
+  evidence_started_at = sqlc.narg(evidence_started_at),
   observed_at = sqlc.arg(observed_at),
-  observation_from_report = sqlc.arg(observation_from_report),
-  permission_denied_count = sqlc.arg(permission_denied_count),
-  nested_mount_count = sqlc.arg(nested_mount_count),
-  symlink_count = sqlc.arg(symlink_count),
-  over_budget_count = sqlc.arg(over_budget_count),
-  io_error_count = sqlc.arg(io_error_count),
-  unread_entries_only = sqlc.narg(unread_entries_only),
+  current_through = sqlc.arg(current_through),
   observation_source = sqlc.arg(observation_source),
   observation_inventory_id = sqlc.narg(observation_inventory_id),
-  observation_run = sqlc.narg(observation_run),
-  version_inventory_id = sqlc.narg(version_inventory_id),
-  version_manifest_sha256 = sqlc.narg(version_manifest_sha256),
+  observation_version_stamp_sha256 = sqlc.narg(observation_version_stamp_sha256),
+  observation_details = sqlc.narg(observation_details),
   refresh_generation = CASE
     WHEN refresh_generation < 9223372036854775807 THEN refresh_generation + 1
     ELSE refresh_generation
@@ -153,13 +135,8 @@ SELECT path
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path IN (SELECT value FROM json_each(sqlc.arg(paths_json)))
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    OR version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-  );
+  AND observation_inventory_id = sqlc.arg(inventory_id)
+  AND observation_version_stamp_sha256 = sqlc.arg(lineage_sha256);
 
 -- name: ListVersionedPathsInRange :many
 SELECT path
@@ -167,39 +144,17 @@ FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path >= sqlc.arg(lower_path)
   AND path < sqlc.arg(upper_path)
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    OR version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-  );
+  AND observation_inventory_id = sqlc.arg(inventory_id)
+  AND observation_version_stamp_sha256 = sqlc.arg(lineage_sha256);
 
 -- name: PinPathFiguresToVersion :exec
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE version_manifest_sha256
-  END
+  observation_version_stamp_sha256 = sqlc.arg(manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path IN (SELECT value FROM json_each(sqlc.arg(paths_json)))
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    OR version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-  );
+  AND observation_inventory_id = sqlc.arg(inventory_id)
+  AND observation_version_stamp_sha256 = sqlc.arg(lineage_sha256);
 
 -- name: MaterializeObservationLineage :exec
 -- Writes the handle's current manifest onto every path observation of
@@ -207,27 +162,10 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 -- retired (non-carrying publish, handle replacement, or detach).
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE version_manifest_sha256
-  END
+  observation_version_stamp_sha256 = sqlc.arg(manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(lineage_sha256)
-    OR version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(lineage_sha256)
-  );
+  AND observation_inventory_id = sqlc.arg(inventory_id)
+  AND observation_version_stamp_sha256 = sqlc.arg(lineage_sha256);
 
 -- name: RebasePathFiguresOutsideReplaced :exec
 -- Fallback used only on the first carrying hop of a lineage (when the
@@ -236,27 +174,10 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 -- while unaffected paths outside replaced_path advance to manifest_sha256.
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(expected_manifest_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(expected_manifest_sha256)
-    THEN sqlc.arg(manifest_sha256)
-    ELSE version_manifest_sha256
-  END
+  observation_version_stamp_sha256 = sqlc.arg(manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = sqlc.arg(inventory_id)
-      AND observation_run = sqlc.arg(expected_manifest_sha256)
-    OR version_inventory_id = sqlc.arg(inventory_id)
-      AND version_manifest_sha256 = sqlc.arg(expected_manifest_sha256)
-  )
+  AND observation_inventory_id = sqlc.arg(inventory_id)
+  AND observation_version_stamp_sha256 = sqlc.arg(expected_manifest_sha256)
   AND path <> sqlc.arg(replaced_path)
   AND NOT (
     sqlc.arg(resource_kind) = 'filesystem'
@@ -292,10 +213,9 @@ SET
   total_bytes = sqlc.narg(total_bytes),
   allocated_bytes = sqlc.narg(allocated_bytes),
   unsized_files = sqlc.arg(unsized_files),
-  unmeasured_entries = sqlc.arg(unmeasured_entries),
-  dataset_bytes = sqlc.narg(dataset_bytes)
+  unmeasured_entries = sqlc.arg(unmeasured_entries)
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND id = sqlc.arg(id);
+  AND inventory_id = sqlc.arg(inventory_id);
 
 -- name: SetInventoryHandleVersion :exec
 UPDATE inventory_handles

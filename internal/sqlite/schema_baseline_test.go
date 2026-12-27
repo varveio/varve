@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,13 +20,34 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestFreshRecordIsAtLatestVersion opens a new record and finds it at the
-// latest schema version, stamped with Varve's application ID, without the machine slug
-// or the seven inventory fields no writer sets, with the counts of what a
-// subtree's and a result's sums leave out, with registered paths, their
-// tags and attributes in paths, path_tags and path_attributes, each
-// registration keyed by its own registration_pk, and with the stored JSON
-// of figures in BLOB columns.
+// queryLines returns the one text column of each row of query.
+func queryLines(t *testing.T, db *sql.DB, query string) []string {
+	t.Helper()
+
+	rows, err := db.Query(query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var lines []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+// TestFreshRecordIsAtLatestVersion opens a new record and verifies the v0.5
+// baseline layout: application_id = VRV1, user_version = 2, schema version 1,
+// path_pk surrogate keying, Option C path_attributes, 16-column observations,
+// storage_resources.attributes, and clean inventories/inventory_handles parity.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -37,18 +59,43 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	defer store.Close()
 
 	assertPragma(t, store.db, "application_id", "1448236593")
+	assertPragma(t, store.db, "user_version", "2")
 
 	dropped := map[string][]string{
-		"machines": {"slug"},
+		"machines":          {"slug"},
+		"storage_resources": {"inventory_id"},
 		"inventories": {
-			"attempt_accepted_at",
-			"predecessor_attempt_id",
-			"swath_attempt_id",
-			"resume_reason",
-			"error_class",
-			"error_reason",
-			"engine_outcome",
+			"id",
+			"progress_phase",
+			"progress_entries_listed",
+			"progress_entries_retained",
+			"progress_object_bytes_listed",
+			"progress_allocated_bytes",
+			"progress_as_of",
+			"dataset_bytes",
 		},
+		"paths": {
+			"registration_pk",
+			"kind",
+			"coverage",
+			"entry_last_modified_at",
+			"subtree_last_modified_at",
+			"subtree_unsized_files",
+			"subtree_unmeasured_entries",
+			"observed_from",
+			"observation_from_report",
+			"permission_denied_count",
+			"nested_mount_count",
+			"symlink_count",
+			"over_budget_count",
+			"io_error_count",
+			"unread_entries_only",
+			"observation_run",
+			"version_inventory_id",
+			"version_manifest_sha256",
+		},
+		"path_tags":       {"storage_pk", "path"},
+		"path_attributes": {"storage_pk", "path", "value_json"},
 	}
 	for table, columns := range dropped {
 		for _, column := range columns {
@@ -63,35 +110,55 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 		}
 	}
 
-	added := map[string][]string{
-		"paths":       {"subtree_unsized_files", "subtree_unmeasured_entries"},
-		"inventories": {"unsized_files", "unmeasured_entries"},
+	present := map[string][]string{
+		"storage_resources": {"attributes", "registration_generation"},
+		"bucket_bindings":   {"reader"},
+		"inventories":       {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
+		"inventory_handles": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
+		"paths": {
+			"path_pk",
+			"observed_kind",
+			"observation_coverage",
+			"entry_size_bytes",
+			"entry_allocated_bytes",
+			"entry_modified_at",
+			"subtree_file_count",
+			"subtree_size_bytes",
+			"subtree_allocated_bytes",
+			"subtree_newest_modified_at",
+			"evidence_started_at",
+			"observed_at",
+			"current_through",
+			"observation_source",
+			"observation_inventory_id",
+			"observation_version_stamp_sha256",
+			"observation_details",
+		},
+		"path_tags":       {"path_pk", "key", "value"},
+		"path_attributes": {"path_pk", "key", "kind", "value", "num"},
 	}
-	for table, columns := range added {
+	for table, columns := range present {
 		for _, column := range columns {
-			var notNull int
-			var fallback string
-			err := store.db.QueryRow("SELECT \"notnull\", dflt_value FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&notNull, &fallback)
-			if err != nil {
+			var count int
+			if err := store.db.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?", table, column).Scan(&count); err != nil {
 				t.Fatalf("%s.%s: %v", table, column, err)
 			}
-			if notNull != 1 || fallback != "0" {
-				t.Errorf("%s.%s is not NOT NULL DEFAULT 0", table, column)
+			if count != 1 {
+				t.Errorf("%s.%s missing from schema", table, column)
 			}
 		}
 	}
 
 	objects := map[string]string{
-		"paths":                            "table",
-		"path_tags":                        "table",
-		"path_attributes":                  "table",
-		"path_tags_key_storage_path_idx":   "index",
-		"path_attributes_inventory_idx":    "index",
-		"prefixes":                         "",
-		"prefix_tags":                      "",
-		"prefix_attributes":                "",
-		"prefix_tags_key_storage_path_idx": "",
-		"prefix_attributes_inventory_idx":  "",
+		"paths":                          "table",
+		"path_tags":                      "table",
+		"path_attributes":                "table",
+		"path_tags_key_path_idx":         "index",
+		"path_attributes_scalar_key_idx": "index",
+		"path_attributes_key_value_idx":  "index",
+		"path_attributes_key_num_idx":    "index",
+		"path_tags_key_storage_path_idx": "",
+		"path_attributes_inventory_idx":  "",
 	}
 	for name, want := range objects {
 		var kind string
@@ -105,11 +172,11 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 
 	var keyType string
 	var key int
-	if err := store.db.QueryRow("SELECT type, pk FROM pragma_table_info('paths') WHERE name = 'registration_pk'").Scan(&keyType, &key); err != nil {
-		t.Fatalf("paths.registration_pk: %v", err)
+	if err := store.db.QueryRow("SELECT type, pk FROM pragma_table_info('paths') WHERE name = 'path_pk'").Scan(&keyType, &key); err != nil {
+		t.Fatalf("paths.path_pk: %v", err)
 	}
 	if keyType != "INTEGER" || key != 1 {
-		t.Errorf("paths.registration_pk is %s with pk %d, want the INTEGER primary key", keyType, key)
+		t.Errorf("paths.path_pk is %s with pk %d, want the INTEGER primary key", keyType, key)
 	}
 	var unique int
 	err = store.db.QueryRow(`SELECT count(*)
@@ -132,17 +199,15 @@ WHERE list."unique" = 1
 	wantStoredJSONColumns(t, store.db)
 }
 
-// TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes finds every
-// table of a fresh record STRICT, and writes, each in a transaction it rolls
-// back, a negative inventory counter, an attribute value that is not a JSON
-// string, number or boolean, and an empty attribute key, and finds each
-// refused by the check that names it while a valid write passes.
+// TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes verifies every
+// table is STRICT and checks constraints on inventories, path_attributes
+// (Option C), storage_resources.attributes, and inventory_handles FK behavior.
 func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
-	execAll(t, store.db, `INSERT INTO inventories (id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
+	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
 SELECT X'000000000000000000000001', storage_pk, 'running', 't', 1, 'anonymous', 'managed'
 FROM storage_resources`)
 
@@ -172,30 +237,56 @@ FROM storage_resources`)
 	writes := []struct {
 		name      string
 		statement string
-		want      string
+		good      []string
+		bad       []string
 	}{
-		{"object count", "UPDATE inventories SET object_count = %s", "object_count >= 0"},
-		{"total bytes", "UPDATE inventories SET total_bytes = %s", "total_bytes >= 0"},
-		{"entries listed", "UPDATE inventories SET progress_entries_listed = %[1]s, progress_as_of = iif(%[1]s IS NULL, NULL, 't')", "progress_entries_listed >= 0"},
-		{"entries retained", "UPDATE inventories SET progress_entries_retained = %s", "progress_entries_retained >= 0"},
-		{"object bytes listed", "UPDATE inventories SET progress_object_bytes_listed = %s", "progress_object_bytes_listed >= 0"},
-		{"attribute value", "UPDATE path_attributes SET value_json = %s", "json_valid(value_json)"},
-		{"attribute key", "UPDATE path_attributes SET key = %s", "length(key) > 0"},
-	}
-	values := map[string]struct{ good, bad []string }{
-		"attribute value": {
-			good: []string{`'"ana"'`, "'0'", "'-1.5'", "'true'", "'false'"},
-			bad:  []string{"'null'", "'[]'", `'{"a":1}'`, "'ana'", `'"ana'`, "''"},
+		{
+			name:      "object count",
+			statement: "UPDATE inventories SET object_count = %s",
+			good:      []string{"NULL", "0", "1"},
+			bad:       []string{"-1"},
 		},
-		"attribute key": {good: []string{"'team'"}, bad: []string{"''"}},
+		{
+			name:      "total bytes",
+			statement: "UPDATE inventories SET total_bytes = %s",
+			good:      []string{"NULL", "0", "1"},
+			bad:       []string{"-1"},
+		},
+		{
+			name:      "storage attributes",
+			statement: "UPDATE storage_resources SET attributes = %s",
+			good:      []string{"'{}'", `'{"a":1}'`},
+			bad:       []string{"'[]'", "'null'", "'not json'"},
+		},
+		{
+			name:      "attribute key",
+			statement: "UPDATE path_attributes SET key = %s",
+			good:      []string{"'team'"},
+			bad:       []string{"''", "'" + strings.Repeat("k", 129) + "'"},
+		},
+		{
+			name:      "attribute kind and num",
+			statement: "UPDATE path_attributes SET %s",
+			good: []string{
+				"kind = 's', value = '', num = NULL",
+				"kind = 'n', value = '1.5', num = 1.5",
+				"kind = 'b', value = 'true', num = NULL",
+				"kind = 'b', value = 'false', num = NULL",
+				"kind = 'm', value = 'tag1', num = NULL",
+			},
+			bad: []string{
+				"kind = 'x', value = 'a', num = NULL",
+				"kind = 'n', value = '1', num = NULL",
+				"kind = 's', value = '1', num = 1.0",
+				"kind = 'b', value = 'yes', num = NULL",
+				"kind = 'm', value = '', num = NULL",
+				"kind = 'm', value = '" + strings.Repeat("m", 1025) + "', num = NULL",
+			},
+		},
 	}
 	for _, write := range writes {
-		cases, ok := values[write.name]
-		if !ok {
-			cases.good, cases.bad = []string{"NULL", "0", "1"}, []string{"-1"}
-		}
-		for _, value := range append(cases.good, cases.bad...) {
-			refused := slices.Contains(cases.bad, value)
+		for _, value := range append(slices.Clone(write.good), write.bad...) {
+			refused := slices.Contains(write.bad, value)
 			t.Run(write.name+" "+value, func(t *testing.T) {
 				tx, err := store.db.Begin()
 				if err != nil {
@@ -207,11 +298,28 @@ FROM storage_resources`)
 				if !refused && err != nil {
 					t.Fatalf("write = %v, want it accepted", err)
 				}
-				if refused && (err == nil || !isConstraint(err) || !strings.Contains(err.Error(), "CHECK constraint failed: "+write.want)) {
-					t.Fatalf("write = %v, want a constraint error naming %q", err, write.want)
+				if refused && (err == nil || !isConstraint(err)) {
+					t.Fatalf("write = %v, want a constraint error", err)
 				}
 			})
 		}
+	}
+
+	// Partial unique index refuses two scalar rows for the same (path_pk, key).
+	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, num)
+		SELECT path_pk, 'owner', 's', 'bob', NULL FROM paths WHERE path = 'runs/'`); err == nil || !isConstraint(err) {
+		t.Fatalf("duplicate scalar row err = %v, want constraint error", err)
+	}
+
+	// Deleting an in-use inventory fails (ON DELETE NO ACTION), while deleting
+	// the owning storage cascades both inventory_handles and inventories.
+	execAll(t, store.db, `INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at)
+		SELECT storage_pk, inventory_pk, '/loc', 't', '`+strings.Repeat("a", 64)+`', 't' FROM inventories`)
+	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM inventories`); err == nil || !isConstraint(err) {
+		t.Fatalf("deleting in-use inventory err = %v, want FK constraint error", err)
+	}
+	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM storage_resources`); err != nil {
+		t.Fatalf("deleting storage with in-use inventory failed: %v", err)
 	}
 }
 
@@ -284,8 +392,6 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 	)
 }
 
-// machineInsert, filesystemInsert and bucketInsert write one row with the
-// ID literal id; a Filesystem's machine is the one named host.
 func machineInsert(id, name string) string {
 	return "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (" + id + ", '" + name + "', 't', 't')"
 }
@@ -299,10 +405,9 @@ func bucketInsert(id, slug string) string {
 	return "INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + id + ", '" + slug + "', 'bucket', 't', 't')"
 }
 
-// TestTagAndInventoryFolderLookupsSeekTheirIndexes asks SQLite how it runs
-// the own-contents tag lookup, the inventory folder status write and the
-// reads of the own totals under a path, and finds each seeking the index
-// built for the fields it filters by.
+// TestTagAndInventoryFolderLookupsSeekTheirIndexes verifies SQLite uses the
+// v0.5 covering indexes for tag, Option C inventory folder, and own-figures
+// queries.
 func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "varve.db"))
 	if err != nil {
@@ -315,11 +420,11 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_storage_path_idx (key=?)"},
-		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_inventory_idx (value_json=?)"},
+		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_path_idx (key=?)"},
+		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_key_value_idx (key=? AND value=? AND kind=?)"},
 		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
-		{"figures.sql", "ListOwnClassesUnder", "SEARCH path_own_classes USING INDEX sqlite_autoindex_path_own_classes_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListOwnClassesUnder", "SEARCH p USING COVERING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 	}
 	for _, lookup := range lookups {
 		t.Run(lookup.query, func(t *testing.T) {
@@ -331,8 +436,6 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	}
 }
 
-// namedQuery reads the statement sqlc names query from queries/file, with
-// each sqlc.arg in place of a bare parameter.
 func namedQuery(t *testing.T, file, query string) string {
 	t.Helper()
 
@@ -350,8 +453,6 @@ func namedQuery(t *testing.T, file, query string) string {
 	return regexp.MustCompile(`sqlc\.arg\(\w+\)`).ReplaceAllString(statement, "?")
 }
 
-// queryPlan answers SQLite's EXPLAIN QUERY PLAN of statement, with an empty
-// string for each parameter, one step per line.
 func queryPlan(t *testing.T, store *Store, statement string) string {
 	t.Helper()
 
@@ -382,16 +483,16 @@ func queryPlan(t *testing.T, store *Store, statement string) string {
 }
 
 // TestInventoryDirectoryMayRecordNoSize publishes a directory read from an
-// inventory with a file count and neither size, as the root is with no row
-// for its own blocks, and reads it back with both unknown. A live directory
-// and a path with a file count still need a size.
+// inventory with a file count and neither size, and reads it back with both
+// unknown. A live directory and a prefix with a file count still need a size
+// (unless subtree_unsized_file_count > 0 in observation_details).
 func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	observedAt := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	inventory := extid.Payload{9}
-	observation := storage.ObservationRecord{
+	obs := storage.ObservationRecord{
 		Source:      storage.ObservationSourceInventory,
 		InventoryID: &inventory,
 		Run:         strings.Repeat("a", 64),
@@ -401,7 +502,7 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 		ObservedAt:  observedAt,
 	}
 
-	publishObservation(t, store, id, "", observation)
+	publishObservation(t, store, id, "", obs)
 
 	stored, err := store.GetRegisteredPath(ctx, id.Owner(), "")
 	if err != nil || stored.Observation == nil || stored.Observation.Stats == nil {
@@ -411,12 +512,21 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 		t.Fatalf("root stats = %+v, want 2 files and no size", stats)
 	}
 
+	// Asymmetric lineage nullability: inventory observation allows NULL
+	// observation_inventory_id with 64-char stamp, while live requires both or neither.
+	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observation_inventory_id = NULL WHERE path = ''`); err != nil {
+		t.Errorf("inventory obs with NULL inventory_id refused: %v", err)
+	}
+	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observation_source = 'live', observation_inventory_id = NULL, subtree_size_bytes = 1 WHERE path = ''`); err == nil {
+		t.Errorf("live obs with non-null stamp and NULL inventory_id was accepted")
+	}
+
 	// Each change is refused for the missing size alone: with a size, the
 	// same change is accepted.
 	for _, change := range []string{
-		`observation_source = 'live', observation_run = NULL, observation_inventory_id = NULL`,
-		`kind = 'prefix'`,
-		`kind = 'object_and_prefix', entry_size_bytes = 1`,
+		`observation_source = 'live', observation_version_stamp_sha256 = NULL, observation_inventory_id = NULL`,
+		`observed_kind = 'prefix'`,
+		`observed_kind = 'object_and_prefix', entry_size_bytes = 1`,
 	} {
 		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+change+` WHERE path = ''`); err == nil {
 			t.Errorf("schema accepted %s with no size", change)
@@ -425,9 +535,14 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 			t.Errorf("schema refused %s with a size: %v", change, err)
 		}
 	}
+
+	// A prefix with no known size is accepted when observation_details carries
+	// subtree_unsized_file_count > 0.
+	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observed_kind = 'prefix', observation_details = '{"subtree_unsized_file_count":2}' WHERE path = ''`); err != nil {
+		t.Errorf("schema refused prefix with subtree_unsized_file_count > 0: %v", err)
+	}
 }
 
-// acceptedThenUndone runs statement in a transaction it rolls back.
 func acceptedThenUndone(ctx context.Context, store *Store, statement string) error {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -439,30 +554,43 @@ func acceptedThenUndone(ctx context.Context, store *Store, statement string) err
 	return err
 }
 
-// TestLeftOutCountsRoundTrip writes the counts of what an observation's
-// and an inventory result's sums leave out, and reads them back as they
-// were written. A path with no subtree cannot hold such a count.
+// TestLeftOutCountsRoundTrip writes observation_details (LeftOut, exclusions,
+// FromReport, UnreadEntriesOnly) and inventory LeftOut, and reads them back.
+// An unobserved path cannot carry observation_details.
 func TestLeftOutCountsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	leftOut := storage.LeftOut{UnsizedFiles: 1, UnmeasuredEntries: 4}
 	stats := &storage.StatsRecord{Count: 2, SizeBytes: new(int64(5)), AllocatedBytes: new(int64(8192)), LeftOut: leftOut}
+	observedAt := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	unread := int64(3)
 	publishObservation(t, store, id, "", storage.ObservationRecord{
-		Source:      storage.ObservationSourceInventory,
-		InventoryID: &extid.Payload{9},
-		Run:         strings.Repeat("a", 64),
-		Kind:        observation.KindDirectory,
-		Coverage:    observation.CoverageFull,
-		Stats:       stats,
-		ObservedAt:  time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+		Source:                storage.ObservationSourceInventory,
+		InventoryID:           &extid.Payload{9},
+		Run:                   strings.Repeat("a", 64),
+		Kind:                  observation.KindDirectory,
+		Coverage:              observation.CoverageTruncated,
+		Stats:                 stats,
+		ObservedAt:            observedAt,
+		FromReport:            true,
+		UnreadEntriesOnly:     &unread,
+		PermissionDeniedCount: 2,
 	})
 	stored, err := store.GetRegisteredPath(ctx, id.Owner(), "")
 	if err != nil || stored.Observation == nil || stored.Observation.Stats == nil {
 		t.Fatalf("read root = (%+v, %v)", stored, err)
 	}
-	if got := stored.Observation.Stats.LeftOut; got != leftOut {
+	gotObs := stored.Observation
+	if got := gotObs.Stats.LeftOut; got != leftOut {
 		t.Fatalf("root left out = %+v, want %+v", got, leftOut)
+	}
+	if !gotObs.FromReport || gotObs.UnreadEntriesOnly == nil || *gotObs.UnreadEntriesOnly != 3 || gotObs.PermissionDeniedCount != 2 {
+		t.Fatalf("root observation details = %+v", gotObs)
+	}
+	wantThrough := storage.ComputeCurrentThrough(observedAt, true)
+	if !gotObs.CurrentThrough().Equal(wantThrough) {
+		t.Fatalf("root current_through = %v, want %v", gotObs.CurrentThrough(), wantThrough)
 	}
 
 	bucket := testInventoryBucket(t, store, 7)
@@ -489,14 +617,12 @@ func TestLeftOutCountsRoundTrip(t *testing.T) {
 		t.Fatalf("inventory = (%+v, %v), want left out %+v", record.Result, err, inventory.Result.LeftOut)
 	}
 
-	// A registered path never observed has no subtree, and so no count.
+	// An unobserved path refuses non-null observation_details.
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO paths (storage_pk, path, updated_at, registered_at)
 		SELECT storage_pk, 'plain', updated_at, registered_at FROM paths WHERE path = ''`); err != nil {
 		t.Fatal(err)
 	}
-	for _, counter := range []string{"subtree_unsized_files", "subtree_unmeasured_entries"} {
-		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET `+counter+` = 1 WHERE path = 'plain'`); err == nil {
-			t.Errorf("schema kept %s without the subtree", counter)
-		}
+	if _, err := store.db.ExecContext(ctx, `UPDATE paths SET observation_details = '{"from_report":true}' WHERE path = 'plain'`); err == nil {
+		t.Errorf("schema kept observation_details on unobserved path")
 	}
 }

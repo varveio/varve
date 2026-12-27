@@ -148,18 +148,14 @@ func TestDeletePathUnanswerableKeepsTheRow(t *testing.T) {
 	defer db.Close()
 	if _, err := db.ExecContext(t.Context(), `UPDATE paths
 SET
-  kind = 'directory',
-  coverage = 'full',
+  observed_kind = 'directory',
+  observation_coverage = 'full',
   subtree_file_count = 0,
   subtree_size_bytes = 0,
   observed_at = '2026-11-24T03:10:00.000000000Z',
-  permission_denied_count = 0,
-  nested_mount_count = 0,
-  symlink_count = 0,
-  over_budget_count = 0,
-  io_error_count = 0,
+  current_through = '2026-11-24T03:10:00.000000000Z',
   observation_source = 'inventory',
-  observation_run = ?
+  observation_version_stamp_sha256 = ?
 WHERE path = 'atlas'`, strings.Repeat("a", 64)); err != nil {
 		t.Fatal(err)
 	}

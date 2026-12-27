@@ -45,7 +45,7 @@ func selectPathsByTagSort(ctx context.Context, tx *sql.Tx, resources []selectedS
 	var rows []tagSorted
 	matched := []pathPair{}
 	err := forEachMatch(ctx, tx, resources, request, []string{request.SortKey}, func(resource selectedStorage, path string, tags *storageTags) error {
-		if request.ListAttributeKeys {
+		if needsMatched(request) {
 			matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
 		}
 		value, found := tags.value(path, request.SortKey)
@@ -58,7 +58,7 @@ func selectPathsByTagSort(ctx context.Context, tx *sql.Tx, resources []selectedS
 
 	page := tagSortedPage(rows, request)
 	page.Total = int64(len(rows))
-	if request.ListAttributeKeys {
+	if needsMatched(request) {
 		page.Matched = matched
 	}
 	return page, nil

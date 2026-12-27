@@ -6,13 +6,199 @@ package storage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/pathcond"
 )
+
+// AttributeKind is the stored kind of one row in the unified zero-JSON
+// path_attributes table (Option C).
+type AttributeKind string
+
+const (
+	// AttributeKindString is a scalar string attribute ('s').
+	AttributeKindString AttributeKind = "s"
+	// AttributeKindNumber is a canonical IEEE-754 numeric attribute ('n').
+	AttributeKindNumber AttributeKind = "n"
+	// AttributeKindBool is a boolean attribute ('b').
+	AttributeKindBool AttributeKind = "b"
+	// AttributeKindMember is one member of a string-set attribute ('m').
+	AttributeKindMember AttributeKind = "m"
+)
+
+// AttributeRow is one zero-JSON row of path_attributes (Option C), shared by
+// SQLite and PostgreSQL store adapters.
+type AttributeRow struct {
+	Key   string
+	Kind  AttributeKind
+	Value string
+	Num   *float64
+}
+
+// EncodeAttributeRows encodes one validated key/value pair into Option C
+// zero-JSON rows. For numeric attributes, both Value (canonical text) and Num
+// (float64) are derived from the same normalized IEEE-754 binary64 value.
+func EncodeAttributeRows(key string, val AttributeValue) ([]AttributeRow, error) {
+	if err := pathcond.CheckReadKey(key); err != nil {
+		return nil, err
+	}
+	normalized, encoded, err := canonicalAttributeValue(val)
+	if err != nil {
+		return nil, err
+	}
+
+	switch typed := normalized.(type) {
+	case string:
+		return []AttributeRow{{
+			Key:   key,
+			Kind:  AttributeKindString,
+			Value: typed,
+		}}, nil
+	case bool:
+		text := "false"
+		if typed {
+			text = "true"
+		}
+		return []AttributeRow{{
+			Key:   key,
+			Kind:  AttributeKindBool,
+			Value: text,
+		}}, nil
+	case json.Number:
+		num, err := typed.Float64()
+		if err != nil {
+			return nil, apierr.New(apierr.CodeInvalidRequest, "invalid attribute number", nil)
+		}
+		if num == 0 {
+			num = 0
+		}
+		return []AttributeRow{{
+			Key:   key,
+			Kind:  AttributeKindNumber,
+			Value: encoded,
+			Num:   &num,
+		}}, nil
+	default:
+		return nil, apierr.New(apierr.CodeInvalidRequest, "unsupported attribute value", nil)
+	}
+}
+
+// DecodeAttributeRows reconstructs an attribute map from Option C rows.
+// Singleton string-set rows (kind='m') are preserved as 1-element []string.
+// Corrupted rows—such as mixed scalar and set rows for the same key, duplicate
+// scalar rows, duplicate members, invalid bool/number/UTF-8 encodings, or
+// mismatched kind and num—return an error.
+func DecodeAttributeRows(rows []AttributeRow) (map[string]AttributeValue, error) {
+	result := make(map[string]AttributeValue)
+	if len(rows) == 0 {
+		return result, nil
+	}
+
+	type keyState struct {
+		isSet   bool
+		members []string
+	}
+	states := make(map[string]*keyState)
+
+	for _, row := range rows {
+		if row.Key == "" {
+			return nil, errors.New("database contains attribute row with empty key")
+		}
+		if !utf8.ValidString(row.Value) || strings.ContainsRune(row.Value, '\x00') {
+			return nil, fmt.Errorf("database contains invalid attribute value for key %q", row.Key)
+		}
+
+		state, exists := states[row.Key]
+		switch row.Kind {
+		case AttributeKindString:
+			if row.Num != nil {
+				return nil, fmt.Errorf("database contains string attribute %q with non-null num", row.Key)
+			}
+			if exists {
+				return nil, fmt.Errorf("database contains conflicting rows for attribute %q", row.Key)
+			}
+			states[row.Key] = &keyState{isSet: false}
+			result[row.Key] = row.Value
+
+		case AttributeKindBool:
+			if row.Num != nil {
+				return nil, fmt.Errorf("database contains boolean attribute %q with non-null num", row.Key)
+			}
+			if exists {
+				return nil, fmt.Errorf("database contains conflicting rows for attribute %q", row.Key)
+			}
+			var b bool
+			switch row.Value {
+			case "true":
+				b = true
+			case "false":
+				b = false
+			default:
+				return nil, fmt.Errorf("database contains invalid boolean attribute %q: %q", row.Key, row.Value)
+			}
+			states[row.Key] = &keyState{isSet: false}
+			result[row.Key] = b
+
+		case AttributeKindNumber:
+			if row.Num == nil {
+				return nil, fmt.Errorf("database contains numeric attribute %q with null num", row.Key)
+			}
+			if exists {
+				return nil, fmt.Errorf("database contains conflicting rows for attribute %q", row.Key)
+			}
+			canonicalText, err := CanonicalAttributeValue(*row.Num)
+			if err != nil {
+				return nil, fmt.Errorf("database contains invalid numeric attribute %q: %w", row.Key, err)
+			}
+			textCanonical, err := CanonicalAttributeValue(json.Number(row.Value))
+			if err != nil || textCanonical != canonicalText {
+				return nil, fmt.Errorf("database contains mismatched numeric attribute %q (%q vs %v)", row.Key, row.Value, *row.Num)
+			}
+			states[row.Key] = &keyState{isSet: false}
+			result[row.Key] = json.Number(canonicalText)
+
+		case AttributeKindMember:
+			if row.Num != nil {
+				return nil, fmt.Errorf("database contains set-member attribute %q with non-null num", row.Key)
+			}
+			if row.Value == "" {
+				return nil, fmt.Errorf("database contains empty set-member attribute %q", row.Key)
+			}
+			if exists {
+				if !state.isSet {
+					return nil, fmt.Errorf("database contains mixed scalar and set rows for attribute %q", row.Key)
+				}
+				state.members = append(state.members, row.Value)
+			} else {
+				states[row.Key] = &keyState{isSet: true, members: []string{row.Value}}
+			}
+
+		default:
+			return nil, fmt.Errorf("database contains unknown attribute kind %q for key %q", row.Kind, row.Key)
+		}
+	}
+
+	for key, state := range states {
+		if !state.isSet {
+			continue
+		}
+		slices.Sort(state.members)
+		for i := 1; i < len(state.members); i++ {
+			if state.members[i] == state.members[i-1] {
+				return nil, fmt.Errorf("database contains duplicate set member %q for attribute %q", state.members[i], key)
+			}
+		}
+		result[key] = state.members
+	}
+
+	return result, nil
+}
 
 // CanonicalAttributeValue returns the canonical JSON encoding of one supported
 // direct scalar.

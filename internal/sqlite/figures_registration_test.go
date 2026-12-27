@@ -103,7 +103,7 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 			record.publish(t)
 			execAll(t, record.store.db,
 				"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path = 'a/b/'")
+				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 
 			figures := &storage.RegistrationFigures{
 				Path: test.path, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
@@ -123,7 +123,7 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{test.holder}) {
 				t.Errorf("own totals of a/b/ = %q, want %q", got, test.holder)
 			}
-			rules := queryLines(t, record.store.db, "SELECT path FROM path_pattern_rules WHERE path = '"+test.path+"'")
+			rules := queryLines(t, record.store.db, "SELECT p.path FROM path_pattern_rules AS r JOIN paths AS p ON p.path_pk = r.path_pk WHERE p.path = '"+test.path+"'")
 			if (len(rules) == 1) != test.counted {
 				t.Errorf("rules of %s = %q, want them stored %t", test.path, rules, test.counted)
 			}
@@ -173,7 +173,7 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 			record.publish(t)
 			execAll(t, record.store.db,
 				"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path = 'a/b/'")
+				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 			if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +218,7 @@ func TestPublishRegistrationFiguresOfOtherPathsIsNone(t *testing.T) {
 	record.publish(t)
 	execAll(t, record.store.db,
 		"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
-		"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path = 'a/b/'")
+		"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
 		t.Fatal(err)
 	}

@@ -33,27 +33,26 @@ var sortKeyColumns = map[storage.PathQuerySortField]string{
 }
 
 // attributeSortExpression is the row's value of the attribute whose key
-// is bound to it: a number or string as itself, a boolean as the string
-// true or false, so that no boolean orders among the numbers.
+// is bound to it: a number as its float64 value, a string or boolean as
+// text, and a string set as its lexicographically smallest member (even
+// when sorting descending).
 const attributeSortExpression = `(
-    SELECT CASE json_type(sort_attribute.value_json)
-        WHEN 'true' THEN 'true'
-        WHEN 'false' THEN 'false'
-        ELSE json_extract(sort_attribute.value_json, '$')
+    SELECT CASE min(sort_attribute.kind)
+        WHEN 'n' THEN min(sort_attribute.num)
+        ELSE min(sort_attribute.value)
       END
     FROM path_attributes AS sort_attribute
-    WHERE sort_attribute.storage_pk = paths.storage_pk
-      AND sort_attribute.path = paths.path
+    WHERE sort_attribute.path_pk = paths.path_pk
       AND sort_attribute.key = ?
   )`
 
 const modifiedSortExpression = `CASE
-    WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_last_modified_at
-    WHEN kind IN ('file', 'object') THEN entry_last_modified_at
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_newest_modified_at
+    WHEN observed_kind IN ('file', 'object') THEN entry_modified_at
   END`
 
 const statsCountSortExpression = `CASE
-    WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
   END`
 
 func isValueSort(field storage.PathQuerySortField) bool {
@@ -138,7 +137,7 @@ func selectMatchedPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []se
 	page := sortedPage{Order: order, Limit: request.Limit + 1, Cursor: order.cursor(request)}
 
 	var matched []pathPair
-	if request.ListAttributeKeys {
+	if needsMatched(request) {
 		matched = []pathPair{}
 	}
 	var total int64
@@ -146,7 +145,7 @@ func selectMatchedPathsBySortKey(ctx context.Context, tx *sql.Tx, resources []se
 		var unkeyed []string
 		candidateCount, err := scan.drain(ctx, tx, resource, func(path string, _ *storageTags, values *candidateValues) error {
 			total++
-			if request.ListAttributeKeys {
+			if needsMatched(request) {
 				matched = append(matched, pathPair{StoragePK: resource.StoragePK, Path: path})
 			}
 			if scan.columns.order == nil {

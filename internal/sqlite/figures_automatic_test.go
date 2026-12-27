@@ -113,11 +113,11 @@ func TestMetadataPromotesAnAutomaticRegistration(t *testing.T) {
 	registerTestPath(t, record.store, record.id, "at/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"n": 1.0}}, now)
 	registerTestPath(t, record.store, record.id, "t/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, now)
 	registerTestPath(t, record.store, record.id, "r/", storage.RegisterPathInput{}, now)
-	execAll(t, record.store.db, "INSERT INTO path_tags (storage_pk, path, key, value) SELECT storage_pk, 'v/', 'varve.kind', 'x' FROM storage_resources")
+	execAll(t, record.store.db, "INSERT INTO path_tags (path_pk, key, value) SELECT path_pk, 'varve.kind', 'x' FROM paths WHERE path = 'v/'")
 	// Any writer, not only these, promotes: the record's triggers do it.
 	execAll(t, record.store.db, "UPDATE paths SET description = 'raw' WHERE path = 'rawd/'")
-	execAll(t, record.store.db, "INSERT INTO path_tags (storage_pk, path, key, value) SELECT storage_pk, 'rawt/', 'team', 'x' FROM storage_resources")
-	execAll(t, record.store.db, "INSERT INTO path_attributes (storage_pk, path, key, value_json) SELECT storage_pk, 'rawa/', 'n', '1' FROM storage_resources")
+	execAll(t, record.store.db, "INSERT INTO path_tags (path_pk, key, value) SELECT path_pk, 'team', 'x' FROM paths WHERE path = 'rawt/'")
+	execAll(t, record.store.db, "INSERT INTO path_attributes (path_pk, key, kind, value, num) SELECT path_pk, 'n', 'n', '1', 1.0 FROM paths WHERE path = 'rawa/'")
 
 	if got := queryLines(t, record.store.db, "SELECT path FROM paths WHERE registration_method <> 'manual' ORDER BY path"); !slices.Equal(got, []string{"v/"}) {
 		t.Errorf("automatic = %q, want only v/", got)

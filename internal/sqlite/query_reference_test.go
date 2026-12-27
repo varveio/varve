@@ -332,29 +332,25 @@ func (record *referenceRecord) observe(t *testing.T, random *rand.Rand) {
 					values[2], values[4], values[5], values[6], values[8] = figure(), moment(), figure(), figure(), moment()
 				}
 			}
-			var observed, source, counted any
+			var observed, source any
 			if values[0] != nil {
-				observed, source, counted = formatTime(referenceTime(random)), "live", 0
+				observed, source = formatTime(referenceTime(random)), "live"
 			}
-			arguments := append(values, observed, source, counted, counted, counted, counted, counted, formatTime(referenceTime(random)), id.Payload[:], path)
+			arguments := append(values, observed, observed, source, formatTime(referenceTime(random)), id.Payload[:], path)
 			if _, err := tx.ExecContext(ctx, `UPDATE paths
 SET
-  kind = ?,
-  coverage = ?,
+  observed_kind = ?,
+  observation_coverage = ?,
   entry_size_bytes = ?,
   entry_allocated_bytes = ?,
-  entry_last_modified_at = ?,
+  entry_modified_at = ?,
   subtree_file_count = ?,
   subtree_size_bytes = ?,
   subtree_allocated_bytes = ?,
-  subtree_last_modified_at = ?,
+  subtree_newest_modified_at = ?,
   observed_at = ?,
+  current_through = ?,
   observation_source = ?,
-  permission_denied_count = ?,
-  nested_mount_count = ?,
-  symlink_count = ?,
-  over_budget_count = ?,
-  io_error_count = ?,
   registered_at = ?
 WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?)
   AND path = ?`, arguments...); err != nil {
@@ -376,15 +372,15 @@ func (record *referenceRecord) load(t *testing.T) {
   paths.path,
   coalesce(paths.description, ''),
   paths.registered_at,
-  coalesce(paths.kind, ''),
-  coalesce(paths.coverage, ''),
+  coalesce(paths.observed_kind, ''),
+  coalesce(paths.observation_coverage, ''),
   paths.entry_size_bytes,
   paths.entry_allocated_bytes,
-  paths.entry_last_modified_at,
+  paths.entry_modified_at,
   paths.subtree_file_count,
   paths.subtree_size_bytes,
   paths.subtree_allocated_bytes,
-  paths.subtree_last_modified_at,
+  paths.subtree_newest_modified_at,
   paths.observed_at
 FROM paths
 ORDER BY paths.storage_pk, paths.path`)
@@ -413,7 +409,10 @@ ORDER BY paths.storage_pk, paths.path`)
 		t.Fatal(err)
 	}
 
-	tags, err := db.Query(`SELECT storage_pk, path, key, value FROM path_tags`)
+	tags, err := db.Query(`SELECT p.storage_pk, p.path, t.key, t.value
+FROM path_tags AS t
+JOIN paths AS p
+  ON p.path_pk = t.path_pk`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,24 +431,53 @@ ORDER BY paths.storage_pk, paths.path`)
 		t.Fatal(err)
 	}
 
-	attributes, err := db.Query(`SELECT storage_pk, path, key, value_json FROM path_attributes`)
+	attributes, err := db.Query(`SELECT p.storage_pk, p.path, a.key, a.kind, a.value, a.num
+FROM path_attributes AS a
+JOIN paths AS p
+  ON p.path_pk = a.path_pk
+ORDER BY p.storage_pk, p.path, a.key, a.value`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	attrRows := map[pathPair][]storage.AttributeRow{}
 	for attributes.Next() {
 		var pk int64
-		var path, key, raw string
-		if err := attributes.Scan(&pk, &path, &key, &raw); err != nil {
+		var path, key, kind, value string
+		var num sql.NullFloat64
+		if err := attributes.Scan(&pk, &path, &key, &kind, &value, &num); err != nil {
 			t.Fatal(err)
 		}
-		var value any
-		if err := json.Unmarshal([]byte(raw), &value); err != nil {
-			t.Fatal(err)
+		var numPtr *float64
+		if num.Valid {
+			v := num.Float64
+			numPtr = &v
 		}
-		byPath[pathPair{StoragePK: pk, Path: path}].Attributes[key] = value
+		pair := pathPair{StoragePK: pk, Path: path}
+		attrRows[pair] = append(attrRows[pair], storage.AttributeRow{
+			Key:   key,
+			Kind:  storage.AttributeKind(kind),
+			Value: value,
+			Num:   numPtr,
+		})
 	}
 	if err := attributes.Close(); err != nil {
 		t.Fatal(err)
+	}
+	for pair, rows := range attrRows {
+		decoded, err := storage.DecodeAttributeRows(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range decoded {
+			if n, ok := value.(json.Number); ok {
+				f, err := n.Float64()
+				if err != nil {
+					t.Fatal(err)
+				}
+				value = f
+			}
+			byPath[pair].Attributes[key] = value
+		}
 	}
 }
 

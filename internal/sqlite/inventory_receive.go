@@ -68,7 +68,7 @@ func (store *Store) InsertReceivedInventory(ctx context.Context, row storage.Ext
 	}
 
 	// A row just inserted is in no storage's use.
-	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], nil)
+	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], false)
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
@@ -94,11 +94,11 @@ func findCommittedInventory(ctx context.Context, queries *sqlcgen.Queries, id ex
 		return storage.InventoryRecord{}, false, classify(err)
 	}
 
-	row, err := queries.GetInventoryByID(ctx, found.ID)
+	row, err := queries.GetInventoryByID(ctx, found.InventoryID)
 	if err != nil {
 		return storage.InventoryRecord{}, false, classify(err)
 	}
-	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 	return record, err == nil, err
 }
 
@@ -183,7 +183,7 @@ func (store *Store) DeleteSurplusReceivedInventories(ctx context.Context, id ext
 	}
 	dropped := make([]storage.ListingFiles, 0, len(rows))
 	for _, row := range rows {
-		inventoryID, err := inventoryIDValue(row.ID)
+		inventoryID, err := inventoryIDValue(row.InventoryID)
 		if err != nil {
 			return nil, err
 		}

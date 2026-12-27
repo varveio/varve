@@ -29,7 +29,7 @@ func (store *Store) RequestListingCancel(ctx context.Context, id extid.Payload, 
 
 	changed, err := queries.RequestListingCancel(ctx, sqlcgen.RequestListingCancelParams{
 		CancelRequestedAt: sql.NullString{String: formatTime(at), Valid: true},
-		ID:                id[:],
+		InventoryID:       id[:],
 	})
 	if err != nil {
 		return storage.InventoryRecord{}, false, classify(err)
@@ -55,7 +55,7 @@ func (store *Store) RequestListingCancel(ctx context.Context, id extid.Payload, 
 // inventory id reads of it while it runs. An inventory no longer at that
 // attempt is storage.ErrInventoryNotFound.
 func (store *Store) ListingAttemptState(ctx context.Context, id extid.Payload, attempt int64) (storage.ListingAttemptState, error) {
-	row, err := sqlcgen.New(store.db).GetListingAttemptState(ctx, sqlcgen.GetListingAttemptStateParams{ID: id[:], Attempt: attempt})
+	row, err := sqlcgen.New(store.db).GetListingAttemptState(ctx, sqlcgen.GetListingAttemptStateParams{InventoryID: id[:], Attempt: attempt})
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.ListingAttemptState{}, storage.ErrInventoryNotFound
 	}
@@ -93,7 +93,7 @@ func (store *Store) ResumeListing(ctx context.Context, resume storage.ListingRes
 	if resume.CarriesOn {
 		carriesOn = 1
 	}
-	changed, err := queries.ResumeListing(ctx, sqlcgen.ResumeListingParams{CarriesOn: carriesOn, ID: resume.ID[:], Attempt: resume.Attempt})
+	changed, err := queries.ResumeListing(ctx, sqlcgen.ResumeListingParams{CarriesOn: carriesOn, InventoryID: resume.ID[:], Attempt: resume.Attempt})
 	if isUniqueViolation(err) {
 		return activeOfStorage(ctx, queries, resume.StorageID, err)
 	}
@@ -123,7 +123,7 @@ func inventoryInTx(ctx context.Context, queries *sqlcgen.Queries, id extid.Paylo
 	if err != nil {
 		return storage.InventoryRecord{}, classify(err)
 	}
-	return inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	return inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 }
 
 // setInventoryFolderStatus writes status, the inventory's in this

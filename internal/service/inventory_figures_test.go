@@ -80,7 +80,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	}
 
 	profiles := map[string]usage.Profile{}
-	rows, err = db.Query("SELECT path, profile FROM path_profiles WHERE profile_version = " + fmt.Sprint(usage.ProfileVersion) + " AND producer = 'varve'")
+	rows, err = db.Query("SELECT p.path, f.profile FROM path_profiles AS f JOIN paths AS p USING (path_pk) WHERE f.profile_version = " + fmt.Sprint(usage.ProfileVersion) + " AND f.producer = 'varve'")
 	if err != nil {
 		t.Fatal(err)
 	}

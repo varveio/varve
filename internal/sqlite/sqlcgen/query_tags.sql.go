@@ -12,13 +12,15 @@ import (
 
 const listFilterAncestorTags = `-- name: ListFilterAncestorTags :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?1
-  AND path IN (/*SLICE:ancestors*/?)
-  AND key IN (/*SLICE:keys*/?)
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path IN (/*SLICE:ancestors*/?)
+  AND t.key IN (/*SLICE:keys*/?)
 `
 
 type ListFilterAncestorTagsParams struct {
@@ -77,14 +79,16 @@ func (q *Queries) ListFilterAncestorTags(ctx context.Context, arg ListFilterAnce
 
 const listFilterDescendantTags = `-- name: ListFilterDescendantTags :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?1
-  AND path > ?2
-  AND path < ?3
-  AND key IN (/*SLICE:keys*/?)
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path > ?2
+  AND p.path < ?3
+  AND t.key IN (/*SLICE:keys*/?)
 `
 
 type ListFilterDescendantTagsParams struct {
@@ -138,10 +142,11 @@ func (q *Queries) ListFilterDescendantTags(ctx context.Context, arg ListFilterDe
 
 const listInventoryInUseStorages = `-- name: ListInventoryInUseStorages :many
 SELECT
-  storage_pk,
-  inventory_id
-FROM storage_resources
-WHERE inventory_id IS NOT NULL
+  h.storage_pk,
+  i.inventory_id
+FROM inventory_handles AS h
+JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
 `
 
 type ListInventoryInUseStoragesRow struct {
@@ -174,11 +179,13 @@ func (q *Queries) ListInventoryInUseStorages(ctx context.Context) ([]ListInvento
 
 const listOwnContentsRows = `-- name: ListOwnContentsRows :many
 SELECT
-  tags.storage_pk,
-  tags.path
+  p.storage_pk,
+  p.path
 FROM path_tags AS tags
+JOIN paths AS p
+  ON p.path_pk = tags.path_pk
 JOIN storage_resources AS resources
-  ON resources.storage_pk = tags.storage_pk
+  ON resources.storage_pk = p.storage_pk
 WHERE tags.key = ?1
   AND resources.resource_kind = 'filesystem'
 `

@@ -239,6 +239,9 @@ func settleSaved(saved *storage.ObservationRecord, version storage.InventoryVers
 	settled := *saved
 	settled.Stats = &storage.StatsRecord{Count: count, Bytes: storage.ShownBytes(size, allocated), SizeBytes: size, AllocatedBytes: allocated, ModifiedAt: newest, LeftOut: leftOut}
 	settled.SymlinkCount = symlinks
+	// Recomputed from replaced rows: clear the prior persisted cutoff so the
+	// caller recomputes CurrentThroughAt from the new observation window.
+	settled.CurrentThroughAt = time.Time{}
 	return settled, nil
 }
 

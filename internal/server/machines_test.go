@@ -243,10 +243,10 @@ func TestRenameMachine(t *testing.T) {
 
 	// Varve wrote its machine's slug on one of its own folders, and a
 	// person wrote the same text under another key.
-	record.exec(t, `INSERT INTO path_tags (storage_pk, path, key, value)
-SELECT storage_pk, '', 'varve.machine_slug', 'devbox' FROM storage_resources WHERE slug = 'work'`)
-	record.exec(t, `INSERT INTO path_tags (storage_pk, path, key, value)
-SELECT storage_pk, '', 'host', 'devbox' FROM storage_resources WHERE slug = 'work'`)
+	record.exec(t, `INSERT INTO path_tags (path_pk, key, value)
+SELECT p.path_pk, 'varve.machine_slug', 'devbox' FROM paths p JOIN storage_resources s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
+	record.exec(t, `INSERT INTO path_tags (path_pk, key, value)
+SELECT p.path_pk, 'host', 'devbox' FROM paths p JOIN storage_resources s USING (storage_pk) WHERE s.slug = 'work' AND p.path = ''`)
 
 	for slug, resource := range map[string]string{"work": "filesystem", "rig": "machine"} {
 		_, _, err := patchMachine(t, client, "devbox", `{"slug": "`+slug+`", "description": "not written"}`)

@@ -173,13 +173,13 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"valid": "value"}}, now)
-	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET value_json = ? WHERE path = 'runs/'", string([]byte{'"', 0xff, '"'})); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET value = ? WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')", string([]byte{'a', 0xff, 'b'})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || err.Error() != "database contains invalid attribute string" {
+	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "invalid attribute value") {
 		t.Fatalf("invalid UTF-8 attribute error = %v", err)
 	}
-	// The schema refuses a value that is not a JSON scalar, so write one
+	// The schema refuses an unknown kind or mismatched numeric value, so write
 	// past its checks to reach the reader's own guard.
 	conn, err := store.db.Conn(ctx)
 	if err != nil {
@@ -187,7 +187,7 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	}
 	for _, statement := range []string{
 		"PRAGMA ignore_check_constraints = ON",
-		"UPDATE path_attributes SET value_json = '[]' WHERE path = 'runs/'",
+		"UPDATE path_attributes SET kind = 'x', value = 'bad' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')",
 		"PRAGMA ignore_check_constraints = OFF",
 	} {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
@@ -197,13 +197,13 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "non-scalar attribute") {
-		t.Fatalf("corrupt value read error = %v", err)
+	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "unknown attribute kind") {
+		t.Fatalf("corrupt kind read error = %v", err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET value_json = '9007199254740992' WHERE path = 'runs/'"); err != nil {
+	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET kind = 'n', value = '9007199254740992', num = 9007199254740992.0 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'runs/')"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "invalid attribute number") {
+	if _, err := store.GetRegisteredPath(ctx, id.Owner(), "runs/"); err == nil || !strings.Contains(err.Error(), "invalid numeric attribute") {
 		t.Fatalf("unsafe stored number read error = %v", err)
 	}
 	if _, err := store.db.ExecContext(ctx, "DROP TABLE path_attributes"); err != nil {
@@ -355,18 +355,14 @@ func TestGetRegisteredPathRejectsInvalidObservationDecode(t *testing.T) {
 	}
 	_, err := store.db.Exec(`UPDATE paths
 SET
-  kind = 'directory',
-  coverage = 'full',
+  observed_kind = 'directory',
+  observation_coverage = 'full',
   observation_source = 'live',
   subtree_file_count = 1,
   subtree_size_bytes = 1,
   subtree_allocated_bytes = 1,
   observed_at = 'not-a-time',
-  permission_denied_count = 0,
-  nested_mount_count = 0,
-  symlink_count = 0,
-  over_budget_count = 0,
-  io_error_count = 0
+  current_through = 'not-a-time'
 WHERE storage_pk = ?
   AND path = ''`, storagePK)
 	if err != nil {
@@ -446,22 +442,18 @@ func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store,
 	}
 
 	result, err := store.db.Exec(`UPDATE paths
-SET kind = ?,
-    coverage = 'full',
+SET observed_kind = ?,
+    observation_coverage = 'full',
     observation_source = 'live',
     entry_size_bytes = 1,
     entry_allocated_bytes = CASE WHEN ? = 'file' THEN 1 END,
     observed_at = ?,
-    permission_denied_count = 0,
-    nested_mount_count = 0,
-    symlink_count = 0,
-    over_budget_count = 0,
-    io_error_count = 0
+    current_through = ?
 WHERE storage_pk = (
   SELECT storage_pk
   FROM storage_resources
   WHERE resource_kind = ? AND storage_id = ?
-) AND path = ?`, invalidKind, invalidKind, formatTime(observedAt), resourceKind(id), id.Payload[:], path)
+) AND path = ?`, invalidKind, invalidKind, formatTime(observedAt), formatTime(observedAt), resourceKind(id), id.Payload[:], path)
 	if err != nil {
 		t.Fatal(err)
 	}

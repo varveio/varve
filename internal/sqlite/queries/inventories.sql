@@ -1,6 +1,6 @@
 -- name: InsertInventory :one
 INSERT INTO inventories (
-  id,
+  inventory_id,
   storage_pk,
   status,
   engine_phase,
@@ -13,7 +13,7 @@ INSERT INTO inventories (
   launch_options,
   resupply
 ) VALUES (
-  sqlc.arg(id),
+  sqlc.arg(inventory_id),
   sqlc.arg(storage_pk),
   sqlc.arg(status),
   sqlc.narg(engine_phase),
@@ -33,7 +33,7 @@ RETURNING
 -- An imported row is recorded settled, with its result and with no
 -- request, attempt or access mode.
 INSERT INTO inventories (
-  id,
+  inventory_id,
   storage_pk,
   status,
   scope_prefix,
@@ -61,12 +61,11 @@ INSERT INTO inventories (
   report_format,
   hierarchical_namespace,
   manifest_sha256,
-  dataset_bytes,
   artifact_state,
   use_error,
   use_error_details
 ) VALUES (
-  sqlc.arg(id),
+  sqlc.arg(inventory_id),
   sqlc.arg(storage_pk),
   'completed',
   sqlc.arg(scope_prefix),
@@ -94,7 +93,6 @@ INSERT INTO inventories (
   sqlc.narg(report_format),
   sqlc.narg(hierarchical_namespace),
   sqlc.arg(manifest_sha256),
-  sqlc.arg(dataset_bytes),
   sqlc.arg(artifact_state),
   sqlc.arg(use_error),
   sqlc.narg(use_error_details)
@@ -120,7 +118,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 
 -- name: ListCompletedManagedInventories :many
 SELECT
-  id,
+  inventory_id,
   location,
   manifest_sha256
 FROM inventories
@@ -131,17 +129,18 @@ WHERE storage_pk = ?
 ORDER BY inventory_pk DESC;
 
 -- name: GetInventoryByID :one
--- One inventory, with its storage and the inventory that storage has in
--- use.
+-- One inventory, with its storage and whether that storage has it in use.
 SELECT
   sqlc.embed(inventories),
   storage_resources.resource_kind,
   storage_resources.storage_id,
-  storage_resources.inventory_id AS in_use_id
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
-WHERE inventories.id = sqlc.arg(id);
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = inventories.storage_pk
+WHERE inventories.inventory_id = sqlc.arg(inventory_id);
 
 -- name: ListInventoryPage :many
 -- One page of inventories, newest first: by the time each was recorded
@@ -151,10 +150,12 @@ SELECT
   sqlc.embed(inventories),
   storage_resources.resource_kind,
   storage_resources.storage_id,
-  storage_resources.inventory_id AS in_use_id
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = inventories.storage_pk
 WHERE (
     sqlc.narg(storage_pk) IS NULL
     OR inventories.storage_pk = sqlc.narg(storage_pk)
@@ -168,12 +169,12 @@ WHERE (
     OR coalesce(inventories.requested_at, inventories.imported_at) < sqlc.narg(after_created_at)
     OR (
       coalesce(inventories.requested_at, inventories.imported_at) = sqlc.narg(after_created_at)
-      AND inventories.id < sqlc.narg(after_id)
+      AND inventories.inventory_id < sqlc.narg(after_id)
     )
   )
 ORDER BY
   coalesce(inventories.requested_at, inventories.imported_at) DESC,
-  inventories.id DESC
+  inventories.inventory_id DESC
 LIMIT sqlc.arg(page_limit);
 
 -- name: CountInventoryPage :one
@@ -192,16 +193,18 @@ WHERE (
 
 -- name: GetActiveInventoryOfStorage :one
 -- The storage's inventory that is pending, running or canceling, with
--- its storage and the inventory that storage has in use. The record holds
+-- its storage and whether that storage has it in use. The record holds
 -- at most one (inventories_live_idx).
 SELECT
   sqlc.embed(inventories),
   storage_resources.resource_kind,
   storage_resources.storage_id,
-  storage_resources.inventory_id AS in_use_id
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = inventories.storage_pk
 WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND inventories.status IN ('pending', 'running', 'canceling');
 
@@ -212,10 +215,12 @@ SELECT
   sqlc.embed(inventories),
   storage_resources.resource_kind,
   storage_resources.storage_id,
-  storage_resources.inventory_id AS in_use_id
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
 FROM inventories
 JOIN storage_resources
   ON storage_resources.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = inventories.storage_pk
 WHERE inventories.ownership = 'managed'
   AND inventories.status IN ('pending', 'running', 'canceling')
 ORDER BY inventories.inventory_pk;
@@ -223,7 +228,7 @@ ORDER BY inventories.inventory_pk;
 -- name: MarkInventoryStarting :execrows
 UPDATE inventories
 SET engine_phase = 'starting'
-WHERE id = sqlc.arg(id)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
   AND status = 'pending'
@@ -237,17 +242,16 @@ SET
   status = 'running',
   engine_phase = NULL,
   attempt_started_at = sqlc.arg(attempt_started_at)
-WHERE id = sqlc.arg(id)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND status = 'pending';
 
 -- name: SettleListing :execrows
 -- An active managed inventory ends: its status, when, and what the status
--- holds. Progress belongs to an active listing and is cleared. An
--- interrupted one keeps observed_from, the beginning of the earliest
--- attempt its checkpoint keeps, for the attempt that carries it on. A
--- cancel asked for since the status was decided (cancel_seen) leaves the
--- row as it is, to be decided again.
+-- holds. An interrupted one keeps observed_from, the beginning of the
+-- earliest attempt its checkpoint keeps, for the attempt that carries it
+-- on. A cancel asked for since the status was decided (cancel_seen)
+-- leaves the row as it is, to be decided again.
 UPDATE inventories
 SET
   status = sqlc.arg(status),
@@ -271,14 +275,8 @@ SET
   manifest_sha256 = sqlc.narg(manifest_sha256),
   hierarchical_namespace = sqlc.narg(hierarchical_namespace),
   volume_id_kind = sqlc.narg(volume_id_kind),
-  volume_id_value = sqlc.narg(volume_id_value),
-  progress_phase = NULL,
-  progress_entries_listed = NULL,
-  progress_entries_retained = NULL,
-  progress_object_bytes_listed = NULL,
-  progress_allocated_bytes = NULL,
-  progress_as_of = NULL
-WHERE id = sqlc.arg(id)
+  volume_id_value = sqlc.narg(volume_id_value)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
   AND (cancel_requested_at IS NOT NULL) = CAST(sqlc.arg(cancel_seen) AS INTEGER)

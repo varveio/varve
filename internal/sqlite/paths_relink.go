@@ -135,8 +135,7 @@ func relinkSources(ctx context.Context, queries *sqlcgen.Queries, named storage.
 			continue
 		}
 		key, err := queries.GetFirstReservedKey(ctx, sqlcgen.GetFirstReservedKeyParams{
-			StoragePk:    storagePK,
-			Path:         row.Path,
+			PathPk:       row.PathPk,
 			ReservedGlob: reservedGlob,
 		})
 		if err != nil {
@@ -190,7 +189,11 @@ func refuseRegisteredTarget(ctx context.Context, queries *sqlcgen.Queries, stora
 // them, and each source gives its own to that path (relinkFigures).
 func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now string, figures *relinkFigures) error {
 	for _, move := range moves {
-		copied, err := queries.CopyRegisteredPath(ctx, sqlcgen.CopyRegisteredPathParams{
+		fromPK, err := queries.GetPathPK(ctx, sqlcgen.GetPathPKParams{StoragePk: storagePK, Path: move.From})
+		if err != nil {
+			return classify(err)
+		}
+		toPK, err := queries.CopyRegisteredPath(ctx, sqlcgen.CopyRegisteredPathParams{
 			ToPath:    move.To,
 			Now:       now,
 			StoragePk: storagePK,
@@ -199,14 +202,11 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 		if err != nil {
 			return classify(err)
 		}
-		if copied != 1 {
-			return fmt.Errorf("sqlite: relinking a path copied %d rows", copied)
-		}
 
-		if err := queries.CopyPathTags(ctx, sqlcgen.CopyPathTagsParams{ToPath: move.To, StoragePk: storagePK, FromPath: move.From}); err != nil {
+		if err := queries.CopyPathTags(ctx, sqlcgen.CopyPathTagsParams{ToPathPk: toPK, FromPathPk: fromPK}); err != nil {
 			return classify(err)
 		}
-		if err := queries.CopyPathAttributes(ctx, sqlcgen.CopyPathAttributesParams{ToPath: move.To, StoragePk: storagePK, FromPath: move.From}); err != nil {
+		if err := queries.CopyPathAttributes(ctx, sqlcgen.CopyPathAttributesParams{ToPathPk: toPK, FromPathPk: fromPK}); err != nil {
 			return classify(err)
 		}
 	}

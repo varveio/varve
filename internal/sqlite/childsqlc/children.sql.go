@@ -7,20 +7,24 @@ package childsqlc
 
 import (
 	"context"
-	"database/sql"
 )
 
 const listAttributesForPaths = `-- name: ListAttributesForPaths :many
 SELECT
-  path,
-  key,
-  value_json
-FROM path_attributes
-WHERE storage_pk = ?1
-  AND path IN (SELECT value FROM json_each(?2))
+  p.path,
+  a.key,
+  a.kind,
+  a.value,
+  a.num
+FROM paths AS p
+JOIN path_attributes AS a
+  ON a.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path IN (SELECT value FROM json_each(?2))
 ORDER BY
-  path,
-  key
+  p.path,
+  a.key,
+  a.value
 `
 
 type ListAttributesForPathsParams struct {
@@ -29,9 +33,11 @@ type ListAttributesForPathsParams struct {
 }
 
 type ListAttributesForPathsRow struct {
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	ValueJson string `db:"value_json"`
+	Path  string      `db:"path"`
+	Key   string      `db:"key"`
+	Kind  string      `db:"kind"`
+	Value string      `db:"value"`
+	Num   interface{} `db:"num"`
 }
 
 func (q *Queries) ListAttributesForPaths(ctx context.Context, arg ListAttributesForPathsParams) ([]ListAttributesForPathsRow, error) {
@@ -43,7 +49,13 @@ func (q *Queries) ListAttributesForPaths(ctx context.Context, arg ListAttributes
 	items := []ListAttributesForPathsRow{}
 	for rows.Next() {
 		var i ListAttributesForPathsRow
-		if err := rows.Scan(&i.Path, &i.Key, &i.ValueJson); err != nil {
+		if err := rows.Scan(
+			&i.Path,
+			&i.Key,
+			&i.Kind,
+			&i.Value,
+			&i.Num,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -59,56 +71,41 @@ func (q *Queries) ListAttributesForPaths(ctx context.Context, arg ListAttributes
 
 const listRegistrationsForPaths = `-- name: ListRegistrationsForPaths :many
 SELECT
+  p.path_pk,
   p.path,
   p.description,
   p.registered_at,
   p.updated_at,
   p.refresh_generation,
-  p.kind,
-  p.coverage,
+  p.observed_kind,
+  p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_last_modified_at,
+  p.entry_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_last_modified_at,
-  p.subtree_unsized_files,
-  p.subtree_unmeasured_entries,
-  p.observed_from,
+  p.subtree_newest_modified_at,
+  p.evidence_started_at,
   p.observed_at,
-  p.observation_from_report,
-  p.permission_denied_count,
-  p.nested_mount_count,
-  p.symlink_count,
-  p.over_budget_count,
-  p.io_error_count,
-  p.unread_entries_only,
+  p.current_through,
   p.observation_source,
   p.observation_inventory_id,
   CASE
-    WHEN p.observation_run IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.observation_inventory_id = s.inventory_id
-      AND p.observation_run = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
+    WHEN p.observation_version_stamp_sha256 IS NOT NULL
+      AND in_use.inventory_id IS NOT NULL
+      AND p.observation_inventory_id = in_use.inventory_id
+      AND p.observation_version_stamp_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
       THEN h.manifest_sha256
-    ELSE p.observation_run
-  END AS observation_run,
-  p.version_inventory_id,
-  CASE
-    WHEN p.version_manifest_sha256 IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.version_inventory_id = s.inventory_id
-      AND p.version_manifest_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
-      THEN h.manifest_sha256
-    ELSE p.version_manifest_sha256
-  END AS version_manifest_sha256,
+    ELSE p.observation_version_stamp_sha256
+  END AS observation_version_stamp_sha256,
+  p.observation_details,
   p.registration_method
 FROM paths AS p
-JOIN storage_resources AS s
-  ON s.storage_pk = p.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE p.storage_pk = ?1
   AND p.path IN (SELECT value FROM json_each(?2))
 ORDER BY p.path
@@ -120,37 +117,29 @@ type ListRegistrationsForPathsParams struct {
 }
 
 type ListRegistrationsForPathsRow struct {
-	Path                     string        `db:"path"`
-	Description              interface{}   `db:"description"`
-	RegisteredAt             string        `db:"registered_at"`
-	UpdatedAt                string        `db:"updated_at"`
-	RefreshGeneration        int64         `db:"refresh_generation"`
-	Kind                     interface{}   `db:"kind"`
-	Coverage                 interface{}   `db:"coverage"`
-	EntrySizeBytes           interface{}   `db:"entry_size_bytes"`
-	EntryAllocatedBytes      interface{}   `db:"entry_allocated_bytes"`
-	EntryLastModifiedAt      interface{}   `db:"entry_last_modified_at"`
-	SubtreeFileCount         interface{}   `db:"subtree_file_count"`
-	SubtreeSizeBytes         interface{}   `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes    interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeLastModifiedAt    interface{}   `db:"subtree_last_modified_at"`
-	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
-	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
-	ObservedFrom             interface{}   `db:"observed_from"`
-	ObservedAt               interface{}   `db:"observed_at"`
-	ObservationFromReport    int64         `db:"observation_from_report"`
-	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
-	NestedMountCount         interface{}   `db:"nested_mount_count"`
-	SymlinkCount             interface{}   `db:"symlink_count"`
-	OverBudgetCount          interface{}   `db:"over_budget_count"`
-	IoErrorCount             interface{}   `db:"io_error_count"`
-	UnreadEntriesOnly        sql.NullInt64 `db:"unread_entries_only"`
-	ObservationSource        interface{}   `db:"observation_source"`
-	ObservationInventoryID   []byte        `db:"observation_inventory_id"`
-	ObservationRun           interface{}   `db:"observation_run"`
-	VersionInventoryID       interface{}   `db:"version_inventory_id"`
-	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
-	RegistrationMethod       string        `db:"registration_method"`
+	PathPk                        int64       `db:"path_pk"`
+	Path                          string      `db:"path"`
+	Description                   interface{} `db:"description"`
+	RegisteredAt                  string      `db:"registered_at"`
+	UpdatedAt                     string      `db:"updated_at"`
+	RefreshGeneration             int64       `db:"refresh_generation"`
+	ObservedKind                  interface{} `db:"observed_kind"`
+	ObservationCoverage           interface{} `db:"observation_coverage"`
+	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
+	EntryModifiedAt               interface{} `db:"entry_modified_at"`
+	SubtreeFileCount              interface{} `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
+	ObservedAt                    interface{} `db:"observed_at"`
+	CurrentThrough                interface{} `db:"current_through"`
+	ObservationSource             interface{} `db:"observation_source"`
+	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{} `db:"observation_details"`
+	RegistrationMethod            string      `db:"registration_method"`
 }
 
 func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistrationsForPathsParams) ([]ListRegistrationsForPathsRow, error) {
@@ -163,36 +152,28 @@ func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistr
 	for rows.Next() {
 		var i ListRegistrationsForPathsRow
 		if err := rows.Scan(
+			&i.PathPk,
 			&i.Path,
 			&i.Description,
 			&i.RegisteredAt,
 			&i.UpdatedAt,
 			&i.RefreshGeneration,
-			&i.Kind,
-			&i.Coverage,
+			&i.ObservedKind,
+			&i.ObservationCoverage,
 			&i.EntrySizeBytes,
 			&i.EntryAllocatedBytes,
-			&i.EntryLastModifiedAt,
+			&i.EntryModifiedAt,
 			&i.SubtreeFileCount,
 			&i.SubtreeSizeBytes,
 			&i.SubtreeAllocatedBytes,
-			&i.SubtreeLastModifiedAt,
-			&i.SubtreeUnsizedFiles,
-			&i.SubtreeUnmeasuredEntries,
-			&i.ObservedFrom,
+			&i.SubtreeNewestModifiedAt,
+			&i.EvidenceStartedAt,
 			&i.ObservedAt,
-			&i.ObservationFromReport,
-			&i.PermissionDeniedCount,
-			&i.NestedMountCount,
-			&i.SymlinkCount,
-			&i.OverBudgetCount,
-			&i.IoErrorCount,
-			&i.UnreadEntriesOnly,
+			&i.CurrentThrough,
 			&i.ObservationSource,
 			&i.ObservationInventoryID,
-			&i.ObservationRun,
-			&i.VersionInventoryID,
-			&i.VersionManifestSha256,
+			&i.ObservationVersionStampSha256,
+			&i.ObservationDetails,
 			&i.RegistrationMethod,
 		); err != nil {
 			return nil, err

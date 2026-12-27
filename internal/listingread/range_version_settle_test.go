@@ -948,3 +948,123 @@ func TestVersionUnreadKeepsAListedPlaceARefreshBelowItLeaves(t *testing.T) {
 		})
 	}
 }
+
+type stubAncestorRanges struct {
+	versionRanges
+	measuredAt time.Time
+}
+
+func (stub stubAncestorRanges) key(path string) string {
+	if path == "" {
+		return ""
+	}
+	return path + "/"
+}
+
+func (stub stubAncestorRanges) measured(_ context.Context, _ versionMeasure, paths []string, _ bool) ([]observation.TargetResult, error) {
+	results := make([]observation.TargetResult, len(paths))
+	for i, path := range paths {
+		if path == "missing" {
+			results[i] = observation.TargetResult{Path: path, Meaningful: false}
+			continue
+		}
+		results[i] = observation.TargetResult{
+			Path:       path,
+			Meaningful: true,
+			Result: observation.Result{
+				Kind:       observation.KindDirectory,
+				Coverage:   observation.CoverageFull,
+				ObservedAt: stub.measuredAt,
+				Stats:      &observation.Stats{Count: 1, Bytes: 15},
+			},
+		}
+	}
+	return results, nil
+}
+
+// TestAncestorsRecomputesCurrentThrough verifies both saved-total settlement
+// and full ancestor remeasurement recompute CurrentThroughAt from the final
+// ancestor observation window rather than keeping a stale prior cutoff, while
+// leaving unchanged ancestors untouched.
+func TestAncestorsRecomputesCurrentThrough(t *testing.T) {
+	baseStart := settleOld
+	baseEnd := settleMid
+	newEnd := settleNew
+	staleThrough := baseStart.Add(-12 * time.Hour)
+
+	savedSettle := savedDirectory(2, 20, 8192, settleOld)
+	savedSettle.ObservedFrom = &baseStart
+	savedSettle.ObservedAt = baseEnd
+	savedSettle.CurrentThroughAt = staleThrough
+
+	hidden := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 10, settleOld)}, false)
+	patch := tallied(t, listedRows{dirRow("p/f/"), fileRow("p/f/a", 15, settleMid)}, false)
+
+	// Verify settleSaved itself clears stale CurrentThroughAt.
+	settledDirect, err := settleSaved(savedSettle, settleVersion, unreadGaps{}, hidden, patch, "")
+	if err != nil {
+		t.Fatalf("settleSaved: %v", err)
+	}
+	if !settledDirect.CurrentThroughAt.IsZero() {
+		t.Fatalf("settleSaved left stale CurrentThroughAt = %v, want zero", settledDirect.CurrentThroughAt)
+	}
+
+	// Verify versionMeasure.ancestors recomputes CurrentThroughAt for both
+	// saved-total adjustment ("") and ancestor remeasurement ("p"), where
+	// ObservationOf initially stamped an older ObservedAt (baseEnd), and skips
+	// unchanged ("missing").
+	measure := versionMeasure{
+		capture: &versionCapture{
+			id:        extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}},
+			inventory: storage.InventoryInUse{ID: settleVersion.InventoryID, ListingStartedAt: &baseStart, ListingFinishedAt: &baseEnd},
+			handle:    storage.InventoryHandleRecord{ManifestSHA256: settleVersion.ManifestSHA256},
+		},
+		metadata: reader.Metadata{
+			RefreshedRanges: []reader.RefreshedRange{
+				{
+					StartKey:          []byte("p/f/"),
+					EndKey:            []byte("p/f0"),
+					ListingStartedAt:  newEnd.Add(-time.Minute),
+					ListingFinishedAt: newEnd,
+				},
+			},
+		},
+		ranges: stubAncestorRanges{measuredAt: baseEnd},
+		readAt: newEnd,
+	}
+
+	ancestors, err := measure.ancestors(t.Context(), []storage.SavedAncestor{
+		{Path: "", Observation: savedSettle},
+		{Path: "p", Observation: nil},       // triggers remeasurement via measuredAncestors
+		{Path: "missing", Observation: nil}, // triggers Unchanged=true
+	}, hidden, patch)
+	if err != nil {
+		t.Fatalf("ancestors: %v", err)
+	}
+
+	byPath := map[string]storage.AncestorObservation{}
+	for _, anc := range ancestors {
+		byPath[anc.Path] = anc
+	}
+
+	rootAnc, ok := byPath[""]
+	if !ok || !rootAnc.FromSaved {
+		t.Fatalf("root ancestor = (%+v, %t), want FromSaved=true", rootAnc, ok)
+	}
+	if !rootAnc.Record.ObservedAt.Equal(newEnd) || !rootAnc.Record.CurrentThroughAt.Equal(newEnd) {
+		t.Errorf("saved-settled root: ObservedAt=%v CurrentThroughAt=%v, want both %v (not stale %v)", rootAnc.Record.ObservedAt, rootAnc.Record.CurrentThroughAt, newEnd, staleThrough)
+	}
+
+	pAnc, ok := byPath["p"]
+	if !ok || pAnc.FromSaved || pAnc.Unchanged {
+		t.Fatalf("p ancestor = (%+v, %t), want remeasured (FromSaved=false, Unchanged=false)", pAnc, ok)
+	}
+	if !pAnc.Record.ObservedAt.Equal(newEnd) || !pAnc.Record.CurrentThroughAt.Equal(newEnd) {
+		t.Errorf("remeasured p: ObservedAt=%v CurrentThroughAt=%v, want both %v (not stale %v)", pAnc.Record.ObservedAt, pAnc.Record.CurrentThroughAt, newEnd, baseEnd)
+	}
+
+	missingAnc, ok := byPath["missing"]
+	if !ok || !missingAnc.Unchanged || !missingAnc.Record.CurrentThroughAt.IsZero() {
+		t.Fatalf("missing ancestor = (%+v, %t), want Unchanged=true with zero Record", missingAnc, ok)
+	}
+}

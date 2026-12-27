@@ -23,16 +23,16 @@ import (
 // sizeBytesExpression is a row's sum of lengths: the entry's for a file or
 // object, the subtree's for any other kind, null without one.
 const sizeBytesExpression = `CASE
-    WHEN kind IN ('file', 'object') THEN entry_size_bytes
-    WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_size_bytes
+    WHEN observed_kind IN ('file', 'object') THEN entry_size_bytes
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_size_bytes
   END`
 
 // allocatedBytesExpression is a row's space on disk: the entry's for a
 // Filesystem's file, the subtree's for its folder, and null for a Bucket's
 // object or key prefix, which takes none.
 const allocatedBytesExpression = `CASE
-    WHEN kind = 'file' THEN entry_allocated_bytes
-    WHEN kind = 'directory' THEN subtree_allocated_bytes
+    WHEN observed_kind = 'file' THEN entry_allocated_bytes
+    WHEN observed_kind = 'directory' THEN subtree_allocated_bytes
   END`
 
 // shownBytesExpression is the figure a row is shown by, which the wire's
@@ -40,10 +40,10 @@ const allocatedBytesExpression = `CASE
 // file or folder, and the length of a Bucket's object or key prefix; null
 // without one. The kind tells the storage's kind apart.
 const shownBytesExpression = `CASE
-    WHEN kind = 'file' THEN entry_allocated_bytes
-    WHEN kind = 'directory' THEN subtree_allocated_bytes
-    WHEN kind = 'object' THEN entry_size_bytes
-    WHEN kind IN ('prefix', 'object_and_prefix') THEN subtree_size_bytes
+    WHEN observed_kind = 'file' THEN entry_allocated_bytes
+    WHEN observed_kind = 'directory' THEN subtree_allocated_bytes
+    WHEN observed_kind = 'object' THEN entry_size_bytes
+    WHEN observed_kind IN ('prefix', 'object_and_prefix') THEN subtree_size_bytes
   END`
 
 // appendByteRange uses a fixed column expression and binds the range's bounds.
@@ -64,8 +64,8 @@ func appendByteRange(statement *strings.Builder, arguments *[]any, expression st
 // fileCountExpression is 1 for a file or object and the subtree's file
 // count for any other kind, null without one.
 const fileCountExpression = `CASE
-    WHEN kind IN ('file', 'object') THEN 1
-    WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
+    WHEN observed_kind IN ('file', 'object') THEN 1
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN subtree_file_count
   END`
 
 // appendFilterAncestor keeps the rows at or under the filter's ancestor,
@@ -261,12 +261,36 @@ func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStora
 	if err != nil {
 		return classify(err)
 	}
+	byMember := make(map[string][]storage.AttributeRow)
 	for _, row := range rows {
-		var value any
-		if err := json.Unmarshal([]byte(row.ValueJson), &value); err != nil {
+		num, err := nullableFloat64(row.Num)
+		if err != nil {
 			return fmt.Errorf("decode attribute %q of %q: %w", row.Key, row.Path, err)
 		}
-		members[byPath[row.Path]].Attributes[slices.Index(keys, row.Key)] = value
+		byMember[row.Path] = append(byMember[row.Path], storage.AttributeRow{
+			Key:   row.Key,
+			Kind:  storage.AttributeKind(row.Kind),
+			Value: row.Value,
+			Num:   num,
+		})
+	}
+	for path, attrRows := range byMember {
+		decoded, err := storage.DecodeAttributeRows(attrRows)
+		if err != nil {
+			return fmt.Errorf("decode attributes of %q: %w", path, err)
+		}
+		member := &members[byPath[path]]
+		for key, value := range decoded {
+			// explore's group attribute aggregation expects numeric values as float64.
+			if number, ok := value.(json.Number); ok {
+				f, err := number.Float64()
+				if err != nil {
+					return fmt.Errorf("decode numeric attribute %q of %q: %w", key, path, err)
+				}
+				value = f
+			}
+			member.Attributes[slices.Index(keys, key)] = value
+		}
 	}
 
 	return nil

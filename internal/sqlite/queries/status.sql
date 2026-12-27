@@ -21,19 +21,14 @@ SELECT
   (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count;
 
 -- name: ListStatusLatestOtherObservations :many
--- Returns, for each storage with an inventory in use, the latest observation
--- time of a counted path that does not name that inventory beside the
--- inventory's own time, once for observations of reports and once for the
--- others, so that Go compares what each is current through
--- (storage.CurrentThrough).
+-- Returns, for each storage with an inventory in use, the latest
+-- current_through time of a counted path that does not name that inventory
+-- beside the inventory's own time.
 WITH counted_paths AS (
   SELECT
     p.storage_pk,
-    p.observed_at,
-    p.observation_from_report,
-    p.observation_source,
-    p.observation_inventory_id,
-    p.version_inventory_id
+    p.current_through,
+    p.observation_inventory_id
   FROM paths AS p
   WHERE p.registration_method = 'manual'
     AND p.observed_at IS NOT NULL
@@ -48,26 +43,21 @@ WITH counted_paths AS (
 SELECT
   s.resource_kind,
   s.storage_id,
-  max(p.observed_at) AS latest_observed_at,
-  p.observation_from_report,
+  max(p.current_through) AS latest_current_through,
   i.observed_through,
   i.report_format
 FROM storage_resources AS s
+JOIN inventory_handles AS h
+  ON h.storage_pk = s.storage_pk
 JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
+  ON i.inventory_pk = h.inventory_pk
 JOIN counted_paths AS p
   ON p.storage_pk = s.storage_pk
-  AND NOT (
-    p.observation_source = 'inventory'
-    AND p.observation_inventory_id IS s.inventory_id
-  )
-  AND p.version_inventory_id IS NOT s.inventory_id
+  AND p.observation_inventory_id IS NOT i.inventory_id
 GROUP BY
   s.storage_pk,
   s.resource_kind,
   s.storage_id,
-  p.observation_from_report,
   i.observed_through,
   i.report_format
 ORDER BY

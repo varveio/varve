@@ -4,10 +4,12 @@
 package sqlite
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
+	sqliteDriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
@@ -24,10 +26,30 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 	}
 
 	measuredAt := formatTime(inventoryTestTime)
+	var invPK int64
+	if err := store.db.QueryRowContext(ctx, `
+		INSERT INTO inventories (
+			inventory_id,
+			storage_pk,
+			status,
+			imported_at,
+			ownership,
+			origin,
+			location,
+			settled_at,
+			coverage,
+			observed_through,
+			manifest_sha256
+		) VALUES (X'0102030405060708090a0b0c', ?, 'completed', ?, 'external', 'imported', '/listing', ?, 'full', ?, ?)
+		RETURNING inventory_pk
+	`, pk, measuredAt, measuredAt, measuredAt, strings.Repeat("a", 64)).Scan(&invPK); err != nil {
+		t.Fatal(err)
+	}
 	insert := func(total, free, available, measured any) error {
 		_, err := store.db.ExecContext(ctx, `
 			INSERT INTO inventory_handles (
 				storage_pk,
+				inventory_pk,
 				location,
 				published_at,
 				manifest_sha256,
@@ -36,8 +58,8 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 				filesystem_free_bytes,
 				filesystem_available_bytes,
 				filesystem_measured_at
-			) VALUES (?, '/listing', ?, ?, ?, ?, ?, ?, ?)
-		`, pk, measuredAt, strings.Repeat("a", 64), measuredAt, total, free, available, measured)
+			) VALUES (?, ?, '/listing', ?, ?, ?, ?, ?, ?, ?)
+		`, pk, invPK, measuredAt, strings.Repeat("a", 64), measuredAt, total, free, available, measured)
 		return err
 	}
 
@@ -69,7 +91,10 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 				}
 				return
 			}
-			wantAmendmentConstraint(t, err, sqlite3.SQLITE_CONSTRAINT_CHECK)
+			var failure *sqliteDriver.Error
+			if !errors.As(err, &failure) || failure.Code() != sqlite3.SQLITE_CONSTRAINT_CHECK {
+				t.Fatalf("insert = %v, want SQLITE_CONSTRAINT_CHECK", err)
+			}
 		})
 	}
 }

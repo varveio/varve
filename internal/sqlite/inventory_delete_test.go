@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,7 +113,15 @@ func TestDeleteInventoryAfterConcurrentSelectionIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlcgen.New(tx).SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: pk, InventoryID: id[:]}); err != nil {
+	if err := sqlcgen.New(tx).UpsertInventoryHandle(ctx, sqlcgen.UpsertInventoryHandleParams{
+		StoragePk:      pk,
+		InventoryID:    id[:],
+		Location:       "/listing",
+		PublishedAt:    formatTime(inventoryTestTime),
+		ManifestSha256: strings.Repeat("a", 64),
+		AttachedAt:     formatTime(inventoryTestTime),
+		Snapshot:       []byte{},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,7 +149,7 @@ func TestDeleteInventoryAfterConcurrentSelectionIsRefused(t *testing.T) {
 func countTestTags(t *testing.T, store *Store, path string) int {
 	t.Helper()
 	var count int
-	if err := store.db.QueryRow("SELECT count(*) FROM path_tags WHERE path = ?", path).Scan(&count); err != nil {
+	if err := store.db.QueryRow("SELECT count(*) FROM path_tags AS t JOIN paths AS p ON p.path_pk = t.path_pk WHERE p.path = ?", path).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	return count

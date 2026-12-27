@@ -321,7 +321,7 @@ func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), `UPDATE inventories SET requested_at = 'no time' WHERE id = ?`, orphan[:]); err != nil {
+	if _, err := db.ExecContext(t.Context(), `UPDATE inventories SET requested_at = 'no time' WHERE inventory_id = ?`, orphan[:]); err != nil {
 		t.Fatal(err)
 	}
 
@@ -337,7 +337,7 @@ func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 	}
 
 	var left, requestedAt string
-	if err := db.QueryRowContext(t.Context(), `SELECT status, requested_at FROM inventories WHERE id = ?`, orphan[:]).Scan(&left, &requestedAt); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT status, requested_at FROM inventories WHERE inventory_id = ?`, orphan[:]).Scan(&left, &requestedAt); err != nil {
 		t.Fatal(err)
 	}
 	if left != "pending" || requestedAt != "no time" {

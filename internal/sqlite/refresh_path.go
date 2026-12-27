@@ -58,12 +58,12 @@ func (store *Store) InventoryInUse(ctx context.Context, id extid.StorageID) (sto
 }
 
 func refreshInventory(row sqlcgen.GetRefreshInventoryRow) (storage.InventoryInUse, error) {
-	if len(row.ID) != len(extid.Payload{}) {
+	if len(row.InventoryID) != len(extid.Payload{}) {
 		return storage.InventoryInUse{}, errors.New("stored inventory ID has the wrong length")
 	}
 
 	inUse := storage.InventoryInUse{
-		ID:         extid.Payload(row.ID),
+		ID:         extid.Payload(row.InventoryID),
 		Completed:  row.Status == "completed",
 		Truncated:  !row.Coverage.Valid || row.Coverage.String != "full",
 		FromReport: row.ReportFormat.Valid,
@@ -226,7 +226,11 @@ func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Quer
 		if err := lineage.TranslateWriteObservation(&publication.Record); err != nil {
 			return err
 		}
-		params[index] = pathObservationParams(storagePK, publication)
+		var err error
+		params[index], err = pathObservationParams(storagePK, publication)
+		if err != nil {
+			return err
+		}
 	}
 
 	for _, param := range params {
@@ -235,6 +239,19 @@ func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Quer
 		}
 	}
 	return nil
+}
+
+// observationLineageColumns returns the unified (observation_inventory_id,
+// observation_version_stamp_sha256) column values for record according to its
+// source.
+func observationLineageColumns(record storage.ObservationRecord) (inventoryID, stamp any) {
+	if record.Source == storage.ObservationSourceInventory {
+		if record.InventoryID != nil {
+			inventoryID = record.InventoryID[:]
+		}
+		return inventoryID, nullableText(record.Run)
+	}
+	return versionColumns(record.WrittenInto)
 }
 
 // versionColumns are the columns of the inventory version an observation
@@ -246,48 +263,42 @@ func versionColumns(version *storage.InventoryVersion) (inventoryID, manifest an
 	return version.InventoryID[:], version.ManifestSHA256
 }
 
-// boolColumn is value as an INTEGER column of 0 and 1 holds it.
-func boolColumn(value bool) int64 {
-	if value {
-		return 1
-	}
-	return 0
-}
-
 // pathObservationParams is one publication's columns.
-func pathObservationParams(storagePK int64, publication storage.PathPublication) sqlcgen.PublishPathObservationParams {
+func pathObservationParams(storagePK int64, publication storage.PathPublication) (sqlcgen.PublishPathObservationParams, error) {
 	record := publication.Record
-	params := sqlcgen.PublishPathObservationParams{
-		Kind:                   string(record.Kind),
-		Coverage:               string(record.Coverage),
-		ObservedFrom:           nullableObservedFrom(record.ObservedFrom),
-		ObservedAt:             formatTime(record.ObservedAt),
-		ObservationFromReport:  boolColumn(record.FromReport),
-		PermissionDeniedCount:  record.PermissionDeniedCount,
-		NestedMountCount:       record.NestedMountCount,
-		SymlinkCount:           record.SymlinkCount,
-		OverBudgetCount:        record.BudgetCount,
-		IoErrorCount:           record.IOErrorCount,
-		UnreadEntriesOnly:      nullInt64(record.UnreadEntriesOnly),
-		ObservationSource:      string(record.Source),
-		ObservationRun:         nullableText(record.Run),
-		ObservationInventoryID: inventoryIDBytes(record.InventoryID),
-		StoragePk:              storagePK,
-		Path:                   publication.Path,
+	detailsBytes, err := storage.MarshalRecordObservationDetails(record)
+	if err != nil {
+		return sqlcgen.PublishPathObservationParams{}, err
 	}
-	params.VersionInventoryID, params.VersionManifestSha256 = versionColumns(record.WrittenInto)
+	var details any
+	if len(detailsBytes) > 0 {
+		details = string(detailsBytes)
+	}
+	obsInvID, obsStamp := observationLineageColumns(record)
+
+	params := sqlcgen.PublishPathObservationParams{
+		ObservedKind:                  string(record.Kind),
+		ObservationCoverage:           string(record.Coverage),
+		EvidenceStartedAt:             nullableObservedFrom(record.ObservedFrom),
+		ObservedAt:                    formatTime(record.ObservedAt),
+		CurrentThrough:                formatTime(record.CurrentThrough()),
+		ObservationSource:             string(record.Source),
+		ObservationInventoryID:        obsInvID,
+		ObservationVersionStampSha256: obsStamp,
+		ObservationDetails:            details,
+		StoragePk:                     storagePK,
+		Path:                          publication.Path,
+	}
 	if record.Exact != nil {
 		params.EntrySizeBytes = nullableInt64Value(record.Exact.SizeBytes)
 		params.EntryAllocatedBytes = nullableInt64Value(record.Exact.AllocatedBytes)
-		params.EntryLastModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
+		params.EntryModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
 	}
 	if record.Stats != nil {
 		params.SubtreeFileCount = record.Stats.Count
 		params.SubtreeSizeBytes = nullableInt64Value(record.Stats.SizeBytes)
 		params.SubtreeAllocatedBytes = nullableInt64Value(record.Stats.AllocatedBytes)
-		params.SubtreeLastModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
-		params.SubtreeUnsizedFiles = record.Stats.UnsizedFiles
-		params.SubtreeUnmeasuredEntries = record.Stats.UnmeasuredEntries
+		params.SubtreeNewestModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
 	}
-	return params
+	return params, nil
 }

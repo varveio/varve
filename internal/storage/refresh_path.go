@@ -113,15 +113,16 @@ type InventoryInUse struct {
 // observation names (read from it or written into it, nil for none), and when
 // it was registered.
 type RegisteredPathState struct {
-	Path         string
-	ObservedFrom *time.Time
-	ObservedAt   *time.Time
-	FromReport   bool
-	Kind         observation.Kind
-	Coverage     observation.Coverage
-	Source       ObservationSource
-	InventoryID  *extid.Payload
-	RegisteredAt time.Time
+	Path           string
+	ObservedFrom   *time.Time
+	ObservedAt     *time.Time
+	CurrentThrough *time.Time
+	FromReport     bool
+	Kind           observation.Kind
+	Coverage       observation.Coverage
+	Source         ObservationSource
+	InventoryID    *extid.Payload
+	RegisteredAt   time.Time
 
 	// Automatic is an automatic registration: the read writes its
 	// observation, and answers for it as for a folder that is not
@@ -374,12 +375,14 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 	foundRecord, found := read.Found[row.Path]
 	window := read.windowFor(row.Path)
 
+	candThrough := Instant(ComputeCurrentThrough(window.At, read.FromReport))
 	candidate := CandidateObservation{
-		ObservedFrom: window.From,
-		ObservedAt:   window.At,
-		FromReport:   read.FromReport,
-		Source:       read.Source,
-		InventoryID:  read.InventoryID,
+		ObservedFrom:   window.From,
+		ObservedAt:     window.At,
+		CurrentThrough: &candThrough,
+		FromReport:     read.FromReport,
+		Source:         read.Source,
+		InventoryID:    read.InventoryID,
 	}
 	switch {
 	case found:
@@ -392,13 +395,14 @@ func (read PathRead) settleOne(row RegisteredPathState) (ObservationRecord, Unch
 		candidate.Coverage = observation.CoverageFull
 	}
 	existing := ExistingObservation{
-		ObservedFrom: row.ObservedFrom,
-		ObservedAt:   row.ObservedAt,
-		FromReport:   row.FromReport,
-		Kind:         row.Kind,
-		Coverage:     row.Coverage,
-		Source:       row.Source,
-		InventoryID:  row.InventoryID,
+		ObservedFrom:   row.ObservedFrom,
+		ObservedAt:     row.ObservedAt,
+		CurrentThrough: row.CurrentThrough,
+		FromReport:     row.FromReport,
+		Kind:           row.Kind,
+		Coverage:       row.Coverage,
+		Source:         row.Source,
+		InventoryID:    row.InventoryID,
 	}
 	if !ShouldReplaceObservation(existing, candidate, SettleOptions{WrittenInto: read.WrittenInto}) {
 		return ObservationRecord{}, UnchangedSuperseded
@@ -449,11 +453,12 @@ func (read PathRead) windowFor(path string) ObservationWindow {
 	return ObservationWindow{From: from, At: Instant(read.EndedAt)}
 }
 
-// stamped is record as this read publishes it: stamped with window and the
-// read's source, report flag and inventory identity.
+// stamped is record as this read publishes it: stamped with window,
+// current_through, and the read's source, report flag and inventory identity.
 func (read PathRead) stamped(record ObservationRecord, window ObservationWindow) ObservationRecord {
 	record.ObservedFrom = window.From
 	record.ObservedAt = window.At
+	record.CurrentThroughAt = Instant(ComputeCurrentThrough(window.At, read.FromReport))
 	record.FromReport = read.FromReport
 	record.Source = read.Source
 	record.Run = read.Run

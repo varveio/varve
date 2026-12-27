@@ -119,7 +119,7 @@ func pathsByTags(ctx context.Context, tx *sql.Tx, storagePK int64, list storage.
 	return positions, nil
 }
 
-const pathKindSort = `CASE kind
+const pathKindSort = `CASE observed_kind
     WHEN 'absent' THEN 0
     WHEN 'file' THEN 1
     WHEN 'directory' THEN 2

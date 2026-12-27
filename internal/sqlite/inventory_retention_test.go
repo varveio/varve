@@ -72,7 +72,7 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 	t.Helper()
 	id := extid.Payload{0xb0, value}
 	_, err := sqlcgen.New(fixture.store.db).InsertInventory(context.Background(), sqlcgen.InsertInventoryParams{
-		ID:            id[:],
+		InventoryID:   id[:],
 		StoragePk:     fixture.storagePK(t),
 		Status:        string(status),
 		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
@@ -95,13 +95,13 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	id := extid.Payload{0xb0, value}
 	stamp := sql.NullString{String: formatTime(inventoryTestTime), Valid: true}
 	params := sqlcgen.InsertImportedInventoryParams{
-		ID:         id[:],
-		StoragePk:  fixture.storagePK(t),
-		ImportedAt: stamp,
-		Ownership:  ownership,
-		Origin:     string(storage.OriginServer),
-		Snapshot:   []byte{},
-		SettledAt:  stamp,
+		InventoryID: id[:],
+		StoragePk:   fixture.storagePK(t),
+		ImportedAt:  stamp,
+		Ownership:   ownership,
+		Origin:      string(storage.OriginServer),
+		Snapshot:    []byte{},
+		SettledAt:   stamp,
 	}
 	if prefix != nil {
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}
@@ -130,7 +130,15 @@ func (fixture settleFixture) storagePK(t *testing.T) int64 {
 
 func (fixture settleFixture) inUse(t *testing.T, id extid.Payload) {
 	t.Helper()
-	if err := sqlcgen.New(fixture.store.db).SetStorageInventory(context.Background(), sqlcgen.SetStorageInventoryParams{InventoryID: id[:], StoragePk: fixture.storagePK(t)}); err != nil {
+	if err := sqlcgen.New(fixture.store.db).UpsertInventoryHandle(context.Background(), sqlcgen.UpsertInventoryHandleParams{
+		StoragePk:      fixture.storagePK(t),
+		InventoryID:    id[:],
+		Location:       "/listing",
+		PublishedAt:    formatTime(inventoryTestTime),
+		ManifestSha256: strings.Repeat("a", 64),
+		AttachedAt:     formatTime(inventoryTestTime),
+		Snapshot:       []byte{},
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -481,7 +489,7 @@ func (fixture settleFixture) listed(t *testing.T, id extid.Payload) {
 	t.Helper()
 	// A test's shortcut past the lister: no query of the store sets only
 	// this column.
-	result := "UPDATE inventories SET coverage = 'full', observed_through = ?, manifest_sha256 = ? WHERE id = ?"
+	result := "UPDATE inventories SET coverage = 'full', observed_through = ?, manifest_sha256 = ? WHERE inventory_id = ?"
 	if _, err := fixture.store.db.Exec(result, formatTime(inventoryTestTime), strings.Repeat("b", 64), id[:]); err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +611,7 @@ func TestAPrefixListingDropsNothing(t *testing.T) {
 	external := fixture.recorded(t, 4, "external", &atlas, filepath.Join(t.TempDir(), "elsewhere"))
 	completed := fixture.managed(t, 5, storage.InventoryRunning)
 	// A create request always records a whole-storage listing.
-	if _, err := fixture.store.db.Exec("UPDATE inventories SET scope_prefix = ? WHERE id = ?", atlas, completed[:]); err != nil {
+	if _, err := fixture.store.db.Exec("UPDATE inventories SET scope_prefix = ? WHERE inventory_id = ?", atlas, completed[:]); err != nil {
 		t.Fatal(err)
 	}
 

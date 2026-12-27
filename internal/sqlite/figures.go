@@ -199,7 +199,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		TotalBytes:     nullInt64(storage.SummaryMeasure{Files: root.Files, SizeBytes: root.Bytes, UnsizedFiles: root.UnsizedFiles}.KnownSize()),
 		UnsizedFiles:   root.UnsizedFiles,
 		StoragePk:      storagePK,
-		ID:             publication.InventoryID[:],
+		InventoryID:    publication.InventoryID[:],
 		ManifestSha256: nullString(publication.ManifestSHA256),
 	})
 	if err != nil {

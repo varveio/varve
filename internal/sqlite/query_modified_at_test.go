@@ -41,22 +41,18 @@ func TestQueryModifiedAtFollowsKindWithNullsUnknown(t *testing.T) {
 	observe := func(path, kind string, exactBytes, exactModified, statsCount, statsBytes, statsModified any) {
 		t.Helper()
 		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET
-  kind = ?1,
-  coverage = 'full',
+  observed_kind = ?1,
+  observation_coverage = 'full',
   observation_source = 'live',
   entry_size_bytes = ?2,
   entry_allocated_bytes = CASE WHEN ?1 = 'file' THEN ?2 END,
-  entry_last_modified_at = ?3,
+  entry_modified_at = ?3,
   subtree_file_count = ?4,
   subtree_size_bytes = ?5,
   subtree_allocated_bytes = CASE WHEN ?1 = 'directory' THEN ?5 END,
-  subtree_last_modified_at = ?6,
+  subtree_newest_modified_at = ?6,
   observed_at = ?7,
-  permission_denied_count = 0,
-  nested_mount_count = 0,
-  symlink_count = 0,
-  over_budget_count = 0,
-  io_error_count = 0
+  current_through = ?7
 WHERE path = ?8`, kind, exactBytes, exactModified, statsCount, statsBytes, statsModified, formatTime(base), path); err != nil {
 			t.Fatal(err)
 		}

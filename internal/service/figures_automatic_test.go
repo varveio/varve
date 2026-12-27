@@ -180,8 +180,8 @@ func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 	var observed, classes, profiles int
 	err = db.QueryRow(`SELECT
   (SELECT count(*) FROM paths WHERE registration_method <> 'manual' AND observed_at IS NOT NULL AND subtree_file_count IS NOT NULL),
-  (SELECT count(DISTINCT c.path) FROM path_own_classes AS c JOIN paths AS p USING (storage_pk, path) WHERE p.registration_method <> 'manual'),
-  (SELECT count(*) FROM path_profiles AS f JOIN paths AS p USING (storage_pk, path) WHERE p.registration_method <> 'manual' AND f.profile_version = ?)`, usage.ProfileVersion).Scan(&observed, &classes, &profiles)
+  (SELECT count(DISTINCT p.path) FROM path_own_classes AS c JOIN paths AS p USING (path_pk) WHERE p.registration_method <> 'manual'),
+  (SELECT count(*) FROM path_profiles AS f JOIN paths AS p USING (path_pk) WHERE p.registration_method <> 'manual' AND f.profile_version = ?)`, usage.ProfileVersion).Scan(&observed, &classes, &profiles)
 	_ = db.Close()
 	if err != nil || observed != 3 || classes != 3 || profiles != 3 {
 		t.Errorf("automatic registrations observed %d, with class rows %d, with profiles %d; want 3 each (%v)", observed, classes, profiles, err)

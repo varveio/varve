@@ -27,8 +27,8 @@ func TestQueryObservationSortsFollowKindWithNullsLastAcrossPages(t *testing.T) {
 	observe := func(path, kind string, exactBytes, statsCount, statsBytes any, observedAt time.Time) {
 		t.Helper()
 		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET
-  kind = ?,
-  coverage = 'full',
+  observed_kind = ?,
+  observation_coverage = 'full',
   observation_source = 'live',
   entry_size_bytes = ?,
   entry_allocated_bytes = ?,
@@ -36,12 +36,8 @@ func TestQueryObservationSortsFollowKindWithNullsLastAcrossPages(t *testing.T) {
   subtree_size_bytes = ?,
   subtree_allocated_bytes = ?,
   observed_at = ?,
-  permission_denied_count = 0,
-  nested_mount_count = 0,
-  symlink_count = 0,
-  over_budget_count = 0,
-  io_error_count = 0
-WHERE path = ?`, kind, exactBytes, exactBytes, statsCount, statsBytes, statsBytes, formatTime(observedAt), path); err != nil {
+  current_through = ?
+WHERE path = ?`, kind, exactBytes, exactBytes, statsCount, statsBytes, statsBytes, formatTime(observedAt), formatTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,19 +83,15 @@ func TestQueryObservedAtOrdersSubsecondTimesChronologically(t *testing.T) {
 	} {
 		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, base)
 		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET
-  kind = 'directory',
-  coverage = 'full',
+  observed_kind = 'directory',
+  observation_coverage = 'full',
   observation_source = 'live',
   subtree_file_count = 0,
   subtree_size_bytes = 0,
   subtree_allocated_bytes = 0,
   observed_at = ?,
-  permission_denied_count = 0,
-  nested_mount_count = 0,
-  symlink_count = 0,
-  over_budget_count = 0,
-  io_error_count = 0
-WHERE path = ?`, formatTime(observedAt), path); err != nil {
+  current_through = ?
+WHERE path = ?`, formatTime(observedAt), formatTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}
 	}

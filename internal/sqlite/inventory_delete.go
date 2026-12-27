@@ -50,7 +50,7 @@ func deleteInventoryRows(ctx context.Context, queries *sqlcgen.Queries, id extid
 	if err != nil {
 		return storage.InventoryRecord{}, nil, classify(err)
 	}
-	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 	if err != nil {
 		return storage.InventoryRecord{}, nil, err
 	}
@@ -93,7 +93,7 @@ func unregisterInventoryFolder(ctx context.Context, queries *sqlcgen.Queries, re
 // rewrites a registered folder (storage.OwnFolderRow.Admits). A row a
 // person registered there without that attribute stays as written.
 func deleteInventoryFolder(ctx context.Context, queries *sqlcgen.Queries, holderPK int64, folder string, id extid.Payload) error {
-	attributes, err := listAttributes(ctx, queries, holderPK, folder)
+	attributes, err := listAttributesForStoragePath(ctx, queries, holderPK, folder)
 	if err != nil {
 		return err
 	}
