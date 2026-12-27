@@ -41,6 +41,13 @@ properties:
     allOf:
       - $ref: 'Tags.yaml'
     description: Tags to set on the storage, which every path in it inherits.
+  attributes:
+    allOf:
+      - $ref: 'InputAttributes.yaml'
+    description: >-
+      Attributes to set on the storage container itself. Never inherited
+      by paths, and distinct from attributes on the root path `""`.
+      String arrays need not be sorted or deduplicated on input.
   live_listing:
     type: boolean
     description: Whether Varve may read it directly. New storage has it on by default.

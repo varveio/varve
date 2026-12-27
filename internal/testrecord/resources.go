@@ -20,6 +20,7 @@ var resourceRules = []rule{
 	{"ReadsOfNone", testResourceReadsOfNone, core},
 	{"List", testResourceList, core},
 	{"Update", testStorageUpdate, core},
+	{"ContainerAttributes", testStorageContainerAttributes, core},
 	{"AzurePricing", testAzurePricing, core},
 }
 
@@ -256,4 +257,68 @@ func withoutTimes(resource storage.Resource) storage.Resource {
 		resource.Bucket = &bucket
 	}
 	return resource
+}
+
+// testStorageContainerAttributes verifies that Filesystem and Bucket
+// container attributes persist through AddFilesystem, AddBucket, and
+// UpdateStorage and remain distinct from attributes set on the root path "".
+func testStorageContainerAttributes(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+
+	fsAdd := r.filesystemAddition("file:///mnt/a", new("disk"))
+	fsAdd.Attributes = map[string]storage.AttributeValue{
+		"tier":   "nvme",
+		"labels": []string{"fast", "local"},
+	}
+	if _, err := r.store.AddFilesystem(r.ctx(), fsAdd); err != nil {
+		t.Fatalf("AddFilesystem = %v", err)
+	}
+	fsID := storageID(extid.Filesystem, fsAdd.Record.ID)
+
+	bkAdd := bucketAddition(r.gcsBucket("lake", "lake"))
+	bkAdd.Attributes = map[string]storage.AttributeValue{
+		"publisher": "nf-core",
+		"formats":   []string{"bam", "fastq"},
+	}
+	if _, _, err := r.store.AddBucket(r.ctx(), bkAdd); err != nil {
+		t.Fatalf("AddBucket = %v", err)
+	}
+	bkID := storageID(extid.Bucket, bkAdd.Record.ID)
+
+	// Set distinct root "" path attributes on the Filesystem; they must not
+	// overwrite or mix with container attributes.
+	r.register(fsID, "", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"root_only": "yes"},
+	}, at(1))
+
+	fsRes, err := r.store.GetResource(r.ctx(), fsID)
+	if err != nil {
+		t.Fatalf("GetResource(fs) = %v", err)
+	}
+	wantSame(t, "fs container attributes", fsRes.Attributes, map[string]storage.AttributeValue{
+		"tier":   "nvme",
+		"labels": []string{"fast", "local"},
+	})
+	rootState := r.state(fsID, "")
+	wantSame(t, "fs root path attributes", rootState.Registration.Attributes, map[string]storage.AttributeValue{
+		"root_only": "yes",
+	})
+
+	// Update container attributes via UpdateStorage.
+	updated, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &bkID}, at(2), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		next := map[string]storage.AttributeValue{
+			"publisher": "example-org",
+			"formats":   []string{"bam", "cram"},
+		}
+		current.Attributes = next
+		current.Bucket.Attributes = next
+		return current, nil
+	}, storage.UpdateStorageOptions{})
+	if err != nil {
+		t.Fatalf("UpdateStorage(bk) = %v", err)
+	}
+	wantSame(t, "updated bucket container attributes", updated.Attributes, map[string]storage.AttributeValue{
+		"publisher": "example-org",
+		"formats":   []string{"bam", "cram"},
+	})
 }

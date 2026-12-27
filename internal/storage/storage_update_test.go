@@ -4,7 +4,9 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -37,5 +39,84 @@ func TestCopyAzurePricingRefusesAContainerItCannotWrite(t *testing.T) {
 	want.Pricing = BucketPricing{Region: &region, AccountKind: &kind, Redundancy: &redundancy}
 	if !SameBucketSettings(copied, want) || copied.Name != "docs" || !copied.LiveListing {
 		t.Fatalf("copy = %+v, want docs with the three pricing settings alone", copied)
+	}
+}
+
+func TestStorageContainerAttributesUpdateAndRepeat(t *testing.T) {
+	slug := "lake"
+	current := Resource{
+		Filesystem: &FilesystemRecord{
+			Slug:        &slug,
+			LiveListing: true,
+			Attributes: map[string]AttributeValue{
+				"storage_kind": "lake",
+				"formats":      []string{"bam", "vcf"},
+				"varve.owner":  "sys",
+			},
+		},
+		Tags: map[string]string{"env": "prod"},
+		Attributes: map[string]AttributeValue{
+			"storage_kind": "lake",
+			"formats":      []string{"bam", "vcf"},
+			"varve.owner":  "sys",
+		},
+	}
+
+	// Mutate container attributes via set, add, and removeValues; root tags untouched.
+	update, err := checkStorageUpdate(StorageUpdate{
+		Attributes: map[string]AttributeValue{
+			"publisher": "nf-core",
+			"count":     json.Number("1.50"),
+		},
+		AddAttributes: map[string][]string{
+			"storage_kind": {"archive"}, // promotes scalar -> set
+		},
+		RemoveAttributeValues: map[string][]string{
+			"formats": {"vcf"}, // leaves singleton ["bam"]
+		},
+	})
+	if err != nil {
+		t.Fatalf("checkStorageUpdate: %v", err)
+	}
+	changed, err := update.apply(current, nil)
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	wantAttrs := map[string]AttributeValue{
+		"storage_kind": []string{"archive", "lake"},
+		"formats":      []string{"bam"},
+		"publisher":    "nf-core",
+		"count":        json.Number("1.5"),
+		"varve.owner":  "sys",
+	}
+	if !reflect.DeepEqual(changed.Attributes, wantAttrs) || !reflect.DeepEqual(changed.Filesystem.Attributes, wantAttrs) {
+		t.Fatalf("changed attrs = %#v / fs %#v, want %#v", changed.Attributes, changed.Filesystem.Attributes, wantAttrs)
+	}
+	if !reflect.DeepEqual(changed.Tags, map[string]string{"env": "prod"}) {
+		t.Fatalf("root tags modified unexpectedly: %#v", changed.Tags)
+	}
+
+	// Clearing all container attributes preserves varve.* and leaves non-nil map.
+	clearUpdate, err := checkStorageUpdate(StorageUpdate{RemoveAttributes: true})
+	if err != nil {
+		t.Fatalf("checkStorageUpdate(clear): %v", err)
+	}
+	cleared, err := clearUpdate.apply(changed, nil)
+	if err != nil {
+		t.Fatalf("apply(clear): %v", err)
+	}
+	if !reflect.DeepEqual(cleared.Attributes, map[string]AttributeValue{"varve.owner": "sys"}) {
+		t.Fatalf("cleared.Attributes = %#v, want only varve.owner", cleared.Attributes)
+	}
+
+	// Repeat conflict detects differing container attribute.
+	req := NewFilesystem{Attributes: map[string]AttributeValue{"storage_kind": "scratch"}}
+	err = req.repeatConflict(*current.Filesystem, nil, nil, req.Attributes, current)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageConflict {
+		t.Fatalf("repeatConflict = %v, want STORAGE_CONFLICT", err)
+	}
+	if field, _ := failure.Details()["field"].(string); field != "attributes.storage_kind" {
+		t.Errorf("field = %q, want attributes.storage_kind", field)
 	}
 }

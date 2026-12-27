@@ -33,6 +33,7 @@ cmpvars stdout want/archive.json BK AT DAY
 -- want/archive.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,

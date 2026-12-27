@@ -4750,6 +4750,7 @@ export interface components {
          *       "tags": {
          *         "site": "lab-2"
          *       },
+         *       "attributes": {},
          *       "live_listing": true,
          *       "inventory_retention": "two",
          *       "inventory_id": null,
@@ -4782,6 +4783,8 @@ export interface components {
             description: string | null;
             /** @description The tags set on the storage, which are the tags of its root path. */
             tags: components["schemas"]["Tags"];
+            /** @description Attributes set on the storage container itself, never inherited by paths and distinct from attributes on the root path `""`. Empty object `{}` when none are set. */
+            attributes: components["schemas"]["Attributes"];
             /**
              * @description Whether Varve may read this storage directly, for a listing or
              *     a refresh.
@@ -4830,7 +4833,7 @@ export interface components {
             readonly inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
             /** @description When the storage was added. */
             created_at: components["schemas"]["Timestamp"];
-            /** @description When its slug, description, tags or any setting last changed. A refresh does not move it. */
+            /** @description When its slug, description, tags, attributes or any setting last changed. A refresh does not move it. */
             updated_at: components["schemas"]["Timestamp"];
             /** @description The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored. */
             readonly protocol: string | null;
@@ -5201,6 +5204,8 @@ export interface components {
             description?: string;
             /** @description Tags to set on the storage, which every path in it inherits. */
             tags?: components["schemas"]["Tags"];
+            /** @description Attributes to set on the storage container itself. Never inherited by paths, and distinct from attributes on the root path `""`. String arrays need not be sorted or deduplicated on input. */
+            attributes?: components["schemas"]["InputAttributes"];
             /** @description Whether Varve may read it directly. New storage has it on by default. */
             live_listing?: boolean;
             /** @description Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`. */
@@ -5257,6 +5262,7 @@ export interface components {
          *         "uri": "s3://example-archive",
          *         "description": null,
          *         "tags": {},
+         *         "attributes": {},
          *         "live_listing": false,
          *         "inventory_retention": "two",
          *         "inventory_id": null,
@@ -5335,10 +5341,10 @@ export interface components {
         };
         /**
          * @description A JSON Merge Patch (RFC 7386) of a storage. An absent member is
-         *     unchanged, null removes, a value sets; in `tags` the same holds
-         *     for each key. `slug`, `live_listing`, `inventory_retention`,
-         *     `anonymous`, `reader`, `filesystem` and `options` cannot be
-         *     removed, so null is refused for them.
+         *     unchanged, null removes, a value sets; in `tags` and `attributes`
+         *     the same holds for each key. `slug`, `live_listing`,
+         *     `inventory_retention`, `anonymous`, `reader`, `filesystem` and
+         *     `options` cannot be removed, so null is refused for them.
          *
          *     The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
          * @example {
@@ -5354,10 +5360,22 @@ export interface components {
             slug?: string;
             /** @description Null removes the description. An empty string is refused. */
             description?: string | null;
-            /** @description A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag. */
+            /** @description A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag. Tags are stored on the storage's root path `""` and inherited by paths in the storage. */
             tags?: {
                 [key: string]: string | null;
             } | null;
+            /** @description Container attributes on the storage itself (never inherited by paths, and distinct from attributes on the root path `""`). A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`. */
+            attributes?: {
+                [key: string]: components["schemas"]["AttributeWriteValue"];
+            } | null;
+            /** @description String-set members to add to container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.add_attributes`. Each key maps to a non-empty array of non-empty UTF-8 strings (1 to 1,024 raw UTF-8 bytes each, without U+0000; duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a number, a boolean or the empty string `""`, when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`. */
+            add_attributes?: {
+                [key: string]: string[];
+            };
+            /** @description String-set members to remove from container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.remove_attribute_values`. Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`. */
+            remove_attribute_values?: {
+                [key: string]: string[];
+            };
             live_listing?: boolean;
             /** @description Sets `Storage.inventory_retention`, and deletes nothing when it is set. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
@@ -5402,6 +5420,7 @@ export interface components {
          *         "tags": {
          *           "site": "lab-2"
          *         },
+         *         "attributes": {},
          *         "live_listing": true,
          *         "inventory_retention": "two",
          *         "inventory_id": null,
@@ -5471,6 +5490,7 @@ export interface components {
          *         "tags": {
          *           "site": "lab-2"
          *         },
+         *         "attributes": {},
          *         "live_listing": true,
          *         "inventory_retention": "two",
          *         "inventory_id": null,

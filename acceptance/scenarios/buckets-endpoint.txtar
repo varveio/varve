@@ -40,6 +40,7 @@ exec jq -e '.total == 0 and .items == []'
   "registration_result": null,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": null,
     "created_at": "@AT@",
     "description": null,
@@ -79,6 +80,7 @@ exec jq -e '.total == 0 and .items == []'
   "registration_result": null,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": null,
     "created_at": "@AT@",
     "description": null,

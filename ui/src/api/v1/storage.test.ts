@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { archive, fakeAPI, work } from "../../test/v1";
+import { archive, devbox, fakeAPI, work } from "../../test/v1";
+import { storageResource } from "../../storage/machines";
 import { resetSessionForTest } from "../session";
 import { addStorage, storageOption, updateStorage } from "./storage";
 
@@ -12,6 +13,13 @@ it("reads an option as text, and one the storage does not have as null", () => {
   expect(storageOption(bucket, "path_style")).toBe("false");
   expect(storageOption(bucket, "profile")).toBeNull();
   expect(storageOption(work, "region")).toBeNull();
+});
+
+it("carries storage container attributes onto StorageResource", () => {
+  const bucket = { ...archive, attributes: { env: "prod", formats: ["bam", "fastq"] } };
+  const filesystem = { ...work, attributes: { tier: "scratch", fast: true } };
+  expect(storageResource(bucket, [], null).attributes).toEqual({ env: "prod", formats: ["bam", "fastq"] });
+  expect(storageResource(filesystem, [devbox], devbox).attributes).toEqual({ tier: "scratch", fast: true });
 });
 
 it("adds storage with a JSON body", async () => {

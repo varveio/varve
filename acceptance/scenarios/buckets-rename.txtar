@@ -76,6 +76,7 @@ cmpvars stdout want/path.json BK REG
 -- want/archive.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": "@CA@",
   "created_at": "@AT@",
   "description": "Results kept after a project ends",
@@ -110,6 +111,7 @@ cmpvars stdout want/path.json BK REG
 -- want/cold.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": "@CA@",
   "created_at": "@AT@",
   "description": "Results kept after a project ends",

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/varveio/swath/source"
 
@@ -35,7 +34,9 @@ type NewBucket struct {
 	Slug        *string
 	Description *string
 	// Tags are written on the Bucket's root; nil and empty state none.
-	Tags        map[string]string
+	Tags map[string]string
+	// Attributes are container attributes on the Bucket itself; nil and empty state none.
+	Attributes  map[string]AttributeValue
 	LiveListing *bool
 	// InventoryRetention is the new Bucket's; nil takes RetentionTwo.
 	InventoryRetention *InventoryRetention
@@ -57,6 +58,7 @@ type BucketAddition struct {
 	Record      BucketRecord
 	Description *string
 	Tags        map[string]string
+	Attributes  map[string]AttributeValue
 
 	// Repeat judges the Bucket the record already holds at Record's
 	// identity; that Bucket is answered as it is unless Repeat refuses it.
@@ -100,6 +102,10 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		return Resource{}, false, false, clientLooksUp()
 	}
 	description, tags, err := bucket.root()
+	if err != nil {
+		return Resource{}, false, false, err
+	}
+	attributes, err := storageAttributes(bucket.Attributes)
 	if err != nil {
 		return Resource{}, false, false, err
 	}
@@ -155,13 +161,15 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	record.LiveListing = bucket.LiveListing == nil || *bucket.LiveListing
 	record.InventoryRetention = RetentionOrDefault(bucket.InventoryRetention)
 	record.Reader = reader
+	record.Attributes = attributes
 
 	resource, created, err := s.repository.AddBucket(ctx, BucketAddition{
 		Record:      record,
 		Description: description,
 		Tags:        tags,
+		Attributes:  attributes,
 		Repeat: func(recorded Resource) error {
-			return bucket.repeatConflict(record, description, tags, recorded)
+			return bucket.repeatConflict(record, description, tags, attributes, recorded)
 		},
 		Admit: func() error {
 			return defaultSlugRefusal(slug, explicit)
@@ -400,9 +408,9 @@ func (bucket NewBucket) root() (*string, map[string]string, error) {
 		if err := checkWriteKey(key); err != nil {
 			return nil, nil, err
 		}
-		value := strings.TrimSpace(bucket.Tags[key])
-		if value == "" || strings.ContainsRune(value, '\x00') {
-			return nil, nil, invalidBucketMember("tags."+key, "is empty or holds U+0000")
+		value, err := cleanTagValue(bucket.Tags[key])
+		if err != nil {
+			return nil, nil, atField(err, "tags."+key)
 		}
 		tags[key] = value
 	}
@@ -426,7 +434,7 @@ type bucketMember struct {
 // options by name, the pricing settings, then tags in ascending order
 // of their keys' bytes. The members of a Bucket's identity are equal,
 // since the Bucket was found by them.
-func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, tags map[string]string, recorded Resource) error {
+func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, tags map[string]string, attributes map[string]AttributeValue, recorded Resource) error {
 	stored := *recorded.Bucket
 	compareAnonymous := bucket.Anonymous != nil || (given.Provider == BucketProviderS3 && bucket.LookupLocation)
 	members := []bucketMember{
@@ -448,6 +456,14 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
 		members = append(members, bucketMember{"tags." + key, true, ok && value == tags[key]})
+	}
+	recordedAttrs := recorded.Attributes
+	if recordedAttrs == nil {
+		recordedAttrs = stored.Attributes
+	}
+	for _, key := range slices.Sorted(maps.Keys(attributes)) {
+		value, ok := recordedAttrs[key]
+		members = append(members, bucketMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
 	}
 
 	for _, member := range members {

@@ -23,10 +23,12 @@ The old slug stops naming the storage at once and is free for another.
 A slug in use is `SLUG_IN_USE`; the storage's own slug again changes nothing.
 A Filesystem that has no slug can be patched without being given one. A `slug` cannot be null, so a slug once given is changed and never removed.
 
-## Root metadata and cloud account
+## Root metadata, container attributes and cloud account
 
 The storage's `description` and `tags` are its root path's values, the same ones [`getPath`](../../openapi/paths/storage-by-storage-path.yaml) shows for the empty path.
 Every path in the storage inherits a tag set here.
+
+By contrast, the storage's `attributes` describe the storage container itself: they are never inherited by paths and are distinct from attributes set on the root path `""`. `storage edit --tag` continues writing tags on the root path `""`, while `--attr`, `--attr-json`, `--add-attr` and `--remove-attr` edit the storage container's own `attributes`.
 
 Varve checks `cloud_account_id` by the rule in [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) that [`addStorage`](addStorage.md) applies too.
 

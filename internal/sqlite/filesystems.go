@@ -86,6 +86,7 @@ type filesystemRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -126,6 +127,10 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 	if err != nil {
 		return storage.FilesystemRecord{}, err
 	}
+	attributes, err := decodeStorageAttributes(row.Attributes)
+	if err != nil {
+		return storage.FilesystemRecord{}, err
+	}
 	return storage.FilesystemRecord{
 		InventoryID:        inventoryID,
 		ID:                 id,
@@ -139,6 +144,7 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 		MarkerExpected:     row.MarkerExpected == 1,
 		BootVolumeGroup:    group,
 		VolumeID:           volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
+		Attributes:         attributes,
 		CreatedAt:          createdAt,
 		UpdatedAt:          updatedAt,
 	}, nil

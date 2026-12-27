@@ -48,7 +48,7 @@ import { Hint } from "../components/ui/hint";
 import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, ariaSort, SortHeading, useCompactList, useRowInspector } from "../components/PathList";
 import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
-import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
+import { type Attributes, type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
 
 /**
  * StorageResource is one configured storage. A Filesystem's slug is null when it has none, and
@@ -59,7 +59,7 @@ import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, 
  * server leaves to the client that runs a command. byID marks a page reached by the storage's ID,
  * whose links keep that ID.
  */
-export type StorageResource = { aws_profile?: string | null; byID?: boolean; clientOnly?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
+export type StorageResource = { attributes?: Attributes; aws_profile?: string | null; byID?: boolean; clientOnly?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
 
 /** locationSegments renders the one breadcrumb of a location page; `search` is the current view's state, kept while walking up. */
 export function locationSegments(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, search: RecordSearch = {}): LocationSegment[] {

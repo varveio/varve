@@ -84,6 +84,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
 -- want/cold.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": "@CA@",
   "created_at": "@AT@",
   "description": "Results kept after a project ends",
@@ -158,6 +159,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
   "path_count": 1,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": "@CA@",
     "created_at": "@AT@",
     "description": "Results kept after a project ends",

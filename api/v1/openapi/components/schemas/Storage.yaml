@@ -10,6 +10,7 @@ required:
   - uri
   - description
   - tags
+  - attributes
   - live_listing
   - inventory_retention
   - inventory_id
@@ -54,6 +55,13 @@ properties:
     allOf:
       - $ref: 'Tags.yaml'
     description: The tags set on the storage, which are the tags of its root path.
+  attributes:
+    allOf:
+      - $ref: 'Attributes.yaml'
+    description: >-
+      Attributes set on the storage container itself, never inherited by
+      paths and distinct from attributes on the root path `""`. Empty
+      object `{}` when none are set.
   live_listing:
     type: boolean
     description: |
@@ -113,7 +121,7 @@ properties:
   updated_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When its slug, description, tags or any setting last changed. A refresh does not move it.
+    description: When its slug, description, tags, attributes or any setting last changed. A refresh does not move it.
   protocol:
     type: string
     nullable: true
@@ -216,6 +224,7 @@ example:
   description: Scratch disk of the lab's dev box
   tags:
     site: lab-2
+  attributes: {}
   live_listing: true
   inventory_retention: two
   inventory_id: null

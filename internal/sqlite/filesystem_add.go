@@ -122,7 +122,7 @@ func filesystemAtPlace(ctx context.Context, queries *sqlcgen.Queries, machinePK 
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
-	resource := storage.Resource{Filesystem: &record, Tags: map[string]string{}}
+	resource := storage.Resource{Filesystem: &record, Tags: map[string]string{}, Attributes: record.Attributes}
 	if err := addRoot(ctx, queries, resource.ID(), &resource); err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -205,6 +205,15 @@ func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *i
 		return 0, err
 	}
 
+	attrs := addition.Attributes
+	if attrs == nil {
+		attrs = record.Attributes
+	}
+	encodedAttrs, err := encodeStorageAttributes(attrs)
+	if err != nil {
+		return 0, err
+	}
+
 	kind, value := volumeIDColumns(record.VolumeID)
 	result, err := queries.InsertFilesystem(ctx, sqlcgen.InsertFilesystemParams{
 		StorageID:          record.ID[:],
@@ -218,6 +227,7 @@ func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *i
 		BootVolumeGroup:    group,
 		VolumeIDKind:       kind,
 		VolumeIDValue:      value,
+		Attributes:         encodedAttrs,
 		CreatedAt:          formatTime(record.CreatedAt),
 		UpdatedAt:          formatTime(record.UpdatedAt),
 	})

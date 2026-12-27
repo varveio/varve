@@ -28,7 +28,9 @@ type OtherMachineFilesystem struct {
 	Slug        *string
 	Description *string
 	// Tags are written on the Filesystem's root; nil and empty state none.
-	Tags        map[string]string
+	Tags map[string]string
+	// Attributes are container attributes on the Filesystem itself; nil and empty state none.
+	Attributes  map[string]AttributeValue
 	LiveListing *bool
 	// InventoryRetention is the new Filesystem's; nil takes RetentionTwo.
 	InventoryRetention *InventoryRetention
@@ -54,6 +56,7 @@ func (s *Service) addOtherMachineFilesystemRequest(ctx context.Context, machine 
 		Slug:               request.Slug,
 		Description:        request.Description,
 		Tags:               request.Tags,
+		Attributes:         request.Attributes,
 		LiveListing:        request.LiveListing,
 		InventoryRetention: request.InventoryRetention,
 	})
@@ -79,6 +82,10 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 	if err != nil {
 		return FilesystemAdded{}, err
 	}
+	attributes, err := storageAttributes(request.Attributes)
+	if err != nil {
+		return FilesystemAdded{}, err
+	}
 	if request.Slug != nil {
 		if reason := slugRefusal(*request.Slug); reason != "" {
 			return FilesystemAdded{}, invalidBucketMember("slug", fmt.Sprintf("%q is %s", *request.Slug, reason))
@@ -101,6 +108,7 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 		LiveListing:        request.LiveListing == nil || *request.LiveListing,
 		InventoryRetention: RetentionOrDefault(request.InventoryRetention),
 		BootVolumeGroup:    request.BootVolumeGroup,
+		Attributes:         attributes,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
@@ -112,13 +120,14 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 		Machine:     &machine,
 		Description: description,
 		Tags:        tags,
+		Attributes:  attributes,
 		Check:       placementCheck(current, request.BootVolumeGroup, false),
 		Now:         now,
 		Judge: func(recorded *Resource, _ FilesystemByID) (bool, error) {
 			if recorded == nil {
 				return false, nil
 			}
-			return false, stated.repeatConflict(record, description, tags, *recorded)
+			return false, stated.repeatConflict(record, description, tags, attributes, *recorded)
 		},
 		Recheck: func(context.Context) error { return nil },
 	})

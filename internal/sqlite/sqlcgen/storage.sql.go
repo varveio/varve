@@ -96,6 +96,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -124,6 +125,7 @@ type GetBucketByIDRow struct {
 	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
+	Attributes            string         `db:"attributes"`
 	CreatedAt             string         `db:"created_at"`
 	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
@@ -145,6 +147,7 @@ func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucke
 		&i.CloudAccountSettings,
 		&i.LiveListing,
 		&i.InventoryRetention,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
@@ -166,6 +169,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -202,6 +206,7 @@ type GetBucketByIdentityRow struct {
 	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
+	Attributes            string         `db:"attributes"`
 	CreatedAt             string         `db:"created_at"`
 	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
@@ -223,6 +228,7 @@ func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdenti
 		&i.CloudAccountSettings,
 		&i.LiveListing,
 		&i.InventoryRetention,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
@@ -244,6 +250,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -272,6 +279,7 @@ type GetBucketBySlugRow struct {
 	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
+	Attributes            string         `db:"attributes"`
 	CreatedAt             string         `db:"created_at"`
 	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
@@ -293,6 +301,7 @@ func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBuc
 		&i.CloudAccountSettings,
 		&i.LiveListing,
 		&i.InventoryRetention,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.HierarchicalNamespace,
@@ -316,6 +325,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -341,6 +351,7 @@ type GetFilesystemByIDRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -363,6 +374,7 @@ func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetF
 		&i.BootVolumeGroup,
 		&i.VolumeIDKind,
 		&i.VolumeIDValue,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -385,6 +397,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -411,6 +424,7 @@ type GetFilesystemByLocatorRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -433,6 +447,7 @@ func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator int
 		&i.BootVolumeGroup,
 		&i.VolumeIDKind,
 		&i.VolumeIDValue,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -455,6 +470,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -486,6 +502,7 @@ type GetFilesystemByMachineLocatorRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -508,6 +525,7 @@ func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFile
 		&i.BootVolumeGroup,
 		&i.VolumeIDKind,
 		&i.VolumeIDValue,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -530,6 +548,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -555,6 +574,7 @@ type GetFilesystemBySlugRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -577,6 +597,7 @@ func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug interface{}) (Ge
 		&i.BootVolumeGroup,
 		&i.VolumeIDKind,
 		&i.VolumeIDValue,
+		&i.Attributes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -709,18 +730,20 @@ INSERT INTO storage_resources (
   current_locator,
   live_listing,
   inventory_retention,
+  attributes,
   created_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
+  ?1,
+  ?2,
   'bucket',
   NULL,
   NULL,
-  ?,
-  ?,
-  ?,
-  ?
+  ?3,
+  ?4,
+  ?5,
+  ?6,
+  ?7
 )
 `
 
@@ -729,6 +752,7 @@ type InsertBucketResourceParams struct {
 	Slug               interface{} `db:"slug"`
 	LiveListing        int64       `db:"live_listing"`
 	InventoryRetention string      `db:"inventory_retention"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -739,6 +763,7 @@ func (q *Queries) InsertBucketResource(ctx context.Context, arg InsertBucketReso
 		arg.Slug,
 		arg.LiveListing,
 		arg.InventoryRetention,
+		arg.Attributes,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -758,6 +783,7 @@ INSERT INTO storage_resources (
   boot_volume_group,
   volume_id_kind,
   volume_id_value,
+  attributes,
   created_at,
   updated_at
 ) VALUES (
@@ -774,7 +800,8 @@ INSERT INTO storage_resources (
   ?10,
   ?11,
   ?12,
-  ?13
+  ?13,
+  ?14
 )
 `
 
@@ -790,6 +817,7 @@ type InsertFilesystemParams struct {
 	BootVolumeGroup    interface{}   `db:"boot_volume_group"`
 	VolumeIDKind       interface{}   `db:"volume_id_kind"`
 	VolumeIDValue      interface{}   `db:"volume_id_value"`
+	Attributes         string        `db:"attributes"`
 	CreatedAt          string        `db:"created_at"`
 	UpdatedAt          string        `db:"updated_at"`
 }
@@ -807,6 +835,7 @@ func (q *Queries) InsertFilesystem(ctx context.Context, arg InsertFilesystemPara
 		arg.BootVolumeGroup,
 		arg.VolumeIDKind,
 		arg.VolumeIDValue,
+		arg.Attributes,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -849,6 +878,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -877,6 +907,7 @@ type ListBucketsRow struct {
 	CloudAccountSettings  sql.NullString `db:"cloud_account_settings"`
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
+	Attributes            string         `db:"attributes"`
 	CreatedAt             string         `db:"created_at"`
 	UpdatedAt             string         `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
@@ -904,6 +935,7 @@ func (q *Queries) ListBuckets(ctx context.Context) ([]ListBucketsRow, error) {
 			&i.CloudAccountSettings,
 			&i.LiveListing,
 			&i.InventoryRetention,
+			&i.Attributes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.HierarchicalNamespace,
@@ -1010,6 +1042,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -1037,6 +1070,7 @@ type ListFilesystemsRow struct {
 	BootVolumeGroup    interface{} `db:"boot_volume_group"`
 	VolumeIDKind       interface{} `db:"volume_id_kind"`
 	VolumeIDValue      interface{} `db:"volume_id_value"`
+	Attributes         string      `db:"attributes"`
 	CreatedAt          string      `db:"created_at"`
 	UpdatedAt          string      `db:"updated_at"`
 }
@@ -1065,6 +1099,7 @@ func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, er
 			&i.BootVolumeGroup,
 			&i.VolumeIDKind,
 			&i.VolumeIDValue,
+			&i.Attributes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -1637,6 +1672,33 @@ func (q *Queries) SetFilesystemPlace(ctx context.Context, arg SetFilesystemPlace
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setStorageAttributes = `-- name: SetStorageAttributes :exec
+UPDATE storage_resources
+SET
+  attributes = ?1,
+  updated_at = ?2
+WHERE resource_kind = ?3
+  AND storage_id = ?4
+  AND attributes <> ?1
+`
+
+type SetStorageAttributesParams struct {
+	Attributes   string `db:"attributes"`
+	UpdatedAt    string `db:"updated_at"`
+	ResourceKind string `db:"resource_kind"`
+	StorageID    []byte `db:"storage_id"`
+}
+
+func (q *Queries) SetStorageAttributes(ctx context.Context, arg SetStorageAttributesParams) error {
+	_, err := q.db.ExecContext(ctx, setStorageAttributes,
+		arg.Attributes,
+		arg.UpdatedAt,
+		arg.ResourceKind,
+		arg.StorageID,
+	)
+	return err
 }
 
 const setStorageInventoryRetention = `-- name: SetStorageInventoryRetention :exec

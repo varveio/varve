@@ -61,6 +61,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     const machine = machines.find((item) => item.id === settings.machine_id)?.slug;
     const bootDisk = (settings.boot_volume_group ?? null) !== null;
     return {
+      attributes: storage.attributes,
       id: storage.id,
       inventory_retention: storage.inventory_retention,
       live_listing: storage.live_listing,
@@ -75,6 +76,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
 
   const protocol = storage.protocol;
   return {
+    attributes: storage.attributes,
     aws_profile: storageOption(storage, "profile"),
     clientOnly: storage.reader === "client" && clientsRead(),
     cloud_account_id: storage.cloud_account_id,

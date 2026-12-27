@@ -35,11 +35,21 @@ func (backend Backend) storageFromResource(resource storage.Resource) (apiv1.Sto
 
 	tags := apiv1.Tags{}
 	maps.Copy(tags, resource.Tags)
+	attributes := apiv1.Attributes{}
+	switch {
+	case resource.Attributes != nil:
+		maps.Copy(attributes, resource.Attributes)
+	case resource.Filesystem != nil && resource.Filesystem.Attributes != nil:
+		maps.Copy(attributes, resource.Filesystem.Attributes)
+	case resource.Bucket != nil && resource.Bucket.Attributes != nil:
+		maps.Copy(attributes, resource.Bucket.Attributes)
+	}
 	result := apiv1.Storage{
 		ID:                 id.String(),
 		Slug:               slug,
 		Description:        resource.Description,
 		Tags:               tags,
+		Attributes:         attributes,
 		InventoryRetention: apiv1.InventoryRetention(resource.InventoryRetention()),
 		CreatedAt:          timestamp(resource.CreatedAt()),
 		UpdatedAt:          timestamp(resource.UpdatedAt()),
@@ -126,6 +136,16 @@ func storageUpdateFromWire(patch apiv1.StoragePatch) (storage.StorageUpdate, err
 		update.ClearTags = patch.Tags.Null
 		update.Tags = patch.Tags.Value
 	}
+	if patch.Attributes.Set {
+		update.RemoveAttributes = patch.Attributes.Null
+		update.Attributes = patch.Attributes.Value
+	}
+	if patch.AddAttributes != nil {
+		update.AddAttributes = *patch.AddAttributes
+	}
+	if patch.RemoveAttributeValues != nil {
+		update.RemoveAttributeValues = *patch.RemoveAttributeValues
+	}
 	if patch.CloudAccountID.Set {
 		update.CloudAccount.Set = true
 		if !patch.CloudAccountID.Null {
@@ -201,6 +221,9 @@ func newFilesystem(body apiv1.CreateStorageRequest) (storage.NewFilesystem, erro
 	}
 	if body.Tags != nil {
 		request.Tags = *body.Tags
+	}
+	if body.Attributes != nil {
+		request.Attributes = *body.Attributes
 	}
 	return request, nil
 }

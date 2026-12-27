@@ -52,7 +52,14 @@ type StorageUpdate struct {
 	Description Setting[string]
 	ClearTags   bool
 	Tags        map[string]*string
-	LiveListing *bool
+	// Attributes, RemoveAttributes, AddAttributes, and RemoveAttributeValues
+	// mutate container attributes on the storage itself (never inherited by
+	// paths and independent of root "" path attributes).
+	Attributes            map[string]AttributeValue
+	RemoveAttributes      bool
+	AddAttributes         map[string][]string
+	RemoveAttributeValues map[string][]string
+	LiveListing           *bool
 	// InventoryRetention sets which managed inventories the storage keeps;
 	// it deletes none when it is set.
 	InventoryRetention *InventoryRetention
@@ -274,13 +281,19 @@ func checkStorageUpdate(update StorageUpdate) (StorageUpdate, error) {
 			tags[key] = nil
 			continue
 		}
-		trimmed := strings.TrimSpace(*value)
-		if trimmed == "" || strings.ContainsRune(trimmed, '\x00') {
-			return StorageUpdate{}, invalidBucketMember("tags."+key, "is empty or holds U+0000; null removes a tag")
+		cleaned, err := cleanTagValue(*value)
+		if err != nil {
+			return StorageUpdate{}, atField(err, "tags."+key)
 		}
-		tags[key] = &trimmed
+		tags[key] = &cleaned
 	}
 	update.Tags = tags
+
+	if update.RemoveAttributes || len(update.Attributes) > 0 || len(update.AddAttributes) > 0 || len(update.RemoveAttributeValues) > 0 {
+		if _, _, err := ApplyAttributeMutations(nil, update.Attributes, update.RemoveAttributes, update.AddAttributes, update.RemoveAttributeValues); err != nil {
+			return StorageUpdate{}, err
+		}
+	}
 
 	return update, nil
 }
@@ -294,9 +307,27 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 		return Resource{}, err
 	}
 
+	existingAttrs := current.Attributes
+	if existingAttrs == nil {
+		if current.Filesystem != nil {
+			existingAttrs = current.Filesystem.Attributes
+		} else if current.Bucket != nil {
+			existingAttrs = current.Bucket.Attributes
+		}
+	}
+	nextAttrs := cloneAttributeMap(existingAttrs)
+	if update.RemoveAttributes || len(update.Attributes) > 0 || len(update.AddAttributes) > 0 || len(update.RemoveAttributeValues) > 0 {
+		var err error
+		nextAttrs, _, err = ApplyAttributeMutations(existingAttrs, update.Attributes, update.RemoveAttributes, update.AddAttributes, update.RemoveAttributeValues)
+		if err != nil {
+			return Resource{}, err
+		}
+	}
+
 	changed := Resource{
 		Description:   current.Description,
 		Tags:          maps.Clone(current.Tags),
+		Attributes:    nextAttrs,
 		RootUpdatedAt: current.RootUpdatedAt,
 	}
 	if update.Description.Set {
@@ -326,6 +357,7 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 		if update.InventoryRetention != nil {
 			filesystem.InventoryRetention = *update.InventoryRetention
 		}
+		filesystem.Attributes = nextAttrs
 		changed.Filesystem = &filesystem
 		return changed, nil
 	}
@@ -334,6 +366,7 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 	if err != nil {
 		return Resource{}, err
 	}
+	bucket.Attributes = nextAttrs
 	changed.Bucket = &bucket
 
 	return changed, nil

@@ -46,6 +46,8 @@ func typedToAdd(command *cobra.Command, given storageAddFlags) addTyped {
 		"inventory-retention": {given.retention},
 		"description":         {given.description},
 		"tag":                 given.tags,
+		"attr":                given.attributes,
+		"attr-json":           given.attrJSON,
 		"live-listing":        nil,
 		"no-live-listing":     nil,
 		"anonymous":           nil,
@@ -185,10 +187,18 @@ func conflictText(h host, slug string, protocol, field string, typed addTyped, r
 }
 
 // conflictFlag is the long name of the flag that sets field, and for a
-// key of tags the key. Of a flag and its --no- form it is the one typed.
+// key of tags or attributes the key. Of a flag and its --no- form it is the one typed.
 func conflictFlag(protocol, field string, typed addTyped) (flag, tagKey string, known bool) {
 	if key, isTag := strings.CutPrefix(field, "tags."); isTag {
 		return "tag", key, true
+	}
+	if key, isAttr := strings.CutPrefix(field, "attributes."); isAttr {
+		for _, pair := range typed["attr-json"] {
+			if k, _, _ := parseKeyValue(pair); k == key {
+				return "attr-json", key, true
+			}
+		}
+		return "attr", key, true
 	}
 	if field == "live_listing" {
 		if _, off := typed["no-live-listing"]; off {
@@ -207,13 +217,22 @@ func conflictFlag(protocol, field string, typed addTyped) (flag, tagKey string, 
 	return flag, "", flag != ""
 }
 
-// flagWords are the words of one flag as it was typed: of --tag, the last
-// pair typed whose key is tagKey. A flag not typed has none.
+// flagWords are the words of one flag as it was typed: of --tag or --attr-json,
+// the last pair typed whose key is tagKey; of --attr, every pair typed whose key
+// is tagKey so repeated string-set flags stay intact. A flag not typed has none.
 func flagWords(flag, tagKey string, typed addTyped) []string {
 	values, given := typed[flag]
 	switch {
 	case !given:
 		return nil
+	case tagKey != "" && flag == "attr":
+		var words []string
+		for _, value := range values {
+			if key, _, _ := parseKeyValue(value); key == tagKey {
+				words = append(words, "--attr", value)
+			}
+		}
+		return words
 	case tagKey != "":
 		pair := ""
 		for _, value := range values {
@@ -224,7 +243,7 @@ func flagWords(flag, tagKey string, typed addTyped) []string {
 		if pair == "" {
 			return nil
 		}
-		return []string{"--tag", pair}
+		return []string{"--" + flag, pair}
 	case len(values) == 0:
 		return []string{"--" + flag}
 	default:

@@ -8321,6 +8321,7 @@ components:
         - uri
         - description
         - tags
+        - attributes
         - live_listing
         - inventory_retention
         - inventory_id
@@ -8365,6 +8366,13 @@ components:
           allOf:
             - $ref: '#/components/schemas/Tags'
           description: The tags set on the storage, which are the tags of its root path.
+        attributes:
+          allOf:
+            - $ref: '#/components/schemas/Attributes'
+          description: >-
+            Attributes set on the storage container itself, never inherited by
+            paths and distinct from attributes on the root path `""`. Empty
+            object `{}` when none are set.
         live_listing:
           type: boolean
           description: |
@@ -8424,7 +8432,7 @@ components:
         updated_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: When its slug, description, tags or any setting last changed. A refresh does not move it.
+          description: When its slug, description, tags, attributes or any setting last changed. A refresh does not move it.
         protocol:
           type: string
           nullable: true
@@ -8527,6 +8535,7 @@ components:
         description: Scratch disk of the lab's dev box
         tags:
           site: lab-2
+        attributes: {}
         live_listing: true
         inventory_retention: two
         inventory_id: null
@@ -9130,6 +9139,13 @@ components:
           allOf:
             - $ref: '#/components/schemas/Tags'
           description: Tags to set on the storage, which every path in it inherits.
+        attributes:
+          allOf:
+            - $ref: '#/components/schemas/InputAttributes'
+          description: >-
+            Attributes to set on the storage container itself. Never inherited
+            by paths, and distinct from attributes on the root path `""`.
+            String arrays need not be sorted or deduplicated on input.
         live_listing:
           type: boolean
           description: Whether Varve may read it directly. New storage has it on by default.
@@ -9286,6 +9302,7 @@ components:
           uri: s3://example-archive
           description: null
           tags: {}
+          attributes: {}
           live_listing: false
           inventory_retention: two
           inventory_id: null
@@ -9373,10 +9390,10 @@ components:
       type: object
       description: |
         A JSON Merge Patch (RFC 7386) of a storage. An absent member is
-        unchanged, null removes, a value sets; in `tags` the same holds
-        for each key. `slug`, `live_listing`, `inventory_retention`,
-        `anonymous`, `reader`, `filesystem` and `options` cannot be
-        removed, so null is refused for them.
+        unchanged, null removes, a value sets; in `tags` and `attributes`
+        the same holds for each key. `slug`, `live_listing`,
+        `inventory_retention`, `anonymous`, `reader`, `filesystem` and
+        `options` cannot be removed, so null is refused for them.
 
         The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
       additionalProperties: false
@@ -9404,7 +9421,9 @@ components:
           nullable: true
           description: >-
             A value sets one tag and null removes one; other tags are left
-            alone. Null for the whole member removes every tag.
+            alone. Null for the whole member removes every tag. Tags are
+            stored on the storage's root path `""` and inherited by paths in
+            the storage.
           additionalProperties:
             type: string
             nullable: true
@@ -9414,6 +9433,63 @@ components:
             path: github.com/varveio/varve/internal/wire
           x-go-type-skip-optional-pointer: true
           x-omitzero: true
+        attributes:
+          type: object
+          nullable: true
+          description: >-
+            Container attributes on the storage itself (never inherited by paths,
+            and distinct from attributes on the root path `""`). A string,
+            non-empty string array, number or boolean sets one attribute and
+            `null` or `[]` removes one; other attributes are left alone. Null for
+            the whole member removes every attribute a request may remove: one
+            whose key begins `varve.` stays. Cannot be `null` alongside
+            `add_attributes` or `remove_attribute_values`, and a key edited here
+            cannot also appear in `add_attributes` or `remove_attribute_values`.
+          additionalProperties:
+            $ref: '#/components/schemas/AttributeWriteValue'
+          x-go-type: wire.Field[map[string]any]
+          x-go-type-import:
+            path: github.com/varveio/varve/internal/wire
+          x-go-type-skip-optional-pointer: true
+          x-omitzero: true
+        add_attributes:
+          type: object
+          description: >-
+            String-set members to add to container attributes on the storage
+            itself, by attribute key (`Key`), following the same rules as
+            `PathPatch.add_attributes`. Each key maps to a non-empty array of
+            non-empty UTF-8 strings (1 to 1,024 raw UTF-8 bytes each, without
+            U+0000; duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a
+            number, a boolean or the empty string `""`, when `attributes` is
+            `null` (removing all attributes), or when the same key is also given
+            in `attributes`.
+          additionalProperties:
+            type: array
+            minItems: 1
+            items:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: '^[^\x00]+$'
+        remove_attribute_values:
+          type: object
+          description: >-
+            String-set members to remove from container attributes on the storage
+            itself, by attribute key (`Key`), following the same rules as
+            `PathPatch.remove_attribute_values`. Each key maps to a non-empty
+            array of non-empty UTF-8 strings (duplicate input strings are
+            deduplicated). Refused with `INVALID_REQUEST` when
+            the existing value is a scalar (string, number or boolean), when
+            `attributes` is `null` (removing all attributes), or when the same
+            key is also given in `attributes`.
+          additionalProperties:
+            type: array
+            minItems: 1
+            items:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: '^[^\x00]+$'
         live_listing:
           type: boolean
           x-go-type: wire.Field[bool]
@@ -9580,6 +9656,7 @@ components:
           description: Scratch disk of the lab's dev box
           tags:
             site: lab-2
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -9633,6 +9710,7 @@ components:
           description: Scratch disk of the lab's dev box
           tags:
             site: lab-2
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -13978,6 +14056,7 @@ components:
         description: Scratch disk of the lab's dev box
         tags:
           site: lab-2
+        attributes: {}
         live_listing: true
         inventory_retention: two
         inventory_id: null
@@ -14005,6 +14084,7 @@ components:
         uri: s3://example-archive
         description: Results kept after a project ends
         tags: {}
+        attributes: {}
         live_listing: false
         inventory_retention: two
         inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -14040,6 +14120,7 @@ components:
           uri: file:///mnt/photos
           description: null
           tags: {}
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -14064,6 +14145,7 @@ components:
           uri: s3://example-archive
           description: Results kept after a project ends
           tags: {}
+          attributes: {}
           live_listing: false
           inventory_retention: two
           inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -14096,6 +14178,7 @@ components:
           description: Scratch disk of the lab's dev box
           tags:
             site: lab-2
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -14149,6 +14232,7 @@ components:
           uri: file:///mnt/work
           description: null
           tags: {}
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -14217,6 +14301,7 @@ components:
           uri: s3://example-archive
           description: null
           tags: {}
+          attributes: {}
           live_listing: false
           inventory_retention: two
           inventory_id: null
@@ -14251,6 +14336,7 @@ components:
           uri: s3://example-archive
           description: Results kept after a project ends
           tags: {}
+          attributes: {}
           live_listing: false
           inventory_retention: two
           inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -14302,6 +14388,7 @@ components:
         description: null
         tags:
           site: lab-3
+        attributes: {}
         live_listing: true
         inventory_retention: two
         inventory_id: null
@@ -14332,6 +14419,7 @@ components:
           description: Scratch disk of the lab's dev box
           tags:
             site: lab-2
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null
@@ -14368,6 +14456,7 @@ components:
           description: Scratch disk of the lab's dev box
           tags:
             site: lab-2
+          attributes: {}
           live_listing: true
           inventory_retention: two
           inventory_id: null

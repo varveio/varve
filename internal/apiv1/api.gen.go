@@ -2393,6 +2393,9 @@ type CreateStorageRequest struct {
 	// Anonymous Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false.
 	Anonymous *bool `json:"anonymous,omitempty"`
 
+	// Attributes Attributes to set on the storage container itself. Never inherited by paths, and distinct from attributes on the root path `""`. String arrays need not be sorted or deduplicated on input.
+	Attributes *InputAttributes `json:"attributes,omitempty"`
+
 	// CloudAccountID The cloud account a Bucket belongs to, by its ID. `Storage.cloud_account_id` says which may be stated and how a wrong one is refused.
 	CloudAccountID *CloudAccountID `json:"cloud_account_id,omitempty"`
 
@@ -2443,7 +2446,7 @@ type CreateStorageRequest struct {
 
 // CreateStorageResult What adding a storage did, with the stored state.
 //
-// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"filesystem":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"options":{"region":"eu-west-1"},"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"pricing_settings":null,"protocol":"s3","reader":"server","slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
+// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"attributes":{},"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"filesystem":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"options":{"region":"eu-west-1"},"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"pricing_settings":null,"protocol":"s3","reader":"server","slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
 type CreateStorageResult struct {
 	// Created True when this call added the storage; false when it was already recorded.
 	Created bool `json:"created"`
@@ -2462,7 +2465,7 @@ type CreateStorageResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"attributes":{},"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -3059,6 +3062,11 @@ type Firmlink struct {
 //
 // Example: multi-region
 type GCSLocationType string
+
+// InputAttributes Attribute values by key as sent in a request. Each key is a `Key`. String arrays are normalized on write by sorting and deduplicating their members. One path's or storage's complete normalized attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+//
+// Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
+type InputAttributes = Attributes
 
 // Inventory One listing of what a storage holds, kept as files. It covers
 // the whole storage or, for an imported one with `scope_prefix` set,
@@ -6005,7 +6013,7 @@ type Space struct {
 //
 // The full rules are in spec/api/schemas/Storage.md, beside this file.
 //
-// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+// Example: {"anonymous":false,"attributes":{},"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 type Storage struct {
 	// Anonymous True for a public Bucket, which Varve reads without
 	// credentials; false for a Bucket added without it, and
@@ -6013,6 +6021,9 @@ type Storage struct {
 	//
 	// The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
 	Anonymous bool `json:"anonymous"`
+
+	// Attributes Attributes set on the storage container itself, never inherited by paths and distinct from attributes on the root path `""`. Empty object `{}` when none are set.
+	Attributes Attributes `json:"attributes"`
 
 	// CloudAccountID The cloud account a Bucket belongs to; null when none is
 	// stated, and for a Filesystem.
@@ -6111,7 +6122,7 @@ type Storage struct {
 	// Tags The tags set on the storage, which are the tags of its root path.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt When its slug, description, tags or any setting last changed. A refresh does not move it.
+	// UpdatedAt When its slug, description, tags, attributes or any setting last changed. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 
 	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
@@ -6159,17 +6170,23 @@ type StoragePage struct {
 }
 
 // StoragePatch A JSON Merge Patch (RFC 7386) of a storage. An absent member is
-// unchanged, null removes, a value sets; in `tags` the same holds
-// for each key. `slug`, `live_listing`, `inventory_retention`,
-// `anonymous`, `reader`, `filesystem` and `options` cannot be
-// removed, so null is refused for them.
+// unchanged, null removes, a value sets; in `tags` and `attributes`
+// the same holds for each key. `slug`, `live_listing`,
+// `inventory_retention`, `anonymous`, `reader`, `filesystem` and
+// `options` cannot be removed, so null is refused for them.
 //
 // The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
 //
 // Example: {"slug":"scratch","tags":{"owner":null,"site":"lab-3"}}
 type StoragePatch struct {
+	// AddAttributes String-set members to add to container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.add_attributes`. Each key maps to a non-empty array of non-empty UTF-8 strings (1 to 1,024 raw UTF-8 bytes each, without U+0000; duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a number, a boolean or the empty string `""`, when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
+	AddAttributes *map[string][]string `json:"add_attributes,omitempty"`
+
 	// Anonymous Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them.
 	Anonymous wire.Field[bool] `json:"anonymous,omitempty,omitzero"`
+
+	// Attributes Container attributes on the storage itself (never inherited by paths, and distinct from attributes on the root path `""`). A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`.
+	Attributes wire.Field[map[string]any] `json:"attributes,omitzero"`
 
 	// CloudAccountID A Bucket's cloud account, by its ID, checked as `Storage.cloud_account_id` says. Null unlinks it, and changes nothing on a Bucket that has none. The member is refused for a Filesystem, null included.
 	CloudAccountID wire.Field[string] `json:"cloud_account_id,omitzero"`
@@ -6204,10 +6221,13 @@ type StoragePatch struct {
 	// Reader Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`.
 	Reader wire.Field[BucketReader] `json:"reader,omitempty,omitzero"`
 
+	// RemoveAttributeValues String-set members to remove from container attributes on the storage itself, by attribute key (`Key`), following the same rules as `PathPatch.remove_attribute_values`. Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`.
+	RemoveAttributeValues *map[string][]string `json:"remove_attribute_values,omitempty"`
+
 	// Slug A new slug, in the form of `Slug`.
 	Slug wire.Field[string] `json:"slug,omitempty,omitzero"`
 
-	// Tags A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag.
+	// Tags A value sets one tag and null removes one; other tags are left alone. Null for the whole member removes every tag. Tags are stored on the storage's root path `""` and inherited by paths in the storage.
 	Tags wire.Field[map[string]*string] `json:"tags,omitzero"`
 }
 
@@ -6257,7 +6277,7 @@ type StoragePricingCurrency string
 
 // StorageRemoval What removing a storage took out of the record, and what it left where it was.
 //
-// Example: {"in_place_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
+// Example: {"in_place_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"attributes":{},"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
 type StorageRemoval struct {
 	// InPlaceInventoryLocations Where the files are of the inventories among them that were kept in place (`Inventory.files_kept`). Varve has not touched them; empty when there are none.
 	InPlaceInventoryLocations []string `json:"in_place_inventory_locations"`
@@ -6960,7 +6980,7 @@ type WriteMarkerRequest struct {
 
 // WriteMarkerResult A Filesystem and what was done with its marker.
 //
-// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
+// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"attributes":{},"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
 type WriteMarkerResult struct {
 	// Marker What a call did with a Filesystem's marker file.
 	//
@@ -6972,7 +6992,7 @@ type WriteMarkerResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"attributes":{},"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","filesystem":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"options":null,"pricing":null,"pricing_settings":null,"protocol":null,"reader":null,"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 

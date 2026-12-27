@@ -53,7 +53,9 @@ type NewFilesystem struct {
 	Slug        *string
 	Description *string
 	// Tags are written on the Filesystem's root; nil and empty state none.
-	Tags        map[string]string
+	Tags map[string]string
+	// Attributes are container attributes on the Filesystem itself; nil and empty state none.
+	Attributes  map[string]AttributeValue
 	LiveListing *bool
 	// InventoryRetention is the new Filesystem's; nil takes RetentionTwo.
 	InventoryRetention *InventoryRetention
@@ -78,6 +80,7 @@ type FilesystemAddition struct {
 	Own         OwnMachine
 	Description *string
 	Tags        map[string]string
+	Attributes  map[string]AttributeValue
 
 	// Folder is the folder's path inside the Filesystem, "" for its top;
 	// it is registered, as a new path with no metadata, when it is not yet.
@@ -201,6 +204,10 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 	if err != nil {
 		return FilesystemAdded{}, err
 	}
+	attributes, err := storageAttributes(request.Attributes)
+	if err != nil {
+		return FilesystemAdded{}, err
+	}
 	if request.Slug != nil {
 		if reason := slugRefusal(*request.Slug); reason != "" {
 			return FilesystemAdded{}, invalidBucketMember("slug", slugProblem(*request.Slug, reason))
@@ -224,7 +231,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		return FilesystemAdded{}, filesystemAddMountError(err)
 	}
 
-	addition, err := s.filesystemAddition(ctx, request, mounted, description, tags)
+	addition, err := s.filesystemAddition(ctx, request, mounted, description, tags, attributes)
 	if err != nil {
 		return FilesystemAdded{}, err
 	}
@@ -253,7 +260,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 // Filesystem at the mount, and the judgment of what is recorded there,
 // which syncs the recorded Filesystem's own marker found there before the
 // add records that it requires it.
-func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem, mounted mountedFolder, description *string, tags map[string]string) (FilesystemAddition, error) {
+func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem, mounted mountedFolder, description *string, tags map[string]string, attributes map[string]AttributeValue) (FilesystemAddition, error) {
 	now := Instant(s.now())
 	id, err := extid.NewPayload(now, s.random)
 	if err != nil {
@@ -274,6 +281,7 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 		InventoryRetention: RetentionOrDefault(request.InventoryRetention),
 		BootVolumeGroup:    mounted.group,
 		VolumeID:           mounted.top.VolumeID,
+		Attributes:         attributes,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
@@ -283,11 +291,12 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 		Own:         OwnMachine{ID: machineID},
 		Description: description,
 		Tags:        tags,
+		Attributes:  attributes,
 		Folder:      mounted.location.Path,
 		Check:       placementCheck(locator, mounted.group, true),
 		Now:         now,
 		Judge: func(recorded *Resource, named FilesystemByID) (bool, error) {
-			own, err := request.judge(record, mounted.top, recorded, named, description, tags)
+			own, err := request.judge(record, mounted.top, recorded, named, description, tags, attributes)
 			if err != nil || !own {
 				return own, err
 			}
@@ -319,7 +328,7 @@ func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem,
 // its marker and whose mount holds none is STORAGE_UNREACHABLE; then a
 // repeat is compared member by member. A new Filesystem has a slug only
 // when the request states one.
-func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, recorded *Resource, named FilesystemByID, description *string, tags map[string]string) (bool, error) {
+func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, recorded *Resource, named FilesystemByID, description *string, tags map[string]string, attributes map[string]AttributeValue) (bool, error) {
 	var at *FilesystemRecord
 	if recorded != nil {
 		at = recorded.Filesystem
@@ -335,7 +344,7 @@ func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, record
 	if top.State == MarkerAbsent && at.MarkerExpected {
 		return false, markerMissingUnreachable(top, *at)
 	}
-	if err := request.repeatConflict(given, description, tags, *recorded); err != nil {
+	if err := request.repeatConflict(given, description, tags, attributes, *recorded); err != nil {
 		return false, err
 	}
 
@@ -345,9 +354,9 @@ func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, record
 // repeatConflict is STORAGE_CONFLICT for the first member the request
 // states that differs from the Filesystem recorded, nil when none does, in
 // the contract's order: slug, description, live_listing,
-// inventory_retention, then tags in ascending order of their keys' bytes.
-// The members of filesystem are instructions and are never compared.
-func (request NewFilesystem) repeatConflict(given FilesystemRecord, description *string, tags map[string]string, recorded Resource) error {
+// inventory_retention, then tags and attributes in ascending order of their
+// keys' bytes. The members of filesystem are instructions and are never compared.
+func (request NewFilesystem) repeatConflict(given FilesystemRecord, description *string, tags map[string]string, attributes map[string]AttributeValue, recorded Resource) error {
 	stored := *recorded.Filesystem
 	members := []bucketMember{
 		{"slug", request.Slug != nil, sameValue(given.Slug, stored.Slug)},
@@ -358,6 +367,14 @@ func (request NewFilesystem) repeatConflict(given FilesystemRecord, description 
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
 		members = append(members, bucketMember{"tags." + key, true, ok && value == tags[key]})
+	}
+	recordedAttrs := recorded.Attributes
+	if recordedAttrs == nil {
+		recordedAttrs = stored.Attributes
+	}
+	for _, key := range slices.Sorted(maps.Keys(attributes)) {
+		value, ok := recordedAttrs[key]
+		members = append(members, bucketMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
 	}
 
 	for _, member := range members {

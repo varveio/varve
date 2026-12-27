@@ -4,9 +4,12 @@
 
 Edit a Filesystem or Bucket in the record.
 
-Set the slug, description, tags or settings. Varve stores the
-description and tags on the root path. Paths in the storage inherit
-the root's tags unless a nearer value overrides them.
+Set the slug, description, tags, container attributes or settings.
+Varve stores the description and tags on the root path, and paths in
+the storage inherit the root's tags unless a nearer value overrides
+them. Container attributes (--attr, --attr-json, --add-attr,
+--remove-attr) describe the storage itself, are never inherited by
+paths, and are distinct from attributes on the root path.
 
 Use --path to tell Varve where you mounted the same disk. Varve checks
 the new mount and writes only to the record.
@@ -27,8 +30,11 @@ varve storage edit STORAGE
 
 | Flag | What it does |
 |---|---|
+| `--add-attr KEY=VALUE` | Add a string member to an attribute set (promotes a non-empty scalar string). Repeatable. |
 | `--all-containers` | Apply this container's region, account kind and redundancy to every recorded container in its storage account. |
 | `--anonymous` | Read a public Bucket without credentials. |
+| `--attr KEY=VALUE` | Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b"). Repeatable. |
+| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean ([] removes key). Repeatable. |
 | `--azure-account-kind KIND` | Set the Azure account kind (StorageV2 or BlobStorage). |
 | `--azure-assume-flat` | Take the namespace for flat when the storage account does not say. |
 | `--azure-redundancy REDUNDANCY` | Set the Azure account redundancy (for example, LRS). |
@@ -51,6 +57,7 @@ varve storage edit STORAGE
 | `--no-s3-requester-pays` | Turn off --s3-requester-pays. |
 | `--path PATH` | Record the new mount point of the same Filesystem. |
 | `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. |
+| `--remove-attr KEY[=VALUE]` | Remove an attribute key (KEY) or a member from a string-set attribute (KEY=VALUE). Repeatable. |
 | `--remove-azure-pricing` | Clear the container's recorded region, account kind and redundancy. |
 | `--remove-cloud-account` | Unlink the Bucket from its cloud account. |
 | `--remove-description` | Remove the description. |

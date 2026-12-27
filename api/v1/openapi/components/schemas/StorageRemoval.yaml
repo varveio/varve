@@ -54,6 +54,7 @@ example:
     description: Scratch disk of the lab's dev box
     tags:
       site: lab-2
+    attributes: {}
     live_listing: true
     inventory_retention: two
     inventory_id: null

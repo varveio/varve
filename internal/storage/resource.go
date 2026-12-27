@@ -12,14 +12,17 @@ import (
 )
 
 // Resource is one Filesystem or Bucket as the storage surface shows it,
-// read in one snapshot: exactly one of Filesystem and Bucket is set, and
-// Description and Tags are those written on its root path.
+// read in one snapshot: exactly one of Filesystem and Bucket is set,
+// Description and Tags are those written on its root path, and Attributes
+// are container attributes stored on the storage itself (never inherited by
+// paths and independent of root "" path attributes).
 type Resource struct {
 	Filesystem *FilesystemRecord
 	Bucket     *BucketRecord
 
 	Description *string
 	Tags        map[string]string
+	Attributes  map[string]AttributeValue
 
 	// RootUpdatedAt is when the root's description or tags last changed;
 	// zero when the record holds no root row.
