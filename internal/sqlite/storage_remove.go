@@ -136,7 +136,7 @@ func removedInventories(ctx context.Context, queries *sqlcgen.Queries, storagePK
 
 	inventories := make([]storage.RemovedInventory, 0, len(rows))
 	for _, row := range rows {
-		if len(row.ID) != len(extid.Payload{}) {
+		if len(row.InventoryID) != len(extid.Payload{}) {
 			return nil, errors.New("database contains invalid inventory ID")
 		}
 		inventory := storage.RemovedInventory{
@@ -147,7 +147,7 @@ func removedInventories(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if row.Attempt.Valid {
 			inventory.Attempt = &row.Attempt.Int64
 		}
-		copy(inventory.ID[:], row.ID)
+		copy(inventory.ID[:], row.InventoryID)
 		inventories = append(inventories, inventory)
 	}
 	return inventories, nil

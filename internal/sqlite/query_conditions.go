@@ -71,7 +71,7 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 		*arguments = append(*arguments, *filter.Size.GTE)
 	}
 	if filter.Size.LT != nil {
-		statement.WriteString(" AND paths.coverage = 'full' AND " + sizeSortExpression + " < ?")
+		statement.WriteString(" AND paths.observation_coverage = 'full' AND " + sizeSortExpression + " < ?")
 		*arguments = append(*arguments, *filter.Size.LT)
 	}
 	appendByteRange(statement, arguments, sizeBytesExpression, filter.SizeBytes)
@@ -124,7 +124,7 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 	if len(filter.DirectTags) > 0 {
 		appendDirectTagCondition(statement, arguments, resource.StoragePK, filter.DirectTags)
 	}
-	appendAttributeConjuncts(statement, arguments, resource.StoragePK, filter.Condition)
+	appendAttributeConjuncts(statement, arguments, filter.Condition)
 	if resource.spans != nil {
 		appendTagSpans(statement, arguments, resource.StoragePK, resource.spans)
 	}
@@ -167,22 +167,22 @@ func appendObservedCondition(statement *strings.Builder, states []storage.Observ
 }
 
 // appendDirectTagCondition matches, for every key of tags, one of its
-// values on the exact path row of the storage. The paths that hold a
-// wanted value of every key are one uncorrelated set, read from the keys'
-// index once, however many keys there are.
+// values on the exact path row of the storage.
 func appendDirectTagCondition(statement *strings.Builder, arguments *[]any, storagePK int64, tags map[string][]string) {
 	statement.WriteString(`
-    AND paths.path IN (
-      SELECT direct.path
+    AND paths.path_pk IN (
+      SELECT direct.path_pk
       FROM json_each(?) AS wanted
       CROSS JOIN path_tags AS direct
-      WHERE direct.key = wanted.key
-        AND direct.storage_pk = ?
+        ON direct.key = wanted.key
+      CROSS JOIN paths AS dp
+        ON dp.path_pk = direct.path_pk
+      WHERE dp.storage_pk = ?
         AND (direct.key, direct.value) IN (
           SELECT tag.key, value.value
           FROM json_each(?) AS tag, json_each(tag.value) AS value
         )
-      GROUP BY direct.path
+      GROUP BY direct.path_pk
       HAVING count(*) = ?
     )`)
 	wanted := jsonArgument(tags)
@@ -199,29 +199,31 @@ func jsonArgument(value any) string {
 
 // appendTermCondition matches one literal term against the path, direct
 // description, direct tag values, and direct attribute keys or string
-// values. The storage's tags and attributes are each one uncorrelated set
-// of paths, read once rather than probed for every row.
+// values (scalar strings and string-set members).
 func appendTermCondition(statement *strings.Builder, arguments *[]any, storagePK int64, pattern string) {
 	statement.WriteString(`
     AND (
       paths.path LIKE ? ESCAPE char(92)
       OR paths.description LIKE ? ESCAPE char(92)
-      OR paths.path IN (
-        SELECT term_tags.path
+      OR paths.path_pk IN (
+        SELECT term_tags.path_pk
         FROM path_tags AS term_tags
-        WHERE term_tags.storage_pk = ?
+        JOIN paths AS tp
+          ON tp.path_pk = term_tags.path_pk
+        WHERE tp.storage_pk = ?
           AND term_tags.value LIKE ? ESCAPE char(92)
       )
-      OR paths.path IN (
-        SELECT term_attributes.path
+      OR paths.path_pk IN (
+        SELECT term_attributes.path_pk
         FROM path_attributes AS term_attributes
-        WHERE term_attributes.storage_pk = ?
+        JOIN paths AS ap
+          ON ap.path_pk = term_attributes.path_pk
+        WHERE ap.storage_pk = ?
           AND (
             term_attributes.key LIKE ? ESCAPE char(92)
             OR (
-              json_valid(term_attributes.value_json) = 1
-              AND json_type(term_attributes.value_json) = 'text'
-              AND CAST(json_extract(term_attributes.value_json, '$') AS TEXT) LIKE ? ESCAPE char(92)
+              term_attributes.kind IN ('s', 'm')
+              AND term_attributes.value LIKE ? ESCAPE char(92)
             )
           )
       )

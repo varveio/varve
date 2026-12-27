@@ -141,10 +141,10 @@ func (store *Store) ListTagsForPaths(ctx context.Context, id extid.StorageOrMach
 	return result, nil
 }
 
-func upsertTags(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, tags map[string]string) (bool, error) {
+func upsertTags(ctx context.Context, queries *sqlcgen.Queries, pathPK int64, tags map[string]string) (bool, error) {
 	changed := false
 	for key, value := range tags {
-		result, err := queries.UpsertTag(ctx, sqlcgen.UpsertTagParams{StoragePk: storagePK, Path: path, Key: key, Value: value})
+		result, err := queries.UpsertTag(ctx, sqlcgen.UpsertTagParams{PathPk: pathPK, Key: key, Value: value})
 		if err != nil {
 			return false, classify(err)
 		}
@@ -162,25 +162,29 @@ func upsertTags(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 func (store *Store) ListTagKeyPage(ctx context.Context, query storage.TagListQuery) (storage.TagKeyPage, error) {
 	page := storage.TagKeyPage{Items: []storage.TagKeyCount{}}
 	err := store.readTags(ctx, query, func(tx *sql.Tx, own string, ownArguments []any) error {
+		from := "FROM path_tags"
+		if own != "" {
+			from = "FROM path_tags JOIN paths ON paths.path_pk = path_tags.path_pk"
+		}
 		// sqlc cannot express the dynamically composed exclusion of Varve's own paths.
-		total := "SELECT count(DISTINCT key) FROM path_tags WHERE 1" + own
+		total := "SELECT count(DISTINCT path_tags.key) " + from + " WHERE 1" + own
 		if err := tx.QueryRowContext(ctx, total, ownArguments...).Scan(&page.Total); err != nil {
 			return classify(err)
 		}
 
 		// sqlc cannot express the dynamically composed own-path exclusion and seek past the cursor.
 		statement := `SELECT
-  key,
+  path_tags.key,
   count(*),
-  count(DISTINCT value)
-FROM path_tags
+  count(DISTINCT path_tags.value)
+` + from + `
 WHERE 1` + own
 		arguments := append([]any(nil), ownArguments...)
 		if query.After != nil {
-			statement += " AND key > ?"
+			statement += " AND path_tags.key > ?"
 			arguments = append(arguments, *query.After)
 		}
-		statement += "\nGROUP BY key\nORDER BY key\nLIMIT ?"
+		statement += "\nGROUP BY path_tags.key\nORDER BY path_tags.key\nLIMIT ?"
 		arguments = append(arguments, query.Limit+1)
 
 		return scanTagPage(ctx, tx, statement, arguments, func(rows *sql.Rows) error {
@@ -205,24 +209,28 @@ WHERE 1` + own
 func (store *Store) ListTagValuePage(ctx context.Context, key string, query storage.TagListQuery) (storage.TagValuePage, error) {
 	page := storage.TagValuePage{Items: []storage.TagValueCount{}}
 	err := store.readTags(ctx, query, func(tx *sql.Tx, own string, ownArguments []any) error {
+		from := "FROM path_tags"
+		if own != "" {
+			from = "FROM path_tags JOIN paths ON paths.path_pk = path_tags.path_pk"
+		}
 		arguments := append([]any{key}, ownArguments...)
 		// sqlc cannot express the dynamically composed exclusion of Varve's own paths.
-		total := "SELECT count(DISTINCT value) FROM path_tags WHERE key = ?" + own
+		total := "SELECT count(DISTINCT path_tags.value) " + from + " WHERE path_tags.key = ?" + own
 		if err := tx.QueryRowContext(ctx, total, arguments...).Scan(&page.Total); err != nil {
 			return classify(err)
 		}
 
 		// sqlc cannot express the dynamically composed own-path exclusion and seek past the cursor.
 		statement := `SELECT
-  value,
+  path_tags.value,
   count(*)
-FROM path_tags
-WHERE key = ?` + own
+` + from + `
+WHERE path_tags.key = ?` + own
 		if query.After != nil {
-			statement += " AND value > ?"
+			statement += " AND path_tags.value > ?"
 			arguments = append(arguments, *query.After)
 		}
-		statement += "\nGROUP BY value\nORDER BY value\nLIMIT ?"
+		statement += "\nGROUP BY path_tags.value\nORDER BY path_tags.value\nLIMIT ?"
 		arguments = append(arguments, query.Limit+1)
 
 		return scanTagPage(ctx, tx, statement, arguments, func(rows *sql.Rows) error {
@@ -276,12 +284,12 @@ func (store *Store) readTags(ctx context.Context, query storage.TagListQuery, re
 // under home, and all of its tags for a home at its root.
 func appendOwnTagCondition(statement *strings.Builder, arguments *[]any, storagePK int64, home string) {
 	if home == "" {
-		statement.WriteString(" AND storage_pk <> ?")
+		statement.WriteString(" AND paths.storage_pk <> ?")
 		*arguments = append(*arguments, storagePK)
 		return
 	}
 
-	statement.WriteString(" AND NOT (storage_pk = ? AND " + filesystemSubtreeCondition + ")")
+	statement.WriteString(" AND NOT (paths.storage_pk = ? AND " + filesystemSubtreeCondition + ")")
 	*arguments = append(*arguments, storagePK, home, home, home)
 }
 

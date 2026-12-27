@@ -641,13 +641,22 @@ func useOf(id extid.StorageID, inventory storage.InventoryRecord, minutes int) s
 // minutes, with no figures, as a symlink, an entry of another kind or an
 // absent path has.
 func observed(kind observation.Kind, minutes int) storage.ObservationRecord {
-	return storage.ObservationRecord{Kind: kind, Coverage: observation.CoverageFull, ObservedFrom: new(at(minutes)), ObservedAt: at(minutes), Source: storage.ObservationSourceLive}
+	when := at(minutes)
+	return storage.ObservationRecord{
+		Kind:             kind,
+		Coverage:         observation.CoverageFull,
+		ObservedFrom:     new(when),
+		ObservedAt:       when,
+		CurrentThroughAt: storage.ComputeCurrentThrough(when, false),
+		Source:           storage.ObservationSourceLive,
+	}
 }
 
 // unstamped clears ObservedFrom on record so that PathRead.Settle derives its
 // observation window from PathRead.BeganAt and PathRead.EndedAt.
 func unstamped(record storage.ObservationRecord) storage.ObservationRecord {
 	record.ObservedFrom = nil
+	record.CurrentThroughAt = time.Time{}
 	return record
 }
 
@@ -660,6 +669,7 @@ func inWindow(record storage.ObservationRecord, from, ended int) storage.Observa
 		record.ObservedFrom = new(at(from))
 	}
 	record.ObservedAt = at(ended)
+	record.CurrentThroughAt = storage.ComputeCurrentThrough(at(ended), record.FromReport)
 	return record
 }
 

@@ -405,11 +405,11 @@ func testRegisteredPathsUnder(t *testing.T, s *suite) {
 		return storage.RegisteredPathState{Path: path, RegisteredAt: at(minutes)}
 	}
 	a := row("a", 1)
-	a.ObservedFrom, a.ObservedAt, a.Kind, a.Coverage, a.Source = new(at(5)), new(at(5)), observation.KindDirectory, observation.CoverageFull, storage.ObservationSourceLive
+	a.ObservedFrom, a.ObservedAt, a.CurrentThrough, a.Kind, a.Coverage, a.Source = new(at(5)), new(at(5)), new(storage.ComputeCurrentThrough(at(5), false)), observation.KindDirectory, observation.CoverageFull, storage.ObservationSourceLive
 	aB := row("a/B", 2)
-	aB.ObservedFrom, aB.ObservedAt, aB.Kind, aB.Coverage, aB.Source = new(at(7)), new(at(7)), observation.KindAbsent, observation.CoverageFull, storage.ObservationSourceLive
+	aB.ObservedFrom, aB.ObservedAt, aB.CurrentThrough, aB.Kind, aB.Coverage, aB.Source = new(at(7)), new(at(7)), new(storage.ComputeCurrentThrough(at(7), false)), observation.KindAbsent, observation.CoverageFull, storage.ObservationSourceLive
 	prefixB := row("a/b/", 3)
-	prefixB.ObservedFrom, prefixB.ObservedAt, prefixB.Kind, prefixB.Coverage, prefixB.Source = new(at(6)), new(at(6)), observation.KindPrefix, observation.CoverageTruncated, storage.ObservationSourceLive
+	prefixB.ObservedFrom, prefixB.ObservedAt, prefixB.CurrentThrough, prefixB.Kind, prefixB.Coverage, prefixB.Source = new(at(6)), new(at(6)), new(storage.ComputeCurrentThrough(at(6), false)), observation.KindPrefix, observation.CoverageTruncated, storage.ObservationSourceLive
 	for _, test := range []struct {
 		id   extid.StorageID
 		path string
@@ -450,11 +450,11 @@ func testRegisteredPathsUnder(t *testing.T, s *suite) {
 		t.Fatalf("RegisteredPathsUnder(inv/) = %v", err)
 	}
 	wantFrom := row("inv/from/", 1)
-	wantFrom.ObservedFrom, wantFrom.ObservedAt, wantFrom.Kind, wantFrom.Coverage, wantFrom.Source, wantFrom.InventoryID = new(at(5)), new(at(5)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceInventory, &inv.ID
+	wantFrom.ObservedFrom, wantFrom.ObservedAt, wantFrom.CurrentThrough, wantFrom.Kind, wantFrom.Coverage, wantFrom.Source, wantFrom.InventoryID = new(at(5)), new(at(5)), new(storage.ComputeCurrentThrough(at(5), false)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceInventory, &inv.ID
 	wantLive := row("inv/live/", 1)
-	wantLive.ObservedFrom, wantLive.ObservedAt, wantLive.Kind, wantLive.Coverage, wantLive.Source = new(at(7)), new(at(7)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive
+	wantLive.ObservedFrom, wantLive.ObservedAt, wantLive.CurrentThrough, wantLive.Kind, wantLive.Coverage, wantLive.Source = new(at(7)), new(at(7)), new(storage.ComputeCurrentThrough(at(7), false)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive
 	wantWritten := row("inv/written/", 1)
-	wantWritten.ObservedFrom, wantWritten.ObservedAt, wantWritten.Kind, wantWritten.Coverage, wantWritten.Source, wantWritten.InventoryID = new(at(6)), new(at(6)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive, &inv.ID
+	wantWritten.ObservedFrom, wantWritten.ObservedAt, wantWritten.CurrentThrough, wantWritten.Kind, wantWritten.Coverage, wantWritten.Source, wantWritten.InventoryID = new(at(6)), new(at(6)), new(storage.ComputeCurrentThrough(at(6), false)), observation.KindPrefix, observation.CoverageFull, storage.ObservationSourceLive, &inv.ID
 	wantSame(t, "RegisteredPathsUnder(inv/)", gotInv, []storage.RegisteredPathState{row("inv/", 1), wantFrom, wantLive, wantWritten})
 }
 
@@ -836,27 +836,29 @@ func testObservationObservedFromRoundTrip(t *testing.T, s *suite) {
 		t.Fatalf("RegisteredPathsUnder(live) = %v", err)
 	}
 	wantSame(t, "RegisteredPathsUnder(live)", underDisk, []storage.RegisteredPathState{{
-		Path:         "live",
-		ObservedFrom: new(at(10)),
-		ObservedAt:   new(at(15)),
-		Kind:         observation.KindFile,
-		Coverage:     observation.CoverageFull,
-		Source:       storage.ObservationSourceLive,
-		RegisteredAt: at(1),
+		Path:           "live",
+		ObservedFrom:   new(at(10)),
+		ObservedAt:     new(at(15)),
+		CurrentThrough: new(storage.ComputeCurrentThrough(at(15), false)),
+		Kind:           observation.KindFile,
+		Coverage:       observation.CoverageFull,
+		Source:         storage.ObservationSourceLive,
+		RegisteredAt:   at(1),
 	}})
 	underLake, err := r.store.RegisteredPathsUnder(r.ctx(), lake, "undated/")
 	if err != nil {
 		t.Fatalf("RegisteredPathsUnder(undated/) = %v", err)
 	}
 	wantSame(t, "RegisteredPathsUnder(undated/)", underLake, []storage.RegisteredPathState{{
-		Path:         "undated/",
-		ObservedFrom: nil,
-		ObservedAt:   new(at(20)),
-		Kind:         observation.KindPrefix,
-		Coverage:     observation.CoverageFull,
-		Source:       storage.ObservationSourceInventory,
-		InventoryID:  &inv.ID,
-		RegisteredAt: at(1),
+		Path:           "undated/",
+		ObservedFrom:   nil,
+		ObservedAt:     new(at(20)),
+		CurrentThrough: new(storage.ComputeCurrentThrough(at(20), false)),
+		Kind:           observation.KindPrefix,
+		Coverage:       observation.CoverageFull,
+		Source:         storage.ObservationSourceInventory,
+		InventoryID:    &inv.ID,
+		RegisteredAt:   at(1),
 	}})
 
 	// Dated ObservedFrom strictly beats undated even when its ObservedAt is earlier.

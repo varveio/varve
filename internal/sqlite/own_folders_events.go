@@ -64,7 +64,7 @@ func ownInventories(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 
 	inventories := make([]storage.OwnInventory, 0, len(rows))
 	for _, row := range rows {
-		id, err := inventoryIDValue(row.ID)
+		id, err := inventoryIDValue(row.InventoryID)
 		if err != nil {
 			return nil, err
 		}

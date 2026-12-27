@@ -22,46 +22,37 @@ import (
 func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.RegisteredPathState, error) {
 	state := storage.RegisteredPathState{Path: row.Path, Automatic: storage.RegistrationMethod(row.RegistrationMethod).Automatic()}
 	var err error
-	if state.ObservedFrom, err = parseStoredTime(row.ObservedFrom); err != nil {
+	if state.ObservedFrom, err = parseStoredTime(row.EvidenceStartedAt); err != nil {
 		return storage.RegisteredPathState{}, fmt.Errorf("parse observation start time: %w", err)
 	}
 	if state.ObservedAt, err = parseStoredTime(row.ObservedAt); err != nil {
 		return storage.RegisteredPathState{}, fmt.Errorf("parse observation time: %w", err)
 	}
+	if state.CurrentThrough, err = parseStoredTime(row.CurrentThrough); err != nil {
+		return storage.RegisteredPathState{}, fmt.Errorf("parse observation current_through time: %w", err)
+	}
 	if state.RegisteredAt, err = time.Parse(time.RFC3339Nano, row.RegisteredAt); err != nil {
 		return storage.RegisteredPathState{}, fmt.Errorf("parse registration time: %w", err)
 	}
-	state.FromReport = row.ObservationFromReport != 0
-	if kind, ok := nullableString(row.Kind); ok {
+	if kind, ok := nullableString(row.ObservedKind); ok {
 		state.Kind = observation.Kind(kind)
 	}
-	if coverage, ok := nullableString(row.Coverage); ok {
+	if coverage, ok := nullableString(row.ObservationCoverage); ok {
 		state.Coverage = observation.Coverage(coverage)
 	}
 	if source, ok := nullableString(row.ObservationSource); ok {
 		state.Source = storage.ObservationSource(source)
 	}
-	if state.InventoryID, err = rowInventoryID(row.VersionInventoryID, row.ObservationInventoryID); err != nil {
+	if state.InventoryID, err = optionalInventoryIDAny(row.ObservationInventoryID); err != nil {
 		return storage.RegisteredPathState{}, err
 	}
-	return state, nil
-}
-
-// rowInventoryID is the inventory an observation row belongs to: the version
-// it was written into if present, otherwise the inventory it was read from.
-func rowInventoryID(versionID any, observationID []byte) (*extid.Payload, error) {
-	if versionID != nil {
-		raw, ok := versionID.([]byte)
-		if !ok || len(raw) != len(extid.Payload{}) {
-			return nil, errors.New("database contains an invalid version inventory id")
+	if state.ObservedAt != nil {
+		state.FromReport, err = fromReportFromDetails(row.ObservationDetails, state.Coverage, kindHasSubtree(state.Kind))
+		if err != nil {
+			return storage.RegisteredPathState{}, err
 		}
-		payload := extid.Payload(raw)
-		return &payload, nil
 	}
-	if len(observationID) > 0 {
-		return optionalInventoryID(observationID)
-	}
-	return nil, nil
+	return state, nil
 }
 
 // parseStoredTime reads a nullable time column the driver returns as text.

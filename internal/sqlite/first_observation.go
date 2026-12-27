@@ -40,7 +40,7 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 	if err != nil {
 		return storage.FirstObservationClaim{}, classify(err)
 	}
-	if key != 0 && storage.RegistrationKey(row.RegistrationPk) != key {
+	if key != 0 && storage.RegistrationKey(row.PathPk) != key {
 		return storage.FirstObservationClaim{}, storage.ErrRegistrationGone
 	}
 	if row.ObservedAt != nil && !replace {
@@ -53,7 +53,7 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 	}
 
 	claim := storage.FirstObservationClaim{
-		RegistrationKey: storage.RegistrationKey(row.RegistrationPk),
+		RegistrationKey: storage.RegistrationKey(row.PathPk),
 		Generation:      row.RefreshGeneration,
 	}
 	handle, err := queries.GetInventoryHandle(ctx, storagePK)
@@ -116,14 +116,16 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 	if err != nil {
 		return false, err
 	}
+	candThrough := record.CurrentThrough()
 	candidate := storage.CandidateObservation{
-		ObservedFrom: record.ObservedFrom,
-		ObservedAt:   record.ObservedAt,
-		FromReport:   record.FromReport,
-		Kind:         record.Kind,
-		Coverage:     record.Coverage,
-		Source:       record.Source,
-		InventoryID:  candidateInventoryID(record),
+		ObservedFrom:   record.ObservedFrom,
+		ObservedAt:     record.ObservedAt,
+		CurrentThrough: &candThrough,
+		FromReport:     record.FromReport,
+		Kind:           record.Kind,
+		Coverage:       record.Coverage,
+		Source:         record.Source,
+		InventoryID:    candidateInventoryID(record),
 	}
 	if !storage.RegistrationObservationReplaces(existing, candidate, replace) {
 		return false, nil
@@ -138,7 +140,10 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 		return false, err
 	}
 
-	params := firstObservationParams(storagePK, path, claim.Generation, storedRecord)
+	params, err := firstObservationParams(storagePK, path, claim.Generation, storedRecord)
+	if err != nil {
+		return false, err
+	}
 	params.ReplaceObservation = replace
 	result, err := queries.PublishFirstObservation(ctx, params)
 	if err != nil {
@@ -158,7 +163,7 @@ func (store *Store) publishRegistrationObservation(ctx context.Context, id extid
 // existingObservationFromRow reads the settlement fields of a path row's
 // current observation, with ObservedAt == nil when unobserved.
 func existingObservationFromRow(row sqlcgen.GetRegisteredPathRow) (storage.ExistingObservation, error) {
-	observedFrom, err := parseStoredTime(row.ObservedFrom)
+	observedFrom, err := parseStoredTime(row.EvidenceStartedAt)
 	if err != nil {
 		return storage.ExistingObservation{}, fmt.Errorf("parse observation start time: %w", err)
 	}
@@ -166,26 +171,55 @@ func existingObservationFromRow(row sqlcgen.GetRegisteredPathRow) (storage.Exist
 	if err != nil {
 		return storage.ExistingObservation{}, fmt.Errorf("parse observation time: %w", err)
 	}
-	inventoryID, err := rowInventoryID(row.VersionInventoryID, row.ObservationInventoryID)
+	currentThrough, err := parseStoredTime(row.CurrentThrough)
+	if err != nil {
+		return storage.ExistingObservation{}, fmt.Errorf("parse observation current_through time: %w", err)
+	}
+	inventoryID, err := optionalInventoryIDAny(row.ObservationInventoryID)
 	if err != nil {
 		return storage.ExistingObservation{}, err
 	}
 	existing := storage.ExistingObservation{
-		ObservedFrom: observedFrom,
-		ObservedAt:   observedAt,
-		FromReport:   row.ObservationFromReport != 0,
-		InventoryID:  inventoryID,
+		ObservedFrom:   observedFrom,
+		ObservedAt:     observedAt,
+		CurrentThrough: currentThrough,
+		InventoryID:    inventoryID,
 	}
-	if kind, ok := nullableString(row.Kind); ok {
+	if kind, ok := nullableString(row.ObservedKind); ok {
 		existing.Kind = observation.Kind(kind)
 	}
-	if coverage, ok := nullableString(row.Coverage); ok {
+	if coverage, ok := nullableString(row.ObservationCoverage); ok {
 		existing.Coverage = observation.Coverage(coverage)
 	}
 	if source, ok := nullableString(row.ObservationSource); ok {
 		existing.Source = storage.ObservationSource(source)
 	}
+	if existing.ObservedAt != nil {
+		fromReport, err := fromReportFromDetails(row.ObservationDetails, existing.Coverage, kindHasSubtree(existing.Kind))
+		if err != nil {
+			return storage.ExistingObservation{}, err
+		}
+		existing.FromReport = fromReport
+	}
 	return existing, nil
+}
+
+func kindHasSubtree(kind observation.Kind) bool {
+	return kind == observation.KindDirectory || kind == observation.KindPrefix || kind == observation.KindObjectAndPrefix
+}
+
+func fromReportFromDetails(raw any, cov observation.Coverage, hasSubtree bool) (bool, error) {
+	var rawBytes []byte
+	if text, ok := nullableString(raw); ok {
+		rawBytes = []byte(text)
+	} else if raw != nil {
+		return false, errors.New("database contains invalid observation details")
+	}
+	details, err := storage.UnmarshalObservationDetails(rawBytes, cov, hasSubtree)
+	if err != nil {
+		return false, err
+	}
+	return details.FromReport, nil
 }
 
 // candidateInventoryID returns the inventory ID that record belongs to, if any.
@@ -208,7 +242,7 @@ func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, s
 	if err != nil {
 		return sqlcgen.GetRegisteredPathRow{}, classify(err)
 	}
-	if storage.RegistrationKey(row.RegistrationPk) != claim.RegistrationKey {
+	if storage.RegistrationKey(row.PathPk) != claim.RegistrationKey {
 		return sqlcgen.GetRegisteredPathRow{}, storage.ErrRegistrationGone
 	}
 	return row, nil
@@ -242,39 +276,41 @@ func requireClaimedHandle(ctx context.Context, queries *sqlcgen.Queries, id exti
 }
 
 // firstObservationParams is record's columns for one path.
-func firstObservationParams(storagePK int64, path string, generation int64, record storage.ObservationRecord) sqlcgen.PublishFirstObservationParams {
-	params := sqlcgen.PublishFirstObservationParams{
-		Kind:                   string(record.Kind),
-		Coverage:               string(record.Coverage),
-		ObservedFrom:           nullableObservedFrom(record.ObservedFrom),
-		ObservedAt:             formatTime(record.ObservedAt),
-		ObservationFromReport:  boolColumn(record.FromReport),
-		PermissionDeniedCount:  record.PermissionDeniedCount,
-		NestedMountCount:       record.NestedMountCount,
-		SymlinkCount:           record.SymlinkCount,
-		OverBudgetCount:        record.BudgetCount,
-		IoErrorCount:           record.IOErrorCount,
-		UnreadEntriesOnly:      nullInt64(record.UnreadEntriesOnly),
-		ObservationSource:      nullableText(string(record.Source)),
-		ObservationRun:         nullableText(record.Run),
-		ObservationInventoryID: inventoryIDBytes(record.InventoryID),
-		StoragePk:              storagePK,
-		Path:                   path,
-		RefreshGeneration:      generation,
+func firstObservationParams(storagePK int64, path string, generation int64, record storage.ObservationRecord) (sqlcgen.PublishFirstObservationParams, error) {
+	detailsBytes, err := storage.MarshalRecordObservationDetails(record)
+	if err != nil {
+		return sqlcgen.PublishFirstObservationParams{}, err
 	}
-	params.VersionInventoryID, params.VersionManifestSha256 = versionColumns(record.WrittenInto)
+	var details any
+	if len(detailsBytes) > 0 {
+		details = string(detailsBytes)
+	}
+	obsInvID, obsStamp := observationLineageColumns(record)
+
+	params := sqlcgen.PublishFirstObservationParams{
+		ObservedKind:                  string(record.Kind),
+		ObservationCoverage:           string(record.Coverage),
+		EvidenceStartedAt:             nullableObservedFrom(record.ObservedFrom),
+		ObservedAt:                    formatTime(record.ObservedAt),
+		CurrentThrough:                formatTime(record.CurrentThrough()),
+		ObservationSource:             string(record.Source),
+		ObservationInventoryID:        obsInvID,
+		ObservationVersionStampSha256: obsStamp,
+		ObservationDetails:            details,
+		StoragePk:                     storagePK,
+		Path:                          path,
+		RefreshGeneration:             generation,
+	}
 	if record.Exact != nil {
 		params.EntrySizeBytes = nullableInt64Value(record.Exact.SizeBytes)
 		params.EntryAllocatedBytes = nullableInt64Value(record.Exact.AllocatedBytes)
-		params.EntryLastModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
+		params.EntryModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
 	}
 	if record.Stats != nil {
 		params.SubtreeFileCount = record.Stats.Count
 		params.SubtreeSizeBytes = nullableInt64Value(record.Stats.SizeBytes)
 		params.SubtreeAllocatedBytes = nullableInt64Value(record.Stats.AllocatedBytes)
-		params.SubtreeLastModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
-		params.SubtreeUnsizedFiles = record.Stats.UnsizedFiles
-		params.SubtreeUnmeasuredEntries = record.Stats.UnmeasuredEntries
+		params.SubtreeNewestModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
 	}
-	return params
+	return params, nil
 }

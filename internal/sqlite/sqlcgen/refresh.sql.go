@@ -77,7 +77,7 @@ func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []by
 
 const getRefreshInventory = `-- name: GetRefreshInventory :one
 SELECT
-  i.id,
+  i.inventory_id,
   i.status,
   i.observed_from,
   i.observed_through,
@@ -88,15 +88,14 @@ SELECT
   i.allocated_bytes,
   i.unsized_files,
   i.unmeasured_entries
-FROM storage_resources AS s
+FROM inventory_handles AS h
 JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
-WHERE s.storage_pk = ?
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = ?
 `
 
 type GetRefreshInventoryRow struct {
-	ID                []byte         `db:"id"`
+	InventoryID       []byte         `db:"inventory_id"`
 	Status            string         `db:"status"`
 	ObservedFrom      sql.NullString `db:"observed_from"`
 	ObservedThrough   sql.NullString `db:"observed_through"`
@@ -113,7 +112,7 @@ func (q *Queries) GetRefreshInventory(ctx context.Context, storagePk int64) (Get
 	row := q.db.QueryRowContext(ctx, getRefreshInventory, storagePk)
 	var i GetRefreshInventoryRow
 	err := row.Scan(
-		&i.ID,
+		&i.InventoryID,
 		&i.Status,
 		&i.ObservedFrom,
 		&i.ObservedThrough,
@@ -130,17 +129,18 @@ func (q *Queries) GetRefreshInventory(ctx context.Context, storagePk int64) (Get
 
 const listRefreshTargetPaths = `-- name: ListRefreshTargetPaths :many
 SELECT
+  path_pk,
   path,
-  observed_from,
+  evidence_started_at,
   observed_at,
-  observation_from_report,
-  kind,
-  coverage,
+  current_through,
+  observed_kind,
+  observation_coverage,
   registered_at,
   registration_method,
   observation_source,
   observation_inventory_id,
-  version_inventory_id
+  observation_details
 FROM paths
 WHERE storage_pk = ?1
   AND (
@@ -168,17 +168,18 @@ type ListRefreshTargetPathsParams struct {
 }
 
 type ListRefreshTargetPathsRow struct {
+	PathPk                 int64       `db:"path_pk"`
 	Path                   string      `db:"path"`
-	ObservedFrom           interface{} `db:"observed_from"`
+	EvidenceStartedAt      interface{} `db:"evidence_started_at"`
 	ObservedAt             interface{} `db:"observed_at"`
-	ObservationFromReport  int64       `db:"observation_from_report"`
-	Kind                   interface{} `db:"kind"`
-	Coverage               interface{} `db:"coverage"`
+	CurrentThrough         interface{} `db:"current_through"`
+	ObservedKind           interface{} `db:"observed_kind"`
+	ObservationCoverage    interface{} `db:"observation_coverage"`
 	RegisteredAt           string      `db:"registered_at"`
 	RegistrationMethod     string      `db:"registration_method"`
 	ObservationSource      interface{} `db:"observation_source"`
-	ObservationInventoryID []byte      `db:"observation_inventory_id"`
-	VersionInventoryID     interface{} `db:"version_inventory_id"`
+	ObservationInventoryID interface{} `db:"observation_inventory_id"`
+	ObservationDetails     interface{} `db:"observation_details"`
 }
 
 func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTargetPathsParams) ([]ListRefreshTargetPathsRow, error) {
@@ -191,17 +192,18 @@ func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTar
 	for rows.Next() {
 		var i ListRefreshTargetPathsRow
 		if err := rows.Scan(
+			&i.PathPk,
 			&i.Path,
-			&i.ObservedFrom,
+			&i.EvidenceStartedAt,
 			&i.ObservedAt,
-			&i.ObservationFromReport,
-			&i.Kind,
-			&i.Coverage,
+			&i.CurrentThrough,
+			&i.ObservedKind,
+			&i.ObservationCoverage,
 			&i.RegisteredAt,
 			&i.RegistrationMethod,
 			&i.ObservationSource,
 			&i.ObservationInventoryID,
-			&i.VersionInventoryID,
+			&i.ObservationDetails,
 		); err != nil {
 			return nil, err
 		}
@@ -221,19 +223,14 @@ SELECT path
 FROM paths
 WHERE storage_pk = ?1
   AND path IN (SELECT value FROM json_each(?2))
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?3
-      AND observation_run = ?4
-    OR version_inventory_id = ?3
-      AND version_manifest_sha256 = ?4
-  )
+  AND observation_inventory_id = ?3
+  AND observation_version_stamp_sha256 = ?4
 `
 
 type ListVersionedPathsInParams struct {
 	StoragePk     int64       `db:"storage_pk"`
 	PathsJson     interface{} `db:"paths_json"`
-	InventoryID   []byte      `db:"inventory_id"`
+	InventoryID   interface{} `db:"inventory_id"`
 	LineageSha256 interface{} `db:"lineage_sha256"`
 }
 
@@ -271,20 +268,15 @@ FROM paths
 WHERE storage_pk = ?1
   AND path >= ?2
   AND path < ?3
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?4
-      AND observation_run = ?5
-    OR version_inventory_id = ?4
-      AND version_manifest_sha256 = ?5
-  )
+  AND observation_inventory_id = ?4
+  AND observation_version_stamp_sha256 = ?5
 `
 
 type ListVersionedPathsInRangeParams struct {
 	StoragePk     int64       `db:"storage_pk"`
 	LowerPath     string      `db:"lower_path"`
 	UpperPath     string      `db:"upper_path"`
-	InventoryID   []byte      `db:"inventory_id"`
+	InventoryID   interface{} `db:"inventory_id"`
 	LineageSha256 interface{} `db:"lineage_sha256"`
 }
 
@@ -320,34 +312,17 @@ func (q *Queries) ListVersionedPathsInRange(ctx context.Context, arg ListVersion
 const materializeObservationLineage = `-- name: MaterializeObservationLineage :exec
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    THEN ?3
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-    THEN ?3
-    ELSE version_manifest_sha256
-  END
-WHERE storage_pk = ?4
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    OR version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-  )
+  observation_version_stamp_sha256 = ?1
+WHERE storage_pk = ?2
+  AND observation_inventory_id = ?3
+  AND observation_version_stamp_sha256 = ?4
 `
 
 type MaterializeObservationLineageParams struct {
-	InventoryID    []byte      `db:"inventory_id"`
-	LineageSha256  interface{} `db:"lineage_sha256"`
 	ManifestSha256 interface{} `db:"manifest_sha256"`
 	StoragePk      int64       `db:"storage_pk"`
+	InventoryID    interface{} `db:"inventory_id"`
+	LineageSha256  interface{} `db:"lineage_sha256"`
 }
 
 // Writes the handle's current manifest onto every path observation of
@@ -355,10 +330,10 @@ type MaterializeObservationLineageParams struct {
 // retired (non-carrying publish, handle replacement, or detach).
 func (q *Queries) MaterializeObservationLineage(ctx context.Context, arg MaterializeObservationLineageParams) error {
 	_, err := q.db.ExecContext(ctx, materializeObservationLineage,
-		arg.InventoryID,
-		arg.LineageSha256,
 		arg.ManifestSha256,
 		arg.StoragePk,
+		arg.InventoryID,
+		arg.LineageSha256,
 	)
 	return err
 }
@@ -366,45 +341,28 @@ func (q *Queries) MaterializeObservationLineage(ctx context.Context, arg Materia
 const pinPathFiguresToVersion = `-- name: PinPathFiguresToVersion :exec
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    THEN ?3
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-    THEN ?3
-    ELSE version_manifest_sha256
-  END
-WHERE storage_pk = ?4
-  AND path IN (SELECT value FROM json_each(?5))
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    OR version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-  )
+  observation_version_stamp_sha256 = ?1
+WHERE storage_pk = ?2
+  AND path IN (SELECT value FROM json_each(?3))
+  AND observation_inventory_id = ?4
+  AND observation_version_stamp_sha256 = ?5
 `
 
 type PinPathFiguresToVersionParams struct {
-	InventoryID    []byte      `db:"inventory_id"`
-	LineageSha256  interface{} `db:"lineage_sha256"`
 	ManifestSha256 interface{} `db:"manifest_sha256"`
 	StoragePk      int64       `db:"storage_pk"`
 	PathsJson      interface{} `db:"paths_json"`
+	InventoryID    interface{} `db:"inventory_id"`
+	LineageSha256  interface{} `db:"lineage_sha256"`
 }
 
 func (q *Queries) PinPathFiguresToVersion(ctx context.Context, arg PinPathFiguresToVersionParams) error {
 	_, err := q.db.ExecContext(ctx, pinPathFiguresToVersion,
-		arg.InventoryID,
-		arg.LineageSha256,
 		arg.ManifestSha256,
 		arg.StoragePk,
 		arg.PathsJson,
+		arg.InventoryID,
+		arg.LineageSha256,
 	)
 	return err
 }
@@ -412,100 +370,73 @@ func (q *Queries) PinPathFiguresToVersion(ctx context.Context, arg PinPathFigure
 const publishFirstObservation = `-- name: PublishFirstObservation :execresult
 UPDATE paths
 SET
-  kind = ?1,
-  coverage = ?2,
+  observed_kind = ?1,
+  observation_coverage = ?2,
   entry_size_bytes = ?3,
   entry_allocated_bytes = ?4,
-  entry_last_modified_at = ?5,
+  entry_modified_at = ?5,
   subtree_file_count = ?6,
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
-  subtree_last_modified_at = ?9,
-  subtree_unsized_files = ?10,
-  subtree_unmeasured_entries = ?11,
-  observed_from = ?12,
-  observed_at = ?13,
-  observation_from_report = ?14,
-  permission_denied_count = ?15,
-  nested_mount_count = ?16,
-  symlink_count = ?17,
-  over_budget_count = ?18,
-  io_error_count = ?19,
-  unread_entries_only = ?20,
-  observation_source = ?21,
-  observation_inventory_id = ?22,
-  observation_run = ?23,
-  version_inventory_id = ?24,
-  version_manifest_sha256 = ?25,
+  subtree_newest_modified_at = ?9,
+  evidence_started_at = ?10,
+  observed_at = ?11,
+  current_through = ?12,
+  observation_source = ?13,
+  observation_inventory_id = ?14,
+  observation_version_stamp_sha256 = ?15,
+  observation_details = ?16,
   refresh_generation = CASE
-    WHEN CAST(?26 AS BOOLEAN)
+    WHEN CAST(?17 AS BOOLEAN)
       AND refresh_generation < 9223372036854775807 THEN refresh_generation + 1
     ELSE refresh_generation
   END
-WHERE storage_pk = ?27
-  AND path = ?28
-  AND refresh_generation = ?29
+WHERE storage_pk = ?18
+  AND path = ?19
+  AND refresh_generation = ?20
 `
 
 type PublishFirstObservationParams struct {
-	Kind                     interface{}   `db:"kind"`
-	Coverage                 interface{}   `db:"coverage"`
-	EntrySizeBytes           interface{}   `db:"entry_size_bytes"`
-	EntryAllocatedBytes      interface{}   `db:"entry_allocated_bytes"`
-	EntryLastModifiedAt      interface{}   `db:"entry_last_modified_at"`
-	SubtreeFileCount         interface{}   `db:"subtree_file_count"`
-	SubtreeSizeBytes         interface{}   `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes    interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeLastModifiedAt    interface{}   `db:"subtree_last_modified_at"`
-	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
-	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
-	ObservedFrom             interface{}   `db:"observed_from"`
-	ObservedAt               interface{}   `db:"observed_at"`
-	ObservationFromReport    int64         `db:"observation_from_report"`
-	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
-	NestedMountCount         interface{}   `db:"nested_mount_count"`
-	SymlinkCount             interface{}   `db:"symlink_count"`
-	OverBudgetCount          interface{}   `db:"over_budget_count"`
-	IoErrorCount             interface{}   `db:"io_error_count"`
-	UnreadEntriesOnly        sql.NullInt64 `db:"unread_entries_only"`
-	ObservationSource        interface{}   `db:"observation_source"`
-	ObservationInventoryID   []byte        `db:"observation_inventory_id"`
-	ObservationRun           interface{}   `db:"observation_run"`
-	VersionInventoryID       interface{}   `db:"version_inventory_id"`
-	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
-	ReplaceObservation       bool          `db:"replace_observation"`
-	StoragePk                int64         `db:"storage_pk"`
-	Path                     string        `db:"path"`
-	RefreshGeneration        int64         `db:"refresh_generation"`
+	ObservedKind                  interface{} `db:"observed_kind"`
+	ObservationCoverage           interface{} `db:"observation_coverage"`
+	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
+	EntryModifiedAt               interface{} `db:"entry_modified_at"`
+	SubtreeFileCount              interface{} `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
+	ObservedAt                    interface{} `db:"observed_at"`
+	CurrentThrough                interface{} `db:"current_through"`
+	ObservationSource             interface{} `db:"observation_source"`
+	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{} `db:"observation_details"`
+	ReplaceObservation            bool        `db:"replace_observation"`
+	StoragePk                     int64       `db:"storage_pk"`
+	Path                          string      `db:"path"`
+	RefreshGeneration             int64       `db:"refresh_generation"`
 }
 
 func (q *Queries) PublishFirstObservation(ctx context.Context, arg PublishFirstObservationParams) (sql.Result, error) {
 	return q.db.ExecContext(ctx, publishFirstObservation,
-		arg.Kind,
-		arg.Coverage,
+		arg.ObservedKind,
+		arg.ObservationCoverage,
 		arg.EntrySizeBytes,
 		arg.EntryAllocatedBytes,
-		arg.EntryLastModifiedAt,
+		arg.EntryModifiedAt,
 		arg.SubtreeFileCount,
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
-		arg.SubtreeLastModifiedAt,
-		arg.SubtreeUnsizedFiles,
-		arg.SubtreeUnmeasuredEntries,
-		arg.ObservedFrom,
+		arg.SubtreeNewestModifiedAt,
+		arg.EvidenceStartedAt,
 		arg.ObservedAt,
-		arg.ObservationFromReport,
-		arg.PermissionDeniedCount,
-		arg.NestedMountCount,
-		arg.SymlinkCount,
-		arg.OverBudgetCount,
-		arg.IoErrorCount,
-		arg.UnreadEntriesOnly,
+		arg.CurrentThrough,
 		arg.ObservationSource,
 		arg.ObservationInventoryID,
-		arg.ObservationRun,
-		arg.VersionInventoryID,
-		arg.VersionManifestSha256,
+		arg.ObservationVersionStampSha256,
+		arg.ObservationDetails,
 		arg.ReplaceObservation,
 		arg.StoragePk,
 		arg.Path,
@@ -516,96 +447,69 @@ func (q *Queries) PublishFirstObservation(ctx context.Context, arg PublishFirstO
 const publishPathObservation = `-- name: PublishPathObservation :exec
 UPDATE paths
 SET
-  kind = ?1,
-  coverage = ?2,
+  observed_kind = ?1,
+  observation_coverage = ?2,
   entry_size_bytes = ?3,
   entry_allocated_bytes = ?4,
-  entry_last_modified_at = ?5,
+  entry_modified_at = ?5,
   subtree_file_count = ?6,
   subtree_size_bytes = ?7,
   subtree_allocated_bytes = ?8,
-  subtree_last_modified_at = ?9,
-  subtree_unsized_files = ?10,
-  subtree_unmeasured_entries = ?11,
-  observed_from = ?12,
-  observed_at = ?13,
-  observation_from_report = ?14,
-  permission_denied_count = ?15,
-  nested_mount_count = ?16,
-  symlink_count = ?17,
-  over_budget_count = ?18,
-  io_error_count = ?19,
-  unread_entries_only = ?20,
-  observation_source = ?21,
-  observation_inventory_id = ?22,
-  observation_run = ?23,
-  version_inventory_id = ?24,
-  version_manifest_sha256 = ?25,
+  subtree_newest_modified_at = ?9,
+  evidence_started_at = ?10,
+  observed_at = ?11,
+  current_through = ?12,
+  observation_source = ?13,
+  observation_inventory_id = ?14,
+  observation_version_stamp_sha256 = ?15,
+  observation_details = ?16,
   refresh_generation = CASE
     WHEN refresh_generation < 9223372036854775807 THEN refresh_generation + 1
     ELSE refresh_generation
   END
-WHERE storage_pk = ?26
-  AND path = ?27
+WHERE storage_pk = ?17
+  AND path = ?18
 `
 
 type PublishPathObservationParams struct {
-	Kind                     interface{}   `db:"kind"`
-	Coverage                 interface{}   `db:"coverage"`
-	EntrySizeBytes           interface{}   `db:"entry_size_bytes"`
-	EntryAllocatedBytes      interface{}   `db:"entry_allocated_bytes"`
-	EntryLastModifiedAt      interface{}   `db:"entry_last_modified_at"`
-	SubtreeFileCount         interface{}   `db:"subtree_file_count"`
-	SubtreeSizeBytes         interface{}   `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes    interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeLastModifiedAt    interface{}   `db:"subtree_last_modified_at"`
-	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
-	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
-	ObservedFrom             interface{}   `db:"observed_from"`
-	ObservedAt               interface{}   `db:"observed_at"`
-	ObservationFromReport    int64         `db:"observation_from_report"`
-	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
-	NestedMountCount         interface{}   `db:"nested_mount_count"`
-	SymlinkCount             interface{}   `db:"symlink_count"`
-	OverBudgetCount          interface{}   `db:"over_budget_count"`
-	IoErrorCount             interface{}   `db:"io_error_count"`
-	UnreadEntriesOnly        sql.NullInt64 `db:"unread_entries_only"`
-	ObservationSource        interface{}   `db:"observation_source"`
-	ObservationInventoryID   []byte        `db:"observation_inventory_id"`
-	ObservationRun           interface{}   `db:"observation_run"`
-	VersionInventoryID       interface{}   `db:"version_inventory_id"`
-	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
-	StoragePk                int64         `db:"storage_pk"`
-	Path                     string        `db:"path"`
+	ObservedKind                  interface{} `db:"observed_kind"`
+	ObservationCoverage           interface{} `db:"observation_coverage"`
+	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
+	EntryModifiedAt               interface{} `db:"entry_modified_at"`
+	SubtreeFileCount              interface{} `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
+	ObservedAt                    interface{} `db:"observed_at"`
+	CurrentThrough                interface{} `db:"current_through"`
+	ObservationSource             interface{} `db:"observation_source"`
+	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{} `db:"observation_details"`
+	StoragePk                     int64       `db:"storage_pk"`
+	Path                          string      `db:"path"`
 }
 
 func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObservationParams) error {
 	_, err := q.db.ExecContext(ctx, publishPathObservation,
-		arg.Kind,
-		arg.Coverage,
+		arg.ObservedKind,
+		arg.ObservationCoverage,
 		arg.EntrySizeBytes,
 		arg.EntryAllocatedBytes,
-		arg.EntryLastModifiedAt,
+		arg.EntryModifiedAt,
 		arg.SubtreeFileCount,
 		arg.SubtreeSizeBytes,
 		arg.SubtreeAllocatedBytes,
-		arg.SubtreeLastModifiedAt,
-		arg.SubtreeUnsizedFiles,
-		arg.SubtreeUnmeasuredEntries,
-		arg.ObservedFrom,
+		arg.SubtreeNewestModifiedAt,
+		arg.EvidenceStartedAt,
 		arg.ObservedAt,
-		arg.ObservationFromReport,
-		arg.PermissionDeniedCount,
-		arg.NestedMountCount,
-		arg.SymlinkCount,
-		arg.OverBudgetCount,
-		arg.IoErrorCount,
-		arg.UnreadEntriesOnly,
+		arg.CurrentThrough,
 		arg.ObservationSource,
 		arg.ObservationInventoryID,
-		arg.ObservationRun,
-		arg.VersionInventoryID,
-		arg.VersionManifestSha256,
+		arg.ObservationVersionStampSha256,
+		arg.ObservationDetails,
 		arg.StoragePk,
 		arg.Path,
 	)
@@ -615,27 +519,10 @@ func (q *Queries) PublishPathObservation(ctx context.Context, arg PublishPathObs
 const rebasePathFiguresOutsideReplaced = `-- name: RebasePathFiguresOutsideReplaced :exec
 UPDATE paths
 SET
-  observation_run = CASE
-    WHEN observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    THEN ?3
-    ELSE observation_run
-  END,
-  version_manifest_sha256 = CASE
-    WHEN version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-    THEN ?3
-    ELSE version_manifest_sha256
-  END
-WHERE storage_pk = ?4
-  AND (
-    observation_source = 'inventory'
-      AND observation_inventory_id = ?1
-      AND observation_run = ?2
-    OR version_inventory_id = ?1
-      AND version_manifest_sha256 = ?2
-  )
+  observation_version_stamp_sha256 = ?1
+WHERE storage_pk = ?2
+  AND observation_inventory_id = ?3
+  AND observation_version_stamp_sha256 = ?4
   AND path <> ?5
   AND NOT (
     ?6 = 'filesystem'
@@ -663,10 +550,10 @@ WHERE storage_pk = ?4
 `
 
 type RebasePathFiguresOutsideReplacedParams struct {
-	InventoryID            []byte      `db:"inventory_id"`
-	ExpectedManifestSha256 interface{} `db:"expected_manifest_sha256"`
 	ManifestSha256         interface{} `db:"manifest_sha256"`
 	StoragePk              int64       `db:"storage_pk"`
+	InventoryID            interface{} `db:"inventory_id"`
+	ExpectedManifestSha256 interface{} `db:"expected_manifest_sha256"`
 	ReplacedPath           string      `db:"replaced_path"`
 	ResourceKind           interface{} `db:"resource_kind"`
 }
@@ -677,10 +564,10 @@ type RebasePathFiguresOutsideReplacedParams struct {
 // while unaffected paths outside replaced_path advance to manifest_sha256.
 func (q *Queries) RebasePathFiguresOutsideReplaced(ctx context.Context, arg RebasePathFiguresOutsideReplacedParams) error {
 	_, err := q.db.ExecContext(ctx, rebasePathFiguresOutsideReplaced,
-		arg.InventoryID,
-		arg.ExpectedManifestSha256,
 		arg.ManifestSha256,
 		arg.StoragePk,
+		arg.InventoryID,
+		arg.ExpectedManifestSha256,
 		arg.ReplacedPath,
 		arg.ResourceKind,
 	)
@@ -723,10 +610,9 @@ SET
   total_bytes = ?5,
   allocated_bytes = ?6,
   unsized_files = ?7,
-  unmeasured_entries = ?8,
-  dataset_bytes = ?9
-WHERE storage_pk = ?10
-  AND id = ?11
+  unmeasured_entries = ?8
+WHERE storage_pk = ?9
+  AND inventory_id = ?10
 `
 
 type SetInventoryVersionParams struct {
@@ -738,9 +624,8 @@ type SetInventoryVersionParams struct {
 	AllocatedBytes    sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles      int64          `db:"unsized_files"`
 	UnmeasuredEntries int64          `db:"unmeasured_entries"`
-	DatasetBytes      sql.NullInt64  `db:"dataset_bytes"`
 	StoragePk         int64          `db:"storage_pk"`
-	ID                []byte         `db:"id"`
+	InventoryID       []byte         `db:"inventory_id"`
 }
 
 func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersionParams) error {
@@ -753,9 +638,8 @@ func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersi
 		arg.AllocatedBytes,
 		arg.UnsizedFiles,
 		arg.UnmeasuredEntries,
-		arg.DatasetBytes,
 		arg.StoragePk,
-		arg.ID,
+		arg.InventoryID,
 	)
 	return err
 }

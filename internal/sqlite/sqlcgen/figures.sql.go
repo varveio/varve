@@ -129,16 +129,20 @@ func (q *Queries) DeleteAutomaticPath(ctx context.Context, arg DeleteAutomaticPa
 
 const deleteOwnClassesAround = `-- name: DeleteOwnClassesAround :exec
 DELETE FROM path_own_classes
-WHERE storage_pk = ?1
-  AND (
-    path = ?2
-    OR path = ''
-    OR ?2 = ''
-    OR substr(?2, -1) = '/'
-      AND substr(path, 1, length(?2)) = ?2
-    OR substr(path, -1) = '/'
-      AND substr(?2, 1, length(path)) = path
-  )
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND (
+      path = ?2
+      OR path = ''
+      OR ?2 = ''
+      OR substr(?2, -1) = '/'
+        AND substr(path, 1, length(?2)) = ?2
+      OR substr(path, -1) = '/'
+        AND substr(?2, 1, length(path)) = path
+    )
+)
 `
 
 type DeleteOwnClassesAroundParams struct {
@@ -153,8 +157,12 @@ func (q *Queries) DeleteOwnClassesAround(ctx context.Context, arg DeleteOwnClass
 
 const deletePathOwnClasses = `-- name: DeletePathOwnClasses :exec
 DELETE FROM path_own_classes
-WHERE storage_pk = ?1
-  AND path = ?2
+WHERE path_pk = (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND path = ?2
+)
 `
 
 type DeletePathOwnClassesParams struct {
@@ -169,8 +177,12 @@ func (q *Queries) DeletePathOwnClasses(ctx context.Context, arg DeletePathOwnCla
 
 const deletePathPatternRules = `-- name: DeletePathPatternRules :exec
 DELETE FROM path_pattern_rules
-WHERE storage_pk = ?1
-  AND path = ?2
+WHERE path_pk = (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND path = ?2
+)
 `
 
 type DeletePathPatternRulesParams struct {
@@ -185,16 +197,20 @@ func (q *Queries) DeletePathPatternRules(ctx context.Context, arg DeletePathPatt
 
 const deleteProfilesAround = `-- name: DeleteProfilesAround :exec
 DELETE FROM path_profiles
-WHERE storage_pk = ?1
-  AND (
-    path = ?2
-    OR path = ''
-    OR ?2 = ''
-    OR substr(?2, -1) = '/'
-      AND substr(path, 1, length(?2)) = ?2
-    OR substr(path, -1) = '/'
-      AND substr(?2, 1, length(path)) = path
-  )
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+    AND (
+      path = ?2
+      OR path = ''
+      OR ?2 = ''
+      OR substr(?2, -1) = '/'
+        AND substr(path, 1, length(?2)) = ?2
+      OR substr(path, -1) = '/'
+        AND substr(?2, 1, length(path)) = path
+    )
+)
 `
 
 type DeleteProfilesAroundParams struct {
@@ -209,7 +225,11 @@ func (q *Queries) DeleteProfilesAround(ctx context.Context, arg DeleteProfilesAr
 
 const deleteStorageOwnClasses = `-- name: DeleteStorageOwnClasses :exec
 DELETE FROM path_own_classes
-WHERE storage_pk = ?1
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+)
 `
 
 func (q *Queries) DeleteStorageOwnClasses(ctx context.Context, storagePk int64) error {
@@ -219,7 +239,11 @@ func (q *Queries) DeleteStorageOwnClasses(ctx context.Context, storagePk int64) 
 
 const deleteStoragePatternRules = `-- name: DeleteStoragePatternRules :exec
 DELETE FROM path_pattern_rules
-WHERE storage_pk = ?1
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+)
 `
 
 func (q *Queries) DeleteStoragePatternRules(ctx context.Context, storagePk int64) error {
@@ -229,7 +253,11 @@ func (q *Queries) DeleteStoragePatternRules(ctx context.Context, storagePk int64
 
 const deleteStorageProfiles = `-- name: DeleteStorageProfiles :exec
 DELETE FROM path_profiles
-WHERE storage_pk = ?1
+WHERE path_pk IN (
+  SELECT path_pk
+  FROM paths
+  WHERE storage_pk = ?1
+)
 `
 
 func (q *Queries) DeleteStorageProfiles(ctx context.Context, storagePk int64) error {
@@ -244,7 +272,7 @@ SET
   total_bytes = ?2,
   unsized_files = ?3
 WHERE storage_pk = ?4
-  AND id = ?5
+  AND inventory_id = ?5
   AND manifest_sha256 = ?6
   AND (
     object_count IS NULL
@@ -258,7 +286,7 @@ type FillInventoryTotalsParams struct {
 	TotalBytes     sql.NullInt64  `db:"total_bytes"`
 	UnsizedFiles   int64          `db:"unsized_files"`
 	StoragePk      int64          `db:"storage_pk"`
-	ID             []byte         `db:"id"`
+	InventoryID    []byte         `db:"inventory_id"`
 	ManifestSha256 sql.NullString `db:"manifest_sha256"`
 }
 
@@ -272,7 +300,7 @@ func (q *Queries) FillInventoryTotals(ctx context.Context, arg FillInventoryTota
 		arg.TotalBytes,
 		arg.UnsizedFiles,
 		arg.StoragePk,
-		arg.ID,
+		arg.InventoryID,
 		arg.ManifestSha256,
 	)
 	return err
@@ -281,7 +309,7 @@ func (q *Queries) FillInventoryTotals(ctx context.Context, arg FillInventoryTota
 const getFiguresStamp = `-- name: GetFiguresStamp :one
 SELECT
   s.registration_generation,
-  s.inventory_id,
+  i.inventory_id,
   i.manifest_sha256 AS inventory_manifest_sha256,
   i.coverage,
   i.scope_prefix,
@@ -291,11 +319,10 @@ SELECT
   h.figures_registration_generation,
   h.profiles_manifest_sha256
 FROM storage_resources AS s
-LEFT JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = s.storage_pk
+LEFT JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
 WHERE s.storage_pk = ?1
 `
 
@@ -412,13 +439,15 @@ func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresPa
 }
 
 const getPathPatterns = `-- name: GetPathPatterns :one
-SELECT p.patterns
-FROM path_profiles AS p
+SELECT pr.patterns
+FROM paths AS p
+JOIN path_profiles AS pr
+  ON pr.path_pk = p.path_pk
 JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
   AND p.path = ?2
-  AND p.inventory_id = ?3
+  AND pr.inventory_id = ?3
   AND h.profiles_manifest_sha256 = ?4
 `
 
@@ -505,8 +534,7 @@ func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPa
 
 const insertPathOwnClass = `-- name: InsertPathOwnClass :exec
 INSERT INTO path_own_classes (
-  storage_pk,
-  path,
+  path_pk,
   storage_class,
   object_count,
   size_bytes,
@@ -515,15 +543,14 @@ INSERT INTO path_own_classes (
   objects_at_minimum,
   minimum_bytes
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
+  ?3,
+  ?4,
+  ?5,
+  ?6,
+  ?7,
+  ?8,
+  ?9
 )
 `
 
@@ -556,21 +583,19 @@ func (q *Queries) InsertPathOwnClass(ctx context.Context, arg InsertPathOwnClass
 
 const insertPathProfile = `-- name: InsertPathProfile :exec
 INSERT INTO path_profiles (
-  storage_pk,
-  path,
+  path_pk,
   inventory_id,
   profile_version,
   producer,
   profile,
   patterns
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?,
-  ?
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
+  ?3,
+  ?4,
+  ?5,
+  ?6,
+  ?7
 )
 `
 
@@ -599,15 +624,13 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 
 const insertPatternRules = `-- name: InsertPatternRules :exec
 INSERT INTO path_pattern_rules (
-  storage_pk,
-  path,
+  path_pk,
   rules_format,
   rules
 ) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
+  ?3,
+  ?4
 )
 `
 
@@ -671,18 +694,20 @@ func (q *Queries) ListAutomaticPaths(ctx context.Context, storagePk int64) ([]Li
 
 const listOwnClassesUnder = `-- name: ListOwnClassesUnder :many
 SELECT
-  path,
-  storage_class,
-  object_count,
-  size_bytes,
-  unsized_objects,
-  billable_bytes,
-  objects_at_minimum,
-  minimum_bytes
-FROM path_own_classes
-WHERE storage_pk = ?1
-  AND path >= ?2
-  AND path < ?3
+  p.path,
+  c.storage_class,
+  c.object_count,
+  c.size_bytes,
+  c.unsized_objects,
+  c.billable_bytes,
+  c.objects_at_minimum,
+  c.minimum_bytes
+FROM paths AS p
+JOIN path_own_classes AS c
+  ON c.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path >= ?2
+  AND p.path < ?3
 `
 
 type ListOwnClassesUnderParams struct {
@@ -802,16 +827,18 @@ func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnd
 
 const listPathOwnClasses = `-- name: ListPathOwnClasses :many
 SELECT
-  storage_class,
-  object_count,
-  size_bytes,
-  unsized_objects,
-  billable_bytes,
-  objects_at_minimum,
-  minimum_bytes
-FROM path_own_classes
-WHERE storage_pk = ?1
-  AND path = ?2
+  c.storage_class,
+  c.object_count,
+  c.size_bytes,
+  c.unsized_objects,
+  c.billable_bytes,
+  c.objects_at_minimum,
+  c.minimum_bytes
+FROM paths AS p
+JOIN path_own_classes AS c
+  ON c.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path = ?2
 `
 
 type ListPathOwnClassesParams struct {
@@ -864,14 +891,16 @@ func (q *Queries) ListPathOwnClasses(ctx context.Context, arg ListPathOwnClasses
 const listPathProfilesAt = `-- name: ListPathProfilesAt :many
 SELECT
   p.path,
-  p.profile_version,
-  p.producer,
-  p.profile
-FROM path_profiles AS p
+  pr.profile_version,
+  pr.producer,
+  pr.profile
+FROM paths AS p
+JOIN path_profiles AS pr
+  ON pr.path_pk = p.path_pk
 JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
-  AND p.inventory_id = ?2
+  AND pr.inventory_id = ?2
   AND h.profiles_manifest_sha256 = ?3
   AND p.path IN (/*SLICE:paths*/?)
 `
@@ -935,11 +964,13 @@ func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAt
 
 const listPatternRules = `-- name: ListPatternRules :many
 SELECT
-  path,
-  rules_format,
-  rules
-FROM path_pattern_rules
-WHERE storage_pk = ?1
+  p.path,
+  r.rules_format,
+  r.rules
+FROM paths AS p
+JOIN path_pattern_rules AS r
+  ON r.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
 `
 
 type ListPatternRulesRow struct {

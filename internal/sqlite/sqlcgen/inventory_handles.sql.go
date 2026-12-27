@@ -12,77 +12,27 @@ import (
 
 const getInventoryHandle = `-- name: GetInventoryHandle :one
 SELECT
-  (SELECT inventory_id FROM storage_resources AS s WHERE s.storage_pk = inventory_handles.storage_pk) AS inventory_id,
-  location,
-  published_at,
-  manifest_sha256,
-  attached_at,
-  snapshot,
-  filesystem_total_bytes,
-  filesystem_free_bytes,
-  filesystem_available_bytes,
-  filesystem_measured_at,
-  (
-    SELECT inventories.observed_through
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS listing_finished_at,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.report_format IS NOT NULL
-  ) AS from_report,
-  (
-    SELECT inventories.unread_entries_only
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS unread_entries_only,
-  (
-    SELECT inventories.coverage
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS coverage,
-  (
-    SELECT inventories.hierarchical_namespace
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS hierarchical_namespace,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.ownership = 'managed'
-  ) AS managed,
-  EXISTS (
-    SELECT 1
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-      AND inventories.ownership = 'received'
-  ) AS received
-FROM inventory_handles
-WHERE inventory_handles.storage_pk = ?
+  i.inventory_id,
+  h.location,
+  h.published_at,
+  h.manifest_sha256,
+  h.attached_at,
+  h.snapshot,
+  h.filesystem_total_bytes,
+  h.filesystem_free_bytes,
+  h.filesystem_available_bytes,
+  h.filesystem_measured_at,
+  i.observed_through AS listing_finished_at,
+  CAST(i.report_format IS NOT NULL AS INTEGER) AS from_report,
+  i.unread_entries_only,
+  i.coverage,
+  i.hierarchical_namespace,
+  CAST(i.ownership = 'managed' AS INTEGER) AS managed,
+  CAST(i.ownership = 'received' AS INTEGER) AS received
+FROM inventory_handles AS h
+JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = ?
 `
 
 type GetInventoryHandleRow struct {
@@ -97,12 +47,12 @@ type GetInventoryHandleRow struct {
 	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
 	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
 	ListingFinishedAt        sql.NullString `db:"listing_finished_at"`
-	FromReport               bool           `db:"from_report"`
+	FromReport               int64          `db:"from_report"`
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	Coverage                 sql.NullString `db:"coverage"`
 	HierarchicalNamespace    sql.NullInt64  `db:"hierarchical_namespace"`
-	Managed                  bool           `db:"managed"`
-	Received                 bool           `db:"received"`
+	Managed                  int64          `db:"managed"`
+	Received                 int64          `db:"received"`
 }
 
 func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetInventoryHandleRow, error) {
@@ -163,14 +113,13 @@ func (q *Queries) GetInventoryHandleOwner(ctx context.Context, storagePk int64) 
 
 const getObservationLineage = `-- name: GetObservationLineage :one
 SELECT
-  s.inventory_id,
+  i.inventory_id,
   h.manifest_sha256,
   CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
-FROM storage_resources AS s
-JOIN inventory_handles AS h
-  ON h.storage_pk = s.storage_pk
-WHERE s.storage_pk = ?1
-  AND s.inventory_id IS NOT NULL
+FROM inventory_handles AS h
+JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
+WHERE h.storage_pk = ?1
 `
 
 type GetObservationLineageRow struct {
@@ -203,25 +152,10 @@ func (q *Queries) SetInventoryRefreshFrom(ctx context.Context, arg SetInventoryR
 	return err
 }
 
-const setStorageInventory = `-- name: SetStorageInventory :exec
-UPDATE storage_resources
-SET inventory_id = ?1
-WHERE storage_pk = ?2
-`
-
-type SetStorageInventoryParams struct {
-	InventoryID []byte `db:"inventory_id"`
-	StoragePk   int64  `db:"storage_pk"`
-}
-
-func (q *Queries) SetStorageInventory(ctx context.Context, arg SetStorageInventoryParams) error {
-	_, err := q.db.ExecContext(ctx, setStorageInventory, arg.InventoryID, arg.StoragePk)
-	return err
-}
-
 const upsertInventoryHandle = `-- name: UpsertInventoryHandle :exec
 INSERT INTO inventory_handles (
   storage_pk,
+  inventory_pk,
   location,
   published_at,
   manifest_sha256,
@@ -234,18 +168,25 @@ INSERT INTO inventory_handles (
   filesystem_measured_at
 ) VALUES (
   ?1,
-  ?2,
+  (
+    SELECT inventory_pk
+    FROM inventories
+    WHERE storage_pk = ?1
+      AND inventory_id = ?2
+  ),
   ?3,
   ?4,
-  ?4,
+  ?5,
   ?5,
   ?6,
   ?7,
   ?8,
   ?9,
-  ?10
+  ?10,
+  ?11
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
+  inventory_pk = excluded.inventory_pk,
   location = excluded.location,
   published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
@@ -261,6 +202,7 @@ ON CONFLICT(storage_pk) DO UPDATE SET
 
 type UpsertInventoryHandleParams struct {
 	StoragePk                int64          `db:"storage_pk"`
+	InventoryID              []byte         `db:"inventory_id"`
 	Location                 string         `db:"location"`
 	PublishedAt              string         `db:"published_at"`
 	ManifestSha256           string         `db:"manifest_sha256"`
@@ -275,6 +217,7 @@ type UpsertInventoryHandleParams struct {
 func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventoryHandleParams) error {
 	_, err := q.db.ExecContext(ctx, upsertInventoryHandle,
 		arg.StoragePk,
+		arg.InventoryID,
 		arg.Location,
 		arg.PublishedAt,
 		arg.ManifestSha256,

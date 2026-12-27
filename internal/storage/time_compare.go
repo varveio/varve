@@ -61,6 +61,13 @@ func CompareTimes(a, b *time.Time) TimeComparison {
 // gives a bound, so this is Varve's choice.
 const reportLag = 48 * time.Hour
 
+// ComputeCurrentThrough is the time up to which figures dated at are taken to
+// be current at publish time: at itself for live and listing observations, and
+// reportLag earlier for a store's own report.
+func ComputeCurrentThrough(at time.Time, fromReport bool) time.Time {
+	return CurrentThrough(at, fromReport)
+}
+
 // CurrentThrough is the time up to which figures dated at are taken to be
 // current: at itself for what was read from the storage, live or by a listing,
 // and an earlier time for what comes from a store's own report. Which of two

@@ -21,22 +21,27 @@ WHERE inventories.storage_pk = ?1
   AND inventories.location IS NULL
   AND inventories.status IN ('completed', 'failed', 'canceled', 'interrupted')
   AND inventories.scope_prefix IS ?3
-  AND inventories.id <> ?4
+  AND inventories.inventory_id <> ?4
+  AND NOT EXISTS (
+    SELECT 1
+    FROM inventory_handles AS h
+    WHERE h.storage_pk = inventories.storage_pk
+      AND h.inventory_pk = inventories.inventory_pk
+  )
   AND NOT EXISTS (
     SELECT 1
     FROM storage_resources
     WHERE storage_resources.storage_pk = inventories.storage_pk
       AND (
-        storage_resources.inventory_id = inventories.id
-        OR storage_resources.inventory_retention = 'all'
+        storage_resources.inventory_retention = 'all'
         OR (
           storage_resources.inventory_retention = 'two'
-          AND inventories.id IS ?5
+          AND inventories.inventory_id IS ?5
         )
       )
   )
 RETURNING
-  inventories.id,
+  inventories.inventory_id,
   inventories.ownership,
   inventories.attempt
 `
@@ -50,9 +55,9 @@ type DeleteRetiredInventoriesParams struct {
 }
 
 type DeleteRetiredInventoriesRow struct {
-	ID        []byte        `db:"id"`
-	Ownership string        `db:"ownership"`
-	Attempt   sql.NullInt64 `db:"attempt"`
+	InventoryID []byte        `db:"inventory_id"`
+	Ownership   string        `db:"ownership"`
+	Attempt     sql.NullInt64 `db:"attempt"`
 }
 
 // Retention: of the storage's listings of the scope of the one put in use (the
@@ -81,7 +86,7 @@ func (q *Queries) DeleteRetiredInventories(ctx context.Context, arg DeleteRetire
 	items := []DeleteRetiredInventoriesRow{}
 	for rows.Next() {
 		var i DeleteRetiredInventoriesRow
-		if err := rows.Scan(&i.ID, &i.Ownership, &i.Attempt); err != nil {
+		if err := rows.Scan(&i.InventoryID, &i.Ownership, &i.Attempt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -112,15 +117,15 @@ WHERE inventories.inventory_pk IN (
       AND copies.ownership = 'received'
       AND NOT EXISTS (
         SELECT 1
-        FROM storage_resources
-        WHERE storage_resources.storage_pk = copies.storage_pk
-          AND storage_resources.inventory_id = copies.id
+        FROM inventory_handles AS h
+        WHERE h.storage_pk = copies.storage_pk
+          AND h.inventory_pk = copies.inventory_pk
       )
   ) AS unused
   WHERE unused.age > CAST(?2 AS INTEGER)
 )
 RETURNING
-  inventories.id,
+  inventories.inventory_id,
   inventories.ownership,
   inventories.attempt
 `
@@ -131,9 +136,9 @@ type DeleteSurplusReceivedInventoriesParams struct {
 }
 
 type DeleteSurplusReceivedInventoriesRow struct {
-	ID        []byte        `db:"id"`
-	Ownership string        `db:"ownership"`
-	Attempt   sql.NullInt64 `db:"attempt"`
+	InventoryID []byte        `db:"inventory_id"`
+	Ownership   string        `db:"ownership"`
+	Attempt     sql.NullInt64 `db:"attempt"`
 }
 
 // What a commit keeps of the received inventories of the storage that are not
@@ -149,7 +154,7 @@ func (q *Queries) DeleteSurplusReceivedInventories(ctx context.Context, arg Dele
 	items := []DeleteSurplusReceivedInventoriesRow{}
 	for rows.Next() {
 		var i DeleteSurplusReceivedInventoriesRow
-		if err := rows.Scan(&i.ID, &i.Ownership, &i.Attempt); err != nil {
+		if err := rows.Scan(&i.InventoryID, &i.Ownership, &i.Attempt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -168,10 +173,14 @@ SELECT
   storage_resources.resource_kind,
   storage_resources.storage_id,
   CAST(coalesce(storage_resources.slug, '') AS TEXT) AS slug,
-  storage_resources.inventory_id,
+  in_use.inventory_id,
   bucket_bindings.provider,
   machines.name AS machine_slug
 FROM storage_resources
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = storage_resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 LEFT JOIN bucket_bindings
   ON bucket_bindings.storage_pk = storage_resources.storage_pk
 LEFT JOIN machines
@@ -207,7 +216,7 @@ func (q *Queries) GetOwnStorageFacts(ctx context.Context, storagePk int64) (GetO
 
 const listEndedManagedInventories = `-- name: ListEndedManagedInventories :many
 SELECT
-  inventories.id,
+  inventories.inventory_id,
   inventories.storage_pk,
   inventories.status
 FROM inventories
@@ -220,9 +229,9 @@ ORDER BY
 `
 
 type ListEndedManagedInventoriesRow struct {
-	ID        []byte `db:"id"`
-	StoragePk int64  `db:"storage_pk"`
-	Status    string `db:"status"`
+	InventoryID []byte `db:"inventory_id"`
+	StoragePk   int64  `db:"storage_pk"`
+	Status      string `db:"status"`
 }
 
 // Every managed inventory of the record that the lister made, in its run
@@ -238,7 +247,7 @@ func (q *Queries) ListEndedManagedInventories(ctx context.Context) ([]ListEndedM
 	items := []ListEndedManagedInventoriesRow{}
 	for rows.Next() {
 		var i ListEndedManagedInventoriesRow
-		if err := rows.Scan(&i.ID, &i.StoragePk, &i.Status); err != nil {
+		if err := rows.Scan(&i.InventoryID, &i.StoragePk, &i.Status); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

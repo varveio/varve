@@ -349,11 +349,11 @@ func TestRegistrationBatchDryRunMatchesApplyAtMergedAttributeLimit(t *testing.T)
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
-	// Each value is within the 4 KiB per-value limit; sixteen fit within the
-	// 64 KiB merged limit and a seventeenth exceeds it.
-	value := strings.Repeat("x", 4000)
+	// Each value is within the 2 KiB per-value limit; thirty-two fit within
+	// the 64 KiB merged limit and a thirty-third exceeds it.
+	value := strings.Repeat("x", 2000)
 	existing := map[string]storage.AttributeValue{}
-	for index := range 16 {
+	for index := range 32 {
 		existing[fmt.Sprintf("k%02d", index)] = value
 	}
 	seeded, err := service.ApplyPathBatch(ctx, id, storage.PathBatch{Items: []storage.PathBatchItem{{Path: "runs/full", Patch: storage.PathPatch{Attributes: existing}}}})

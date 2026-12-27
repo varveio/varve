@@ -88,8 +88,8 @@ func TestRenamingTheMachineLeavesOtherTags(t *testing.T) {
 VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, formatTime(now), formatTime(now)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (storage_pk, path, key, value)
-VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, key, value); err != nil {
+		if _, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (path_pk, key, value)
+VALUES ((SELECT path_pk FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?), ?, ?)`, id.Payload[:], path, key, value); err != nil {
 			t.Fatal(err)
 		}
 	}

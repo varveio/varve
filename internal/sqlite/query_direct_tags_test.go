@@ -147,7 +147,7 @@ func TestQueryTermAndDirectTagSetsAreNotCorrelated(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(plan, "\n")
-	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 4 || !strings.Contains(text, "USING INDEX path_tags_key_storage_path_idx (key=? AND storage_pk=?)") {
+	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 4 || !strings.Contains(text, "path_tags_key_path_idx (key=?)") {
 		t.Fatalf("plan:\n%s", text)
 	}
 }

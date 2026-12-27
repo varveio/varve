@@ -37,7 +37,7 @@ func refetchPathRecords(ctx context.Context, tx *sql.Tx, pairs []pathPair) ([]pa
 		return nil, err
 	}
 	for _, record := range records {
-		attributes, attributesErr := listAttributes(ctx, sqlcgen.New(tx), record.StoragePK, record.Record.Path)
+		attributes, attributesErr := listAttributes(ctx, sqlcgen.New(tx), int64(record.Key))
 		if attributesErr != nil {
 			return nil, attributesErr
 		}
@@ -71,7 +71,7 @@ func pathRecordsForPairs(ctx context.Context, tx *sql.Tx, pairs []pathPair) ([]p
 	}
 	statement.WriteString(`)
 SELECT
-  p.registration_pk,
+  p.path_pk,
   p.storage_pk,
   s.resource_kind,
   s.storage_id,
@@ -79,52 +79,37 @@ SELECT
   p.path,
   p.description,
   p.registered_at,
-  p.kind,
-  p.coverage,
+  p.observed_kind,
+  p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_last_modified_at,
+  p.entry_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_last_modified_at,
-  p.subtree_unsized_files,
-  p.subtree_unmeasured_entries,
-  p.observed_from,
+  p.subtree_newest_modified_at,
+  p.evidence_started_at,
   p.observed_at,
-  p.observation_from_report,
-  p.permission_denied_count,
-  p.nested_mount_count,
-  p.symlink_count,
-  p.over_budget_count,
-  p.io_error_count,
-  p.unread_entries_only,
+  p.current_through,
   p.observation_source,
   p.updated_at,
   p.observation_inventory_id,
   CASE
-    WHEN p.observation_run IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.observation_inventory_id = s.inventory_id
-      AND p.observation_run = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
+    WHEN p.observation_version_stamp_sha256 IS NOT NULL
+      AND in_use.inventory_id IS NOT NULL
+      AND p.observation_inventory_id = in_use.inventory_id
+      AND p.observation_version_stamp_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
       THEN h.manifest_sha256
-    ELSE p.observation_run
-  END AS observation_run,
-  p.version_inventory_id,
-  CASE
-    WHEN p.version_manifest_sha256 IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.version_inventory_id = s.inventory_id
-      AND p.version_manifest_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
-      THEN h.manifest_sha256
-    ELSE p.version_manifest_sha256
-  END AS version_manifest_sha256,
+    ELSE p.observation_version_stamp_sha256
+  END AS observation_version_stamp_sha256,
+  p.observation_details,
   p.registration_method
 FROM requested AS r
 JOIN paths AS p ON p.storage_pk = r.storage_pk
   AND p.path = r.path
 JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = p.storage_pk`)
+LEFT JOIN inventory_handles AS h ON h.storage_pk = p.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk`)
 
 	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)
 	if err != nil {
@@ -158,32 +143,23 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 			&path,
 			&row.Description,
 			&row.RegisteredAt,
-			&row.Kind,
-			&row.Coverage,
+			&row.ObservedKind,
+			&row.ObservationCoverage,
 			&row.EntrySizeBytes,
 			&row.EntryAllocatedBytes,
-			&row.EntryLastModifiedAt,
+			&row.EntryModifiedAt,
 			&row.SubtreeFileCount,
 			&row.SubtreeSizeBytes,
 			&row.SubtreeAllocatedBytes,
-			&row.SubtreeLastModifiedAt,
-			&row.SubtreeUnsizedFiles,
-			&row.SubtreeUnmeasuredEntries,
-			&row.ObservedFrom,
+			&row.SubtreeNewestModifiedAt,
+			&row.EvidenceStartedAt,
 			&row.ObservedAt,
-			&row.ObservationFromReport,
-			&row.PermissionDeniedCount,
-			&row.NestedMountCount,
-			&row.SymlinkCount,
-			&row.OverBudgetCount,
-			&row.IoErrorCount,
-			&row.UnreadEntriesOnly,
+			&row.CurrentThrough,
 			&row.ObservationSource,
 			&row.UpdatedAt,
 			&row.ObservationInventoryID,
-			&row.ObservationRun,
-			&row.VersionInventoryID,
-			&row.VersionManifestSha256,
+			&row.ObservationVersionStampSha256,
+			&row.ObservationDetails,
 			&row.RegistrationMethod,
 		); err != nil {
 			return nil, classify(err)
@@ -300,17 +276,18 @@ func pageTagsForPairs(ctx context.Context, tx *sql.Tx, pairs []pageTagPair) (_ [
 SELECT
   s.resource_kind,
   s.storage_id,
-  t.path,
+  p.path,
   t.key,
   t.value
 FROM requested AS r
 JOIN storage_resources AS s ON s.storage_pk = r.storage_pk
-JOIN path_tags AS t ON t.storage_pk = s.storage_pk
-  AND t.path = r.path
+JOIN paths AS p ON p.storage_pk = s.storage_pk
+  AND p.path = r.path
+JOIN path_tags AS t ON t.path_pk = p.path_pk
 ORDER BY
   s.resource_kind,
   s.storage_id,
-  t.path,
+  p.path,
   t.key`)
 
 	rows, err := tx.QueryContext(ctx, statement.String(), arguments...)

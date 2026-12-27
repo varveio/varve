@@ -104,7 +104,7 @@ func (store *Store) addInventoryHandle(ctx context.Context, queries *sqlcgen.Que
 		return classify(err)
 	}
 	// A store opened directly can read resource metadata without a listing home.
-	if (row.Managed || row.Received) && store.listingHome == "" {
+	if (row.Managed != 0 || row.Received != 0) && store.listingHome == "" {
 		return nil
 	}
 

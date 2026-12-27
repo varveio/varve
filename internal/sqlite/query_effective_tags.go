@@ -19,29 +19,31 @@ const (
 	tagKeyQueryChunkSize      = 500
 )
 
-// nearestTagAncestry admits `nearest` tag rows on paths.path or an ancestor:
+// nearestTagAncestry admits `ancestor` path rows at paths.path or an ancestor:
 // component-wise for a Filesystem, literal delimiter spelling for a Bucket.
 func nearestTagAncestry(resourceType extid.Type) string {
 	if resourceType == extid.Bucket {
-		return `nearest.path = paths.path
-        OR nearest.path = ''
+		return `ancestor.path = paths.path
+        OR ancestor.path = ''
         OR (
-          substr(nearest.path, -1) = '/'
-          AND substr(paths.path, 1, length(nearest.path)) = nearest.path
+          substr(ancestor.path, -1) = '/'
+          AND substr(paths.path, 1, length(ancestor.path)) = ancestor.path
         )`
 	}
 
-	return `nearest.path = paths.path
-        OR nearest.path = ''
+	return `ancestor.path = paths.path
+        OR ancestor.path = ''
         OR (
-          paths.path >= nearest.path || '/'
-          AND paths.path < nearest.path || '0'
+          paths.path >= ancestor.path || '/'
+          AND paths.path < ancestor.path || '0'
         )`
 }
 
 // appendEffectiveTagCondition matches, for every key of tags, the nearest
 // ancestor-or-self value of the key against its values, as
-// effectiveTagFilter.matches does in Go.
+// effectiveTagFilter.matches does in Go (ancestor-first plan: resolve
+// registered ancestors in paths(storage_pk, path) and probe
+// path_tags(path_pk, key) by PK).
 func appendEffectiveTagCondition(statement *strings.Builder, arguments *[]any, resourceType extid.Type, tags map[string][]string) {
 	statement.WriteString(`
     AND NOT EXISTS (
@@ -49,13 +51,15 @@ func appendEffectiveTagCondition(statement *strings.Builder, arguments *[]any, r
       FROM json_each(?) AS wanted
       WHERE coalesce((
         SELECT nearest.value
-        FROM path_tags AS nearest
-        WHERE nearest.storage_pk = paths.storage_pk
+        FROM paths AS ancestor
+        JOIN path_tags AS nearest
+          ON nearest.path_pk = ancestor.path_pk
+        WHERE ancestor.storage_pk = paths.storage_pk
           AND nearest.key = wanted.key
           AND (
           ` + nearestTagAncestry(resourceType) + `
           )
-        ORDER BY length(nearest.path) DESC
+        ORDER BY length(ancestor.path) DESC
         LIMIT 1
       ) IN (SELECT value FROM json_each(wanted.value)), 0) = 0
     )`)
@@ -94,7 +98,7 @@ func (filter effectiveTagFilter) matches(path string, tags *storageTags) bool {
 // selects by the rest.
 func selectFilteredPaths(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (pathSelection, error) {
 	scan := filteredPathScan{Request: request}
-	if request.ListAttributeKeys {
+	if needsMatched(request) {
 		scan.Selection.Matched = []pathPair{}
 	}
 	err := forEachMatch(ctx, tx, resources, request, nil, func(resource selectedStorage, path string, _ *storageTags) error {
@@ -295,7 +299,7 @@ type filteredPathScan struct {
 // the cursor and the page has room.
 func (scan *filteredPathScan) consider(resource selectedStorage, path string) {
 	scan.Selection.Total++
-	if scan.Request.ListAttributeKeys {
+	if needsMatched(scan.Request) {
 		scan.Selection.Matched = append(scan.Selection.Matched, pathPair{StoragePK: resource.StoragePK, Path: path})
 	}
 	if !recordAfterCursor(resource, path, scan.Request) {

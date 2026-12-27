@@ -15,11 +15,11 @@ UPDATE inventories
 SET
   use_error = NULL,
   use_error_details = NULL
-WHERE id = ?1
+WHERE inventory_id = ?1
 `
 
-func (q *Queries) ClearInventoryUseRefusal(ctx context.Context, id []byte) error {
-	_, err := q.db.ExecContext(ctx, clearInventoryUseRefusal, id)
+func (q *Queries) ClearInventoryUseRefusal(ctx context.Context, inventoryID []byte) error {
+	_, err := q.db.ExecContext(ctx, clearInventoryUseRefusal, inventoryID)
 	return err
 }
 
@@ -35,9 +35,13 @@ func (q *Queries) DeleteInventoryHandle(ctx context.Context, storagePk int64) er
 
 const getStorageSelection = `-- name: GetStorageSelection :one
 SELECT
-  inventory_id
-FROM storage_resources
-WHERE storage_pk = ?
+  i.inventory_id
+FROM storage_resources AS s
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = s.storage_pk
+LEFT JOIN inventories AS i
+  ON i.inventory_pk = h.inventory_pk
+WHERE s.storage_pk = ?
 `
 
 func (q *Queries) GetStorageSelection(ctx context.Context, storagePk int64) ([]byte, error) {
@@ -49,17 +53,16 @@ func (q *Queries) GetStorageSelection(ctx context.Context, storagePk int64) ([]b
 
 const listInventoryFolders = `-- name: ListInventoryFolders :many
 SELECT
-  storage_pk,
-  path,
-  value_json
+  path_pk,
+  value
 FROM path_attributes
 WHERE key = 'varve.inventory_id'
+  AND kind = 's'
 `
 
 type ListInventoryFoldersRow struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	ValueJson string `db:"value_json"`
+	PathPk int64  `db:"path_pk"`
+	Value  string `db:"value"`
 }
 
 // Every folder row that names an inventory, in whichever Filesystem holds
@@ -73,7 +76,7 @@ func (q *Queries) ListInventoryFolders(ctx context.Context) ([]ListInventoryFold
 	items := []ListInventoryFoldersRow{}
 	for rows.Next() {
 		var i ListInventoryFoldersRow
-		if err := rows.Scan(&i.StoragePk, &i.Path, &i.ValueJson); err != nil {
+		if err := rows.Scan(&i.PathPk, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -89,7 +92,7 @@ func (q *Queries) ListInventoryFolders(ctx context.Context) ([]ListInventoryFold
 
 const listManagedInventoryIDs = `-- name: ListManagedInventoryIDs :many
 SELECT
-  id
+  inventory_id
 FROM inventories
 WHERE storage_pk = ?
   AND ownership = 'managed'
@@ -103,11 +106,11 @@ func (q *Queries) ListManagedInventoryIDs(ctx context.Context, storagePk int64) 
 	defer rows.Close()
 	items := [][]byte{}
 	for rows.Next() {
-		var id []byte
-		if err := rows.Scan(&id); err != nil {
+		var inventory_id []byte
+		if err := rows.Scan(&inventory_id); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, inventory_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -120,28 +123,25 @@ func (q *Queries) ListManagedInventoryIDs(ctx context.Context, storagePk int64) 
 
 const setInventoryFolderInUse = `-- name: SetInventoryFolderInUse :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
   ?1,
-  ?2,
   'varve.in_use',
-  ?3
+  ?2
 )
-ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+ON CONFLICT(path_pk, key) DO UPDATE SET
   value = excluded.value
 `
 
 type SetInventoryFolderInUseParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Value     string `db:"value"`
+	PathPk int64  `db:"path_pk"`
+	Value  string `db:"value"`
 }
 
 func (q *Queries) SetInventoryFolderInUse(ctx context.Context, arg SetInventoryFolderInUseParams) error {
-	_, err := q.db.ExecContext(ctx, setInventoryFolderInUse, arg.StoragePk, arg.Path, arg.Value)
+	_, err := q.db.ExecContext(ctx, setInventoryFolderInUse, arg.PathPk, arg.Value)
 	return err
 }
 
@@ -150,17 +150,17 @@ UPDATE inventories
 SET
   use_error = ?1,
   use_error_details = ?2
-WHERE id = ?3
+WHERE inventory_id = ?3
   AND status = 'completed'
 `
 
 type SetInventoryUseRefusalParams struct {
 	UseError        sql.NullString `db:"use_error"`
 	UseErrorDetails sql.NullString `db:"use_error_details"`
-	ID              []byte         `db:"id"`
+	InventoryID     []byte         `db:"inventory_id"`
 }
 
 func (q *Queries) SetInventoryUseRefusal(ctx context.Context, arg SetInventoryUseRefusalParams) error {
-	_, err := q.db.ExecContext(ctx, setInventoryUseRefusal, arg.UseError, arg.UseErrorDetails, arg.ID)
+	_, err := q.db.ExecContext(ctx, setInventoryUseRefusal, arg.UseError, arg.UseErrorDetails, arg.InventoryID)
 	return err
 }

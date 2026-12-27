@@ -143,9 +143,13 @@ func (record removalRecord) selectedInventory(t *testing.T, id extid.StorageID) 
 	var selected bool
 	// A test reads the column directly.
 	err := record.store.db.QueryRowContext(context.Background(), `
-		SELECT inventory_id IS NOT NULL
-		FROM storage_resources
-		WHERE storage_id = ?`, id.Payload[:]).Scan(&selected)
+		SELECT EXISTS (
+			SELECT 1
+			FROM inventory_handles AS h
+			JOIN storage_resources AS s
+				ON s.storage_pk = h.storage_pk
+			WHERE s.storage_id = ?
+		)`, id.Payload[:]).Scan(&selected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,9 +263,10 @@ func (record removalRecord) tagged(t *testing.T, id extid.StorageID, path, key, 
 		SELECT EXISTS (
 			SELECT 1
 			FROM path_tags
+			JOIN paths USING (path_pk)
 			JOIN storage_resources USING (storage_pk)
 			WHERE storage_resources.storage_id = ?
-				AND path_tags.path = ?
+				AND paths.path = ?
 				AND path_tags.key = ?
 				AND path_tags.value = ?
 		)`, id.Payload[:], path, key, value).Scan(&found)

@@ -12,27 +12,23 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/pressly/goose/v3"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-// TestUpgradeNote runs commands on a record that release 0.3.0 left, at
-// schema version 2. With -o json, the run that upgrades it writes nothing
-// on standard error but its JSON error. In table output, the run that
-// upgrades it writes the note once, saying earlier releases can no longer
-// open the record, and a later run, which finds nothing to upgrade,
-// writes none.
-func TestUpgradeNote(t *testing.T) {
+// TestV04RecordRefused runs commands on a legacy v0.4 record (Varve
+// application_id with user_version 0). With -o json, stderr holds one JSON
+// error document; with text output, Varve refuses the legacy record cleanly
+// without modifying it (user_version stays 0).
+func TestV04RecordRefused(t *testing.T) {
 	ctx := t.Context()
-	note := regexp.MustCompile(`(?m)^note: record upgraded from schema 2 to \d+; earlier releases of Varve can no longer open it$`)
 
-	t.Setenv("VARVE_HOME", string(versionTwoHome(t)))
+	home := v04LegacyHome(t)
+	t.Setenv("VARVE_HOME", string(home))
 	failed := execute(ctx, connectLocal, "show", "work:missing", "-o", "json")
 	decoder := json.NewDecoder(bytes.NewReader([]byte(failed.stderr)))
 	if err := decoder.Decode(&struct{}{}); err != nil {
@@ -44,26 +40,25 @@ func TestUpgradeNote(t *testing.T) {
 	if failed.status != 1 || failed.stdout != "" {
 		t.Fatalf("exit %d, stdout %q", failed.status, failed.stdout)
 	}
-	if later := execute(ctx, connectLocal, "status"); later.status != 0 || note.MatchString(later.stderr) {
-		t.Fatalf("after the JSON run: exit %d, stderr %q, want no note", later.status, later.stderr)
+	if version := recordUserVersion(t, home); version != 0 {
+		t.Fatalf("user_version = %d after JSON refusal, want 0", version)
 	}
 
-	t.Setenv("VARVE_HOME", string(versionTwoHome(t)))
-	first := execute(ctx, connectLocal, "status")
-	if got := note.FindAllString(first.stderr, -1); first.status != 0 || len(got) != 1 {
-		t.Fatalf("exit %d, stderr %q, want the note once", first.status, first.stderr)
+	home = v04LegacyHome(t)
+	t.Setenv("VARVE_HOME", string(home))
+	text := execute(ctx, connectLocal, "status")
+	if text.status != 1 || text.stdout != "" || !strings.Contains(strings.ToLower(text.stderr), "0.4") {
+		t.Fatalf("status on v0.4 record: exit %d, stdout %q, stderr %q; want exit 1 naming v0.4", text.status, text.stdout, text.stderr)
 	}
-	if second := execute(ctx, connectLocal, "status"); second.status != 0 || note.MatchString(second.stderr) {
-		t.Fatalf("second run: exit %d, stderr %q, want no note", second.status, second.stderr)
+	if version := recordUserVersion(t, home); version != 0 {
+		t.Fatalf("user_version = %d after text refusal, want 0", version)
 	}
 }
 
 // TestARefusedStartLeavesAnOlderRecordAsItWas starts serve and ui on a
-// record that release 0.3.0 left, where each refuses to start for what it
-// can check without the record: a socket folder other accounts can open, a
-// listen address already taken.
-// Each exits 1, and the record is still at schema version 2, which that
-// release can open.
+// legacy v0.4 record where each refuses to start for what it can check
+// without the record: a socket folder other accounts can open, or a listen
+// address already taken. Each exits 1, and the record keeps user_version 0.
 func TestARefusedStartLeavesAnOlderRecordAsItWas(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -96,7 +91,7 @@ func TestARefusedStartLeavesAnOlderRecordAsItWas(t *testing.T) {
 				skipUnixSocket(t)
 			}
 			isolateEndpointEnvironment(t)
-			home := versionTwoHome(t)
+			home := v04LegacyHome(t)
 			t.Setenv("VARVE_HOME", string(home))
 
 			var stderr bytes.Buffer
@@ -104,15 +99,15 @@ func TestARefusedStartLeavesAnOlderRecordAsItWas(t *testing.T) {
 			if status != 1 || strings.Contains(stderr.String(), "upgraded") {
 				t.Fatalf("exit %d, stderr %q; want a refusal and no upgrade", status, stderr.String())
 			}
-			if version := schemaVersion(t, home); version != 2 {
-				t.Errorf("record at schema version %d after the refusal, want 2", version)
+			if version := recordUserVersion(t, home); version != 0 {
+				t.Errorf("record user_version = %d after the refusal, want 0", version)
 			}
 		})
 	}
 }
 
-// schemaVersion is the schema version of home's record.
-func schemaVersion(t *testing.T, home service.Home) int64 {
+// recordUserVersion returns PRAGMA user_version of home's record.
+func recordUserVersion(t *testing.T, home service.Home) int64 {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(home.DatabasePath()))
@@ -120,20 +115,16 @@ func schemaVersion(t *testing.T, home service.Home) int64 {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, os.DirFS(filepath.Join("..", "..", "internal", "sqlite", "migrations")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	version, err := provider.GetDBVersion(t.Context())
-	if err != nil {
+	var version int64
+	if err := db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	return version
 }
 
-// versionTwoHome makes a home whose record is at schema version 2, as
-// release 0.3.0 leaves it, by applying the record's migrations up to it.
-func versionTwoHome(t *testing.T) service.Home {
+// v04LegacyHome creates a home whose SQLite database carries Varve's
+// application_id and user_version 0 (the pre-v0.5 format epoch).
+func v04LegacyHome(t *testing.T) service.Home {
 	t.Helper()
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
@@ -145,12 +136,16 @@ func versionTwoHome(t *testing.T) service.Home {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, os.DirFS(filepath.Join("..", "..", "internal", "sqlite", "migrations")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 2); err != nil {
-		t.Fatal(err)
+	for _, stmt := range []string{
+		`PRAGMA application_id = 1448236593`,
+		`PRAGMA user_version = 0`,
+		`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP DEFAULT (datetime('now')))`,
+		`INSERT INTO goose_db_version (version_id, is_applied) VALUES (0, 1), (12, 1)`,
+	} {
+		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
+			_ = db.Close()
+			t.Fatal(err)
+		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)

@@ -67,16 +67,28 @@ func readPathBatch(ctx context.Context, queries *childsqlc.Queries, id extid.Sto
 	if err != nil {
 		return nil, classify(err)
 	}
+	byPath := make(map[string][]storage.AttributeRow)
 	for _, attribute := range attributes {
-		index, ok := batch[attribute.Path]
-		if !ok {
+		if _, ok := batch[attribute.Path]; !ok {
 			continue
 		}
-		value, err := storage.DecodeAttributeValue(attribute.ValueJson)
+		num, err := nullableFloat64(attribute.Num)
 		if err != nil {
 			return nil, err
 		}
-		records[index].Attributes[attribute.Key] = value
+		byPath[attribute.Path] = append(byPath[attribute.Path], storage.AttributeRow{
+			Key:   attribute.Key,
+			Kind:  storage.AttributeKind(attribute.Kind),
+			Value: attribute.Value,
+			Num:   num,
+		})
+	}
+	for path, attrRows := range byPath {
+		decoded, err := storage.DecodeAttributeRows(attrRows)
+		if err != nil {
+			return nil, err
+		}
+		records[batch[path]].Attributes = decoded
 	}
 
 	return records, nil
@@ -84,35 +96,27 @@ func readPathBatch(ctx context.Context, queries *childsqlc.Queries, id extid.Sto
 
 func registrationRow(row childsqlc.ListRegistrationsForPathsRow) sqlcgen.GetRegisteredPathRow {
 	return sqlcgen.GetRegisteredPathRow{
-		Description:              row.Description,
-		RegisteredAt:             row.RegisteredAt,
-		UpdatedAt:                row.UpdatedAt,
-		ObservationInventoryID:   row.ObservationInventoryID,
-		RefreshGeneration:        row.RefreshGeneration,
-		Kind:                     row.Kind,
-		Coverage:                 row.Coverage,
-		EntrySizeBytes:           row.EntrySizeBytes,
-		EntryAllocatedBytes:      row.EntryAllocatedBytes,
-		EntryLastModifiedAt:      row.EntryLastModifiedAt,
-		SubtreeFileCount:         row.SubtreeFileCount,
-		SubtreeSizeBytes:         row.SubtreeSizeBytes,
-		SubtreeAllocatedBytes:    row.SubtreeAllocatedBytes,
-		SubtreeLastModifiedAt:    row.SubtreeLastModifiedAt,
-		SubtreeUnsizedFiles:      row.SubtreeUnsizedFiles,
-		SubtreeUnmeasuredEntries: row.SubtreeUnmeasuredEntries,
-		ObservedFrom:             row.ObservedFrom,
-		ObservedAt:               row.ObservedAt,
-		ObservationFromReport:    row.ObservationFromReport,
-		PermissionDeniedCount:    row.PermissionDeniedCount,
-		NestedMountCount:         row.NestedMountCount,
-		SymlinkCount:             row.SymlinkCount,
-		OverBudgetCount:          row.OverBudgetCount,
-		IoErrorCount:             row.IoErrorCount,
-		UnreadEntriesOnly:        row.UnreadEntriesOnly,
-		ObservationSource:        row.ObservationSource,
-		ObservationRun:           row.ObservationRun,
-		VersionInventoryID:       row.VersionInventoryID,
-		VersionManifestSha256:    row.VersionManifestSha256,
-		RegistrationMethod:       row.RegistrationMethod,
+		PathPk:                        row.PathPk,
+		Description:                   row.Description,
+		RegisteredAt:                  row.RegisteredAt,
+		UpdatedAt:                     row.UpdatedAt,
+		RefreshGeneration:             row.RefreshGeneration,
+		ObservedKind:                  row.ObservedKind,
+		ObservationCoverage:           row.ObservationCoverage,
+		EntrySizeBytes:                row.EntrySizeBytes,
+		EntryAllocatedBytes:           row.EntryAllocatedBytes,
+		EntryModifiedAt:               row.EntryModifiedAt,
+		SubtreeFileCount:              row.SubtreeFileCount,
+		SubtreeSizeBytes:              row.SubtreeSizeBytes,
+		SubtreeAllocatedBytes:         row.SubtreeAllocatedBytes,
+		SubtreeNewestModifiedAt:       row.SubtreeNewestModifiedAt,
+		EvidenceStartedAt:             row.EvidenceStartedAt,
+		ObservedAt:                    row.ObservedAt,
+		CurrentThrough:                row.CurrentThrough,
+		ObservationSource:             row.ObservationSource,
+		ObservationInventoryID:        row.ObservationInventoryID,
+		ObservationVersionStampSha256: row.ObservationVersionStampSha256,
+		ObservationDetails:            row.ObservationDetails,
+		RegistrationMethod:            row.RegistrationMethod,
 	}
 }

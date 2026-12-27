@@ -31,7 +31,7 @@ func usableInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Pay
 		return storage.UsableInventory{}, classify(err)
 	}
 
-	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 	if err != nil {
 		return storage.UsableInventory{}, err
 	}
@@ -260,9 +260,6 @@ func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
 		return nil, err
 	}
-	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK}); err != nil {
-		return nil, classify(err)
-	}
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return nil, err
 	}
@@ -327,15 +324,15 @@ func markInventoryFolders(ctx context.Context, queries *sqlcgen.Queries, storage
 		return classify(err)
 	}
 	for _, folder := range folders {
-		var id string
-		if json.Unmarshal([]byte(folder.ValueJson), &id) != nil || !managed[id] {
+		id := folder.Value
+		if !managed[id] {
 			continue
 		}
 		value := "false"
 		if id == named {
 			value = "true"
 		}
-		if err := queries.SetInventoryFolderInUse(ctx, sqlcgen.SetInventoryFolderInUseParams{StoragePk: folder.StoragePk, Path: folder.Path, Value: value}); err != nil {
+		if err := queries.SetInventoryFolderInUse(ctx, sqlcgen.SetInventoryFolderInUseParams{PathPk: folder.PathPk, Value: value}); err != nil {
 			return classify(err)
 		}
 	}
@@ -352,7 +349,7 @@ func recordUseRefusal(ctx context.Context, queries *sqlcgen.Queries, inventory e
 	return classify(queries.SetInventoryUseRefusal(ctx, sqlcgen.SetInventoryUseRefusalParams{
 		UseError:        code,
 		UseErrorDetails: details,
-		ID:              inventory[:],
+		InventoryID:     inventory[:],
 	}))
 }
 

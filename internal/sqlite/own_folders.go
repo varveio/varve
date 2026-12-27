@@ -101,7 +101,7 @@ func endedInventoryFolders(ctx context.Context, queries *sqlcgen.Queries) ([]sto
 			storages = append(storages, storage.OwnStorageFolders{Storage: own})
 			storagePK = row.StoragePk
 		}
-		id, err := inventoryIDValue(row.ID)
+		id, err := inventoryIDValue(row.InventoryID)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +182,7 @@ func writeOwnFolderRows(ctx context.Context, queries *sqlcgen.Queries, place sto
 		if err != nil {
 			return nil, classify(err)
 		}
-		registered = append(registered, storage.SettledRegistration{Path: row.Path, Key: storage.RegistrationKey(written.RegistrationPk)})
+		registered = append(registered, storage.SettledRegistration{Path: row.Path, Key: storage.RegistrationKey(written.PathPk)})
 	}
 	return registered, nil
 }
@@ -193,7 +193,7 @@ func admitsOwnFolderRow(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	if len(row.OnlyIfInventory) == 0 {
 		return true, nil
 	}
-	_, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: row.Path})
+	existing, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: row.Path})
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
@@ -201,7 +201,7 @@ func admitsOwnFolderRow(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		return false, classify(err)
 	}
 
-	attributes, err := listAttributes(ctx, queries, storagePK, row.Path)
+	attributes, err := listAttributes(ctx, queries, existing.PathPk)
 	if err != nil {
 		return false, err
 	}

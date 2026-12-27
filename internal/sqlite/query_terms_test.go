@@ -169,11 +169,10 @@ WHERE path = 'legacy/'`)
 			name: "tag value",
 			inject: func(ctx context.Context, store *Store) error {
 				_, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
-) VALUES ((SELECT storage_pk FROM storage_resources WHERE resource_kind = 'filesystem'), 'legacy/', 'legacy', CAST(x'6265666f726500746f70736563726574' AS TEXT))`)
+) VALUES ((SELECT p.path_pk FROM paths AS p JOIN storage_resources AS s ON s.storage_pk = p.storage_pk WHERE s.resource_kind = 'filesystem' AND p.path = 'legacy/'), 'legacy', CAST(x'6265666f726500746f70736563726574' AS TEXT))`)
 				return err
 			},
 		},

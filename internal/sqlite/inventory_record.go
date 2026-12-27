@@ -27,7 +27,7 @@ func (store *Store) GetInventoryRecord(ctx context.Context, id extid.Payload) (s
 		return storage.InventoryRecord{}, classify(err)
 	}
 
-	return inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	return inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 }
 
 // ListInventoryRecords reads one page of the inventories filter selects,
@@ -70,7 +70,7 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 
 	records := make([]storage.InventoryRecord, len(rows))
 	for index, row := range rows {
-		if records[index], err = inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID); err != nil {
+		if records[index], err = inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -78,14 +78,14 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 }
 
 // inventoryRecordOf maps a stored row, with its storage's kind and ID and
-// the ID of the inventory that storage has in use. It keeps every column
-// as stored; which members a reader is shown is the status's to say.
-func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse []byte) (storage.InventoryRecord, error) {
+// whether that storage has it in use. It keeps every column as stored;
+// which members a reader is shown is the status's to say.
+func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte, inUse bool) (storage.InventoryRecord, error) {
 	storageID, err := storage.StorageIDOfKind(kind, storagePayload)
 	if err != nil {
 		return storage.InventoryRecord{}, err
 	}
-	if len(row.ID) != len(extid.Payload{}) {
+	if len(row.InventoryID) != len(extid.Payload{}) {
 		return storage.InventoryRecord{}, errors.New("database contains an invalid inventory ID")
 	}
 
@@ -96,7 +96,7 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse
 		Status:             storage.InventoryStatus(row.Status),
 		InterruptionReason: storage.InterruptionReason(row.InterruptionReason.String),
 		Stage:              storage.InventoryStage(row.EnginePhase.String),
-		InUse:              string(inUse) == string(row.ID),
+		InUse:              inUse,
 		Location:           optionalString(row.Location),
 		ScopePrefix:        optionalString(row.ScopePrefix),
 		Anonymous:          row.AuthMode.String == "anonymous",
@@ -107,12 +107,9 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse
 
 		StorageMatch: storage.InventoryStorageMatch(row.StorageMatch.String),
 	}
-	copy(record.ID[:], row.ID)
+	copy(record.ID[:], row.InventoryID)
 
 	if err := readInventoryTimes(row, &record); err != nil {
-		return storage.InventoryRecord{}, err
-	}
-	if record.Progress, err = progressOf(row); err != nil {
 		return storage.InventoryRecord{}, err
 	}
 	if record.Result, err = resultOf(row); err != nil {
@@ -152,23 +149,6 @@ func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) 
 		return fmt.Errorf("parse inventory cancel request: %w", err)
 	}
 	return nil
-}
-
-func progressOf(row sqlcgen.Inventory) (*storage.InventoryProgress, error) {
-	updatedAt, err := parseNullTime(row.ProgressAsOf)
-	if err != nil {
-		return nil, fmt.Errorf("parse inventory progress time: %w", err)
-	}
-	if updatedAt == nil {
-		return nil, nil
-	}
-
-	return &storage.InventoryProgress{
-		EntryCount:     row.ProgressEntriesListed.Int64,
-		SizeBytes:      int64Pointer(row.ProgressObjectBytesListed),
-		AllocatedBytes: int64Pointer(row.ProgressAllocatedBytes),
-		UpdatedAt:      *updatedAt,
-	}, nil
 }
 
 func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {

@@ -13,15 +13,17 @@ import (
 const countAttributeKeys = `-- name: CountAttributeKeys :many
 SELECT
   attribute.key,
-  count(*) AS path_count,
-  CAST(sum(json_type(attribute.value_json) IN ('integer', 'real')) AS INTEGER) AS number_count,
-  CAST(sum(json_type(attribute.value_json) = 'text') AS INTEGER) AS string_count,
-  CAST(coalesce(min(CASE WHEN json_type(attribute.value_json) IN ('integer', 'real') THEN json_extract(attribute.value_json, '$') END), 0) AS REAL) AS least,
-  CAST(coalesce(max(CASE WHEN json_type(attribute.value_json) IN ('integer', 'real') THEN json_extract(attribute.value_json, '$') END), 0) AS REAL) AS greatest
+  count(DISTINCT attribute.path_pk) AS path_count,
+  CAST(count(DISTINCT CASE WHEN attribute.kind = 'n' THEN attribute.path_pk END) AS INTEGER) AS number_count,
+  CAST(count(DISTINCT CASE WHEN attribute.kind = 's' THEN attribute.path_pk END) AS INTEGER) AS string_count,
+  CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS least,
+  CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS greatest
 FROM json_each(?1) AS matched
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = ?2
-  AND attribute.path = matched.value
+JOIN paths AS p
+  ON p.storage_pk = ?2
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
 GROUP BY attribute.key
 `
 
@@ -71,15 +73,17 @@ func (q *Queries) CountAttributeKeys(ctx context.Context, arg CountAttributeKeys
 
 const listAttributeSortKeys = `-- name: ListAttributeSortKeys :many
 SELECT
-  path,
-  CASE json_type(value_json)
-    WHEN 'true' THEN 'true'
-    WHEN 'false' THEN 'false'
-    ELSE json_extract(value_json, '$')
+  p.path,
+  CASE min(attribute.kind)
+    WHEN 'n' THEN min(attribute.num)
+    ELSE min(attribute.value)
   END AS sort_key
-FROM path_attributes
-WHERE storage_pk = ?1
-  AND key = ?2
+FROM paths AS p
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND attribute.key = ?2
+GROUP BY p.path_pk, p.path
 `
 
 type ListAttributeSortKeysParams struct {
@@ -117,17 +121,19 @@ func (q *Queries) ListAttributeSortKeys(ctx context.Context, arg ListAttributeSo
 
 const listAttributeSortKeysOfPaths = `-- name: ListAttributeSortKeysOfPaths :many
 SELECT
-  attribute.path,
-  CASE json_type(attribute.value_json)
-    WHEN 'true' THEN 'true'
-    WHEN 'false' THEN 'false'
-    ELSE json_extract(attribute.value_json, '$')
+  p.path,
+  CASE min(attribute.kind)
+    WHEN 'n' THEN min(attribute.num)
+    ELSE min(attribute.value)
   END AS sort_key
 FROM json_each(?1) AS matched
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = ?2
-  AND attribute.path = matched.value
+JOIN paths AS p
+  ON p.storage_pk = ?2
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
   AND attribute.key = ?3
+GROUP BY p.path_pk, p.path
 `
 
 type ListAttributeSortKeysOfPathsParams struct {
@@ -166,14 +172,22 @@ func (q *Queries) ListAttributeSortKeysOfPaths(ctx context.Context, arg ListAttr
 
 const listAttributesOfKeys = `-- name: ListAttributesOfKeys :many
 SELECT
-  attribute.path,
+  p.path,
   attribute.key,
-  attribute.value_json
+  attribute.kind,
+  attribute.value,
+  attribute.num
 FROM json_each(?1) AS member
-CROSS JOIN path_attributes AS attribute
-  ON attribute.storage_pk = ?2
-  AND attribute.path = member.value
+JOIN paths AS p
+  ON p.storage_pk = ?2
+  AND p.path = member.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
 WHERE attribute.key IN (/*SLICE:keys*/?)
+ORDER BY
+  p.path,
+  attribute.key,
+  attribute.value
 `
 
 type ListAttributesOfKeysParams struct {
@@ -183,9 +197,11 @@ type ListAttributesOfKeysParams struct {
 }
 
 type ListAttributesOfKeysRow struct {
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	ValueJson string `db:"value_json"`
+	Path  string      `db:"path"`
+	Key   string      `db:"key"`
+	Kind  string      `db:"kind"`
+	Value string      `db:"value"`
+	Num   interface{} `db:"num"`
 }
 
 func (q *Queries) ListAttributesOfKeys(ctx context.Context, arg ListAttributesOfKeysParams) ([]ListAttributesOfKeysRow, error) {
@@ -209,7 +225,13 @@ func (q *Queries) ListAttributesOfKeys(ctx context.Context, arg ListAttributesOf
 	items := []ListAttributesOfKeysRow{}
 	for rows.Next() {
 		var i ListAttributesOfKeysRow
-		if err := rows.Scan(&i.Path, &i.Key, &i.ValueJson); err != nil {
+		if err := rows.Scan(
+			&i.Path,
+			&i.Key,
+			&i.Kind,
+			&i.Value,
+			&i.Num,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

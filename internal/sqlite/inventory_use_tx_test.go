@@ -157,7 +157,7 @@ func (record useRecord) inUse(t *testing.T) *extid.Payload {
 func (record useRecord) folderInUse(t *testing.T, id extid.Payload) string {
 	t.Helper()
 	var value string
-	err := record.store.db.QueryRowContext(t.Context(), `SELECT value FROM path_tags WHERE path = ? AND key = 'varve.in_use'`, record.folder(id)).Scan(&value)
+	err := record.store.db.QueryRowContext(t.Context(), `SELECT t.value FROM path_tags AS t JOIN paths AS p ON p.path_pk = t.path_pk WHERE p.path = ? AND t.key = 'varve.in_use'`, record.folder(id)).Scan(&value)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestUseRefusalSkipsTheInventoryInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	var useError sql.NullString
-	if err := record.store.db.QueryRowContext(t.Context(), `SELECT use_error FROM inventories WHERE id = ?`, id[:]).Scan(&useError); err != nil {
+	if err := record.store.db.QueryRowContext(t.Context(), `SELECT use_error FROM inventories WHERE inventory_id = ?`, id[:]).Scan(&useError); err != nil {
 		t.Fatal(err)
 	}
 	if useError.Valid {
@@ -472,7 +472,7 @@ func TestKeptInventoryIsCheckedInsideTheTransaction(t *testing.T) {
 	if err := update(); !errors.Is(err, storage.ErrSelectionChanged) {
 		t.Fatalf("kept out of use = %v", err)
 	}
-	if _, err := record.store.db.ExecContext(t.Context(), `DELETE FROM inventories WHERE id = ?`, first[:]); err != nil {
+	if _, err := record.store.db.ExecContext(t.Context(), `DELETE FROM inventories WHERE inventory_id = ?`, first[:]); err != nil {
 		t.Fatal(err)
 	}
 	if err := update(); !errors.Is(err, storage.ErrInventoryNotFound) {

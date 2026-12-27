@@ -221,15 +221,17 @@ func ancestorState(id extid.StorageID, path string, row sqlcgen.GetRegisteredPat
 		return storage.AncestorState{}, err
 	}
 	state := storage.AncestorState{Path: path}
-	if observation := record.Observation; observation != nil {
-		observedAt := observation.ObservedAt
-		state.ObservedFrom = observation.ObservedFrom
+	if obs := record.Observation; obs != nil {
+		observedAt := obs.ObservedAt
+		currentThrough := obs.CurrentThrough()
+		state.ObservedFrom = obs.ObservedFrom
 		state.ObservedAt = &observedAt
-		state.FromReport = observation.FromReport
-		state.Kind = observation.Kind
-		state.Coverage = observation.Coverage
-		state.Source = observation.Source
-		if version, ok := observation.FromVersion(); ok {
+		state.CurrentThrough = &currentThrough
+		state.FromReport = obs.FromReport
+		state.Kind = obs.Kind
+		state.Coverage = obs.Coverage
+		state.Source = obs.Source
+		if version, ok := obs.FromVersion(); ok {
 			state.Version = &version
 		}
 	}
@@ -399,11 +401,10 @@ func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storag
 		ObjectCount:       nullInt64(totals.ObjectCount),
 		TotalBytes:        nullInt64(totals.TotalBytes),
 		AllocatedBytes:    nullInt64(totals.AllocatedBytes),
-		DatasetBytes:      nullInt64(totals.DatasetBytes),
 		UnsizedFiles:      totals.UnsizedFiles,
 		UnmeasuredEntries: totals.UnmeasuredEntries,
 		StoragePk:         storagePK,
-		ID:                update.Expected.InventoryID[:],
+		InventoryID:       update.Expected.InventoryID[:],
 	})
 	if err != nil {
 		return classify(err)

@@ -56,6 +56,7 @@ func observationRead(id extid.StorageID, path string, observation storage.Observ
 		Source:      observation.Source,
 		InventoryID: observation.InventoryID,
 		Run:         observation.Run,
+		FromReport:  observation.FromReport,
 		BeganAt:     observation.ObservedAt,
 		EndedAt:     observation.ObservedAt,
 		LeftOut:     true,

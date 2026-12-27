@@ -291,7 +291,7 @@ func (record versionRecord) state(t *testing.T) string {
 		`SELECT * FROM paths ORDER BY path`,
 		`SELECT * FROM inventories ORDER BY inventory_pk`,
 		`SELECT * FROM inventory_handles ORDER BY storage_pk`,
-		`SELECT storage_pk, inventory_id FROM storage_resources ORDER BY storage_pk`,
+		`SELECT storage_pk, registration_generation FROM storage_resources ORDER BY storage_pk`,
 	} {
 		rows, err := record.store.db.QueryContext(t.Context(), query)
 		if err != nil {
@@ -328,19 +328,19 @@ func TestPublishInventoryVersionSettlesEveryFigureAtTheNewVersion(t *testing.T) 
 	}
 
 	var manifest, handleManifest, handlePublished string
-	var objects, bytes, dataset any
+	var objects, bytes any
 	err := record.store.db.QueryRowContext(ctx, `
 SELECT
   i.manifest_sha256,
   i.object_count,
   i.total_bytes,
-  i.dataset_bytes,
   h.manifest_sha256,
   h.published_at
 FROM inventories AS i
 JOIN inventory_handles AS h
   ON h.storage_pk = i.storage_pk
-WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &dataset, &handleManifest, &handlePublished)
+ AND h.inventory_pk = i.inventory_pk
+WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &handlePublished)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,8 +350,8 @@ WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &dataset
 	if manifest != secondManifest || handleManifest != secondManifest {
 		t.Errorf("manifest = %s on the inventory and %s on its handle, want %s", manifest, handleManifest, secondManifest)
 	}
-	if objects != int64(13) || bytes != int64(130) || dataset != int64(4096) {
-		t.Errorf("totals = %v files, %v bytes, %v dataset; want 13, 130, 4096", objects, bytes, dataset)
+	if objects != int64(13) || bytes != int64(130) {
+		t.Errorf("totals = %v files, %v bytes; want 13, 130", objects, bytes)
 	}
 }
 
@@ -407,9 +407,10 @@ func TestPublishInventoryVersionWritesUnreadEntriesWithCoverage(t *testing.T) {
 	}
 }
 
-// TestPathsNameAnInventoryFigureVersionOnce: a figure read from an
-// inventory names the version it is in by its own inventory and run, so
-// the record refuses a second pair beside it, which could name another.
+// TestPathsNameAnInventoryFigureVersionOnce: a path row holds one shared
+// lineage pair (observation_inventory_id, observation_version_stamp_sha256).
+// An inventory observation must have a non-null 64-char stamp (inventory ID
+// nullable); a live observation must have both columns NULL or both set.
 func TestPathsNameAnInventoryFigureVersionOnce(t *testing.T) {
 	ctx := t.Context()
 	record := newVersionRecord(t)
@@ -418,11 +419,16 @@ func TestPathsNameAnInventoryFigureVersionOnce(t *testing.T) {
 	}
 
 	other := extid.Payload{0xb2}
-	_, err := record.store.db.ExecContext(ctx, `UPDATE paths SET version_inventory_id = ?, version_manifest_sha256 = ? WHERE path = 'a'`, other[:], thirdManifest)
-	if err == nil {
-		t.Fatal("an inventory figure was given another version pair")
+	// An inventory observation without a stamp is refused.
+	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET observation_version_stamp_sha256 = NULL WHERE path = 'a'`); err == nil {
+		t.Fatal("an inventory figure without a version stamp was accepted")
 	}
-	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET version_inventory_id = ?, version_manifest_sha256 = ? WHERE path = 'a/b'`, other[:], thirdManifest); err != nil {
+	// A live observation with only one half of the pair is refused.
+	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET observation_inventory_id = ?, observation_version_stamp_sha256 = NULL WHERE path = 'a/b'`, other[:]); err == nil {
+		t.Fatal("a live figure with only observation_inventory_id was accepted")
+	}
+	// A live observation with a complete version pair is accepted.
+	if _, err := record.store.db.ExecContext(ctx, `UPDATE paths SET observation_inventory_id = ?, observation_version_stamp_sha256 = ? WHERE path = 'a/b'`, other[:], thirdManifest); err != nil {
 		t.Fatalf("a live figure's version pair: %v", err)
 	}
 }
@@ -646,17 +652,18 @@ func TestPublishInventoryVersionObservationLineage(t *testing.T) {
 
 	rawPathState := func(t *testing.T, store *Store, path string) (run, ver string, gen int64) {
 		t.Helper()
-		var rawRun, rawVer *string
+		var rawSource, rawStamp *string
 		if err := store.db.QueryRowContext(ctx,
-			`SELECT observation_run, version_manifest_sha256, refresh_generation FROM paths WHERE path = ?`, path,
-		).Scan(&rawRun, &rawVer, &gen); err != nil {
+			`SELECT observation_source, observation_version_stamp_sha256, refresh_generation FROM paths WHERE path = ?`, path,
+		).Scan(&rawSource, &rawStamp, &gen); err != nil {
 			t.Fatalf("SELECT raw state for %q: %v", path, err)
 		}
-		if rawRun != nil {
-			run = *rawRun
-		}
-		if rawVer != nil {
-			ver = *rawVer
+		if rawSource != nil && rawStamp != nil {
+			if *rawSource == string(storage.ObservationSourceInventory) {
+				run = *rawStamp
+			} else {
+				ver = *rawStamp
+			}
 		}
 		return run, ver, gen
 	}

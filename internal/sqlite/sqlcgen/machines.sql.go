@@ -387,8 +387,7 @@ SET
 WHERE EXISTS (
   SELECT 1
   FROM path_tags
-  WHERE path_tags.storage_pk = paths.storage_pk
-    AND path_tags.path = paths.path
+  WHERE path_tags.path_pk = paths.path_pk
     AND path_tags.key = 'varve.machine_slug'
     AND path_tags.value = ?2
 )

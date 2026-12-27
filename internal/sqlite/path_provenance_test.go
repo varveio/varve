@@ -72,9 +72,9 @@ func TestObservationPublicationsRequireSource(t *testing.T) {
 		}
 	}
 
+	stamp := formatTime(inventoryTestTime)
 	first := sqlcgen.PublishFirstObservationParams{
-		StoragePk: pk, Kind: "absent", Coverage: "full", ObservedAt: formatTime(inventoryTestTime),
-		PermissionDeniedCount: 0, NestedMountCount: 0, SymlinkCount: 0, OverBudgetCount: 0, IoErrorCount: 0,
+		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThrough: stamp,
 	}
 	_, err = queries.PublishFirstObservation(ctx, first)
 	requireCheck(err)
@@ -84,8 +84,7 @@ func TestObservationPublicationsRequireSource(t *testing.T) {
 	}
 
 	refresh := sqlcgen.PublishPathObservationParams{
-		StoragePk: pk, Kind: "absent", Coverage: "full", ObservedAt: formatTime(inventoryTestTime),
-		PermissionDeniedCount: 0, NestedMountCount: 0, SymlinkCount: 0, OverBudgetCount: 0, IoErrorCount: 0,
+		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThrough: stamp,
 	}
 	requireCheck(queries.PublishPathObservation(ctx, refresh))
 	refresh.ObservationSource = "live"

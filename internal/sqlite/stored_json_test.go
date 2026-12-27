@@ -83,11 +83,13 @@ func TestStoredJSONRoundTrip(t *testing.T) {
 	}
 
 	stored := queryLines(t, record.store.db, `SELECT
-  path || ' ' || typeof(profile) || ' ' || hex(substr(profile, 1, 1)) || ' ' || length(profile) || ' ' ||
-  coalesce(typeof(patterns) || ' ' || hex(substr(patterns, 1, 1)) || ' ' || length(patterns), 'null')
-FROM path_profiles
-WHERE path IN ('a/', 'a/b/', 'x/')
-ORDER BY path`)
+  pt.path || ' ' || typeof(pr.profile) || ' ' || hex(substr(pr.profile, 1, 1)) || ' ' || length(pr.profile) || ' ' ||
+  coalesce(typeof(pr.patterns) || ' ' || hex(substr(pr.patterns, 1, 1)) || ' ' || length(pr.patterns), 'null')
+FROM path_profiles AS pr
+JOIN paths AS pt
+  ON pt.path_pk = pr.path_pk
+WHERE pt.path IN ('a/', 'a/b/', 'x/')
+ORDER BY pt.path`)
 	if len(stored) != 3 || !strings.HasSuffix(stored[0], " blob 00 25") || !strings.HasSuffix(stored[1], " null") ||
 		!strings.HasPrefix(stored[2], "x/ blob 01 ") || !strings.Contains(stored[2], " blob 01 ") {
 		t.Fatalf("stored = %q, want a/'s patterns as they are, a/b/ without patterns and x/ compressed", stored)
@@ -95,8 +97,9 @@ ORDER BY path`)
 	var profileBytes, patternsBytes, rulesBytes int
 	err := record.store.db.QueryRow(`SELECT length(p.profile), length(p.patterns), length(r.rules)
 FROM path_profiles AS p
-JOIN path_pattern_rules AS r USING (storage_pk, path)
-WHERE path = 'x/'`).Scan(&profileBytes, &patternsBytes, &rulesBytes)
+JOIN path_pattern_rules AS r USING (path_pk)
+JOIN paths AS pt USING (path_pk)
+WHERE pt.path = 'x/'`).Scan(&profileBytes, &patternsBytes, &rulesBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,12 +212,12 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		"UPDATE path_profiles SET profile = '{}' WHERE path = 'x/'",
-		"UPDATE path_profiles SET profile = X'00' WHERE path = 'x/'",
-		"UPDATE path_profiles SET profile = X'027B7D' WHERE path = 'x/'",
-		"UPDATE path_profiles SET patterns = X'7B7D' WHERE path = 'x/'",
-		"UPDATE path_pattern_rules SET rules = X'' WHERE path = 'x/'",
-		"UPDATE path_pattern_rules SET rules = X'FF7B7D' WHERE path = 'x/'",
+		"UPDATE path_profiles SET profile = '{}' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
+		"UPDATE path_profiles SET profile = X'00' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
+		"UPDATE path_profiles SET profile = X'027B7D' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
+		"UPDATE path_profiles SET patterns = X'7B7D' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
+		"UPDATE path_pattern_rules SET rules = X'' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
+		"UPDATE path_pattern_rules SET rules = X'FF7B7D' WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')",
 	} {
 		if _, err := record.store.db.Exec(statement); err == nil || !isConstraint(err) {
 			t.Errorf("%s = %v, want it refused", statement, err)
@@ -256,9 +259,9 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 			defer func() { _ = tx.Rollback() }()
 			for _, statement := range []string{
 				"PRAGMA ignore_check_constraints = ON",
-				fmt.Sprintf("UPDATE path_profiles SET patterns = "+change.set+" WHERE path = 'x/'", "patterns"),
-				fmt.Sprintf("UPDATE path_profiles SET profile = "+change.set+" WHERE path = 'x/'", "profile"),
-				fmt.Sprintf("UPDATE path_pattern_rules SET rules = "+change.set+" WHERE path = 'x/'", "rules"),
+				fmt.Sprintf("UPDATE path_profiles SET patterns = "+change.set+" WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')", "patterns"),
+				fmt.Sprintf("UPDATE path_profiles SET profile = "+change.set+" WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')", "profile"),
+				fmt.Sprintf("UPDATE path_pattern_rules SET rules = "+change.set+" WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'x/')", "rules"),
 				"PRAGMA ignore_check_constraints = OFF",
 			} {
 				if _, err := tx.Exec(statement); err != nil {

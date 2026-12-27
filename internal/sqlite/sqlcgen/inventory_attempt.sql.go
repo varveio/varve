@@ -16,13 +16,13 @@ SELECT
   cancel_requested_at,
   observed_from
 FROM inventories
-WHERE id = ?1
+WHERE inventory_id = ?1
   AND attempt = CAST(?2 AS INTEGER)
 `
 
 type GetListingAttemptStateParams struct {
-	ID      []byte `db:"id"`
-	Attempt int64  `db:"attempt"`
+	InventoryID []byte `db:"inventory_id"`
+	Attempt     int64  `db:"attempt"`
 }
 
 type GetListingAttemptStateRow struct {
@@ -36,7 +36,7 @@ type GetListingAttemptStateRow struct {
 // earliest attempt whose listing it carries on (observed_from, null when
 // it began anew).
 func (q *Queries) GetListingAttemptState(ctx context.Context, arg GetListingAttemptStateParams) (GetListingAttemptStateRow, error) {
-	row := q.db.QueryRowContext(ctx, getListingAttemptState, arg.ID, arg.Attempt)
+	row := q.db.QueryRowContext(ctx, getListingAttemptState, arg.InventoryID, arg.Attempt)
 	var i GetListingAttemptStateRow
 	err := row.Scan(&i.Status, &i.CancelRequestedAt, &i.ObservedFrom)
 	return i, err
@@ -48,21 +48,21 @@ SET
   status = 'canceling',
   engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
   cancel_requested_at = ?1
-WHERE id = ?2
+WHERE inventory_id = ?2
   AND ownership = 'managed'
   AND status IN ('pending', 'running')
 `
 
 type RequestListingCancelParams struct {
 	CancelRequestedAt sql.NullString `db:"cancel_requested_at"`
-	ID                []byte         `db:"id"`
+	InventoryID       []byte         `db:"inventory_id"`
 }
 
 // A pending or running managed inventory is asked to stop: it becomes
 // canceling, with the time of the first request, which a later request
 // never moves.
 func (q *Queries) RequestListingCancel(ctx context.Context, arg RequestListingCancelParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, requestListingCancel, arg.CancelRequestedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, requestListingCancel, arg.CancelRequestedAt, arg.InventoryID)
 	if err != nil {
 		return 0, err
 	}
@@ -83,16 +83,16 @@ SET
     WHEN CAST(?1 AS INTEGER) = 1 THEN coalesce(observed_from, attempt_started_at)
     ELSE NULL
   END
-WHERE id = ?2
+WHERE inventory_id = ?2
   AND attempt = CAST(?3 AS INTEGER)
   AND ownership = 'managed'
   AND status = 'interrupted'
 `
 
 type ResumeListingParams struct {
-	CarriesOn int64  `db:"carries_on"`
-	ID        []byte `db:"id"`
-	Attempt   int64  `db:"attempt"`
+	CarriesOn   int64  `db:"carries_on"`
+	InventoryID []byte `db:"inventory_id"`
+	Attempt     int64  `db:"attempt"`
 }
 
 // An interrupted managed inventory starts its next attempt, pending. When
@@ -100,7 +100,7 @@ type ResumeListingParams struct {
 // beginning of the earliest attempt the listing keeps anything of;
 // otherwise the listing begins anew and keeps nothing of the earlier ones.
 func (q *Queries) ResumeListing(ctx context.Context, arg ResumeListingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, resumeListing, arg.CarriesOn, arg.ID, arg.Attempt)
+	result, err := q.db.ExecContext(ctx, resumeListing, arg.CarriesOn, arg.InventoryID, arg.Attempt)
 	if err != nil {
 		return 0, err
 	}
@@ -109,20 +109,19 @@ func (q *Queries) ResumeListing(ctx context.Context, arg ResumeListingParams) (i
 
 const setInventoryFolderStatus = `-- name: SetInventoryFolderStatus :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 )
 SELECT
-  storage_pk,
-  path,
+  path_pk,
   'varve.inventory_status',
   CAST(?1 AS TEXT)
 FROM path_attributes
 WHERE key = 'varve.inventory_id'
-  AND value_json = json_quote(CAST(?2 AS TEXT))
-ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+  AND kind = 's'
+  AND value = CAST(?2 AS TEXT)
+ON CONFLICT(path_pk, key) DO UPDATE SET
   value = excluded.value
 `
 

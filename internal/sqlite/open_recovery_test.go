@@ -625,19 +625,15 @@ func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 		t.Fatalf("migration lock = %v, want none", err)
 	}
 
-	earlier, db := versionOneRecord(t)
-	migrateTo(t, db, latestSchemaVersion-1)
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	earlier := seedV04Record(t, 12)
 	store, exists, err = OpenReadOnly(context.Background(), earlier)
 	if store != nil {
 		_ = store.Close()
 	}
-	if err == nil || !exists || store != nil || !strings.Contains(err.Error(), "written by an earlier Varve") {
-		t.Fatalf("OpenReadOnly of a record one schema version behind = (%v, %v, %v), want a refusal naming an earlier Varve", store, exists, err)
+	if err == nil || !exists || store != nil || !strings.Contains(err.Error(), "v0.4 layout") {
+		t.Fatalf("OpenReadOnly of a v0.4 record = (%v, %v, %v), want a refusal naming v0.4 layout", store, exists, err)
 	}
-	assertSchemaVersion(t, earlier, latestSchemaVersion-1)
+	assertSchemaVersion(t, earlier, 12)
 
 	current := freshRecord(t)
 	store, exists, err = OpenReadOnly(context.Background(), current)

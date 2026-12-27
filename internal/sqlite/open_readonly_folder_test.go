@@ -496,7 +496,7 @@ func TestOpenReadInReadOnlyFolderRefusesOlderSchema(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := seededVersionOneRecord(t)
+			path := seedV04Record(t, 12)
 			tc.leave(t, path)
 			denyCreatingFiles(t, filepath.Dir(path))
 			before := snapshotFiles(t, []string{path, path + "-wal", path + "-shm", path + "-journal"})
@@ -508,10 +508,7 @@ func TestOpenReadInReadOnlyFolderRefusesOlderSchema(t *testing.T) {
 			if reader != nil || !exists {
 				t.Fatalf("OpenRead = (%v, %v, %v), want a refusal", reader, exists, err)
 			}
-			wantUnavailable(t, err, "at schema version 1, and its folder cannot be written to upgrade it. Run varve status once where its folder is writable")
-			if !errors.Is(err, fs.ErrPermission) {
-				t.Errorf("OpenRead = %v, want fs.ErrPermission kept", err)
-			}
+			wantUnavailable(t, err, "v0.4 layout")
 			requireFilesUnchanged(t, "refusal", before)
 		})
 	}

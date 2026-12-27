@@ -24,15 +24,13 @@ WHERE paths.storage_pk = ?1
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(?3)) = ?3
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(?3)) = ?3
     )
   )
@@ -70,8 +68,7 @@ func (q *Queries) DeleteStorageResource(ctx context.Context, storagePk int64) (i
 
 const deleteStorageRootTag = `-- name: DeleteStorageRootTag :exec
 DELETE FROM path_tags
-WHERE storage_pk = ?1
-  AND path = ''
+WHERE path_pk = (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = '')
   AND key = ?2
 `
 
@@ -88,7 +85,7 @@ func (q *Queries) DeleteStorageRootTag(ctx context.Context, arg DeleteStorageRoo
 const getBucketByID = `-- name: GetBucketByID :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -106,7 +103,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND resources.storage_id = ?
 `
@@ -155,7 +155,7 @@ func (q *Queries) GetBucketByID(ctx context.Context, storageID []byte) (GetBucke
 const getBucketByIdentity = `-- name: GetBucketByIdentity :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -173,7 +173,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND bindings.provider = ?1
   AND bindings.namespace = ?2
@@ -230,7 +233,7 @@ func (q *Queries) GetBucketByIdentity(ctx context.Context, arg GetBucketByIdenti
 const getBucketBySlug = `-- name: GetBucketBySlug :one
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -248,7 +251,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
   AND resources.slug = ?
 `
@@ -297,7 +303,7 @@ func (q *Queries) GetBucketBySlug(ctx context.Context, slug interface{}) (GetBuc
 const getFilesystemByID = `-- name: GetFilesystemByID :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -314,6 +320,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.storage_id = ?
 `
@@ -364,7 +372,7 @@ func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetF
 const getFilesystemByLocator = `-- name: GetFilesystemByLocator :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -381,6 +389,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
   AND fs.current_locator = ?
@@ -432,7 +442,7 @@ func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator int
 const getFilesystemByMachineLocator = `-- name: GetFilesystemByMachineLocator :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -449,6 +459,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = ?1
   AND fs.current_locator = ?2
@@ -505,7 +517,7 @@ func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFile
 const getFilesystemBySlug = `-- name: GetFilesystemBySlug :one
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -522,6 +534,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.slug = ?
 `
@@ -800,13 +814,11 @@ func (q *Queries) InsertFilesystem(ctx context.Context, arg InsertFilesystemPara
 
 const insertStorageRootTag = `-- name: InsertStorageRootTag :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
-  ?1,
-  '',
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ''),
   ?2,
   ?3
 )
@@ -826,7 +838,7 @@ func (q *Queries) InsertStorageRootTag(ctx context.Context, arg InsertStorageRoo
 const listBuckets = `-- name: ListBuckets :many
 SELECT
   resources.storage_id,
-  resources.inventory_id,
+  in_use.inventory_id,
   CAST(resources.slug AS TEXT) AS slug,
   bindings.provider,
   bindings.namespace,
@@ -844,7 +856,10 @@ FROM storage_resources AS resources
 JOIN bucket_bindings AS bindings USING (storage_pk)
 LEFT JOIN cloud_accounts AS accounts
   ON accounts.cloud_account_pk = bindings.cloud_account_pk
-LEFT JOIN inventories AS in_use ON in_use.id = resources.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = resources.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE resources.resource_kind = 'bucket'
 ORDER BY resources.slug
 `
@@ -982,7 +997,7 @@ func (q *Queries) ListFilesystemPlaces(ctx context.Context, machinePk sql.NullIn
 const listFilesystems = `-- name: ListFilesystems :many
 SELECT
   fs.storage_id,
-  fs.inventory_id,
+  in_use.inventory_id,
   fs.slug,
   CAST(fs.declared_locator AS TEXT) AS declared_locator,
   CAST(fs.current_locator AS TEXT) AS current_locator,
@@ -999,6 +1014,8 @@ SELECT
   fs.updated_at
 FROM storage_resources AS fs
 JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
 ORDER BY
   fs.slug,
@@ -1144,7 +1161,7 @@ func (q *Queries) ListSiblingBucketIDs(ctx context.Context, arg ListSiblingBucke
 
 const listStorageInventoriesToRemove = `-- name: ListStorageInventoriesToRemove :many
 SELECT
-  id,
+  inventory_id,
   status,
   ownership,
   location,
@@ -1155,11 +1172,11 @@ ORDER BY inventory_pk
 `
 
 type ListStorageInventoriesToRemoveRow struct {
-	ID        []byte         `db:"id"`
-	Status    string         `db:"status"`
-	Ownership string         `db:"ownership"`
-	Location  sql.NullString `db:"location"`
-	Attempt   sql.NullInt64  `db:"attempt"`
+	InventoryID []byte         `db:"inventory_id"`
+	Status      string         `db:"status"`
+	Ownership   string         `db:"ownership"`
+	Location    sql.NullString `db:"location"`
+	Attempt     sql.NullInt64  `db:"attempt"`
 }
 
 // Every inventory of a storage, in the order they were recorded.
@@ -1173,7 +1190,7 @@ func (q *Queries) ListStorageInventoriesToRemove(ctx context.Context, storagePk 
 	for rows.Next() {
 		var i ListStorageInventoriesToRemoveRow
 		if err := rows.Scan(
-			&i.ID,
+			&i.InventoryID,
 			&i.Status,
 			&i.Ownership,
 			&i.Location,
@@ -1201,15 +1218,13 @@ SELECT
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(?1)) = ?1
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(?1)) = ?1
     ) AS INTEGER
   ) AS reserved_keys,
@@ -1217,15 +1232,13 @@ SELECT
     EXISTS (
       SELECT 1
       FROM path_tags
-      WHERE path_tags.storage_pk = paths.storage_pk
-        AND path_tags.path = paths.path
+      WHERE path_tags.path_pk = paths.path_pk
         AND substr(path_tags.key, 1, length(?1)) <> ?1
     )
     OR EXISTS (
       SELECT 1
       FROM path_attributes
-      WHERE path_attributes.storage_pk = paths.storage_pk
-        AND path_attributes.path = paths.path
+      WHERE path_attributes.path_pk = paths.path_pk
         AND substr(path_attributes.key, 1, length(?1)) <> ?1
     ) AS INTEGER
   ) AS other_keys
@@ -1326,9 +1339,11 @@ SELECT
   tags.key,
   tags.value
 FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = ''
 JOIN path_tags AS tags
-  ON tags.storage_pk = resources.storage_pk
-  AND tags.path = ''
+  ON tags.path_pk = roots.path_pk
 `
 
 type ListStorageRootTagsRow struct {
@@ -1371,9 +1386,11 @@ SELECT
   tags.key,
   tags.value
 FROM storage_resources AS resources
+JOIN paths AS roots
+  ON roots.storage_pk = resources.storage_pk
+  AND roots.path = ''
 JOIN path_tags AS tags
-  ON tags.storage_pk = resources.storage_pk
-  AND tags.path = ''
+  ON tags.path_pk = roots.path_pk
 WHERE resources.resource_kind = ?1
   AND resources.storage_id = ?2
 `
@@ -1522,20 +1539,18 @@ func (q *Queries) RenameStorage(ctx context.Context, arg RenameStorageParams) (i
 
 const rewriteStorageSlugTags = `-- name: RewriteStorageSlugTags :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 )
 SELECT
-  owner.storage_pk,
-  owner.path,
+  owner.path_pk,
   'varve.storage_slug',
   ?1
 FROM path_tags AS owner
 WHERE owner.key = 'varve.storage_id'
   AND owner.value = ?2
-ON CONFLICT (storage_pk, path, key) DO UPDATE
+ON CONFLICT (path_pk, key) DO UPDATE
 SET
   value = excluded.value
 WHERE path_tags.value <> excluded.value
@@ -1703,17 +1718,15 @@ func (q *Queries) SetStorageRoot(ctx context.Context, arg SetStorageRootParams) 
 
 const setStorageRootTag = `-- name: SetStorageRootTag :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
-  ?1,
-  '',
+  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ''),
   ?2,
   ?3
 )
-ON CONFLICT (storage_pk, path, key) DO UPDATE
+ON CONFLICT (path_pk, key) DO UPDATE
 SET
   value = excluded.value
 `
@@ -1753,16 +1766,14 @@ SET
 WHERE EXISTS (
   SELECT 1
   FROM path_tags AS owner
-  WHERE owner.storage_pk = paths.storage_pk
-    AND owner.path = paths.path
+  WHERE owner.path_pk = paths.path_pk
     AND owner.key = 'varve.storage_id'
     AND owner.value = ?2
 )
 AND NOT EXISTS (
   SELECT 1
   FROM path_tags AS slug
-  WHERE slug.storage_pk = paths.storage_pk
-    AND slug.path = paths.path
+  WHERE slug.path_pk = paths.path_pk
     AND slug.key = 'varve.storage_slug'
     AND slug.value = ?3
 )

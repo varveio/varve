@@ -20,7 +20,12 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const latestSchemaVersion = 12
+const latestSchemaVersion = 1
+
+// varveUserVersion is the SQLite PRAGMA user_version written by the v0.5
+// baseline schema. Pre-v0.5 records carry application_id = VRV1 and
+// user_version = 0.
+const varveUserVersion = 2
 
 // versionTable is the table in which goose records the applied schema
 // versions.
@@ -123,6 +128,12 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 		return 0, foreignApplicationIDError(path, applicationID)
 	}
 
+	var userVersion int64
+	// Inline: sqlc cannot express a PRAGMA.
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&userVersion); err != nil {
+		return 0, fmt.Errorf("read database user version: %w", err)
+	}
+
 	objects, err := readCatalog(ctx, tx)
 	if err != nil {
 		return 0, fmt.Errorf("read database schema version: %w", err)
@@ -152,6 +163,21 @@ func validateSchemaVersion(ctx context.Context, db *sql.DB, path string) (int64,
 
 	if version.Int64 != 0 && applicationID != varveApplicationID {
 		return 0, foreignApplicationIDError(path, applicationID)
+	}
+
+	if applicationID == varveApplicationID {
+		if userVersion > varveUserVersion {
+			message := fmt.Sprintf("%s: record format version %d is newer than supported version %d. Use the newer Varve that wrote this record or set VARVE_HOME to another record folder", path, userVersion, varveUserVersion)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+		}
+		if userVersion == 0 && version.Int64 > 0 {
+			message := fmt.Sprintf("%s: record uses the v0.4 layout (schema version %d); run scripts/migrate-v04-to-v05.py or create a fresh record. Set VARVE_HOME to another record folder", path, version.Int64)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+		}
+		if userVersion > 0 && userVersion < varveUserVersion {
+			message := fmt.Sprintf("%s: record uses unsupported format version %d (expected %d); run scripts/migrate-v04-to-v05.py or create a fresh record. Set VARVE_HOME to another record folder", path, userVersion, varveUserVersion)
+			return 0, apierr.New(apierr.CodeUnavailable, message, nil)
+		}
 	}
 
 	if version.Int64 == 0 {

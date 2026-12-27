@@ -341,6 +341,10 @@ type ObservationRecord struct {
 	// it is the report's current_through time.
 	ObservedFrom *time.Time
 	ObservedAt   time.Time
+	// CurrentThroughAt is the persisted time up to which the observation is
+	// taken to be current, computed at publish time via ComputeCurrentThrough.
+	// Read via CurrentThrough() to fall back to ComputeCurrentThrough when zero.
+	CurrentThroughAt time.Time
 	// FromReport is an observation read from a store's own report.
 	FromReport            bool
 	PermissionDeniedCount int64
@@ -367,9 +371,14 @@ type ObservationRecord struct {
 	WrittenInto *InventoryVersion
 }
 
-// CurrentThrough is the time up to which the observation is taken to be current.
+// CurrentThrough is the time up to which the observation is taken to be
+// current: the persisted CurrentThroughAt when set, falling back to
+// ComputeCurrentThrough(record.ObservedAt, record.FromReport) when zero.
 func (record ObservationRecord) CurrentThrough() time.Time {
-	return CurrentThrough(record.ObservedAt, record.FromReport)
+	if !record.CurrentThroughAt.IsZero() {
+		return record.CurrentThroughAt
+	}
+	return ComputeCurrentThrough(record.ObservedAt, record.FromReport)
 }
 
 // FromVersion is the version of an inventory the figure belongs to: the

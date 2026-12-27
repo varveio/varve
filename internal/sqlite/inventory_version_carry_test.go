@@ -295,15 +295,11 @@ func TestPublishInventoryVersionCarryFollowsABucketsKeys(t *testing.T) {
 	// Verify untouched outside rows still hold secondManifest (the lineage) on disk.
 	for _, outside := range []string{"p", "pp/", "p-old/", "q/"} {
 		var raw sql.NullString
-		col := "observation_run"
-		if outside == "q/" {
-			col = "version_manifest_sha256"
-		}
-		if err := store.db.QueryRowContext(ctx, "SELECT "+col+" FROM paths WHERE path = ?", outside).Scan(&raw); err != nil {
-			t.Fatalf("SELECT %s for %q: %v", col, outside, err)
+		if err := store.db.QueryRowContext(ctx, "SELECT observation_version_stamp_sha256 FROM paths WHERE path = ?", outside).Scan(&raw); err != nil {
+			t.Fatalf("SELECT observation_version_stamp_sha256 for %q: %v", outside, err)
 		}
 		if !raw.Valid || raw.String != secondManifest {
-			t.Errorf("raw %s for %q = %+v, want lineage %s (untouched on disk)", col, outside, raw, secondManifest)
+			t.Errorf("raw observation_version_stamp_sha256 for %q = %+v, want lineage %s (untouched on disk)", outside, raw, secondManifest)
 		}
 	}
 }

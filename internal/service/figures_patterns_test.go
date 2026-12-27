@@ -89,7 +89,7 @@ func (record bucketRecord) storedPatterns(t *testing.T) map[string]string {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT p.path, p.patterns FROM path_profiles AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`)
+	rows, err := db.Query(`SELECT p.path, f.patterns FROM path_profiles AS f JOIN paths AS p USING (path_pk) JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`)
 	if err != nil {
 		t.Fatal(err)
 	}

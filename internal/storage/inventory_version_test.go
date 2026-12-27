@@ -499,3 +499,76 @@ func TestLiveFolderRefreshNamesInventoryOnlyWhenItPublishesAVersion(t *testing.T
 	observer.manifest = strings.Repeat("c", 64)
 	assertRefresh(storage.PathRefreshRequest{Source: &live, MaxEntries: new(int64(10))}, nil, after)
 }
+
+func TestSettleAncestorsRecomputesCurrentThrough(t *testing.T) {
+	invID := extid.Payload{9}
+	expected := storage.InventoryVersion{InventoryID: invID, ManifestSHA256: strings.Repeat("a", 64)}
+	oldAt := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	newAt := oldAt.Add(3 * time.Hour)
+	readEnd := oldAt.Add(4 * time.Hour)
+	staleThrough := oldAt.Add(-24 * time.Hour)
+
+	update := storage.InventoryVersionUpdate{
+		Expected:       expected,
+		ManifestSHA256: strings.Repeat("b", 64),
+		PublishedAt:    readEnd,
+		Read: storage.PathRead{
+			StorageID: extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}},
+			Path:      "a/b/c",
+			BeganAt:   newAt,
+			EndedAt:   readEnd,
+		},
+		Ancestors: []storage.AncestorObservation{
+			{
+				Path: "a/b",
+				Record: storage.ObservationRecord{
+					Kind:             observation.KindDirectory,
+					Coverage:         observation.CoverageFull,
+					ObservedFrom:     &oldAt,
+					ObservedAt:       newAt,
+					CurrentThroughAt: staleThrough,
+				},
+			},
+			{
+				Path: "a",
+				Record: storage.ObservationRecord{
+					Kind:             observation.KindDirectory,
+					Coverage:         observation.CoverageFull,
+					ObservedFrom:     &oldAt,
+					ObservedAt:       time.Time{}, // falls back to Read.EndedAt
+					CurrentThroughAt: staleThrough,
+				},
+			},
+			{
+				Path:      "",
+				Unchanged: true,
+			},
+		},
+	}
+
+	rows := []storage.AncestorState{
+		{Path: "a/b", ObservedFrom: &oldAt, ObservedAt: &oldAt, CurrentThrough: &oldAt, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: storage.ObservationSourceInventory, Version: &expected},
+		{Path: "a", ObservedFrom: &oldAt, ObservedAt: &oldAt, CurrentThrough: &oldAt, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: storage.ObservationSourceInventory, Version: &expected},
+		{Path: "", ObservedFrom: &oldAt, ObservedAt: &oldAt, CurrentThrough: &staleThrough, Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Source: storage.ObservationSourceInventory, Version: &expected},
+	}
+
+	pubs, err := update.SettleAncestors(rows)
+	if err != nil {
+		t.Fatalf("SettleAncestors: %v", err)
+	}
+	if len(pubs) != 2 {
+		t.Fatalf("publications = %d, want 2 (unchanged root skipped)", len(pubs))
+	}
+
+	byPath := map[string]storage.ObservationRecord{}
+	for _, pub := range pubs {
+		byPath[pub.Path] = pub.Record
+	}
+
+	if got := byPath["a/b"]; !got.ObservedAt.Equal(newAt) || !got.CurrentThroughAt.Equal(newAt) {
+		t.Errorf("a/b = ObservedAt %v CurrentThroughAt %v, want both %v (not stale %v)", got.ObservedAt, got.CurrentThroughAt, newAt, staleThrough)
+	}
+	if got := byPath["a"]; !got.ObservedAt.Equal(readEnd) || !got.CurrentThroughAt.Equal(readEnd) {
+		t.Errorf("a = ObservedAt %v CurrentThroughAt %v, want both %v (not stale %v)", got.ObservedAt, got.CurrentThroughAt, readEnd, staleThrough)
+	}
+}

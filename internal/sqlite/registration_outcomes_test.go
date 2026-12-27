@@ -54,7 +54,7 @@ func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
 				// holder guard were removed.
 				execAll(t, record.store.db,
 					"UPDATE paths SET own_file_count = 2, own_size_bytes = 20, own_newest_files = 2 WHERE path = 'a/b/'",
-					"UPDATE path_own_classes SET object_count = 2, size_bytes = 20, billable_bytes = 20 WHERE path = 'a/b/'")
+					"UPDATE path_own_classes SET object_count = 2, size_bytes = 20, billable_bytes = 20 WHERE path_pk = (SELECT path_pk FROM paths WHERE path = 'a/b/')")
 				before := record.ownTotals(t)
 
 				one := record.publication(record.source(t)).Figures.Paths["a/"]

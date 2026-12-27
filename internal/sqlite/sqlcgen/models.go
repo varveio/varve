@@ -40,60 +40,54 @@ type GooseDbVersion struct {
 }
 
 type Inventory struct {
-	InventoryPk               int64          `db:"inventory_pk"`
-	ID                        []byte         `db:"id"`
-	StoragePk                 int64          `db:"storage_pk"`
-	InterruptionReason        sql.NullString `db:"interruption_reason"`
-	Status                    string         `db:"status"`
-	EnginePhase               sql.NullString `db:"engine_phase"`
-	EngineStatus              string         `db:"engine_status"`
-	ScopePrefix               sql.NullString `db:"scope_prefix"`
-	AuthMode                  sql.NullString `db:"auth_mode"`
-	Attempt                   sql.NullInt64  `db:"attempt"`
-	RequestedAt               sql.NullString `db:"requested_at"`
-	ImportedAt                sql.NullString `db:"imported_at"`
-	Ownership                 string         `db:"ownership"`
-	Location                  sql.NullString `db:"location"`
-	Snapshot                  []byte         `db:"snapshot"`
-	StorageMatch              sql.NullString `db:"storage_match"`
-	AttemptStartedAt          sql.NullString `db:"attempt_started_at"`
-	SettledAt                 sql.NullString `db:"settled_at"`
-	CancelRequestedAt         sql.NullString `db:"cancel_requested_at"`
-	LaunchOptions             string         `db:"launch_options"`
-	Resupply                  string         `db:"resupply"`
-	ProgressPhase             sql.NullString `db:"progress_phase"`
-	ProgressEntriesListed     sql.NullInt64  `db:"progress_entries_listed"`
-	ProgressEntriesRetained   sql.NullInt64  `db:"progress_entries_retained"`
-	ProgressObjectBytesListed sql.NullInt64  `db:"progress_object_bytes_listed"`
-	ProgressAllocatedBytes    sql.NullInt64  `db:"progress_allocated_bytes"`
-	ProgressAsOf              sql.NullString `db:"progress_as_of"`
-	ListingError              sql.NullString `db:"listing_error"`
-	Coverage                  sql.NullString `db:"coverage"`
-	ObjectCount               sql.NullInt64  `db:"object_count"`
-	TotalBytes                sql.NullInt64  `db:"total_bytes"`
-	AllocatedBytes            sql.NullInt64  `db:"allocated_bytes"`
-	UnsizedFiles              int64          `db:"unsized_files"`
-	UnmeasuredEntries         int64          `db:"unmeasured_entries"`
-	ObservedFrom              sql.NullString `db:"observed_from"`
-	ObservedThrough           sql.NullString `db:"observed_through"`
-	UnreadEntriesOnly         sql.NullInt64  `db:"unread_entries_only"`
-	ManifestSha256            sql.NullString `db:"manifest_sha256"`
-	VolumeIDKind              interface{}    `db:"volume_id_kind"`
-	VolumeIDValue             interface{}    `db:"volume_id_value"`
-	DatasetBytes              sql.NullInt64  `db:"dataset_bytes"`
-	ArtifactState             sql.NullString `db:"artifact_state"`
-	UseError                  sql.NullString `db:"use_error"`
-	UseErrorDetails           sql.NullString `db:"use_error_details"`
-	Origin                    string         `db:"origin"`
-	CommitKey                 sql.NullString `db:"commit_key"`
-	CommittedManifestSha256   sql.NullString `db:"committed_manifest_sha256"`
-	ImportedFrom              sql.NullString `db:"imported_from"`
-	ReportFormat              sql.NullString `db:"report_format"`
-	HierarchicalNamespace     sql.NullInt64  `db:"hierarchical_namespace"`
+	InventoryPk             int64          `db:"inventory_pk"`
+	InventoryID             []byte         `db:"inventory_id"`
+	StoragePk               int64          `db:"storage_pk"`
+	InterruptionReason      sql.NullString `db:"interruption_reason"`
+	Status                  string         `db:"status"`
+	EnginePhase             sql.NullString `db:"engine_phase"`
+	EngineStatus            string         `db:"engine_status"`
+	ScopePrefix             sql.NullString `db:"scope_prefix"`
+	AuthMode                sql.NullString `db:"auth_mode"`
+	Attempt                 sql.NullInt64  `db:"attempt"`
+	RequestedAt             sql.NullString `db:"requested_at"`
+	ImportedAt              sql.NullString `db:"imported_at"`
+	Ownership               string         `db:"ownership"`
+	Location                sql.NullString `db:"location"`
+	Snapshot                []byte         `db:"snapshot"`
+	StorageMatch            sql.NullString `db:"storage_match"`
+	AttemptStartedAt        sql.NullString `db:"attempt_started_at"`
+	SettledAt               sql.NullString `db:"settled_at"`
+	CancelRequestedAt       sql.NullString `db:"cancel_requested_at"`
+	LaunchOptions           string         `db:"launch_options"`
+	Resupply                string         `db:"resupply"`
+	ListingError            sql.NullString `db:"listing_error"`
+	Coverage                sql.NullString `db:"coverage"`
+	ObjectCount             sql.NullInt64  `db:"object_count"`
+	TotalBytes              sql.NullInt64  `db:"total_bytes"`
+	AllocatedBytes          sql.NullInt64  `db:"allocated_bytes"`
+	UnsizedFiles            int64          `db:"unsized_files"`
+	UnmeasuredEntries       int64          `db:"unmeasured_entries"`
+	ObservedFrom            sql.NullString `db:"observed_from"`
+	ObservedThrough         sql.NullString `db:"observed_through"`
+	UnreadEntriesOnly       sql.NullInt64  `db:"unread_entries_only"`
+	ManifestSha256          sql.NullString `db:"manifest_sha256"`
+	VolumeIDKind            interface{}    `db:"volume_id_kind"`
+	VolumeIDValue           interface{}    `db:"volume_id_value"`
+	ArtifactState           sql.NullString `db:"artifact_state"`
+	UseError                sql.NullString `db:"use_error"`
+	UseErrorDetails         sql.NullString `db:"use_error_details"`
+	Origin                  string         `db:"origin"`
+	CommitKey               sql.NullString `db:"commit_key"`
+	CommittedManifestSha256 sql.NullString `db:"committed_manifest_sha256"`
+	ImportedFrom            sql.NullString `db:"imported_from"`
+	ReportFormat            sql.NullString `db:"report_format"`
+	HierarchicalNamespace   sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
 type InventoryHandle struct {
 	StoragePk                     int64          `db:"storage_pk"`
+	InventoryPk                   int64          `db:"inventory_pk"`
 	Location                      string         `db:"location"`
 	PublishedAt                   string         `db:"published_at"`
 	ManifestSha256                string         `db:"manifest_sha256"`
@@ -121,58 +115,49 @@ type Machine struct {
 }
 
 type Path struct {
-	RegistrationPk           int64          `db:"registration_pk"`
-	StoragePk                int64          `db:"storage_pk"`
-	Path                     string         `db:"path"`
-	Description              interface{}    `db:"description"`
-	UpdatedAt                string         `db:"updated_at"`
-	RefreshGeneration        int64          `db:"refresh_generation"`
-	Kind                     interface{}    `db:"kind"`
-	Coverage                 interface{}    `db:"coverage"`
-	EntryAllocatedBytes      interface{}    `db:"entry_allocated_bytes"`
-	EntrySizeBytes           interface{}    `db:"entry_size_bytes"`
-	EntryLastModifiedAt      interface{}    `db:"entry_last_modified_at"`
-	SubtreeFileCount         interface{}    `db:"subtree_file_count"`
-	SubtreeAllocatedBytes    interface{}    `db:"subtree_allocated_bytes"`
-	SubtreeSizeBytes         interface{}    `db:"subtree_size_bytes"`
-	SubtreeLastModifiedAt    interface{}    `db:"subtree_last_modified_at"`
-	SubtreeUnsizedFiles      int64          `db:"subtree_unsized_files"`
-	SubtreeUnmeasuredEntries int64          `db:"subtree_unmeasured_entries"`
-	ObservedAt               interface{}    `db:"observed_at"`
-	PermissionDeniedCount    interface{}    `db:"permission_denied_count"`
-	NestedMountCount         interface{}    `db:"nested_mount_count"`
-	SymlinkCount             interface{}    `db:"symlink_count"`
-	OverBudgetCount          interface{}    `db:"over_budget_count"`
-	IoErrorCount             interface{}    `db:"io_error_count"`
-	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
-	RegisteredAt             string         `db:"registered_at"`
-	VarveHome                int64          `db:"varve_home"`
-	ObservationInventoryID   []byte         `db:"observation_inventory_id"`
-	ObservationSource        interface{}    `db:"observation_source"`
-	ObservationRun           interface{}    `db:"observation_run"`
-	VersionInventoryID       interface{}    `db:"version_inventory_id"`
-	VersionManifestSha256    interface{}    `db:"version_manifest_sha256"`
-	OwnFileCount             sql.NullInt64  `db:"own_file_count"`
-	OwnSizeBytes             sql.NullInt64  `db:"own_size_bytes"`
-	OwnUnsizedFiles          sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt        sql.NullString `db:"own_last_modified_at"`
-	OwnNewestFiles           sql.NullInt64  `db:"own_newest_files"`
-	OwnCoverage              sql.NullString `db:"own_coverage"`
-	RegistrationMethod       string         `db:"registration_method"`
-	ObservationFromReport    int64          `db:"observation_from_report"`
-	ObservedFrom             interface{}    `db:"observed_from"`
+	PathPk                        int64          `db:"path_pk"`
+	StoragePk                     int64          `db:"storage_pk"`
+	Path                          string         `db:"path"`
+	Description                   interface{}    `db:"description"`
+	RegistrationMethod            string         `db:"registration_method"`
+	RegisteredAt                  string         `db:"registered_at"`
+	UpdatedAt                     string         `db:"updated_at"`
+	RefreshGeneration             int64          `db:"refresh_generation"`
+	VarveHome                     int64          `db:"varve_home"`
+	OwnFileCount                  sql.NullInt64  `db:"own_file_count"`
+	OwnSizeBytes                  sql.NullInt64  `db:"own_size_bytes"`
+	OwnUnsizedFiles               sql.NullInt64  `db:"own_unsized_files"`
+	OwnLastModifiedAt             sql.NullString `db:"own_last_modified_at"`
+	OwnNewestFiles                sql.NullInt64  `db:"own_newest_files"`
+	OwnCoverage                   sql.NullString `db:"own_coverage"`
+	ObservedKind                  interface{}    `db:"observed_kind"`
+	ObservationCoverage           interface{}    `db:"observation_coverage"`
+	EntrySizeBytes                interface{}    `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{}    `db:"entry_allocated_bytes"`
+	EntryModifiedAt               interface{}    `db:"entry_modified_at"`
+	SubtreeFileCount              interface{}    `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{}    `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{}    `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       interface{}    `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             interface{}    `db:"evidence_started_at"`
+	ObservedAt                    interface{}    `db:"observed_at"`
+	CurrentThrough                interface{}    `db:"current_through"`
+	ObservationSource             interface{}    `db:"observation_source"`
+	ObservationInventoryID        interface{}    `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{}    `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{}    `db:"observation_details"`
 }
 
 type PathAttribute struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	ValueJson string `db:"value_json"`
+	PathPk int64       `db:"path_pk"`
+	Key    string      `db:"key"`
+	Kind   string      `db:"kind"`
+	Value  string      `db:"value"`
+	Num    interface{} `db:"num"`
 }
 
 type PathOwnClass struct {
-	StoragePk        int64  `db:"storage_pk"`
-	Path             string `db:"path"`
+	PathPk           int64  `db:"path_pk"`
 	StorageClass     string `db:"storage_class"`
 	ObjectCount      int64  `db:"object_count"`
 	SizeBytes        int64  `db:"size_bytes"`
@@ -183,15 +168,13 @@ type PathOwnClass struct {
 }
 
 type PathPatternRule struct {
-	StoragePk   int64  `db:"storage_pk"`
-	Path        string `db:"path"`
+	PathPk      int64  `db:"path_pk"`
 	RulesFormat int64  `db:"rules_format"`
 	Rules       []byte `db:"rules"`
 }
 
 type PathProfile struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
+	PathPk         int64  `db:"path_pk"`
 	InventoryID    []byte `db:"inventory_id"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
@@ -200,10 +183,9 @@ type PathProfile struct {
 }
 
 type PathTag struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	Value     string `db:"value"`
+	PathPk int64  `db:"path_pk"`
+	Key    string `db:"key"`
+	Value  string `db:"value"`
 }
 
 type RecordMachine struct {
@@ -226,7 +208,6 @@ type SqliteSequence struct {
 
 type StorageResource struct {
 	StoragePk              int64         `db:"storage_pk"`
-	InventoryID            []byte        `db:"inventory_id"`
 	StorageID              []byte        `db:"storage_id"`
 	Slug                   interface{}   `db:"slug"`
 	ResourceKind           string        `db:"resource_kind"`
@@ -242,4 +223,5 @@ type StorageResource struct {
 	VolumeIDValue          interface{}   `db:"volume_id_value"`
 	InventoryRetention     string        `db:"inventory_retention"`
 	RegistrationGeneration int64         `db:"registration_generation"`
+	Attributes             string        `db:"attributes"`
 }

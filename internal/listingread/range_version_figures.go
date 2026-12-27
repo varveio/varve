@@ -297,6 +297,10 @@ func (measure versionMeasure) ancestors(ctx context.Context, ancestors []storage
 			settled[index].Record.ObservedFrom = storage.InstantPtr(capture.inventory.ListingStartedAt)
 			settled[index].Record.ObservedAt = storage.Instant(measure.readAt)
 		}
+		settled[index].Record.CurrentThroughAt = storage.Instant(storage.ComputeCurrentThrough(
+			settled[index].Record.ObservedAt,
+			settled[index].Record.FromReport,
+		))
 	}
 	return settled, nil
 }

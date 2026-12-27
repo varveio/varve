@@ -18,31 +18,22 @@ SET
   registered_at = ?1,
   updated_at = ?1,
   refresh_generation = refresh_generation + 1,
-  kind = NULL,
-  coverage = NULL,
+  observed_kind = NULL,
+  observation_coverage = NULL,
   entry_allocated_bytes = NULL,
   entry_size_bytes = NULL,
-  entry_last_modified_at = NULL,
+  entry_modified_at = NULL,
   subtree_file_count = NULL,
   subtree_allocated_bytes = NULL,
   subtree_size_bytes = NULL,
-  subtree_last_modified_at = NULL,
-  subtree_unsized_files = 0,
-  subtree_unmeasured_entries = 0,
-  observed_from = NULL,
+  subtree_newest_modified_at = NULL,
+  evidence_started_at = NULL,
   observed_at = NULL,
-  observation_from_report = 0,
-  permission_denied_count = NULL,
-  nested_mount_count = NULL,
-  symlink_count = NULL,
-  over_budget_count = NULL,
-  io_error_count = NULL,
-  unread_entries_only = NULL,
-  observation_inventory_id = NULL,
+  current_through = NULL,
   observation_source = NULL,
-  observation_run = NULL,
-  version_inventory_id = NULL,
-  version_manifest_sha256 = NULL
+  observation_inventory_id = NULL,
+  observation_version_stamp_sha256 = NULL,
+  observation_details = NULL
 WHERE storage_pk = ?2
   AND path = ?3
   AND registration_method <> 'manual'
@@ -69,78 +60,72 @@ UPDATE paths
 SET
   description = NULL,
   updated_at = ?
-WHERE storage_pk = ?
-  AND path = ?
+WHERE path_pk = ?
   AND description IS NOT NULL
 `
 
 type ClearDescriptionParams struct {
 	UpdatedAt string `db:"updated_at"`
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
+	PathPk    int64  `db:"path_pk"`
 }
 
 func (q *Queries) ClearDescription(ctx context.Context, arg ClearDescriptionParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, clearDescription, arg.UpdatedAt, arg.StoragePk, arg.Path)
+	return q.db.ExecContext(ctx, clearDescription, arg.UpdatedAt, arg.PathPk)
 }
 
 const copyPathAttributes = `-- name: CopyPathAttributes :exec
 INSERT INTO path_attributes (
-  storage_pk,
-  path,
+  path_pk,
   key,
-  value_json
+  kind,
+  value,
+  num
 )
 SELECT
-  source.storage_pk,
-  CAST(?1 AS TEXT),
+  ?1,
   source.key,
-  source.value_json
+  source.kind,
+  source.value,
+  source.num
 FROM path_attributes AS source
-WHERE source.storage_pk = ?2
-  AND source.path = ?3
+WHERE source.path_pk = ?2
 `
 
 type CopyPathAttributesParams struct {
-	ToPath    string `db:"to_path"`
-	StoragePk int64  `db:"storage_pk"`
-	FromPath  string `db:"from_path"`
+	ToPathPk   int64 `db:"to_path_pk"`
+	FromPathPk int64 `db:"from_path_pk"`
 }
 
 func (q *Queries) CopyPathAttributes(ctx context.Context, arg CopyPathAttributesParams) error {
-	_, err := q.db.ExecContext(ctx, copyPathAttributes, arg.ToPath, arg.StoragePk, arg.FromPath)
+	_, err := q.db.ExecContext(ctx, copyPathAttributes, arg.ToPathPk, arg.FromPathPk)
 	return err
 }
 
 const copyPathTags = `-- name: CopyPathTags :exec
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 )
 SELECT
-  source.storage_pk,
-  CAST(?1 AS TEXT),
+  ?1,
   source.key,
   source.value
 FROM path_tags AS source
-WHERE source.storage_pk = ?2
-  AND source.path = ?3
+WHERE source.path_pk = ?2
 `
 
 type CopyPathTagsParams struct {
-	ToPath    string `db:"to_path"`
-	StoragePk int64  `db:"storage_pk"`
-	FromPath  string `db:"from_path"`
+	ToPathPk   int64 `db:"to_path_pk"`
+	FromPathPk int64 `db:"from_path_pk"`
 }
 
 func (q *Queries) CopyPathTags(ctx context.Context, arg CopyPathTagsParams) error {
-	_, err := q.db.ExecContext(ctx, copyPathTags, arg.ToPath, arg.StoragePk, arg.FromPath)
+	_, err := q.db.ExecContext(ctx, copyPathTags, arg.ToPathPk, arg.FromPathPk)
 	return err
 }
 
-const copyRegisteredPath = `-- name: CopyRegisteredPath :execrows
+const copyRegisteredPath = `-- name: CopyRegisteredPath :one
 INSERT INTO paths (
   storage_pk,
   path,
@@ -157,6 +142,7 @@ SELECT
 FROM paths AS source
 WHERE source.storage_pk = ?3
   AND source.path = ?4
+RETURNING path_pk
 `
 
 type CopyRegisteredPathParams struct {
@@ -167,18 +153,17 @@ type CopyRegisteredPathParams struct {
 }
 
 // A new row at to_path with the description of the row at from_path, made
-// at now and with no observation.
+// at now and with no observation, returning the new path_pk.
 func (q *Queries) CopyRegisteredPath(ctx context.Context, arg CopyRegisteredPathParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, copyRegisteredPath,
+	row := q.db.QueryRowContext(ctx, copyRegisteredPath,
 		arg.ToPath,
 		arg.Now,
 		arg.StoragePk,
 		arg.FromPath,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var path_pk int64
+	err := row.Scan(&path_pk)
+	return path_pk, err
 }
 
 const deleteAutomaticAtOrUnder = `-- name: DeleteAutomaticAtOrUnder :many
@@ -225,38 +210,34 @@ func (q *Queries) DeleteAutomaticAtOrUnder(ctx context.Context, arg DeleteAutoma
 	return items, nil
 }
 
-const deleteDirectAttribute = `-- name: DeleteDirectAttribute :execresult
-DELETE FROM path_attributes
-WHERE storage_pk = ?
-  AND path = ?
-  AND key = ?
-`
-
-type DeleteDirectAttributeParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-}
-
-func (q *Queries) DeleteDirectAttribute(ctx context.Context, arg DeleteDirectAttributeParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deleteDirectAttribute, arg.StoragePk, arg.Path, arg.Key)
-}
-
 const deleteDirectTag = `-- name: DeleteDirectTag :execresult
 DELETE FROM path_tags
-WHERE storage_pk = ?
-  AND path = ?
+WHERE path_pk = ?
   AND key = ?
 `
 
 type DeleteDirectTagParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
+	PathPk int64  `db:"path_pk"`
+	Key    string `db:"key"`
 }
 
 func (q *Queries) DeleteDirectTag(ctx context.Context, arg DeleteDirectTagParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deleteDirectTag, arg.StoragePk, arg.Path, arg.Key)
+	return q.db.ExecContext(ctx, deleteDirectTag, arg.PathPk, arg.Key)
+}
+
+const deletePathAttributeKey = `-- name: DeletePathAttributeKey :execresult
+DELETE FROM path_attributes
+WHERE path_pk = ?
+  AND key = ?
+`
+
+type DeletePathAttributeKeyParams struct {
+	PathPk int64  `db:"path_pk"`
+	Key    string `db:"key"`
+}
+
+func (q *Queries) DeletePathAttributeKey(ctx context.Context, arg DeletePathAttributeKeyParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, deletePathAttributeKey, arg.PathPk, arg.Key)
 }
 
 const deleteRegisteredPath = `-- name: DeleteRegisteredPath :execrows
@@ -279,38 +260,19 @@ func (q *Queries) DeleteRegisteredPath(ctx context.Context, arg DeleteRegistered
 	return result.RowsAffected()
 }
 
-const deleteWritableAttributes = `-- name: DeleteWritableAttributes :execresult
-DELETE FROM path_attributes
-WHERE storage_pk = ?1
-  AND path = ?2
-  AND NOT key GLOB CAST(?3 AS TEXT)
-`
-
-type DeleteWritableAttributesParams struct {
-	StoragePk    int64  `db:"storage_pk"`
-	Path         string `db:"path"`
-	ReservedGlob string `db:"reserved_glob"`
-}
-
-func (q *Queries) DeleteWritableAttributes(ctx context.Context, arg DeleteWritableAttributesParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deleteWritableAttributes, arg.StoragePk, arg.Path, arg.ReservedGlob)
-}
-
 const deleteWritableTags = `-- name: DeleteWritableTags :execresult
 DELETE FROM path_tags
-WHERE storage_pk = ?1
-  AND path = ?2
-  AND NOT key GLOB CAST(?3 AS TEXT)
+WHERE path_pk = ?1
+  AND NOT key GLOB CAST(?2 AS TEXT)
 `
 
 type DeleteWritableTagsParams struct {
-	StoragePk    int64  `db:"storage_pk"`
-	Path         string `db:"path"`
+	PathPk       int64  `db:"path_pk"`
 	ReservedGlob string `db:"reserved_glob"`
 }
 
 func (q *Queries) DeleteWritableTags(ctx context.Context, arg DeleteWritableTagsParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, deleteWritableTags, arg.StoragePk, arg.Path, arg.ReservedGlob)
+	return q.db.ExecContext(ctx, deleteWritableTags, arg.PathPk, arg.ReservedGlob)
 }
 
 const getFirstReservedKey = `-- name: GetFirstReservedKey :one
@@ -318,85 +280,85 @@ SELECT CAST(coalesce(min(key), '') AS TEXT) AS reserved_key
 FROM (
   SELECT tag.key
   FROM path_tags AS tag
-  WHERE tag.storage_pk = ?1
-    AND tag.path = ?2
-    AND tag.key GLOB CAST(?3 AS TEXT)
+  WHERE tag.path_pk = ?1
+    AND tag.key GLOB CAST(?2 AS TEXT)
   UNION ALL
   SELECT attribute.key
   FROM path_attributes AS attribute
-  WHERE attribute.storage_pk = ?1
-    AND attribute.path = ?2
-    AND attribute.key GLOB CAST(?3 AS TEXT)
+  WHERE attribute.path_pk = ?1
+    AND attribute.key GLOB CAST(?2 AS TEXT)
 )
 `
 
 type GetFirstReservedKeyParams struct {
-	StoragePk    int64  `db:"storage_pk"`
-	Path         string `db:"path"`
+	PathPk       int64  `db:"path_pk"`
 	ReservedGlob string `db:"reserved_glob"`
 }
 
 // The first key in Varve's namespace among the direct tags and attributes
 // of one path, ” when it has none.
 func (q *Queries) GetFirstReservedKey(ctx context.Context, arg GetFirstReservedKeyParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, getFirstReservedKey, arg.StoragePk, arg.Path, arg.ReservedGlob)
+	row := q.db.QueryRowContext(ctx, getFirstReservedKey, arg.PathPk, arg.ReservedGlob)
 	var reserved_key string
 	err := row.Scan(&reserved_key)
 	return reserved_key, err
 }
 
+const getPathPK = `-- name: GetPathPK :one
+SELECT path_pk
+FROM paths
+WHERE storage_pk = ?
+  AND path = ?
+`
+
+type GetPathPKParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+func (q *Queries) GetPathPK(ctx context.Context, arg GetPathPKParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getPathPK, arg.StoragePk, arg.Path)
+	var path_pk int64
+	err := row.Scan(&path_pk)
+	return path_pk, err
+}
+
 const getRegisteredPath = `-- name: GetRegisteredPath :one
 SELECT
-  p.registration_pk,
+  p.path_pk,
   p.description,
   p.registered_at,
   p.updated_at,
   p.refresh_generation,
-  p.kind,
-  p.coverage,
+  p.observed_kind,
+  p.observation_coverage,
   p.entry_size_bytes,
   p.entry_allocated_bytes,
-  p.entry_last_modified_at,
+  p.entry_modified_at,
   p.subtree_file_count,
   p.subtree_size_bytes,
   p.subtree_allocated_bytes,
-  p.subtree_last_modified_at,
-  p.subtree_unsized_files,
-  p.subtree_unmeasured_entries,
-  p.observed_from,
+  p.subtree_newest_modified_at,
+  p.evidence_started_at,
   p.observed_at,
-  p.observation_from_report,
-  p.permission_denied_count,
-  p.nested_mount_count,
-  p.symlink_count,
-  p.over_budget_count,
-  p.io_error_count,
-  p.unread_entries_only,
+  p.current_through,
   p.observation_source,
   p.observation_inventory_id,
   CASE
-    WHEN p.observation_run IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.observation_inventory_id = s.inventory_id
-      AND p.observation_run = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
+    WHEN p.observation_version_stamp_sha256 IS NOT NULL
+      AND in_use.inventory_id IS NOT NULL
+      AND p.observation_inventory_id = in_use.inventory_id
+      AND p.observation_version_stamp_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
       THEN h.manifest_sha256
-    ELSE p.observation_run
-  END AS observation_run,
-  p.version_inventory_id,
-  CASE
-    WHEN p.version_manifest_sha256 IS NOT NULL
-      AND s.inventory_id IS NOT NULL
-      AND p.version_inventory_id = s.inventory_id
-      AND p.version_manifest_sha256 = coalesce(h.observation_lineage_sha256, h.manifest_sha256)
-      THEN h.manifest_sha256
-    ELSE p.version_manifest_sha256
-  END AS version_manifest_sha256,
+    ELSE p.observation_version_stamp_sha256
+  END AS observation_version_stamp_sha256,
+  p.observation_details,
   p.registration_method
 FROM paths AS p
-JOIN storage_resources AS s
-  ON s.storage_pk = p.storage_pk
 LEFT JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
+LEFT JOIN inventories AS in_use
+  ON in_use.inventory_pk = h.inventory_pk
 WHERE p.storage_pk = ?
   AND p.path = ?
 `
@@ -407,73 +369,55 @@ type GetRegisteredPathParams struct {
 }
 
 type GetRegisteredPathRow struct {
-	RegistrationPk           int64         `db:"registration_pk"`
-	Description              interface{}   `db:"description"`
-	RegisteredAt             string        `db:"registered_at"`
-	UpdatedAt                string        `db:"updated_at"`
-	RefreshGeneration        int64         `db:"refresh_generation"`
-	Kind                     interface{}   `db:"kind"`
-	Coverage                 interface{}   `db:"coverage"`
-	EntrySizeBytes           interface{}   `db:"entry_size_bytes"`
-	EntryAllocatedBytes      interface{}   `db:"entry_allocated_bytes"`
-	EntryLastModifiedAt      interface{}   `db:"entry_last_modified_at"`
-	SubtreeFileCount         interface{}   `db:"subtree_file_count"`
-	SubtreeSizeBytes         interface{}   `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes    interface{}   `db:"subtree_allocated_bytes"`
-	SubtreeLastModifiedAt    interface{}   `db:"subtree_last_modified_at"`
-	SubtreeUnsizedFiles      int64         `db:"subtree_unsized_files"`
-	SubtreeUnmeasuredEntries int64         `db:"subtree_unmeasured_entries"`
-	ObservedFrom             interface{}   `db:"observed_from"`
-	ObservedAt               interface{}   `db:"observed_at"`
-	ObservationFromReport    int64         `db:"observation_from_report"`
-	PermissionDeniedCount    interface{}   `db:"permission_denied_count"`
-	NestedMountCount         interface{}   `db:"nested_mount_count"`
-	SymlinkCount             interface{}   `db:"symlink_count"`
-	OverBudgetCount          interface{}   `db:"over_budget_count"`
-	IoErrorCount             interface{}   `db:"io_error_count"`
-	UnreadEntriesOnly        sql.NullInt64 `db:"unread_entries_only"`
-	ObservationSource        interface{}   `db:"observation_source"`
-	ObservationInventoryID   []byte        `db:"observation_inventory_id"`
-	ObservationRun           interface{}   `db:"observation_run"`
-	VersionInventoryID       interface{}   `db:"version_inventory_id"`
-	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
-	RegistrationMethod       string        `db:"registration_method"`
+	PathPk                        int64       `db:"path_pk"`
+	Description                   interface{} `db:"description"`
+	RegisteredAt                  string      `db:"registered_at"`
+	UpdatedAt                     string      `db:"updated_at"`
+	RefreshGeneration             int64       `db:"refresh_generation"`
+	ObservedKind                  interface{} `db:"observed_kind"`
+	ObservationCoverage           interface{} `db:"observation_coverage"`
+	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
+	EntryModifiedAt               interface{} `db:"entry_modified_at"`
+	SubtreeFileCount              interface{} `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
+	ObservedAt                    interface{} `db:"observed_at"`
+	CurrentThrough                interface{} `db:"current_through"`
+	ObservationSource             interface{} `db:"observation_source"`
+	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{} `db:"observation_details"`
+	RegistrationMethod            string      `db:"registration_method"`
 }
 
 func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathParams) (GetRegisteredPathRow, error) {
 	row := q.db.QueryRowContext(ctx, getRegisteredPath, arg.StoragePk, arg.Path)
 	var i GetRegisteredPathRow
 	err := row.Scan(
-		&i.RegistrationPk,
+		&i.PathPk,
 		&i.Description,
 		&i.RegisteredAt,
 		&i.UpdatedAt,
 		&i.RefreshGeneration,
-		&i.Kind,
-		&i.Coverage,
+		&i.ObservedKind,
+		&i.ObservationCoverage,
 		&i.EntrySizeBytes,
 		&i.EntryAllocatedBytes,
-		&i.EntryLastModifiedAt,
+		&i.EntryModifiedAt,
 		&i.SubtreeFileCount,
 		&i.SubtreeSizeBytes,
 		&i.SubtreeAllocatedBytes,
-		&i.SubtreeLastModifiedAt,
-		&i.SubtreeUnsizedFiles,
-		&i.SubtreeUnmeasuredEntries,
-		&i.ObservedFrom,
+		&i.SubtreeNewestModifiedAt,
+		&i.EvidenceStartedAt,
 		&i.ObservedAt,
-		&i.ObservationFromReport,
-		&i.PermissionDeniedCount,
-		&i.NestedMountCount,
-		&i.SymlinkCount,
-		&i.OverBudgetCount,
-		&i.IoErrorCount,
-		&i.UnreadEntriesOnly,
+		&i.CurrentThrough,
 		&i.ObservationSource,
 		&i.ObservationInventoryID,
-		&i.ObservationRun,
-		&i.VersionInventoryID,
-		&i.VersionManifestSha256,
+		&i.ObservationVersionStampSha256,
+		&i.ObservationDetails,
 		&i.RegistrationMethod,
 	)
 	return i, err
@@ -485,15 +429,15 @@ SELECT
   p.registration_method
 FROM paths AS p
 JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
-WHERE p.registration_pk = ?1
+WHERE p.path_pk = ?1
   AND s.resource_kind = ?2
   AND s.storage_id = ?3
 `
 
 type GetRegistrationPathParams struct {
-	RegistrationPk int64  `db:"registration_pk"`
-	ResourceKind   string `db:"resource_kind"`
-	StorageID      []byte `db:"storage_id"`
+	PathPk       int64  `db:"path_pk"`
+	ResourceKind string `db:"resource_kind"`
+	StorageID    []byte `db:"storage_id"`
 }
 
 type GetRegistrationPathRow struct {
@@ -502,7 +446,7 @@ type GetRegistrationPathRow struct {
 }
 
 func (q *Queries) GetRegistrationPath(ctx context.Context, arg GetRegistrationPathParams) (GetRegistrationPathRow, error) {
-	row := q.db.QueryRowContext(ctx, getRegistrationPath, arg.RegistrationPk, arg.ResourceKind, arg.StorageID)
+	row := q.db.QueryRowContext(ctx, getRegistrationPath, arg.PathPk, arg.ResourceKind, arg.StorageID)
 	var i GetRegistrationPathRow
 	err := row.Scan(&i.Path, &i.RegistrationMethod)
 	return i, err
@@ -562,28 +506,63 @@ func (q *Queries) InsertEmptyRegisteredPath(ctx context.Context, arg InsertEmpty
 	return err
 }
 
+const insertPathAttributeRow = `-- name: InsertPathAttributeRow :exec
+INSERT INTO path_attributes (
+  path_pk,
+  key,
+  kind,
+  value,
+  num
+) VALUES (
+  ?1,
+  ?2,
+  ?3,
+  ?4,
+  ?5
+)
+`
+
+type InsertPathAttributeRowParams struct {
+	PathPk int64       `db:"path_pk"`
+	Key    string      `db:"key"`
+	Kind   string      `db:"kind"`
+	Value  string      `db:"value"`
+	Num    interface{} `db:"num"`
+}
+
+func (q *Queries) InsertPathAttributeRow(ctx context.Context, arg InsertPathAttributeRowParams) error {
+	_, err := q.db.ExecContext(ctx, insertPathAttributeRow,
+		arg.PathPk,
+		arg.Key,
+		arg.Kind,
+		arg.Value,
+		arg.Num,
+	)
+	return err
+}
+
 const listAttributesForPath = `-- name: ListAttributesForPath :many
 SELECT
   key,
-  value_json
+  kind,
+  value,
+  num
 FROM path_attributes
-WHERE storage_pk = ?
-  AND path = ?
-ORDER BY key
+WHERE path_pk = ?
+ORDER BY
+  key,
+  value
 `
 
-type ListAttributesForPathParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-}
-
 type ListAttributesForPathRow struct {
-	Key       string `db:"key"`
-	ValueJson string `db:"value_json"`
+	Key   string      `db:"key"`
+	Kind  string      `db:"kind"`
+	Value string      `db:"value"`
+	Num   interface{} `db:"num"`
 }
 
-func (q *Queries) ListAttributesForPath(ctx context.Context, arg ListAttributesForPathParams) ([]ListAttributesForPathRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAttributesForPath, arg.StoragePk, arg.Path)
+func (q *Queries) ListAttributesForPath(ctx context.Context, pathPk int64) ([]ListAttributesForPathRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAttributesForPath, pathPk)
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +570,12 @@ func (q *Queries) ListAttributesForPath(ctx context.Context, arg ListAttributesF
 	items := []ListAttributesForPathRow{}
 	for rows.Next() {
 		var i ListAttributesForPathRow
-		if err := rows.Scan(&i.Key, &i.ValueJson); err != nil {
+		if err := rows.Scan(
+			&i.Key,
+			&i.Kind,
+			&i.Value,
+			&i.Num,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -607,15 +591,17 @@ func (q *Queries) ListAttributesForPath(ctx context.Context, arg ListAttributesF
 
 const listFilterTags = `-- name: ListFilterTags :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?1
-  AND key IN (/*SLICE:keys*/?)
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND t.key IN (/*SLICE:keys*/?)
 ORDER BY
-  path,
-  key
+  p.path,
+  t.key
 `
 
 type ListFilterTagsParams struct {
@@ -733,15 +719,17 @@ func (q *Queries) ListStoragePathsInRange(ctx context.Context, arg ListStoragePa
 
 const listTagsForPaths = `-- name: ListTagsForPaths :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?1
-  AND path IN (/*SLICE:paths*/?)
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path IN (/*SLICE:paths*/?)
 ORDER BY
-  path,
-  key
+  p.path,
+  t.key
 `
 
 type ListTagsForPathsParams struct {
@@ -877,12 +865,14 @@ func (q *Queries) ListUsagePathsInRange(ctx context.Context, arg ListUsagePathsI
 
 const listUsageTags = `-- name: ListUsageTags :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?
-ORDER BY path, key
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?
+ORDER BY p.path, t.key
 `
 
 type ListUsageTagsRow struct {
@@ -916,14 +906,16 @@ func (q *Queries) ListUsageTags(ctx context.Context, storagePk int64) ([]ListUsa
 
 const listUsageTagsInRange = `-- name: ListUsageTagsInRange :many
 SELECT
-  path,
-  key,
-  value
-FROM path_tags
-WHERE storage_pk = ?1
-  AND path >= ?2
-  AND path < ?3
-ORDER BY path, key
+  p.path,
+  t.key,
+  t.value
+FROM paths AS p
+JOIN path_tags AS t
+  ON t.path_pk = p.path_pk
+WHERE p.storage_pk = ?1
+  AND p.path >= ?2
+  AND p.path < ?3
+ORDER BY p.path, t.key
 `
 
 type ListUsageTagsInRangeParams struct {
@@ -966,16 +958,14 @@ UPDATE paths
 SET
   description = ?,
   updated_at = ?
-WHERE storage_pk = ?
-  AND path = ?
+WHERE path_pk = ?
   AND description IS NOT ?
 `
 
 type SetDescriptionParams struct {
 	Description   interface{} `db:"description"`
 	UpdatedAt     string      `db:"updated_at"`
-	StoragePk     int64       `db:"storage_pk"`
-	Path          string      `db:"path"`
+	PathPk        int64       `db:"path_pk"`
 	Description_2 interface{} `db:"description_2"`
 }
 
@@ -983,8 +973,7 @@ func (q *Queries) SetDescription(ctx context.Context, arg SetDescriptionParams) 
 	return q.db.ExecContext(ctx, setDescription,
 		arg.Description,
 		arg.UpdatedAt,
-		arg.StoragePk,
-		arg.Path,
+		arg.PathPk,
 		arg.Description_2,
 	)
 }
@@ -1021,52 +1010,17 @@ func (q *Queries) SetVarveHomeDescription(ctx context.Context, arg SetVarveHomeD
 const touchRegisteredPath = `-- name: TouchRegisteredPath :exec
 UPDATE paths
 SET updated_at = ?
-WHERE storage_pk = ?
-  AND path = ?
+WHERE path_pk = ?
 `
 
 type TouchRegisteredPathParams struct {
 	UpdatedAt string `db:"updated_at"`
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
+	PathPk    int64  `db:"path_pk"`
 }
 
 func (q *Queries) TouchRegisteredPath(ctx context.Context, arg TouchRegisteredPathParams) error {
-	_, err := q.db.ExecContext(ctx, touchRegisteredPath, arg.UpdatedAt, arg.StoragePk, arg.Path)
+	_, err := q.db.ExecContext(ctx, touchRegisteredPath, arg.UpdatedAt, arg.PathPk)
 	return err
-}
-
-const upsertAttribute = `-- name: UpsertAttribute :execresult
-INSERT INTO path_attributes (
-  storage_pk,
-  path,
-  key,
-  value_json
-) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
-)
-ON CONFLICT(storage_pk, path, key) DO UPDATE SET
-  value_json = excluded.value_json
-WHERE path_attributes.value_json <> excluded.value_json
-`
-
-type UpsertAttributeParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	ValueJson string `db:"value_json"`
-}
-
-func (q *Queries) UpsertAttribute(ctx context.Context, arg UpsertAttributeParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, upsertAttribute,
-		arg.StoragePk,
-		arg.Path,
-		arg.Key,
-		arg.ValueJson,
-	)
 }
 
 const upsertRegistration = `-- name: UpsertRegistration :execresult
@@ -1102,33 +1056,25 @@ func (q *Queries) UpsertRegistration(ctx context.Context, arg UpsertRegistration
 
 const upsertTag = `-- name: UpsertTag :execresult
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 ) VALUES (
   ?,
   ?,
-  ?,
   ?
 )
-ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+ON CONFLICT(path_pk, key) DO UPDATE SET
   value = excluded.value
 WHERE path_tags.value <> excluded.value
 `
 
 type UpsertTagParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-	Key       string `db:"key"`
-	Value     string `db:"value"`
+	PathPk int64  `db:"path_pk"`
+	Key    string `db:"key"`
+	Value  string `db:"value"`
 }
 
 func (q *Queries) UpsertTag(ctx context.Context, arg UpsertTagParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, upsertTag,
-		arg.StoragePk,
-		arg.Path,
-		arg.Key,
-		arg.Value,
-	)
+	return q.db.ExecContext(ctx, upsertTag, arg.PathPk, arg.Key, arg.Value)
 }

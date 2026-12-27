@@ -378,16 +378,20 @@ func selectPage(ctx context.Context, tx *sql.Tx, resources []selectedStorage, re
 		return selectPathsByTagSort(ctx, tx, resources, request)
 	case isValueSort(request.SortField):
 		return selectPathsBySortKey(ctx, tx, resources, request)
-	case !matchesInGo(request) && !request.ListAttributeKeys:
+	case !matchesInGo(request) && !needsMatched(request):
 		return selectSQLMatchedPaths(ctx, tx, resources, request)
 	default:
 		return selectFilteredPaths(ctx, tx, resources, request)
 	}
 }
 
+func needsMatched(request storage.PathQuery) bool {
+	return request.ListAttributeKeys
+}
+
 const sizeSortExpression = `CASE
-    WHEN kind IN ('directory', 'prefix', 'object_and_prefix') THEN coalesce(subtree_allocated_bytes, subtree_size_bytes)
-    WHEN kind IN ('file', 'object') THEN coalesce(entry_allocated_bytes, entry_size_bytes)
+    WHEN observed_kind IN ('directory', 'prefix', 'object_and_prefix') THEN coalesce(subtree_allocated_bytes, subtree_size_bytes)
+    WHEN observed_kind IN ('file', 'object') THEN coalesce(entry_allocated_bytes, entry_size_bytes)
   END`
 
 // selectSQLMatchedPaths pages the rows a query matches when SQL checks
@@ -497,8 +501,8 @@ func resourceCursorRelation(resource selectedStorage, after *extid.StorageID) in
 }
 
 var observedStateConditions = map[storage.ObservedState]string{
-	storage.ObservedNever:     "paths.kind IS NULL",
-	storage.ObservedAbsent:    "paths.kind = 'absent'",
-	storage.ObservedTruncated: "paths.coverage = 'truncated'",
-	storage.ObservedFull:      "(paths.kind <> 'absent' AND paths.coverage = 'full')",
+	storage.ObservedNever:     "paths.observed_kind IS NULL",
+	storage.ObservedAbsent:    "paths.observed_kind = 'absent'",
+	storage.ObservedTruncated: "paths.observation_coverage = 'truncated'",
+	storage.ObservedFull:      "(paths.observed_kind <> 'absent' AND paths.observation_coverage = 'full')",
 }

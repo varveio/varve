@@ -856,7 +856,7 @@ func TestFirstObservationNeverReadsAnInventoryWithoutItsID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), "UPDATE storage_resources SET inventory_id = NULL"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "PRAGMA foreign_keys = OFF; DELETE FROM inventories"); err != nil {
 		t.Fatal(err)
 	}
 	client := localClient(t, record.backend)

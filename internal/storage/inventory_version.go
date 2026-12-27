@@ -53,14 +53,15 @@ type AncestorObservation struct {
 // none), and the inventory version that observation belongs to
 // (ObservationRecord.FromVersion), nil when it belongs to none.
 type AncestorState struct {
-	Path         string
-	ObservedFrom *time.Time
-	ObservedAt   *time.Time
-	FromReport   bool
-	Kind         observation.Kind
-	Coverage     observation.Coverage
-	Source       ObservationSource
-	Version      *InventoryVersion
+	Path           string
+	ObservedFrom   *time.Time
+	ObservedAt     *time.Time
+	CurrentThrough *time.Time
+	FromReport     bool
+	Kind           observation.Kind
+	Coverage       observation.Coverage
+	Source         ObservationSource
+	Version        *InventoryVersion
 }
 
 // InventoryVersionUpdate publishes a new version of the storage's
@@ -184,6 +185,10 @@ func (update InventoryVersionUpdate) ancestorRecord(record ObservationRecord) Ob
 	} else {
 		record.ObservedAt = Instant(record.ObservedAt)
 	}
+	// Newly recomputed ancestor observation: always derive CurrentThroughAt
+	// from the final ObservedAt and FromReport rather than retaining a stale
+	// cutoff copied from a prior observation.
+	record.CurrentThroughAt = Instant(ComputeCurrentThrough(record.ObservedAt, record.FromReport))
 	record.Source = ObservationSourceInventory
 	record.InventoryID = &version.InventoryID
 	record.Run = version.ManifestSHA256
@@ -238,22 +243,24 @@ func (update InventoryVersionUpdate) SettleAncestors(rows []AncestorState) ([]Pa
 			inventoryID = &row.Version.InventoryID
 		}
 		existing := ExistingObservation{
-			ObservedFrom: row.ObservedFrom,
-			ObservedAt:   row.ObservedAt,
-			FromReport:   row.FromReport,
-			Kind:         row.Kind,
-			Coverage:     row.Coverage,
-			Source:       row.Source,
-			InventoryID:  inventoryID,
+			ObservedFrom:   row.ObservedFrom,
+			ObservedAt:     row.ObservedAt,
+			CurrentThrough: row.CurrentThrough,
+			FromReport:     row.FromReport,
+			Kind:           row.Kind,
+			Coverage:       row.Coverage,
+			Source:         row.Source,
+			InventoryID:    inventoryID,
 		}
 		candidate := CandidateObservation{
-			ObservedFrom: rec.ObservedFrom,
-			ObservedAt:   rec.ObservedAt,
-			FromReport:   rec.FromReport,
-			Kind:         rec.Kind,
-			Coverage:     rec.Coverage,
-			Source:       rec.Source,
-			InventoryID:  rec.InventoryID,
+			ObservedFrom:   rec.ObservedFrom,
+			ObservedAt:     rec.ObservedAt,
+			CurrentThrough: &rec.CurrentThroughAt,
+			FromReport:     rec.FromReport,
+			Kind:           rec.Kind,
+			Coverage:       rec.Coverage,
+			Source:         rec.Source,
+			InventoryID:    rec.InventoryID,
 		}
 		if !ShouldReplaceObservation(existing, candidate, opts) {
 			continue

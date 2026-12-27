@@ -7,7 +7,7 @@ SET
   status = 'canceling',
   engine_phase = CASE WHEN status = 'pending' THEN NULL ELSE engine_phase END,
   cancel_requested_at = sqlc.arg(cancel_requested_at)
-WHERE id = sqlc.arg(id)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND ownership = 'managed'
   AND status IN ('pending', 'running');
 
@@ -21,7 +21,7 @@ SELECT
   cancel_requested_at,
   observed_from
 FROM inventories
-WHERE id = sqlc.arg(id)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER);
 
 -- name: ResumeListing :execrows
@@ -42,7 +42,7 @@ SET
     WHEN CAST(sqlc.arg(carries_on) AS INTEGER) = 1 THEN coalesce(observed_from, attempt_started_at)
     ELSE NULL
   END
-WHERE id = sqlc.arg(id)
+WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
   AND status = 'interrupted';
@@ -52,18 +52,17 @@ WHERE id = sqlc.arg(id)
 -- inventory gets its status as varve.inventory_status; an inventory with
 -- no registered folder has nothing written.
 INSERT INTO path_tags (
-  storage_pk,
-  path,
+  path_pk,
   key,
   value
 )
 SELECT
-  storage_pk,
-  path,
+  path_pk,
   'varve.inventory_status',
   CAST(sqlc.arg(status) AS TEXT)
 FROM path_attributes
 WHERE key = 'varve.inventory_id'
-  AND value_json = json_quote(CAST(sqlc.arg(inventory_id) AS TEXT))
-ON CONFLICT(storage_pk, path, key) DO UPDATE SET
+  AND kind = 's'
+  AND value = CAST(sqlc.arg(inventory_id) AS TEXT)
+ON CONFLICT(path_pk, key) DO UPDATE SET
   value = excluded.value;

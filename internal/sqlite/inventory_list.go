@@ -35,7 +35,7 @@ func activeInventory(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 		return storage.InventoryRecord{}, false, classify(err)
 	}
 
-	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID)
+	record, err := inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0)
 	return record, err == nil, err
 }
 
@@ -49,7 +49,7 @@ func (store *Store) ActiveManagedInventories(ctx context.Context) ([]storage.Inv
 
 	records := make([]storage.InventoryRecord, len(rows))
 	for index, row := range rows {
-		if records[index], err = inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUseID); err != nil {
+		if records[index], err = inventoryRecordOf(row.Inventory, row.ResourceKind, row.StorageID, row.InUse != 0); err != nil {
 			return nil, err
 		}
 	}
@@ -73,7 +73,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		return storage.InventoryRecord{}, false, err
 	}
 	inserted, err := queries.InsertInventory(ctx, sqlcgen.InsertInventoryParams{
-		ID:            row.ID[:],
+		InventoryID:   row.ID[:],
 		StoragePk:     storagePK,
 		Status:        string(storage.InventoryPending),
 		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
@@ -94,7 +94,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 	}
 
 	// A row just inserted is in no storage's use.
-	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], nil)
+	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], false)
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
@@ -107,8 +107,8 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 // MarkInventoryStarting records that the pending attempt is being started.
 func (store *Store) MarkInventoryStarting(ctx context.Context, id extid.Payload, attempt int64) (bool, error) {
 	changed, err := sqlcgen.New(store.db).MarkInventoryStarting(ctx, sqlcgen.MarkInventoryStartingParams{
-		ID:      id[:],
-		Attempt: attempt,
+		InventoryID: id[:],
+		Attempt:     attempt,
 	})
 	if err != nil {
 		return false, classify(err)
@@ -128,7 +128,7 @@ func (store *Store) StartInventoryAttempt(ctx context.Context, id extid.Payload,
 
 	changed, err := queries.StartInventoryAttempt(ctx, sqlcgen.StartInventoryAttemptParams{
 		AttemptStartedAt: sql.NullString{String: formatTime(at), Valid: true},
-		ID:               id[:],
+		InventoryID:      id[:],
 		Attempt:          attempt,
 	})
 	if err != nil {
@@ -300,7 +300,7 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 		InterruptionReason: sql.NullString{String: string(settlement.InterruptionReason), Valid: settlement.InterruptionReason != ""},
 		Status:             string(settlement.Status),
 		SettledAt:          sql.NullString{String: formatTime(settlement.FinishedAt), Valid: true},
-		ID:                 settlement.ID[:],
+		InventoryID:        settlement.ID[:],
 		Attempt:            settlement.Attempt,
 	}
 	if settlement.CancelSeen {

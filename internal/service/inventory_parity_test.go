@@ -262,7 +262,7 @@ func TestInventoryReportsArtifactAvailability(t *testing.T) {
 	}
 	defer db.Close()
 	for _, state := range []string{"archived", "deleted"} {
-		if _, err := db.ExecContext(t.Context(), "UPDATE inventories SET artifact_state = ? WHERE id = ?", state, payload.Payload[:]); err != nil {
+		if _, err := db.ExecContext(t.Context(), "UPDATE inventories SET artifact_state = ? WHERE inventory_id = ?", state, payload.Payload[:]); err != nil {
 			t.Fatal(err)
 		}
 		result := record.Inventory(t, id)["result"].(map[string]any)
