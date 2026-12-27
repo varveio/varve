@@ -33,6 +33,7 @@ func (params QueryPathsGetParams) Body() PathQuery {
 		GroupLimit:          params.GroupLimit,
 		GroupUnfilteredKeys: params.GroupUnfilteredKeys,
 		GroupColumns:        params.GroupColumns,
+		FacetLimit:          params.FacetLimit,
 	}
 	if filter != (PathFilter{}) {
 		body.Filter = &filter
@@ -48,6 +49,9 @@ func (params QueryPathsGetParams) Body() PathQuery {
 	}
 	if params.GroupAttributes != nil {
 		body.GroupAttributes = new(listOf[Key](*params.GroupAttributes))
+	}
+	if params.Facets != nil {
+		body.Facets = new(listOf[Key](*params.Facets))
 	}
 	if params.GroupSort != nil {
 		body.GroupSort = new(PathQueryGroupSort(*params.GroupSort))
@@ -79,6 +83,7 @@ func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool)
 		GroupLimit:          body.GroupLimit,
 		GroupUnfilteredKeys: body.GroupUnfilteredKeys,
 		GroupColumns:        body.GroupColumns,
+		FacetLimit:          body.FacetLimit,
 	}
 	ok = true
 	list := func(values *[]string, fits bool) *[]string {
@@ -89,6 +94,7 @@ func QueryPathsGetParamsOf(body PathQuery) (params QueryPathsGetParams, ok bool)
 	params.ItemAttributes = list(valuesOf(body.ItemAttributes))
 	params.GroupBy = list(valuesOf(body.GroupBy))
 	params.GroupAttributes = list(valuesOf(body.GroupAttributes))
+	params.Facets = list(valuesOf(body.Facets))
 	if body.GroupSort != nil {
 		params.GroupSort = new(QueryPathsGetParamsGroupSort(*body.GroupSort))
 	}

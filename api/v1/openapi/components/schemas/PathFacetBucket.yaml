@@ -1,0 +1,21 @@
+type: object
+description: >-
+  One typed attribute value and how many matching paths carry it.
+  Scalar strings and string-array members share string buckets;
+  numbers and booleans stay in distinct buckets from same-spelled
+  strings.
+required: [value, path_count]
+properties:
+  value:
+    $ref: 'AttributeValue.yaml'
+  path_count:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      Distinct matching paths that carry this value for the facet key.
+      For a string-array attribute, one path contributes to each member's
+      bucket, so bucket counts across a key can overlap.
+example:
+  value: bam
+  path_count: 42

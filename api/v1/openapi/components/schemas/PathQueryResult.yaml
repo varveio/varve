@@ -43,6 +43,13 @@ properties:
       otherwise.
     items:
       $ref: 'AttributeKeySummary.yaml'
+  facets:
+    type: array
+    description: >-
+      With `facets` in `include`, one typed-bucket facet for each key of
+      `PathQuery.facets`, in the order requested. Absent otherwise.
+    items:
+      $ref: 'PathAttributeFacet.yaml'
   summary:
     allOf:
       - $ref: 'PathSummary.yaml'

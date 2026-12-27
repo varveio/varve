@@ -30,7 +30,7 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 				IncludeVarve:  new(true),
 				Query:         new("project:sigma " + odd),
 			},
-			Include:             &[]PathQueryInclude{PathQueryIncludeItems, PathQueryIncludeGroups},
+			Include:             &[]PathQueryInclude{PathQueryIncludeItems, PathQueryIncludeGroups, PathQueryIncludeFacets},
 			Sort:                new("my-core"),
 			Direction:           new(DirectionDesc),
 			Limit:               new(50),
@@ -43,6 +43,8 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 			GroupAttributes:     &[]Key{"cpu-hours"},
 			GroupFigures:        new(PathQueryGroupFiguresRecord),
 			GroupColumns:        new("area"),
+			Facets:              &[]Key{"format", "organism"},
+			FacetLimit:          new(25),
 		},
 		"odd elements": {
 			Filter:          &PathFilter{StorageIds: &[]StorageID{"bk_d6jc2u0fctc5g3p2m7hg,fs_d6jc2s8fctc5g3p2m7g0", "", odd}},
@@ -50,6 +52,7 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 			ItemAttributes:  &[]Key{"", ""},
 			GroupBy:         &[]Key{"project,area", "a&b=c", "project", "project", ""},
 			GroupAttributes: &[]Key{odd, "cpu-hours"},
+			Facets:          &[]Key{"format,organism", "", odd},
 		},
 		"empty lists": {
 			Filter:          &PathFilter{StorageIds: &[]StorageID{}},
@@ -57,12 +60,14 @@ func TestQueryPathsGetParamsReadBackTheBody(t *testing.T) {
 			ItemAttributes:  &[]Key{},
 			GroupBy:         &[]Key{},
 			GroupAttributes: &[]Key{},
+			Facets:          &[]Key{},
 		},
 		"false and zero": {
 			Filter:              &PathFilter{UnderPath: new(""), StrictlyUnder: new(false), IncludeVarve: new(false), Query: new("")},
 			Limit:               new(0),
 			GroupLimit:          new(0),
 			GroupUnfilteredKeys: new(false),
+			FacetLimit:          new(0),
 			Cursor:              new(""),
 		},
 		"a machine": {Filter: &PathFilter{Machine: &MachineScope{ID: "mch_d6jc2rofctc5g3p2m7f0", Path: new("/srv/" + odd)}}},
@@ -117,6 +122,7 @@ func TestABodyWithoutParametersSaysSo(t *testing.T) {
 		"an empty attribute": {ItemAttributes: &[]Key{""}},
 		"an empty key":       {GroupBy: &[]Key{""}, Include: &[]PathQueryInclude{PathQueryIncludeGroups}},
 		"an empty sum":       {GroupAttributes: &[]Key{""}},
+		"an empty facet":     {Facets: &[]Key{""}, Include: &[]PathQueryInclude{PathQueryIncludeFacets}},
 	} {
 		if _, ok := QueryPathsGetParamsOf(body); ok {
 			t.Errorf("%s: has parameters", name)

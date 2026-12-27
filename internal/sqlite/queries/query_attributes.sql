@@ -34,6 +34,24 @@ JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
 GROUP BY attribute.key;
 
+-- name: CountAttributeFacets :many
+SELECT
+  attribute.key,
+  CAST(CASE WHEN attribute.kind = 'm' THEN 's' ELSE attribute.kind END AS TEXT) AS bucket_kind,
+  attribute.value,
+  count(*) AS path_count
+FROM json_each(sqlc.arg(paths)) AS matched
+JOIN paths AS p
+  ON p.storage_pk = sqlc.arg(storage_pk)
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+WHERE attribute.key IN (sqlc.slice('keys'))
+GROUP BY
+  attribute.key,
+  bucket_kind,
+  attribute.value;
+
 -- name: ListAttributeSortKeys :many
 SELECT
   p.path,

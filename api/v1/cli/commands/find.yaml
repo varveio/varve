@@ -148,6 +148,16 @@
         needs: group-by
         requires_capabilities: [query.groups]
         help: Print at most N values of each key (default 100)
+      - name: facet
+        value: KEY
+        repeatable: true
+        sends: 'include: [facets], facets: [KEY, ...] (strips a leading @ if typed)'
+        help: Count matching paths by attribute value (counts can overlap for string-set attributes)
+      - name: facet-limit
+        value: N
+        sends: facet_limit
+        needs: facet
+        help: Print at most N values of each facet key (default 50, up to 500)
       - {use_flag: limit}
       - {use_flag: all}
     excludes:
@@ -155,6 +165,10 @@
       - [group-by, limit]
       - [group-by, all]
       - [group-by, sort]
+      - [group-by, facet]
+      - [facet, limit]
+      - [facet, all]
+      - [facet, sort]
     columns:
       paths:
         - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/find-columns.md#the-path-path-column).']
@@ -190,6 +204,11 @@
         - [UNMEASURED, unmeasured_entries, 'tsv only']
         - [SIZE UNKNOWN, size_unknown_count, 'tsv only']
         - [ALLOCATED UNKNOWN, allocation_unknown_count, 'tsv only, the last column']
+      facets:
+        - [KEY, key, 'Attribute key faceted on.']
+        - [TYPE, type, 'tsv only; bucket value type (`string`, `number` or `boolean`) so string and numeric or boolean buckets stay unambiguous without quotes.']
+        - [VALUE, value, 'Typed attribute value in this bucket (scalar string or set member, number or boolean). In table and wide output, string values are quoted (`"137"`, `"true"`) while numbers and booleans are unquoted (`137`, `true`). In TSV, values use standard unquoted TSV encoding alongside `type`.']
+        - [PATHS, path_count, 'Distinct matching paths carrying this value; counts across buckets of one key can overlap for string-set attributes.']
     examples:
       - varve find
       - varve find ./runs --tag project=atlas

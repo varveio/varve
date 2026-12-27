@@ -92,6 +92,9 @@ func pathQueryFromWire(body apiv1.PathQuery, now time.Time, anchors anchorSealer
 	if err := query.readGroups(body); err != nil {
 		return pathQuery{}, err
 	}
+	if err := query.readFacets(body); err != nil {
+		return pathQuery{}, err
+	}
 	// A query that cannot hold matches no path, which the record need
 	// not read, unless a key's group leaves out its own conditions: the
 	// query's condition then says which paths none of the rest holds for.
@@ -133,9 +136,23 @@ func (query *pathQuery) readInclude(body apiv1.PathQuery) error {
 	}
 	query.request.SkipItems = !query.items
 	query.request.ListAttributeKeys = seen[apiv1.PathQueryIncludeAttributeKeys]
+	query.request.IncludeFacets = seen[apiv1.PathQueryIncludeFacets]
 	query.request.Summary = seen[apiv1.PathQueryIncludeSummary]
 	if groups != (body.GroupBy != nil) {
 		return invalidQueryMember("group_by", "group_by and groups in include go together")
+	}
+
+	return nil
+}
+
+func (query *pathQuery) readFacets(body apiv1.PathQuery) error {
+	limit, err := storage.ValidateFacetRequest(query.request.IncludeFacets, body.Facets, body.FacetLimit)
+	if err != nil {
+		return err
+	}
+	if query.request.IncludeFacets {
+		query.request.Facets = slices.Clone(*body.Facets)
+		query.request.FacetLimit = limit
 	}
 
 	return nil
@@ -451,6 +468,9 @@ func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 		ItemAttributes      *[]string                  `json:"item_attributes,omitempty"`
 		Summary             bool                       `json:"summary,omitempty"`
 		AttributeKeys       bool                       `json:"attribute_keys,omitempty"`
+		IncludeFacets       bool                       `json:"include_facets,omitempty"`
+		Facets              []string                   `json:"facets,omitempty"`
+		FacetLimit          int                        `json:"facet_limit,omitempty"`
 		GroupBy             []string                   `json:"group_by"`
 		GroupSort           explore.GroupSort          `json:"group_sort"`
 		GroupLimit          int                        `json:"group_limit"`
@@ -459,6 +479,7 @@ func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 		GroupRecordOnly     bool                       `json:"group_record_only,omitempty"`
 		GroupColumns        string                     `json:"group_columns,omitempty"`
 	}{filter, query.request.SortField, query.request.SortKey, query.request.Filter.Descending, query.request.Limit, query.items, itemAttributes, query.request.Summary, query.request.ListAttributeKeys,
+		query.request.IncludeFacets, query.request.Facets, query.request.FacetLimit,
 		groupKeys, query.groupSort, query.groupLimit, query.request.GroupUnfilteredKeys != nil, groupAttributes, query.request.GroupRecordOnly, query.columnKey})
 	sum := sha256.Sum256(data)
 

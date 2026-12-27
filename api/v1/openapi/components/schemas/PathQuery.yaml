@@ -10,14 +10,15 @@ properties:
       The parts of the result to fill: `items` the page of paths,
       `groups` the groups of `group_by`, `attribute_keys` the
       attribute keys of the matching paths
-      (`PathQueryResult.attribute_keys`), `summary` the figures of
-      every matching path (`PathQueryResult.summary`). Absent means
-      `items`.
+      (`PathQueryResult.attribute_keys`), `facets` the typed value
+      counts for the attribute keys in `facets`
+      (`PathQueryResult.facets`), `summary` the figures of every
+      matching path (`PathQueryResult.summary`). Absent means `items`.
     uniqueItems: true
     minItems: 1
     items:
       type: string
-      enum: [items, groups, attribute_keys, summary]
+      enum: [items, groups, attribute_keys, facets, summary]
   sort:
     allOf:
       - $ref: 'PathSort.yaml'
@@ -105,6 +106,27 @@ properties:
       `PathGroupValue.columns`, for a table of two keys.
 
       The full rules are in spec/api/schemas/PathQuery.md#group_columns, beside this file.
+  facets:
+    type: array
+    description: |
+      Attribute keys to facet the matching paths by. Required when
+      `include` contains `facets`, and refused otherwise.
+
+      The full rules are in spec/api/schemas/PathQuery.md#facets, beside this file.
+    uniqueItems: true
+    minItems: 1
+    maxItems: 32
+    items:
+      $ref: 'Key.yaml'
+  facet_limit:
+    type: integer
+    description: >-
+      With `facets` in `include`. The most typed value buckets to return
+      for each facet key; `PathAttributeFacet.truncated` says when more
+      exist. Refused when `include` does not contain `facets`.
+    minimum: 1
+    maximum: 500
+    default: 50
 example:
   filter:
     query: 'project:atlas'

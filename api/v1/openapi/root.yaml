@@ -197,6 +197,8 @@ components:
     PathQueryGroupAttributesParam: {$ref: components/parameters.yaml#/PathQueryGroupAttributesParam}
     PathQueryGroupFiguresParam: {$ref: components/parameters.yaml#/PathQueryGroupFiguresParam}
     PathQueryGroupColumnsParam: {$ref: components/parameters.yaml#/PathQueryGroupColumnsParam}
+    PathQueryFacetsParam: {$ref: components/parameters.yaml#/PathQueryFacetsParam}
+    PathQueryFacetLimitParam: {$ref: components/parameters.yaml#/PathQueryFacetLimitParam}
 
   responses:
     Error: {$ref: components/responses.yaml#/Error}
@@ -265,6 +267,8 @@ components:
     PathGroupAttribute: {$ref: components/schemas/PathGroupAttribute.yaml}
     PathSummary: {$ref: components/schemas/PathSummary.yaml}
     AttributeKeySummary: {$ref: components/schemas/AttributeKeySummary.yaml}
+    PathAttributeFacet: {$ref: components/schemas/PathAttributeFacet.yaml}
+    PathFacetBucket: {$ref: components/schemas/PathFacetBucket.yaml}
     TagKeyPage: {$ref: components/schemas/TagKeyPage.yaml}
     TagKeySummary: {$ref: components/schemas/TagKeySummary.yaml}
     TagValuePage: {$ref: components/schemas/TagValuePage.yaml}

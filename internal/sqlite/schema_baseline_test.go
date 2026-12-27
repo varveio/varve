@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/pathquery"
@@ -626,6 +628,241 @@ func TestLeftOutCountsRoundTrip(t *testing.T) {
 	}
 	if _, err := store.db.ExecContext(ctx, `UPDATE paths SET observation_details = '{"from_report":true}' WHERE path = 'plain'`); err == nil {
 		t.Errorf("schema kept observation_details on unobserved path")
+	}
+}
+
+// TestOptionCAttributesFacetsAndStorageAttributes tests v0.5 Option C
+// invariants end-to-end: scalar/set exclusion, singleton set preservation,
+// empty-string add refusal, non-canonical numeric query (@score:1.50),
+// prefix globs, --facet, CountAttributeKeys array_count, --sort @key on sets,
+// and storage_resources.attributes persistence.
+func TestOptionCAttributesFacetsAndStorageAttributes(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+
+	// 1. Storage container attributes on Filesystem and Bucket.
+	fsID := testFilesystem(t, store)
+	updatedFS, err := store.UpdateStorage(ctx, storage.StorageRef{ID: &fsID}, now, func(res storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		res.Attributes = map[string]storage.AttributeValue{
+			"storage_kind": "scratch",
+			"tier":         json.Number("2"),
+			"topics":       []string{"genomics", "imaging"},
+		}
+		return res, nil
+	}, storage.UpdateStorageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedFS.Attributes["storage_kind"] != "scratch" || updatedFS.Attributes["tier"] != json.Number("2") {
+		t.Fatalf("updated filesystem attributes = %#v", updatedFS.Attributes)
+	}
+	if got, ok := updatedFS.Attributes["topics"].([]string); !ok || !slices.Equal(got, []string{"genomics", "imaging"}) {
+		t.Fatalf("updated filesystem topics = %#v", updatedFS.Attributes["topics"])
+	}
+	// Root "" path attributes remain independent of storage attributes.
+	rootPath, err := store.GetRegisteredPath(ctx, fsID.Owner(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootPath.Attributes) != 0 {
+		t.Fatalf("root path attributes = %#v, want empty (independent of storage attributes)", rootPath.Attributes)
+	}
+
+	// 2. Option C path attributes: scalars, sets, singleton sets, mutations.
+	registerTestPath(t, store, fsID, "a", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"score":  1.5,
+			"labels": []string{"zeta", "alpha"},
+			"cached": true,
+			"code":   137,
+			"empty":  "",
+		},
+	}, now)
+	registerTestPath(t, store, fsID, "b", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"score":  "1.50",
+			"labels": "alpha",
+			"cached": "true",
+			"code":   "137",
+			"tag":    "geology",
+		},
+	}, now)
+	registerTestPath(t, store, fsID, "c", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"score":  "1.5",
+			"labels": []string{"beta"},
+			"tag":    "geometry",
+		},
+	}, now)
+
+	// Refusal: AddAttributes on empty string scalar "", number, or bool.
+	for _, key := range []string{"empty", "score", "cached"} {
+		res, err := store.ApplyRegistrations(ctx, fsID, []storage.RegistrationWrite{{
+			Path:  "a",
+			Input: storage.RegisterPathInput{AddAttributes: map[string][]string{key: {"x"}}},
+		}}, now)
+		if err != nil {
+			t.Fatalf("ApplyRegistrations(%s): %v", key, err)
+		}
+		var apiErr *apierr.Error
+		if !errors.As(res[0].Err, &apiErr) || apiErr.Code() != apierr.CodeInvalidRequest {
+			t.Fatalf("AddAttributes on %q = %v, want INVALID_REQUEST", key, res[0].Err)
+		}
+	}
+
+	// Remove one member from ["alpha", "zeta"] -> singleton set ["alpha"] (stays []string!).
+	res, err := store.ApplyRegistrations(ctx, fsID, []storage.RegistrationWrite{{
+		Path:  "a",
+		Input: storage.RegisterPathInput{RemoveAttributeValues: map[string][]string{"labels": {"zeta"}}},
+	}}, now)
+	if err != nil || res[0].Err != nil {
+		t.Fatalf("RemoveAttributeValues = (%+v, %v)", res, err)
+	}
+	gotA, err := store.GetRegisteredPath(ctx, fsID.Owner(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set, ok := gotA.Attributes["labels"].([]string); !ok || !slices.Equal(set, []string{"alpha"}) {
+		t.Fatalf("singleton set after removal = %#v (%T), want []string{\"alpha\"}", gotA.Attributes["labels"], gotA.Attributes["labels"])
+	}
+
+	// Restore "zeta" on "a" for sort & facet tests.
+	if _, err := store.ApplyRegistrationsAtomically(ctx, fsID, []storage.RegistrationWrite{{
+		Path:  "a",
+		Input: storage.RegisterPathInput{AddAttributes: map[string][]string{"labels": {"zeta"}}},
+	}}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Invariant: NO (path_pk, key) has both kind = 'm' and kind <> 'm'.
+	var mixed int
+	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM (
+		SELECT path_pk, key FROM path_attributes
+		GROUP BY path_pk, key
+		HAVING sum(kind = 'm') > 0 AND sum(kind <> 'm') > 0
+	)`).Scan(&mixed); err != nil {
+		t.Fatal(err)
+	}
+	if mixed != 0 {
+		t.Fatalf("found %d (path_pk, key) pairs with mixed scalar and set rows", mixed)
+	}
+
+	// 3. Query tests: non-canonical numeric @score:1.50, quoted @code:"137",
+	// unquoted @cached:true, prefix glob @tag:geo*, negation -@labels:beta.
+	queryPaths := func(q string) []string {
+		t.Helper()
+		parsed, err := pathquery.Parse(q, now)
+		if err != nil {
+			t.Fatalf("parse %q: %v", q, err)
+		}
+		out, err := store.QueryPaths(ctx, storage.PathQuery{
+			Filter: storage.PathFilter{StorageIDs: []extid.StorageID{fsID}, Condition: parsed.Condition},
+			Limit:  20,
+		})
+		if err != nil {
+			t.Fatalf("query %q: %v", q, err)
+		}
+		var paths []string
+		for _, rec := range out.Records {
+			paths = append(paths, rec.Path)
+		}
+		return paths
+	}
+	if got := queryPaths(`@score:1.50`); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("@score:1.50 = %v, want [a b]", got)
+	}
+	if got := queryPaths(`@code:"137"`); !slices.Equal(got, []string{"b"}) {
+		t.Errorf(`@code:"137" = %v, want [b]`, got)
+	}
+	if got := queryPaths(`@code:137`); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("@code:137 = %v, want [a b]", got)
+	}
+	if got := queryPaths(`@cached:true`); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("@cached:true = %v, want [a b]", got)
+	}
+	if got := queryPaths(`@tag:geo*`); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("@tag:geo* = %v, want [b c]", got)
+	}
+	if got := queryPaths(`-@labels:beta`); !slices.Equal(got, []string{"", "a", "b"}) {
+		t.Errorf("-@labels:beta = %v, want [\"\" a b]", got)
+	}
+
+	// 4. --facet and ListAttributeKeys (array_count).
+	resQuery, err := store.QueryPaths(ctx, storage.PathQuery{
+		Filter:            storage.PathFilter{StorageIDs: []extid.StorageID{fsID}},
+		SkipItems:         true,
+		ListAttributeKeys: true,
+		IncludeFacets:     true,
+		Facets:            []string{"labels", "code", "cached", "missing"},
+		FacetLimit:        2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Check CountAttributeKeys: labels has 3 distinct paths (2 arrays, 1 scalar string).
+	var foundLabels bool
+	for _, kc := range resQuery.AttributeKeys {
+		if kc.Key == "labels" {
+			foundLabels = true
+			if kc.PathCount != 3 || kc.ArrayCount != 2 || kc.StringCount != 1 || kc.NumberCount != 0 {
+				t.Errorf("AttributeKeyCount(labels) = %+v, want PathCount=3 ArrayCount=2 StringCount=1 NumberCount=0", kc)
+			}
+		}
+	}
+	if !foundLabels {
+		t.Error("AttributeKeys missing 'labels'")
+	}
+
+	// Check Facets order, typed separation, overlapping set counts, and truncation.
+	if len(resQuery.Facets) != 4 {
+		t.Fatalf("len(Facets) = %d, want 4", len(resQuery.Facets))
+	}
+	// "labels": "alpha" -> 2 (a set + b scalar), "beta" -> 1 (c), "zeta" -> 1 (a) => truncated at limit 2!
+	labelsFacet := resQuery.Facets[0]
+	if labelsFacet.Key != "labels" || !labelsFacet.Truncated || len(labelsFacet.Buckets) != 2 ||
+		labelsFacet.Buckets[0].Value != "alpha" || labelsFacet.Buckets[0].PathCount != 2 ||
+		labelsFacet.Buckets[1].Value != "beta" || labelsFacet.Buckets[1].PathCount != 1 {
+		t.Errorf("labels facet = %+v", labelsFacet)
+	}
+	// "code": number 137 (count 1) and string "137" (count 1) stay separate, number < string!
+	codeFacet := resQuery.Facets[1]
+	if codeFacet.Key != "code" || codeFacet.Truncated || len(codeFacet.Buckets) != 2 ||
+		codeFacet.Buckets[0].Value != json.Number("137") || codeFacet.Buckets[0].PathCount != 1 ||
+		codeFacet.Buckets[1].Value != "137" || codeFacet.Buckets[1].PathCount != 1 {
+		t.Errorf("code facet = %+v", codeFacet)
+	}
+	// "cached": string "true" (count 1) and bool true (count 1) stay separate, string < bool!
+	cachedFacet := resQuery.Facets[2]
+	if cachedFacet.Key != "cached" || cachedFacet.Truncated || len(cachedFacet.Buckets) != 2 ||
+		cachedFacet.Buckets[0].Value != "true" || cachedFacet.Buckets[0].PathCount != 1 ||
+		cachedFacet.Buckets[1].Value != true || cachedFacet.Buckets[1].PathCount != 1 {
+		t.Errorf("cached facet = %+v", cachedFacet)
+	}
+	// "missing": empty buckets, not truncated.
+	missingFacet := resQuery.Facets[3]
+	if missingFacet.Key != "missing" || missingFacet.Truncated || len(missingFacet.Buckets) != 0 {
+		t.Errorf("missing facet = %+v", missingFacet)
+	}
+
+	// 5. --sort @labels DESC: "a" has ["alpha","zeta"] so its sort key is
+	// min(value) = "alpha" even descending! Thus "c" ("beta") comes BEFORE
+	// "a" ("alpha") and "b" ("alpha"), with null "" last.
+	sortedDesc, err := store.QueryPaths(ctx, storage.PathQuery{
+		Filter:    storage.PathFilter{StorageIDs: []extid.StorageID{fsID}, Descending: true},
+		SortField: storage.PathQuerySortAttribute,
+		SortKey:   "labels",
+		Limit:     10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotOrder []string
+	for _, rec := range sortedDesc.Records {
+		gotOrder = append(gotOrder, rec.Path)
+	}
+	if !slices.Equal(gotOrder, []string{"c", "a", "b", ""}) {
+		t.Errorf("sort @labels DESC = %v, want [c a b \"\"]", gotOrder)
 	}
 }
 

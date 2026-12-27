@@ -5,6 +5,7 @@ package testrecord
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ var queryRules = []rule{
 	{"ListPaths", testListPaths, core},
 	{"PageTags", testQueryPageTags, core},
 	{"Path", testQueryPath, core},
+	{"FacetsAndArrayCount", testQueryFacetsAndArrayCount, core},
 }
 
 // queryRow is one registered path of queryRecord as the query tests write
@@ -804,4 +806,85 @@ func testQueryPath(t *testing.T, s *suite) {
 			t.Errorf("QueryPaths(%s) = %q of %d, want %q", test.path, got, result.Total, test.want)
 		}
 	}
+}
+
+// testQueryFacetsAndArrayCount verifies typed-bucket attribute facets
+// (overlapping string-set counts, scalar strings sharing string buckets with
+// set members, numbers and booleans distinct from same-spelled strings,
+// FacetLimit + Truncated, request key order) and AttributeKeyCount.ArrayCount.
+func testQueryFacetsAndArrayCount(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	id := r.addFilesystem("file:///mnt/a", nil)
+	r.register(id, "p1", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"format": []string{"bam", "fastq"},
+			"code":   137.0,
+			"flag":   true,
+		},
+	}, at(1))
+	r.register(id, "p2", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"format": "bam",
+			"code":   "137",
+			"flag":   "true",
+		},
+	}, at(2))
+	r.register(id, "p3", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{
+			"format": []string{"fastq", "vcf"},
+			"code":   137.0,
+		},
+	}, at(3))
+
+	result, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{
+		Filter:            storage.PathFilter{StorageIDs: []extid.StorageID{id}},
+		SkipItems:         true,
+		ListAttributeKeys: true,
+		IncludeFacets:     true,
+		Facets:            []string{"format", "code", "flag", "absent"},
+		FacetLimit:        2,
+	})
+	if err != nil {
+		t.Fatalf("QueryPaths(facets) = %v", err)
+	}
+
+	wantKeys := []storage.AttributeKeyCount{
+		{Key: "code", PathCount: 3, NumberCount: 2, StringCount: 1, ArrayCount: 0, Min: new(137.0), Max: new(137.0)},
+		{Key: "flag", PathCount: 2, NumberCount: 0, StringCount: 1, ArrayCount: 0},
+		{Key: "format", PathCount: 3, NumberCount: 0, StringCount: 1, ArrayCount: 2},
+	}
+	wantSame(t, "AttributeKeys", result.AttributeKeys, wantKeys)
+
+	wantFacets := []storage.PathAttributeFacet{
+		{
+			Key: "format",
+			Buckets: []storage.PathFacetBucket{
+				{Value: "bam", PathCount: 2},
+				{Value: "fastq", PathCount: 2},
+			},
+			Truncated: true,
+		},
+		{
+			Key: "code",
+			Buckets: []storage.PathFacetBucket{
+				{Value: json.Number("137"), PathCount: 2},
+				{Value: "137", PathCount: 1},
+			},
+			Truncated: false,
+		},
+		{
+			Key: "flag",
+			Buckets: []storage.PathFacetBucket{
+				{Value: "true", PathCount: 1},
+				{Value: true, PathCount: 1},
+			},
+			Truncated: false,
+		},
+		{
+			Key:       "absent",
+			Buckets:   []storage.PathFacetBucket{},
+			Truncated: false,
+		},
+	}
+	wantSame(t, "Facets", result.Facets, wantFacets)
 }

@@ -205,6 +205,32 @@ func (query pathQuery) answer(result storage.PathQueryResult, prices explore.Gro
 		answer.AttributeKeys = &keys
 	}
 
+	if query.request.IncludeFacets {
+		source := result.Facets
+		if len(source) == 0 && len(query.request.Facets) > 0 {
+			source = make([]storage.PathAttributeFacet, len(query.request.Facets))
+			for i, key := range query.request.Facets {
+				source[i] = storage.PathAttributeFacet{Key: key}
+			}
+		}
+		facets := make([]apiv1.PathAttributeFacet, len(source))
+		for index, facet := range source {
+			buckets := make([]apiv1.PathFacetBucket, len(facet.Buckets))
+			for bucketIndex, bucket := range facet.Buckets {
+				buckets[bucketIndex] = apiv1.PathFacetBucket{
+					Value:     bucket.Value,
+					PathCount: bucket.PathCount,
+				}
+			}
+			facets[index] = apiv1.PathAttributeFacet{
+				Key:       facet.Key,
+				Buckets:   buckets,
+				Truncated: facet.Truncated,
+			}
+		}
+		answer.Facets = &facets
+	}
+
 	groups, err := query.groups(result, prices)
 	if err != nil {
 		return apiv1.PathQueryResult{}, err

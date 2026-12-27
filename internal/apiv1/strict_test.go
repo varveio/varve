@@ -66,6 +66,9 @@ func TestRequiredMembers(t *testing.T) {
 		{"PathQuery group_sort", &PathQuery{}, `{"group_sort":"paths"}`, "", false},
 		{"null PathQuery group_limit", &PathQuery{}, `{"group_limit":null}`, "group_limit", true},
 		{"PathQuery group_limit", &PathQuery{}, `{"group_limit":3}`, "", false},
+		{"null PathQuery facets", &PathQuery{}, `{"facets":null}`, "facets", true},
+		{"PathQuery facets", &PathQuery{}, `{"include":["facets"],"facets":["format"],"facet_limit":25}`, "", false},
+		{"null PathQuery facet_limit", &PathQuery{}, `{"facet_limit":null}`, "facet_limit", true},
 		{"null PathPatch add_attributes", &PathPatch{}, `{"add_attributes":null}`, "add_attributes", true},
 		{"null PathPatch remove_attribute_values", &PathPatch{}, `{"remove_attribute_values":null}`, "remove_attribute_values", true},
 		{"PathPatch add_attributes null key", &PathPatch{}, `{"add_attributes":{"k":null}}`, "add_attributes.k", true},
@@ -128,6 +131,8 @@ func TestPathQueryTypeErrorFields(t *testing.T) {
 		{"filter.storage_ids", `{"filter":{"storage_ids":[1]}}`},
 		{"filter.query", `{"filter":{"query":4}}`},
 		{"filter.include_varve", `{"filter":{"include_varve":"yes"}}`},
+		{"facets", `{"facets":[1]}`},
+		{"facet_limit", `{"facet_limit":"50"}`},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			var query PathQuery

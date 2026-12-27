@@ -38,6 +38,8 @@ var (
 		{name: "group_attributes"},
 		{name: "group_figures"},
 		{name: "group_columns"},
+		{name: "facets"},
+		{name: "facet_limit"},
 	}
 )
 

@@ -10,6 +10,78 @@ import (
 	"strings"
 )
 
+const countAttributeFacets = `-- name: CountAttributeFacets :many
+SELECT
+  attribute.key,
+  CAST(CASE WHEN attribute.kind = 'm' THEN 's' ELSE attribute.kind END AS TEXT) AS bucket_kind,
+  attribute.value,
+  count(*) AS path_count
+FROM json_each(?1) AS matched
+JOIN paths AS p
+  ON p.storage_pk = ?2
+  AND p.path = matched.value
+JOIN path_attributes AS attribute
+  ON attribute.path_pk = p.path_pk
+WHERE attribute.key IN (/*SLICE:keys*/?)
+GROUP BY
+  attribute.key,
+  bucket_kind,
+  attribute.value
+`
+
+type CountAttributeFacetsParams struct {
+	Paths     interface{} `db:"paths"`
+	StoragePk int64       `db:"storage_pk"`
+	Keys      []string    `db:"keys"`
+}
+
+type CountAttributeFacetsRow struct {
+	Key        string `db:"key"`
+	BucketKind string `db:"bucket_kind"`
+	Value      string `db:"value"`
+	PathCount  int64  `db:"path_count"`
+}
+
+func (q *Queries) CountAttributeFacets(ctx context.Context, arg CountAttributeFacetsParams) ([]CountAttributeFacetsRow, error) {
+	query := countAttributeFacets
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Paths)
+	queryParams = append(queryParams, arg.StoragePk)
+	if len(arg.Keys) > 0 {
+		for _, v := range arg.Keys {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:keys*/?", strings.Repeat(",?", len(arg.Keys))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:keys*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAttributeFacetsRow{}
+	for rows.Next() {
+		var i CountAttributeFacetsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.BucketKind,
+			&i.Value,
+			&i.PathCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countAttributeKeys = `-- name: CountAttributeKeys :many
 SELECT
   attribute.key,
