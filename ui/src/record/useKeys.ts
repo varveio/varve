@@ -13,9 +13,9 @@ export type KeyKind = "tag" | "attribute";
 
 /**
  * KeyEntry is one key the pickers offer, with how many registered paths carry it; an attribute
- * key also says how many hold a number or a string, and the range of its numbers.
+ * key also says how many hold a number, a string or a string array, and the range of its numbers.
  */
-type KeyEntry = { kind: KeyKind; key: string; pathCount: number; numbers?: number; strings?: number; min?: number | null; max?: number | null };
+type KeyEntry = { kind: KeyKind; key: string; pathCount: number; numbers?: number; strings?: number; arrays?: number; min?: number | null; max?: number | null };
 
 /**
  * Keys is the key list as every picker reads it. `status` is pending until the first answer,
@@ -47,7 +47,7 @@ export function attributeKeysQuery(filters: RecordFilters) {
     queryFn: async ({ signal }): Promise<KeyEntry[]> => {
       const answer = scope ? await queryPaths({ filter: scope, include: ["attribute_keys"] }, signal) : { attribute_keys: [] };
       return (answer.attribute_keys ?? []).filter((item) => !isReservedKey(item.key)).map((item) => ({
-        kind: "attribute", key: item.key, pathCount: item.path_count, numbers: item.number_count, strings: item.string_count, min: item.min, max: item.max,
+        kind: "attribute", key: item.key, pathCount: item.path_count, numbers: item.number_count, strings: item.string_count, arrays: item.array_count, min: item.min, max: item.max,
       }));
     },
     staleTime: KEYS_STALE_TIME,

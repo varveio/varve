@@ -16,6 +16,7 @@ SELECT
   count(DISTINCT attribute.path_pk) AS path_count,
   CAST(count(DISTINCT CASE WHEN attribute.kind = 'n' THEN attribute.path_pk END) AS INTEGER) AS number_count,
   CAST(count(DISTINCT CASE WHEN attribute.kind = 's' THEN attribute.path_pk END) AS INTEGER) AS string_count,
+  CAST(count(DISTINCT CASE WHEN attribute.kind = 'm' THEN attribute.path_pk END) AS INTEGER) AS array_count,
   CAST(coalesce(min(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS least,
   CAST(coalesce(max(CASE WHEN attribute.kind = 'n' THEN attribute.num END), 0) AS REAL) AS greatest
 FROM json_each(?1) AS matched
@@ -37,6 +38,7 @@ type CountAttributeKeysRow struct {
 	PathCount   int64   `db:"path_count"`
 	NumberCount int64   `db:"number_count"`
 	StringCount int64   `db:"string_count"`
+	ArrayCount  int64   `db:"array_count"`
 	Least       float64 `db:"least"`
 	Greatest    float64 `db:"greatest"`
 }
@@ -55,6 +57,7 @@ func (q *Queries) CountAttributeKeys(ctx context.Context, arg CountAttributeKeys
 			&i.PathCount,
 			&i.NumberCount,
 			&i.StringCount,
+			&i.ArrayCount,
 			&i.Least,
 			&i.Greatest,
 		); err != nil {

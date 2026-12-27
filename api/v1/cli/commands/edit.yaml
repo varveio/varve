@@ -26,12 +26,13 @@
       - {use_flag: remove_tag}
       - {use_flag: attr}
       - {use_flag: attr_json}
+      - {use_flag: add_attr}
       - {use_flag: remove_attr}
       - {use_flag: no_refresh}
       - {use_flag: exact}
     excludes:
       - [description, remove-description]
-    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]
+    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, add-attr, remove-attr]
     prints:
       - 'When `created`, print `Registered slug:path` as register does.'
       - 'When an existing registration changes, confirm the update. [Rules](spec/cli/commands/edit.md#the-updated-line).'

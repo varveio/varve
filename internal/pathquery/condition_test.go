@@ -4,6 +4,7 @@
 package pathquery
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -109,7 +110,7 @@ func TestConditionHolds(t *testing.T) {
 	row := &pathcond.ConditionRow{
 		Path:       "runs/a/task-17",
 		Tags:       map[string]string{"folder.kind": "task", "pipeline": "sigma", "size": "big"},
-		Attributes: map[string]any{"task.exit-code": 137.0, "name": "align", "cached": true, "labels": []any{"x"}},
+		Attributes: map[string]any{"task.exit-code": 137.0, "name": "align", "cached": true, "labels": []any{"x"}, "mixed": []any{"x", 1.0}},
 	}
 
 	cases := []struct {
@@ -125,7 +126,8 @@ func TestConditionHolds(t *testing.T) {
 		{&oneOf{attribute("task.exit-code"), []any{"137"}}, `@task.exit-code = "137"`, false},
 		{&oneOf{attribute("name"), []any{150.0, "150"}}, `@name in [150, "150"]`, false},
 		{&oneOf{attribute("cached"), []any{true, "true"}}, `@cached in [true, "true"]`, true},
-		{&oneOf{attribute("labels"), []any{"x", 1.0, true}}, `@labels in ["x", 1, true]`, false},
+		{&oneOf{attribute("labels"), []any{"x", 1.0, true}}, `@labels in ["x", 1, true]`, true},
+		{&oneOf{attribute("mixed"), []any{"x", 1.0, true}}, `@mixed in ["x", 1, true]`, false},
 		{&oneOf{attribute("task.exit-code"), []any{newGlob([]string{"1", ""})}}, `@task.exit-code = glob "1*"`, false},
 		{&oneOf{attribute("name"), []any{newGlob([]string{"a", "n"})}}, `@name = glob "a*n"`, true},
 		{&oneOf{path, []any{newGlob([]string{"runs/", "/task-", ""})}}, `path = glob "runs/*/task-*"`, true},
@@ -270,15 +272,24 @@ func TestAttributeConjuncts(t *testing.T) {
 	}{
 		{`@n:>1`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, true},
 		{`@n:1..5 @m:* @label:"x",a*b`, []pathcond.AttributeTerm{
-			{Key: "n", Operator: ">=", Bound: 1.0},
-			{Key: "n", Operator: "<=", Bound: 5.0},
+			{Key: "n", Lower: 1.0, Upper: 5.0},
 			{Key: "m"},
 			{Key: "label", Values: []any{"x"}, Globs: [][]string{{"a", "b"}}},
 		}, true},
+		{`@k:b..y`, []pathcond.AttributeTerm{{Key: "k", Lower: "b", Upper: "y"}}, true},
+		{`-@k:v`, []pathcond.AttributeTerm{{Key: "k", Negated: true, Values: []any{"v"}}}, true},
+		{`-@k:b..y`, []pathcond.AttributeTerm{{Key: "k", Negated: true, Lower: "b", Upper: "y"}}, true},
+		{`-@k:a,b`, []pathcond.AttributeTerm{{Key: "k", Negated: true, Values: []any{"a", "b"}}}, true},
+		{`-@k:geo*`, []pathcond.AttributeTerm{{Key: "k", Negated: true, Globs: [][]string{{"geo", ""}}}}, true},
+		{`-@k:*`, []pathcond.AttributeTerm{{Key: "k", Negated: true}}, true},
+		{`-@n:>1 @m:x`, []pathcond.AttributeTerm{
+			{Key: "n", Negated: true, Operator: ">", Bound: 1.0},
+			{Key: "m", Values: []any{"x"}},
+		}, true},
+		{`-(@n:>1 @m:x) @k:v`, []pathcond.AttributeTerm{{Key: "k", Values: []any{"v"}}}, false},
 		{`@cached:true`, []pathcond.AttributeTerm{{Key: "cached", Values: []any{true, "true"}}}, true},
 		{`@n:>1 (a:x OR @m:2)`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
 		{`@n:>1 path:a*`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
-		{`-@n:>1 @m:x`, []pathcond.AttributeTerm{{Key: "m", Values: []any{"x"}}}, false},
 		{`@n:>1 OR @m:2`, nil, false},
 	}
 	for _, test := range cases {
@@ -451,5 +462,178 @@ func TestConditionMatchesWithout(t *testing.T) {
 	}
 	if query.Condition.MatchesWithout(pathcond.ConditionRow{Tags: map[string]string{"project": "beta", "team": "core"}}, "project") {
 		t.Error("a condition on project and team was left out of project's group")
+	}
+}
+
+func TestConditionMatchesStringSetAttributes(t *testing.T) {
+	row := pathcond.ConditionRow{
+		Path: "runs/sample",
+		Attributes: map[string]any{
+			"formats":    []string{"bam", "fastq", "vcf"},
+			"any_set":    []any{"geo-1", "geo-2"},
+			"singleton":  []string{"only"},
+			"num_str":    []string{"1.50", "137", "1e2", "true"},
+			"score":      json.Number("1.5"),
+			"hundred":    json.Number("100"),
+			"zero":       json.Number("0"),
+			"exit_code":  137.0,
+			"flag":       true,
+			"scalar_str": "1.50",
+			"empty_str":  "",
+		},
+	}
+
+	cases := []struct {
+		query string
+		want  bool
+	}{
+		// String set equality & quoted strings
+		{`@formats:bam`, true},
+		{`@formats:"fastq"`, true},
+		{`@formats:cram`, false},
+		{`@formats:cram,vcf`, true},
+		{`@any_set:geo-2`, true},
+		{`@singleton:only`, true},
+		{`@singleton:"only"`, true},
+
+		// Globs on string sets and scalar strings
+		{`@formats:f*`, true},
+		{`@formats:*sq`, false},
+		{`@formats:*stq`, true},
+		{`@any_set:geo-*`, true},
+		{`@exit_code:13*`, false},
+
+		// Unquoted numeric literals match normalized numbers OR exact literal string/member
+		{`@score:1.50`, true},
+		{`@score:1.5`, true},
+		{`@score:"1.50"`, false},
+		{`@scalar_str:1.50`, true},
+		{`@scalar_str:1.5`, false},
+		{`@num_str:1.50`, true},
+		{`@num_str:1.5`, false},
+		{`@hundred:1e2`, true},
+		{`@hundred:100`, true},
+		{`@num_str:1e2`, true},
+		{`@num_str:100`, false},
+		{`@num_str:137`, true},
+		{`@num_str:"137"`, true},
+		{`@exit_code:137`, true},
+		{`@exit_code:"137"`, false},
+		{`@zero:-0`, true},
+
+		// Unquoted booleans match bool OR exact literal "true"/"false" scalar/member
+		{`@flag:true`, true},
+		{`@flag:"true"`, false},
+		{`@num_str:true`, true},
+		{`@num_str:"true"`, true},
+		{`@num_str:false`, false},
+
+		// Numeric ranges match numbers only, never string sets
+		{`@score:>1`, true},
+		{`@score:1..2`, true},
+		{`@num_str:>1`, false},
+		{`@num_str:100..200`, false},
+		{`@formats:>0`, false},
+
+		// Text comparisons match scalar strings and string-set members
+		{`@formats:>u`, true},
+		{`@formats:>"w"`, false},
+		{`@formats:<="bam"`, true},
+		{`@score:>="1"`, false},
+
+		// Negation: path-level NOT EXISTS (true if missing OR no member matches)
+		{`-@formats:cram`, true},
+		{`-@formats:bam`, false},
+		{`-@formats:f*`, false},
+		{`-@formats:z*`, true},
+		{`-@missing:bam`, true},
+		{`-@missing:*`, true},
+		{`-@formats:*`, false},
+		{`-@num_str:137`, false},
+		{`-@num_str:143`, true},
+		{`-@empty_str:""`, false},
+		{`@empty_str:""`, true},
+	}
+
+	for _, tc := range cases {
+		query, err := Parse(tc.query, time.Now())
+		if err != nil {
+			t.Fatalf("Parse(%s): %v", tc.query, err)
+		}
+		if query.Condition == nil {
+			t.Fatalf("Parse(%s): nil condition", tc.query)
+		}
+		if got := query.Condition.Matches(row); got != tc.want {
+			t.Errorf("%s: Matches = %t, want %t", tc.query, got, tc.want)
+		}
+	}
+}
+
+func TestStringSetAtomicRanges(t *testing.T) {
+	straddling := pathcond.ConditionRow{
+		Path: "runs/straddle",
+		Attributes: map[string]any{
+			"k":       []string{"a", "z"},
+			"k_any":   []any{"a", "z"},
+			"n_str":   []string{"5"},
+			"n_num":   json.Number("5"),
+			"n_float": 5.0,
+		},
+	}
+	containing := pathcond.ConditionRow{
+		Path: "runs/contain",
+		Attributes: map[string]any{
+			"k":     []string{"a", "m", "z"},
+			"k_any": []any{"a", "m", "z"},
+		},
+	}
+	missing := pathcond.ConditionRow{
+		Path:       "runs/missing",
+		Attributes: map[string]any{},
+	}
+
+	cases := []struct {
+		name  string
+		query string
+		row   pathcond.ConditionRow
+		want  bool
+	}{
+		{"straddling set fails range", `@k:b..y`, straddling, false},
+		{"straddling set passes negated range", `-@k:b..y`, straddling, true},
+		{"straddling []any fails range", `@k_any:b..y`, straddling, false},
+		{"straddling []any passes negated range", `-@k_any:b..y`, straddling, true},
+		{"straddling set fails inverted range", `@k:z..a`, straddling, false},
+		{"straddling set passes negated inverted range", `-@k:z..a`, straddling, true},
+		{"straddling set matches inclusive lower bound", `@k:a..b`, straddling, true},
+		{"straddling set matches inclusive upper bound", `@k:y..z`, straddling, true},
+		{"containing set matches range", `@k:b..y`, containing, true},
+		{"containing set fails negated range", `-@k:b..y`, containing, false},
+		{"containing []any matches range", `@k_any:b..y`, containing, true},
+		{"containing []any fails negated range", `-@k_any:b..y`, containing, false},
+		{"containing set matches exact middle upper", `@k:b..m`, containing, true},
+		{"containing set matches exact middle lower", `@k:m..y`, containing, true},
+		{"missing key fails range", `@k:b..y`, missing, false},
+		{"missing key passes negated range", `-@k:b..y`, missing, true},
+		{"numeric range matches json.Number", `@n_num:1..10`, straddling, true},
+		{"numeric range matches float64", `@n_float:1..10`, straddling, true},
+		{"negated numeric range rejects matching number", `-@n_num:1..10`, straddling, false},
+		{"numeric range never matches string set", `@n_str:1..10`, straddling, false},
+		{"negated numeric range keeps string set", `-@n_str:1..10`, straddling, true},
+		{"numeric inverted range fails", `@n_num:10..1`, straddling, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			query, err := Parse(tc.query, time.Now())
+			if err != nil {
+				t.Fatalf("Parse(%s): %v", tc.query, err)
+			}
+			if query.Condition == nil {
+				t.Fatalf("Parse(%s): nil condition", tc.query)
+			}
+			if got := query.Condition.Matches(tc.row); got != tc.want {
+				t.Errorf("%s on %s: Matches = %t, want %t", tc.query, tc.row.Path, got, tc.want)
+			}
+		})
 	}
 }

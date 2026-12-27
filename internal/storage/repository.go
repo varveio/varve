@@ -242,7 +242,9 @@ const (
 	RegisteredAsParent      = pathcond.RegisteredAsParent
 )
 
-// AttributeValue is one supported direct JSON scalar.
+// AttributeValue is one supported direct attribute value: a string, a sorted
+// deduplicated []string (string set), a number (json.Number / float64), or a
+// bool.
 type AttributeValue = any
 
 // MetadataState is one snapshot of optional registration state and the direct

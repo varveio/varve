@@ -383,6 +383,9 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 			}
 			return usage.Figures{}, inventoryReadRefusal(id, *inventory, err)
 		}
+		if err := ValidateFigures(figures); err != nil {
+			return usage.Figures{}, err
+		}
 		return figures, nil
 	}
 	mode := options.PatternCounts

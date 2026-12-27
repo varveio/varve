@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -102,13 +103,17 @@ func (columns candidateColumns) destinations(values *candidateValues) []any {
 
 // appendConditionAttributes writes the selected columns of a candidate
 // cursor that hold the row's own value of each key condition reads, encoded
-// as one canonical JSON value for Go evaluation via storage.DecodeAttributeValue.
+// as one canonical JSON value (string, string array, number, or boolean) for
+// Go evaluation via storage.DecodeAttributeValue. Each is a PK prefix seek
+// on path_attributes(path_pk, key, value).
 func appendConditionAttributes(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
 	for _, key := range condition.AttributeKeys() {
 		statement.WriteString(`,
   (
     SELECT CASE
       WHEN count(*) = 0 THEN NULL
+      -- Sentinel '!' forces storage.DecodeAttributeValue to fail on corrupt
+      -- mixed-kind rows for one (path_pk, key).
       WHEN min(attribute.kind) <> max(attribute.kind) THEN '!'
       WHEN min(attribute.kind) = 'm' THEN json_group_array(attribute.value)
       WHEN min(attribute.kind) = 's' THEN json_quote(min(attribute.value))
@@ -123,58 +128,213 @@ func appendConditionAttributes(statement *strings.Builder, arguments *[]any, con
 }
 
 // appendAttributeConjuncts keeps the rows that meet each attribute test
-// the filter's condition implies, using Option C's covering B-tree indexes.
+// the filter's condition implies, using Option C's covering B-tree indexes
+// path_attributes_key_value_idx(key, value, kind) and
+// path_attributes_key_num_idx(key, num).
 func appendAttributeConjuncts(statement *strings.Builder, arguments *[]any, condition storage.PathCondition) {
 	if condition == nil {
 		return
 	}
 	terms, _ := condition.AttributeConjuncts()
 	for _, term := range terms {
+		appendAttributeTermCondition(statement, arguments, term)
+	}
+}
+
+func appendAttributeTermCondition(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	if term.Lower != nil || term.Upper != nil {
+		appendAttributeRangeCondition(statement, arguments, term)
+		return
+	}
+
+	if term.Operator != "" {
+		appendAttributeComparisonCondition(statement, arguments, term)
+		return
+	}
+
+	if len(term.Values)+len(term.Globs) == 0 {
+		if term.Negated {
+			statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+    )`)
+			*arguments = append(*arguments, term.Key)
+			return
+		}
 		statement.WriteString(`
     AND paths.path_pk IN (
       SELECT attribute.path_pk
       FROM path_attributes AS attribute
-      WHERE attribute.key = ?`)
+      WHERE attribute.key = ?
+    )`)
 		*arguments = append(*arguments, term.Key)
-		appendAttributeTest(statement, arguments, term)
-		statement.WriteString("\n    )")
+		return
+	}
+
+	if term.Negated {
+		appendNegatedAttributeValueCondition(statement, arguments, term)
+		return
+	}
+
+	appendPositiveAttributeValueCondition(statement, arguments, term)
+}
+
+// appendAttributeRangeCondition compiles an atomic inclusive range
+// (Lower <= v <= Upper) tested against a single path_attributes row, or its
+// path-level NOT EXISTS negation when term.Negated is true.
+func appendAttributeRangeCondition(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	switch lower := term.Lower.(type) {
+	case float64:
+		upper, ok := term.Upper.(float64)
+		if !ok {
+			panic("sqlite: an attribute range mixes bound types")
+		}
+		if math.IsInf(lower, 0) || math.IsNaN(lower) || math.IsInf(upper, 0) || math.IsNaN(upper) || lower > upper {
+			if !term.Negated {
+				statement.WriteString("\n    AND 0")
+			}
+			return
+		}
+		if lower == 0 {
+			lower = 0
+		}
+		if upper == 0 {
+			upper = 0
+		}
+		if term.Negated {
+			statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num >= ?
+        AND attribute.num <= ?
+    )`)
+		} else {
+			statement.WriteString(`
+    AND paths.path_pk IN (
+      SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num >= ?
+        AND attribute.num <= ?
+    )`)
+		}
+		*arguments = append(*arguments, term.Key, lower, upper)
+	case string:
+		upper, ok := term.Upper.(string)
+		if !ok {
+			panic("sqlite: an attribute range mixes bound types")
+		}
+		if lower > upper {
+			if !term.Negated {
+				statement.WriteString("\n    AND 0")
+			}
+			return
+		}
+		if term.Negated {
+			statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?
+        AND attribute.value <= ?
+    )`)
+		} else {
+			statement.WriteString(`
+    AND paths.path_pk IN (
+      SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?
+        AND attribute.value <= ?
+    )`)
+		}
+		*arguments = append(*arguments, term.Key, lower, upper)
+	default:
+		panic("sqlite: an attribute range bound is neither a number nor text")
 	}
 }
 
-// appendAttributeTest writes what term asks of an attribute's value, as
-// the condition's leaf compares it: a value of another type never meets
-// it.
-func appendAttributeTest(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
-	if term.Operator != "" {
-		switch bound := term.Bound.(type) {
-		case float64:
-			if math.IsInf(bound, 0) || math.IsNaN(bound) {
-				statement.WriteString("\n        AND 0")
-				return
+func appendAttributeComparisonCondition(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	switch bound := term.Bound.(type) {
+	case float64:
+		if math.IsInf(bound, 0) || math.IsNaN(bound) {
+			if !term.Negated {
+				statement.WriteString("\n    AND 0")
 			}
-			if bound == 0 {
-				bound = 0
-			}
-			statement.WriteString("\n        AND attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num " + comparisonOperator(term.Operator) + " ?")
-			*arguments = append(*arguments, bound)
-		case string:
-			statement.WriteString("\n        AND attribute.kind IN ('s', 'm') AND attribute.value " + comparisonOperator(term.Operator) + " ?")
-			*arguments = append(*arguments, bound)
-		default:
-			panic("sqlite: an attribute bound is neither a number nor text")
+			return
 		}
-		return
+		if bound == 0 {
+			bound = 0
+		}
+		if term.Negated {
+			statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num ` + comparisonOperator(term.Operator) + ` ?
+    )`)
+		} else {
+			statement.WriteString(`
+    AND paths.path_pk IN (
+      SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num ` + comparisonOperator(term.Operator) + ` ?
+    )`)
+		}
+		*arguments = append(*arguments, term.Key, bound)
+	case string:
+		if term.Negated {
+			statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value ` + comparisonOperator(term.Operator) + ` ?
+    )`)
+		} else {
+			statement.WriteString(`
+    AND paths.path_pk IN (
+      SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value ` + comparisonOperator(term.Operator) + ` ?
+    )`)
+		}
+		*arguments = append(*arguments, term.Key, bound)
+	default:
+		panic("sqlite: an attribute bound is neither a number nor text")
 	}
-	if len(term.Values)+len(term.Globs) == 0 {
-		return
-	}
+}
 
-	var tests []string
-	numbers, texts := []float64{}, []string{}
-	for _, value := range term.Values {
+func splitAttributeTermValues(values []any) (bools []string, numbers []float64, texts []string) {
+	for _, value := range values {
 		switch value := value.(type) {
 		case bool:
-			tests = append(tests, "(attribute.kind = 'b' AND attribute.value = '"+strconv.FormatBool(value)+"')")
+			bools = append(bools, strconv.FormatBool(value))
 		case float64:
 			if !math.IsInf(value, 0) && !math.IsNaN(value) {
 				if value == 0 {
@@ -188,26 +348,324 @@ func appendAttributeTest(statement *strings.Builder, arguments *[]any, term stor
 			panic("sqlite: an attribute value is neither a number, text nor a boolean")
 		}
 	}
-	if len(numbers) > 0 {
-		tests = append(tests, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num IN (SELECT value FROM json_each(?)))")
-		*arguments = append(*arguments, jsonArgument(numbers))
-	}
-	if len(texts) > 0 {
-		tests = append(tests, "(attribute.kind IN ('s', 'm') AND attribute.value IN (SELECT value FROM json_each(?)))")
-		*arguments = append(*arguments, jsonArgument(texts))
-	}
-	if len(term.Globs) > 0 {
-		patterns := make([]string, len(term.Globs))
-		for index, parts := range term.Globs {
-			patterns[index] = globPattern(parts)
+	slices.Sort(bools)
+	bools = slices.Compact(bools)
+	return bools, numbers, texts
+}
+
+// appendNegatedAttributeValueCondition compiles a path-level negated value/glob
+// test into one correlated NOT EXISTS over path_attributes(path_pk, key, value),
+// matching paths with no satisfying attribute row (including paths missing Key).
+func appendNegatedAttributeValueCondition(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	bools, numbers, texts := splitAttributeTermValues(term.Values)
+
+	var predicates []string
+	var predArgs []any
+
+	if len(bools) == 1 && len(texts) == 1 && bools[0] == texts[0] {
+		predicates = append(predicates, "(attribute.kind IN ('b', 's', 'm') AND attribute.value = ?)")
+		predArgs = append(predArgs, bools[0])
+	} else {
+		if len(bools) == 1 {
+			predicates = append(predicates, "(attribute.kind = 'b' AND attribute.value = ?)")
+			predArgs = append(predArgs, bools[0])
+		} else if len(bools) > 1 {
+			predicates = append(predicates, "(attribute.kind = 'b' AND attribute.value IN ('false', 'true'))")
 		}
-		tests = append(tests, "(attribute.kind IN ('s', 'm') AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE attribute.value GLOB pattern.value))")
-		*arguments = append(*arguments, jsonArgument(patterns))
+
+		if len(texts) == 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND attribute.value = ?)")
+			predArgs = append(predArgs, texts[0])
+		} else if len(texts) > 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND attribute.value IN (SELECT value FROM json_each(?)))")
+			predArgs = append(predArgs, jsonArgument(texts))
+		}
 	}
-	if len(tests) == 0 {
-		tests = append(tests, "FALSE")
+
+	if len(numbers) == 1 {
+		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num = ?)")
+		predArgs = append(predArgs, numbers[0])
+	} else if len(numbers) > 1 {
+		predicates = append(predicates, "(attribute.kind = 'n' AND attribute.num IS NOT NULL AND attribute.num IN (SELECT value FROM json_each(?)))")
+		predArgs = append(predArgs, jsonArgument(numbers))
 	}
-	statement.WriteString("\n        AND (" + strings.Join(tests, " OR ") + ")")
+
+	var (
+		anyString       bool
+		boundedPrefixes [][2]string
+		unboundedPrefix []string
+		globPatterns    []string
+	)
+	for _, parts := range term.Globs {
+		if len(parts) >= 2 && allEmpty(parts) {
+			anyString = true
+			break
+		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "" {
+			prefix := parts[0]
+			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
+				boundedPrefixes = append(boundedPrefixes, [2]string{prefix, upper})
+			} else {
+				unboundedPrefix = append(unboundedPrefix, prefix)
+			}
+			continue
+		}
+		globPatterns = append(globPatterns, globPattern(parts))
+	}
+
+	if anyString {
+		predicates = append(predicates, "attribute.kind IN ('s', 'm')")
+	} else {
+		if len(boundedPrefixes) == 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND attribute.value >= ? AND attribute.value < ?)")
+			predArgs = append(predArgs, boundedPrefixes[0][0], boundedPrefixes[0][1])
+		} else if len(boundedPrefixes) > 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND EXISTS (SELECT 1 FROM json_each(?) AS g WHERE attribute.value >= json_extract(g.value, '$[0]') AND attribute.value < json_extract(g.value, '$[1]')))")
+			predArgs = append(predArgs, jsonArgument(boundedPrefixes))
+		}
+		if len(unboundedPrefix) == 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND attribute.value >= ?)")
+			predArgs = append(predArgs, unboundedPrefix[0])
+		} else if len(unboundedPrefix) > 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND EXISTS (SELECT 1 FROM json_each(?) AS g WHERE attribute.value >= g.value))")
+			predArgs = append(predArgs, jsonArgument(unboundedPrefix))
+		}
+		if len(globPatterns) == 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND attribute.value GLOB ?)")
+			predArgs = append(predArgs, globPatterns[0])
+		} else if len(globPatterns) > 1 {
+			predicates = append(predicates, "(attribute.kind IN ('s', 'm') AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE attribute.value GLOB pattern.value))")
+			predArgs = append(predArgs, jsonArgument(globPatterns))
+		}
+	}
+
+	if len(predicates) == 0 {
+		// No value can satisfy the positive predicate, so NOT EXISTS always holds.
+		return
+	}
+
+	statement.WriteString(`
+    AND NOT EXISTS (
+      SELECT 1
+      FROM path_attributes AS attribute
+      WHERE attribute.path_pk = paths.path_pk
+        AND attribute.key = ?
+        AND (` + strings.Join(predicates, " OR ") + `)
+    )`)
+	*arguments = append(*arguments, term.Key)
+	*arguments = append(*arguments, predArgs...)
+}
+
+func appendPositiveAttributeValueCondition(statement *strings.Builder, arguments *[]any, term storage.AttributeTerm) {
+	bools, numbers, texts := splitAttributeTermValues(term.Values)
+
+	var branches []string
+	var branchArgs []any
+
+	// Fast path for unquoted boolean literal (@k:true or @k:false): one
+	// index probe on path_attributes_key_value_idx(key, value, kind).
+	if len(bools) == 1 && len(texts) == 1 && bools[0] == texts[0] {
+		branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('b', 's', 'm')
+        AND attribute.value = ?`)
+		branchArgs = append(branchArgs, term.Key, bools[0])
+	} else {
+		if len(bools) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'b'
+        AND attribute.value = ?`)
+			branchArgs = append(branchArgs, term.Key, bools[0])
+		} else if len(bools) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'b'
+        AND attribute.value IN ('false', 'true')`)
+			branchArgs = append(branchArgs, term.Key)
+		}
+
+		if len(texts) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value = ?`)
+			branchArgs = append(branchArgs, term.Key, texts[0])
+		} else if len(texts) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value IN (SELECT value FROM json_each(?))`)
+			branchArgs = append(branchArgs, term.Key, jsonArgument(texts))
+		}
+	}
+
+	if len(numbers) == 1 {
+		branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num = ?`)
+		branchArgs = append(branchArgs, term.Key, numbers[0])
+	} else if len(numbers) > 1 {
+		branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind = 'n'
+        AND attribute.num IS NOT NULL
+        AND attribute.num IN (SELECT value FROM json_each(?))`)
+		branchArgs = append(branchArgs, term.Key, jsonArgument(numbers))
+	}
+
+	var (
+		anyString       bool
+		boundedPrefixes [][2]string
+		unboundedPrefix []string
+		boundedGlobs    [][3]string
+		unboundedGlobs  [][2]string
+		generalGlobs    []string
+	)
+	for _, parts := range term.Globs {
+		if len(parts) >= 2 && allEmpty(parts) {
+			anyString = true
+			break
+		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "" {
+			prefix := parts[0]
+			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
+				boundedPrefixes = append(boundedPrefixes, [2]string{prefix, upper})
+			} else {
+				unboundedPrefix = append(unboundedPrefix, prefix)
+			}
+			continue
+		}
+		if len(parts) >= 2 && parts[0] != "" {
+			prefix := parts[0]
+			pattern := globPattern(parts)
+			if upper, bounded := pathcond.UnicodePrefixSuccessor(prefix); bounded {
+				boundedGlobs = append(boundedGlobs, [3]string{prefix, upper, pattern})
+			} else {
+				unboundedGlobs = append(unboundedGlobs, [2]string{prefix, pattern})
+			}
+			continue
+		}
+		generalGlobs = append(generalGlobs, globPattern(parts))
+	}
+
+	if anyString {
+		branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')`)
+		branchArgs = append(branchArgs, term.Key)
+	} else {
+		if len(boundedPrefixes) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?
+        AND attribute.value < ?`)
+			branchArgs = append(branchArgs, term.Key, boundedPrefixes[0][0], boundedPrefixes[0][1])
+		} else if len(boundedPrefixes) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM json_each(?) AS g
+      CROSS JOIN path_attributes AS attribute
+        ON attribute.key = ?
+       AND attribute.value >= json_extract(g.value, '$[0]')
+       AND attribute.value < json_extract(g.value, '$[1]')
+      WHERE attribute.kind IN ('s', 'm')`)
+			branchArgs = append(branchArgs, jsonArgument(boundedPrefixes), term.Key)
+		}
+
+		if len(unboundedPrefix) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?`)
+			branchArgs = append(branchArgs, term.Key, unboundedPrefix[0])
+		} else if len(unboundedPrefix) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM json_each(?) AS g
+      CROSS JOIN path_attributes AS attribute
+        ON attribute.key = ?
+       AND attribute.value >= g.value
+      WHERE attribute.kind IN ('s', 'm')`)
+			branchArgs = append(branchArgs, jsonArgument(unboundedPrefix), term.Key)
+		}
+
+		if len(boundedGlobs) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?
+        AND attribute.value < ?
+        AND attribute.value GLOB ?`)
+			branchArgs = append(branchArgs, term.Key, boundedGlobs[0][0], boundedGlobs[0][1], boundedGlobs[0][2])
+		} else if len(boundedGlobs) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM json_each(?) AS g
+      CROSS JOIN path_attributes AS attribute
+        ON attribute.key = ?
+       AND attribute.value >= json_extract(g.value, '$[0]')
+       AND attribute.value < json_extract(g.value, '$[1]')
+      WHERE attribute.kind IN ('s', 'm')
+        AND attribute.value GLOB json_extract(g.value, '$[2]')`)
+			branchArgs = append(branchArgs, jsonArgument(boundedGlobs), term.Key)
+		}
+
+		if len(unboundedGlobs) == 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND attribute.value >= ?
+        AND attribute.value GLOB ?`)
+			branchArgs = append(branchArgs, term.Key, unboundedGlobs[0][0], unboundedGlobs[0][1])
+		} else if len(unboundedGlobs) > 1 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM json_each(?) AS g
+      CROSS JOIN path_attributes AS attribute
+        ON attribute.key = ?
+       AND attribute.value >= json_extract(g.value, '$[0]')
+      WHERE attribute.kind IN ('s', 'm')
+        AND attribute.value GLOB json_extract(g.value, '$[1]')`)
+			branchArgs = append(branchArgs, jsonArgument(unboundedGlobs), term.Key)
+		}
+
+		if len(generalGlobs) > 0 {
+			branches = append(branches, `SELECT attribute.path_pk
+      FROM path_attributes AS attribute
+      WHERE attribute.key = ?
+        AND attribute.kind IN ('s', 'm')
+        AND EXISTS (SELECT 1 FROM json_each(?) AS pattern WHERE attribute.value GLOB pattern.value)`)
+			branchArgs = append(branchArgs, term.Key, jsonArgument(generalGlobs))
+		}
+	}
+
+	if len(branches) == 0 {
+		statement.WriteString("\n    AND 0")
+		return
+	}
+	statement.WriteString("\n    AND paths.path_pk IN (\n      " + strings.Join(branches, "\n      UNION\n      ") + "\n    )")
+	*arguments = append(*arguments, branchArgs...)
+}
+
+func allEmpty(parts []string) bool {
+	for _, p := range parts {
+		if p != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // comparisonOperator is the SQL of a comparison's operator.
@@ -275,7 +733,8 @@ func (columns *factColumns) destinations() []any {
 }
 
 // pathFacts reads the columns as the row's facts, its refresh state from
-// kind and coverage as observedStateConditions tells the four apart.
+// observed_kind and observation_coverage as observedStateConditions tells the
+// four apart.
 func (columns *factColumns) pathFacts() (*storage.PathFacts, error) {
 	facts := &storage.PathFacts{
 		ShownBytes:         int64Pointer(columns.shownBytes),

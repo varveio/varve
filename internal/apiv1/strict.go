@@ -43,12 +43,25 @@ var (
 
 // UnmarshalJSON rejects unknown request members.
 func (request *PathPatch) UnmarshalJSON(data []byte) error {
-	type closed PathPatch
-	return decodeClosed(data, (*closed)(request), "", []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "description", nullable: true},
 		{name: "tags", nullable: true},
 		{name: "attributes", nullable: true},
+		{name: "add_attributes"},
+		{name: "remove_attribute_values"},
 	})
+	if err != nil {
+		return err
+	}
+	if err := checkStringListMap(members, "add_attributes"); err != nil {
+		return err
+	}
+	if err := checkStringListMap(members, "remove_attribute_values"); err != nil {
+		return err
+	}
+
+	type closed PathPatch
+	return decodeObject(data, (*closed)(request), "")
 }
 
 // UnmarshalJSON requires a non-null path and rejects unknown request members.

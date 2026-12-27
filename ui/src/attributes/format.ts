@@ -193,6 +193,13 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   if (value === null || value === undefined) return { text: "—", numeric: false };
   if (typeof value === "boolean") return { text: value ? "yes" : "no", numeric: false };
   if (typeof value === "number") return numberValue(value, keyUnit(key), keySuffix(key) === "hours");
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { text: "—", numeric: false };
+    if (value.every((item): item is string => typeof item === "string")) {
+      const text = value.join(", ");
+      return { text, title: text.length > 80 ? text : undefined, numeric: false };
+    }
+  }
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
 
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) && utcTime(text)) return { text: utcTime(text)!, title: text, numeric: false };
@@ -252,9 +259,10 @@ export function headerSetting(rootAttributes: Record<string, unknown> | null | u
   return keyListSetting(rootAttributes, "ui.header-attributes");
 }
 
-/** keyListSetting reads a storage root's attribute that holds a JSON array of keys, or nothing. */
+/** keyListSetting reads a storage root's attribute that holds a string array or a JSON array of keys, or nothing. */
 export function keyListSetting(attributes: Record<string, unknown> | null | undefined, name: string): string[] | undefined {
   const value = attributes?.[name];
+  if (Array.isArray(value)) return value.filter((key): key is string => typeof key === "string");
   try {
     const keys: unknown = typeof value === "string" ? JSON.parse(value) : undefined;
     return Array.isArray(keys) ? keys.filter((key): key is string => typeof key === "string") : undefined;

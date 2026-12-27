@@ -103,7 +103,7 @@ export function AllRow({ columns, filters, kind, total }: {
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return "";
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  let text = String(value);
+  let text = Array.isArray(value) ? value.join(", ") : String(value);
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
 }

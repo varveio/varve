@@ -1,8 +1,8 @@
 type: object
 description: >-
-  Attribute values by key. Each key is a `Key`. One path's complete
-  attributes, as their canonical JSON object with keys included, are
-  at most 64 KiB.
+  Attribute values by key. Each key is a `Key`. One path's or storage's
+  complete attributes, as their canonical JSON object with keys included,
+  are at most 64 KiB.
 additionalProperties:
   $ref: 'AttributeValue.yaml'
 example:

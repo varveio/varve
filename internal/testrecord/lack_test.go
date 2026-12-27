@@ -143,7 +143,7 @@ func TestRunSkipsWhatTheStoreLacks(t *testing.T) {
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s\nwant\n%s", strings.Join(result.Skipped, "\n"), strings.Join(want, "\n"))
 	}
-	const core = 144
+	const core = 145
 	ran := core
 	if storagepath.NativeWindows {
 		ran-- // Status/PlaceWithoutAnAddress

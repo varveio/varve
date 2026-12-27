@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -625,4 +627,191 @@ func TestLeftOutCountsRoundTrip(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx, `UPDATE paths SET observation_details = '{"from_report":true}' WHERE path = 'plain'`); err == nil {
 		t.Errorf("schema kept observation_details on unobserved path")
 	}
+}
+
+// TestAttributeAtomicRangeAndNegation verifies Option C SQL compilation for
+// atomic single-member inclusive ranges (Lower..Upper tested on one
+// path_attributes row) and path-level NOT EXISTS negation (matching paths
+// without the attribute key as well), including 700 negated prefix globs.
+func TestAttributeAtomicRangeAndNegation(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	id := testFilesystem(t, store)
+
+	// Root "" has no attributes (missing "k" and "n").
+	registerTestPath(t, store, id, "straddle", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": []string{"a", "z"}, "n": json.Number("10")},
+	}, now)
+	registerTestPath(t, store, id, "inside", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": []string{"a", "m", "z"}, "n": json.Number("3")},
+	}, now)
+	registerTestPath(t, store, id, "scalar-in", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": "c", "n": json.Number("1")},
+	}, now)
+	registerTestPath(t, store, id, "scalar-out", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": "v", "n": json.Number("5")},
+	}, now)
+	registerTestPath(t, store, id, "no-k", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"other": "x"},
+	}, now)
+
+	runQuery := func(q string) []string {
+		t.Helper()
+		parsed, err := pathquery.Parse(q, now)
+		if err != nil {
+			t.Fatalf("parse %q: %v", q, err)
+		}
+		if storage.UnselectedCondition(parsed.Condition) != nil {
+			t.Errorf("%q was not pushed wholly into SQL", q)
+		}
+		res, err := store.QueryPaths(ctx, storage.PathQuery{
+			Filter: storage.PathFilter{StorageIDs: []extid.StorageID{id}, Condition: parsed.Condition},
+			Limit:  50,
+		})
+		if err != nil {
+			t.Fatalf("query %q: %v", q, err)
+		}
+		got := make([]string, len(res.Records))
+		for i, rec := range res.Records {
+			got[i] = rec.Path
+		}
+		slices.Sort(got)
+		return got
+	}
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		// Straddling ["a", "z"] must NOT match @k:b..y; ["a", "m", "z"] MUST match.
+		{`@k:b..y`, []string{"inside", "scalar-in", "scalar-out"}},
+		// Negated atomic range matches straddling ["a", "z"] AND paths missing k ("" and "no-k").
+		{`-@k:b..y`, []string{"", "no-k", "straddle"}},
+		// Path-level value negation matches paths missing k as well as non-matching values.
+		{`-@k:v`, []string{"", "inside", "no-k", "scalar-in", "straddle"}},
+		// Path-level presence negation matches only paths missing k.
+		{`-@k:*`, []string{"", "no-k"}},
+		// Numeric atomic range and negation.
+		{`@n:1..5`, []string{"inside", "scalar-in", "scalar-out"}},
+		{`-@n:1..5`, []string{"", "no-k", "straddle"}},
+		// Negated comparison.
+		{`-@n:>5`, []string{"", "inside", "no-k", "scalar-in", "scalar-out"}},
+		// Negated glob matching "m" in ["a","m","z"] and "c" in scalar-in.
+		{`-@k:m*,c*`, []string{"", "no-k", "scalar-out", "straddle"}},
+	} {
+		got := runQuery(tc.query)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %q, want %q", tc.query, got, tc.want)
+		}
+	}
+
+	// 700 negated prefix globs must stay in one NOT EXISTS without hitting SQLITE_MAX_COMPOUND_SELECT.
+	negGlobs := make([]string, 0, 700)
+	for i := range 699 {
+		negGlobs = append(negGlobs, fmt.Sprintf("q%d*", i))
+	}
+	negGlobs = append(negGlobs, "m*")
+	gotMany := runQuery("-@k:" + strings.Join(negGlobs, ","))
+	if want := []string{"", "no-k", "scalar-in", "scalar-out", "straddle"}; !slices.Equal(gotMany, want) {
+		t.Errorf("700 negated prefix globs = %q, want %q", gotMany, want)
+	}
+}
+
+// TestAttributeScalarSetExclusionAcrossMutations exercises every Option C
+// attribute write mutation (set scalar, set string-set, add promoting scalar
+// to set, add appending to set, remove down to singleton set, remove last
+// member deleting key, replace set with scalar, clear key) and verifies after
+// every step that no (path_pk, key) ever has both kind = 'm' and kind <> 'm'.
+func TestAttributeScalarSetExclusionAcrossMutations(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	id := testFilesystem(t, store)
+
+	assertNoMixed := func(step string) {
+		t.Helper()
+		var mixed int
+		err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM (
+  SELECT path_pk, key
+  FROM path_attributes
+  GROUP BY path_pk, key
+  HAVING sum(CASE WHEN kind = 'm' THEN 1 ELSE 0 END) > 0
+     AND sum(CASE WHEN kind <> 'm' THEN 1 ELSE 0 END) > 0
+)`).Scan(&mixed)
+		if err != nil {
+			t.Fatalf("%s: mixed check failed: %v", step, err)
+		}
+		if mixed != 0 {
+			t.Fatalf("%s: found %d (path_pk, key) pairs mixing scalar and set rows", step, mixed)
+		}
+	}
+
+	apply := func(step string, input storage.RegisterPathInput, want map[string]storage.AttributeValue) {
+		t.Helper()
+		registerTestPath(t, store, id, "p", input, now)
+		assertNoMixed(step)
+		rec, err := store.GetRegisteredPath(ctx, id.Owner(), "p")
+		if err != nil {
+			t.Fatalf("%s: GetRegisteredPath: %v", step, err)
+		}
+		gotJSON, _ := json.Marshal(rec.Attributes)
+		wantJSON, _ := json.Marshal(want)
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("%s: attributes = %s, want %s", step, gotJSON, wantJSON)
+		}
+	}
+
+	// 1. Set scalar string.
+	apply("set scalar", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": "alpha"},
+	}, map[string]storage.AttributeValue{"k": "alpha"})
+
+	// 2. Add promotes scalar string to string-set.
+	apply("promote scalar to set", storage.RegisterPathInput{
+		AddAttributes: map[string][]string{"k": {"beta"}},
+	}, map[string]storage.AttributeValue{"k": []string{"alpha", "beta"}})
+
+	// 3. Add appends to existing set (with dedup + sort).
+	apply("add to set", storage.RegisterPathInput{
+		AddAttributes: map[string][]string{"k": {"gamma", "alpha"}},
+	}, map[string]storage.AttributeValue{"k": []string{"alpha", "beta", "gamma"}})
+
+	// 4. Remove down to singleton set (stays kind='m', not collapsed to scalar).
+	apply("remove to singleton", storage.RegisterPathInput{
+		RemoveAttributeValues: map[string][]string{"k": {"alpha", "gamma"}},
+	}, map[string]storage.AttributeValue{"k": []string{"beta"}})
+	if kinds := queryLines(t, store.db, "SELECT kind FROM path_attributes WHERE key = 'k'"); !slices.Equal(kinds, []string{"m"}) {
+		t.Fatalf("singleton set kind = %q, want [m]", kinds)
+	}
+
+	// 5. Remove last member deletes the key completely.
+	apply("remove last member", storage.RegisterPathInput{
+		RemoveAttributeValues: map[string][]string{"k": {"beta"}},
+	}, map[string]storage.AttributeValue{})
+
+	// 6. Set string-set directly.
+	apply("set string-set", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": []string{"z", "a"}},
+	}, map[string]storage.AttributeValue{"k": []string{"a", "z"}})
+
+	// 7. Replace string-set with scalar number.
+	apply("replace set with number", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": json.Number("42")},
+	}, map[string]storage.AttributeValue{"k": json.Number("42")})
+
+	// 8. Replace scalar number with scalar bool.
+	apply("replace number with bool", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": true},
+	}, map[string]storage.AttributeValue{"k": true})
+
+	// 9. Replace scalar bool with string-set.
+	apply("replace bool with set", storage.RegisterPathInput{
+		Attributes: map[string]storage.AttributeValue{"k": []string{"one"}},
+	}, map[string]storage.AttributeValue{"k": []string{"one"}})
+
+	// 10. Clear key deletes all rows for k.
+	apply("clear key", storage.RegisterPathInput{
+		RemoveAttributes: []string{"k"},
+	}, map[string]storage.AttributeValue{})
 }

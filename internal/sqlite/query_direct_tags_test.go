@@ -5,6 +5,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -148,6 +149,62 @@ func TestQueryTermAndDirectTagSetsAreNotCorrelated(t *testing.T) {
 	}
 	text := strings.Join(plan, "\n")
 	if strings.Contains(text, "CORRELATED") || strings.Count(text, "LIST SUBQUERY") < 4 || !strings.Contains(text, "path_tags_key_path_idx (key=?)") {
+		t.Fatalf("plan:\n%s", text)
+	}
+}
+
+// Many prefix globs on one attribute key stay in a single SELECT via
+// json_each (avoiding SQLite's compound SELECT limit) while still driving
+// index range scans on path_attributes_key_value_idx.
+func TestQueryManyAttributePrefixGlobsUseIndex(t *testing.T) {
+	store := testStore(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	id := testFilesystem(t, store)
+	registerTestPath(t, store, id, "match-scalar", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"s": "x-hit"}}, now)
+	registerTestPath(t, store, id, "match-set", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"s": []string{"other", "q698-hit"}}}, now)
+	registerTestPath(t, store, id, "miss", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"s": "z-miss"}}, now)
+
+	globs := make([]string, 0, 700)
+	for i := range 699 {
+		globs = append(globs, fmt.Sprintf("q%d*", i))
+	}
+	globs = append(globs, "x*")
+	parsed, err := pathquery.Parse("@s:"+strings.Join(globs, ","), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := queryRows(t, store, storage.PathQuery{Filter: storage.PathFilter{Condition: parsed.Condition}})
+	sort.Strings(got)
+	if want := []string{"match-scalar", "match-set"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("700-glob query = %q, want %q", got, want)
+	}
+
+	resource := selectedStorage{StoragePK: 1, ID: id}
+	var statement strings.Builder
+	statement.WriteString("EXPLAIN QUERY PLAN SELECT path FROM paths WHERE storage_pk = ?")
+	arguments := []any{resource.StoragePK}
+	appendCandidateConditions(&statement, &arguments, resource, storage.PathFilter{Condition: parsed.Condition})
+	rows, err := store.db.Query(statement.String(), arguments...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var plan []string
+	for rows.Next() {
+		var rid, parent, unused int
+		var detail string
+		if err := rows.Scan(&rid, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(plan, "\n")
+	if strings.Contains(text, "CORRELATED") || strings.Contains(text, "COMPOUND") || !strings.Contains(text, "path_attributes_key_value_idx (key=? AND value>? AND value<?)") {
 		t.Fatalf("plan:\n%s", text)
 	}
 }

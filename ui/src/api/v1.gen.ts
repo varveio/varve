@@ -1520,7 +1520,7 @@ export interface components {
          */
         Key: string;
         /**
-         * @description A tag's value: free text, not empty, without U+0000. Leading and trailing white space is removed when it is stored.
+         * @description A tag's value: free text, not empty, without U+0000, at most 2,048 UTF-8 bytes. Leading and trailing white space is removed when it is stored.
          * @example atlas
          */
         TagValue: string;
@@ -1535,17 +1535,22 @@ export interface components {
             [key: string]: components["schemas"]["TagValue"];
         };
         /**
-         * @description An attribute's value: a JSON string, number or boolean. Attributes are facts about one path; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. A string contains no U+0000. A value's canonical JSON encoding, a string's quotes and escapes included, is at most 4 KiB.
+         * @description An attribute's value: a JSON string, a sorted deduplicated array of non-empty UTF-8 strings (a string set), a number or a boolean. Attributes are direct facts about one path or storage; they are never inherited. A number is a finite IEEE-754 binary64 value; an integer-valued number is allowed only from -9007199254740991 through 9007199254740991, so a larger exact identifier must be a string. An accepted number is stored as its binary64 JSON form: `1.50` is stored as `1.5`, `-0` as `0`. Strings contain no U+0000; nested arrays and objects are refused. A scalar string is 0 to 2,048 raw UTF-8 bytes; each member of a string array is 1 to 1,024 raw UTF-8 bytes, stored sorted and deduplicated. A value's canonical JSON encoding (including quotes, escapes, brackets and commas for a string array) is at most 4 KiB.
          * @example a1b2c3d
          */
-        AttributeValue: string | number | boolean;
+        AttributeValue: string | string[] | number | boolean;
         /**
-         * @description An attribute's value where a request writes it: a string, number or boolean sets the attribute and null removes it. An object or an array is refused. A value that reaches attribute validation outside the limits of `AttributeValue` is refused with `INVALID_REQUEST` naming its key: `registerPath` with `attributes.x` set to `9007199254740992` returns 400 with `details.field` `attributes.x`. A number JSON cannot hold as a binary64, such as `1e309`, is refused earlier, when the body is read, with `INVALID_REQUEST` and the `details.field` the member that holds it rather than the key: the same `registerPath` with `1e309` returns `details.field` `attributes`. A write that would leave the path's attributes over the limit of `Attributes` is refused with `INVALID_REQUEST` and `details.field` `attributes`.
+         * @description An attribute's value where a request sets it: a JSON string, a non-empty array of non-empty UTF-8 strings (a string set), a number or a boolean. Unlike `AttributeValue` on responses, an input string array need not be sorted or deduplicated: Varve sorts and deduplicates its members before storing and checking the 4 KiB canonical JSON value budget. Strings contain no U+0000; nested arrays and objects are refused. A scalar string is 0 to 2,048 raw UTF-8 bytes; each member of a string array is 1 to 1,024 raw UTF-8 bytes. A number is a finite IEEE-754 binary64 value, with integer-valued numbers from -9007199254740991 through 9007199254740991.
+         * @example a1b2c3d
+         */
+        AttributeInputValue: string | string[] | number | boolean;
+        /**
+         * @description An attribute's value where a request writes it: a string, non-empty string array, number or boolean sets the attribute, and `null` or `[]` removes it. A string array is normalized by sorting and deduplicating its members. Objects, nested arrays, non-string arrays and arrays containing an empty string are refused. A value that reaches attribute validation outside the limits of `AttributeValue` is refused with `INVALID_REQUEST` naming its key: `registerPath` with `attributes.x` set to `9007199254740992` returns 400 with `details.field` `attributes.x`. A number JSON cannot hold as a binary64, such as `1e309`, is refused earlier, when the body is read, with `INVALID_REQUEST` and the `details.field` the member that holds it rather than the key: the same `registerPath` with `1e309` returns `details.field` `attributes`. A write that would leave the path's or storage's attributes over the limit of `Attributes` is refused with `INVALID_REQUEST` and `details.field` `attributes`.
          * @example 7
          */
-        AttributeWriteValue: (components["schemas"]["AttributeValue"] | components["schemas"]["NullValue"]) | null;
+        AttributeWriteValue: (components["schemas"]["AttributeInputValue"] | string[] | components["schemas"]["NullValue"]) | null;
         /**
-         * @description Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+         * @description Attribute values by key. Each key is a `Key`. One path's or storage's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
          * @example {
          *       "git.commit": "a1b2c3d",
          *       "seed": 7,
@@ -1554,6 +1559,17 @@ export interface components {
          */
         Attributes: {
             [key: string]: components["schemas"]["AttributeValue"];
+        };
+        /**
+         * @description Attribute values by key as sent in a request. Each key is a `Key`. String arrays are normalized on write by sorting and deduplicating their members. One path's or storage's complete normalized attributes, as their canonical JSON object with keys included, are at most 64 KiB.
+         * @example {
+         *       "git.commit": "a1b2c3d",
+         *       "seed": 7,
+         *       "complete": true
+         *     }
+         */
+        InputAttributes: {
+            [key: string]: components["schemas"]["AttributeInputValue"];
         };
         /**
          * @description Where figures were read from: `live` is the storage itself, read directly; `inventory` is a listing made earlier.
@@ -1934,10 +1950,18 @@ export interface components {
             tags?: {
                 [key: string]: string | null;
             } | null;
-            /** @description A string, number or boolean sets one attribute and null removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. */
+            /** @description A string, non-empty string array, number or boolean sets one attribute and `null` or `[]` removes one; other attributes are left alone. Null for the whole member removes every attribute a request may remove: one whose key begins `varve.` stays. Cannot be `null` alongside `add_attributes` or `remove_attribute_values`, and a key edited here cannot also appear in `add_attributes` or `remove_attribute_values`. */
             attributes?: {
                 [key: string]: components["schemas"]["AttributeWriteValue"];
             } | null;
+            /** @description String-set members to add, by attribute key (`Key`). Each key maps to a non-empty array of non-empty UTF-8 strings (1 to 1,024 raw UTF-8 bytes each, without U+0000; duplicate input strings are deduplicated). Creates a string array when the key is absent, or promotes an existing non-empty scalar string to a sorted deduplicated string array. Refused with `INVALID_REQUEST` when the existing value is a number, a boolean or the empty string `""`, when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`. */
+            add_attributes?: {
+                [key: string]: string[];
+            };
+            /** @description String-set members to remove, by attribute key (`Key`). Each key maps to a non-empty array of non-empty UTF-8 strings (duplicate input strings are deduplicated). Leaves a one-element set as a string array and deletes the key when its last member is removed; removing from an absent key or a missing member changes nothing. Refused with `INVALID_REQUEST` when the existing value is a scalar (string, number or boolean), when `attributes` is `null` (removing all attributes), or when the same key is also given in `attributes`. */
+            remove_attribute_values?: {
+                [key: string]: string[];
+            };
         };
         /**
          * @description A path to register and, optionally, what to write on it. `description`, `tags` and `attributes` are the members of a `PathPatch` and mean the same, null for a whole member included: on a repeat they set and remove what is given and leave the rest. The path is registered whatever they hold.
@@ -2727,7 +2751,7 @@ export interface components {
             count: number;
             /**
              * Format: int64
-             * @description The paths that carry the key with a string or a boolean, which add nothing.
+             * @description The paths that carry the key with a string, string array or boolean, which add nothing.
              */
             other_count: number;
             /**
@@ -2835,6 +2859,7 @@ export interface components {
          *       "path_count": 1437,
          *       "number_count": 1437,
          *       "string_count": 0,
+         *       "array_count": 0,
          *       "min": 0.5,
          *       "max": 86400
          *     }
@@ -2843,7 +2868,7 @@ export interface components {
             key: components["schemas"]["Key"];
             /**
              * Format: int64
-             * @description The matching paths that carry the key. The rest of them whose value is not a number or a string hold a boolean.
+             * @description The matching paths that carry the key. The rest of them whose value is not a number, a string or a string array hold a boolean.
              */
             path_count: number;
             /**
@@ -2856,6 +2881,11 @@ export interface components {
              * @description Those of them whose value is a string.
              */
             string_count: number;
+            /**
+             * Format: int64
+             * @description Those of them whose value is a string array.
+             */
+            array_count: number;
             /**
              * Format: double
              * @description The least number value; null when no value is a number.
@@ -3504,7 +3534,7 @@ export interface components {
          *     }
          */
         UsageClass: {
-            /** @description The class as the listing names it, in the provider's own spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`); null for the objects whose class the listing does not record. */
+            /** @description The class as the listing names it, in the provider's own spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`), at most 256 UTF-8 bytes; null for the objects whose class the listing does not record. */
             storage_class: string | null;
             /** @description Those objects. */
             subtree: components["schemas"]["Measure"];

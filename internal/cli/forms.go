@@ -20,12 +20,13 @@ import (
 
 // The words a flag's value is read as (cli.yaml, `values`).
 const (
-	formN        = "N"
-	formSize     = "SIZE"
-	formDuration = "DURATION"
-	formTime     = "TIME"
-	formKeyValue = "KEY=VALUE"
-	formKeyJSON  = "KEY=JSON"
+	formN           = "N"
+	formSize        = "SIZE"
+	formDuration    = "DURATION"
+	formTime        = "TIME"
+	formKeyValue    = "KEY=VALUE"
+	formKeyOptValue = "KEY[=VALUE]"
+	formKeyJSON     = "KEY=JSON"
 )
 
 // stringFlag adds a flag that takes a value, read as form; the value is
@@ -148,6 +149,8 @@ func validForm(now func() time.Time, flag *pflag.Flag, value string) bool {
 		_, err = parseTime(now(), value)
 	case formKeyValue:
 		_, _, err = parseKeyValue(value)
+	case formKeyOptValue:
+		_, _, _, err = parseKeyOptValue(value)
 	case formKeyJSON:
 		_, _, err = parseKeyJSON(value)
 	}
@@ -220,7 +223,19 @@ func parseKeyValue(text string) (string, string, error) {
 	return key, value, nil
 }
 
-// parseKeyJSON reads KEY=JSON, the value a JSON string, number or boolean.
+// parseKeyOptValue reads KEY or KEY=VALUE, splitting at its first =. The
+// key must be non-empty; the operation checks the key grammar and value.
+func parseKeyOptValue(text string) (key, value string, hasValue bool, err error) {
+	key, value, hasValue = strings.Cut(text, "=")
+	if key == "" {
+		return "", "", false, errForm
+	}
+
+	return key, value, hasValue, nil
+}
+
+// parseKeyJSON reads KEY=JSON, the value a JSON string, string array, number
+// or boolean.
 func parseKeyJSON(text string) (string, any, error) {
 	key, raw, err := parseKeyValue(text)
 	if err != nil {
@@ -237,9 +252,19 @@ func parseKeyJSON(text string) (string, any, error) {
 		return "", nil, errForm
 	}
 
-	switch value.(type) {
+	switch typed := value.(type) {
 	case string, json.Number, bool:
-		return key, value, nil
+		return key, typed, nil
+	case []any:
+		members := make([]string, len(typed))
+		for i, elem := range typed {
+			member, ok := elem.(string)
+			if !ok {
+				return "", nil, errForm
+			}
+			members[i] = member
+		}
+		return key, members, nil
 	default:
 		return "", nil, errForm
 	}

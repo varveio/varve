@@ -21,16 +21,20 @@ import (
 // PathPatch is what one write sets and removes on a path, as a JSON Merge
 // Patch gives it. A nil Description leaves the description, and
 // RemoveDescription removes it. In Tags and Attributes a key with a value
-// sets it and a key with nil removes it; other keys are left alone.
-// RemoveTags and RemoveAttributes remove every key a request may remove,
-// leaving those in Varve's namespace.
+// sets it and a key with nil (or [] for Attributes) removes it; other keys
+// are left alone. RemoveTags and RemoveAttributes remove every key a request
+// may remove, leaving those in Varve's namespace. AddAttributes adds members
+// to string-set attributes (or promotes a non-empty scalar string), and
+// RemoveAttributeValues removes members from string-set attributes.
 type PathPatch struct {
-	Description       *string
-	RemoveDescription bool
-	Tags              map[string]*string
-	RemoveTags        bool
-	Attributes        map[string]AttributeValue
-	RemoveAttributes  bool
+	Description           *string
+	RemoveDescription     bool
+	Tags                  map[string]*string
+	RemoveTags            bool
+	Attributes            map[string]AttributeValue
+	RemoveAttributes      bool
+	AddAttributes         map[string][]string
+	RemoveAttributeValues map[string][]string
 }
 
 // sets reports whether the patch sets anything, which is what makes an
@@ -45,9 +49,12 @@ func (patch PathPatch) sets() bool {
 		}
 	}
 	for _, value := range patch.Attributes {
-		if value != nil {
+		if value != nil && !isEmptyAttributeArray(value) {
 			return true
 		}
+	}
+	if len(patch.AddAttributes) > 0 {
+		return true
 	}
 
 	return false
@@ -234,12 +241,24 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 		input.Tags[key] = cleaned
 	}
 
+	if patch.RemoveAttributes {
+		if len(patch.Attributes) > 0 {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, `"attributes" cannot be set alongside clearing all attributes`, map[string]any{"field": "attributes"})
+		}
+		if len(patch.AddAttributes) > 0 {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, `"add_attributes" cannot be used when clearing all attributes`, map[string]any{"field": "add_attributes"})
+		}
+		if len(patch.RemoveAttributeValues) > 0 {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, `"remove_attribute_values" cannot be used when clearing all attributes`, map[string]any{"field": "remove_attribute_values"})
+		}
+	}
+
 	for _, key := range slices.Sorted(maps.Keys(patch.Attributes)) {
 		if err := checkWriteKey(key); err != nil {
 			return RegisterPathInput{}, err
 		}
 		value := patch.Attributes[key]
-		if value == nil {
+		if value == nil || isEmptyAttributeArray(value) {
 			input.RemoveAttributes = append(input.RemoveAttributes, key)
 			continue
 		}
@@ -253,11 +272,48 @@ func pathPatchInput(patch PathPatch) (RegisterPathInput, error) {
 		input.Attributes[key] = canonical
 	}
 
+	for _, key := range slices.Sorted(maps.Keys(patch.AddAttributes)) {
+		if err := checkWriteKey(key); err != nil {
+			return RegisterPathInput{}, err
+		}
+		if _, inSet := patch.Attributes[key]; inSet {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"add_attributes.%s" cannot edit a key also given in attributes`, key), map[string]any{"field": "add_attributes." + key})
+		}
+		members, err := validateAttributeSetMembers(patch.AddAttributes[key], "add_attributes."+key)
+		if err != nil {
+			return RegisterPathInput{}, err
+		}
+		if input.AddAttributes == nil {
+			input.AddAttributes = map[string][]string{}
+		}
+		input.AddAttributes[key] = members
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(patch.RemoveAttributeValues)) {
+		if err := checkWriteKey(key); err != nil {
+			return RegisterPathInput{}, err
+		}
+		if _, inSet := patch.Attributes[key]; inSet {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"remove_attribute_values.%s" cannot edit a key also given in attributes`, key), map[string]any{"field": "remove_attribute_values." + key})
+		}
+		if _, inAdd := patch.AddAttributes[key]; inAdd {
+			return RegisterPathInput{}, apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"remove_attribute_values.%s" cannot edit a key also given in add_attributes`, key), map[string]any{"field": "remove_attribute_values." + key})
+		}
+		members, err := validateAttributeSetMembers(patch.RemoveAttributeValues[key], "remove_attribute_values."+key)
+		if err != nil {
+			return RegisterPathInput{}, err
+		}
+		if input.RemoveAttributeValues == nil {
+			input.RemoveAttributeValues = map[string][]string{}
+		}
+		input.RemoveAttributeValues[key] = members
+	}
+
 	return input, nil
 }
 
-// cleanTagValue trims a tag value and refuses one that is empty, holds NUL
-// or is not UTF-8.
+// cleanTagValue trims a tag value and refuses one that is empty, holds NUL,
+// is not UTF-8, or exceeds MaxTagValueBytes.
 func cleanTagValue(value string) (string, error) {
 	if !utf8.ValidString(value) {
 		return "", apierr.New(apierr.CodeInvalidRequest, "a tag value must be valid UTF-8", nil)
@@ -269,33 +325,27 @@ func cleanTagValue(value string) (string, error) {
 	if value == "" {
 		return "", apierr.New(apierr.CodeInvalidRequest, "a tag value must not be empty", nil)
 	}
+	if len(value) > MaxTagValueBytes {
+		return "", apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf("a tag value must be at most %d UTF-8 bytes", MaxTagValueBytes), nil)
+	}
 
 	return value, nil
 }
 
-// checkPatchedAttributes applies the attribute size limit to what the path
-// would hold after the patch, so the refusal names its member. The adapter
-// checks the same limit again inside the transaction.
+// checkPatchedAttributes applies the attribute mutation rules and size limit
+// to what the path would hold after the patch, so the refusal names its
+// member. The adapter checks the same rules again inside the transaction.
 func checkPatchedAttributes(state MetadataState, input RegisterPathInput) error {
-	if len(input.Attributes) == 0 {
+	if len(input.Attributes) == 0 && len(input.AddAttributes) == 0 && len(input.RemoveAttributeValues) == 0 {
 		return nil
 	}
 
-	merged := map[string]AttributeValue{}
+	var existing map[string]AttributeValue
 	if state.Registration != nil {
-		for key, value := range state.Registration.Attributes {
-			if !input.ClearAttributes || strings.HasPrefix(key, ReservedKeyPrefix) {
-				merged[key] = value
-			}
-		}
+		existing = state.Registration.Attributes
 	}
-	for _, key := range input.RemoveAttributes {
-		delete(merged, key)
-	}
-	maps.Copy(merged, input.Attributes)
-
-	if _, err := CanonicalAttributesJSON(merged); err != nil {
-		return atField(err, "attributes")
+	if _, _, err := ApplyAttributeMutationsInput(existing, input); err != nil {
+		return err
 	}
 
 	return nil

@@ -14,7 +14,7 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    description: The paths that carry the key with a string or a boolean, which add nothing.
+    description: The paths that carry the key with a string, string array or boolean, which add nothing.
   sum:
     type: number
     format: double

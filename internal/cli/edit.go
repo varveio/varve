@@ -19,6 +19,7 @@ type editFlags struct {
 	metadataFlags
 	removeDescription bool
 	removeTags        []string
+	addAttributes     []string
 	removeAttributes  []string
 }
 
@@ -33,11 +34,11 @@ func (a *app) newEdit() *cobra.Command {
 	setSingleRecordTSV(command)
 	flags.addDescriptionAndTags(command)
 	flags.addPathSetters(command)
-	arrayFlag(command, &flags.removeAttributes, "remove-attr", "", "KEY", "Remove an attribute")
+	flags.addAttributeEdits(command)
 
 	editRules := rules{
 		excludes:   [][2]string{{"description", "remove-description"}},
-		needsOneOf: []string{"description", "remove-description", "tag", "remove-tag", "attr", "attr-json", "remove-attr"},
+		needsOneOf: []string{"description", "remove-description", "tag", "remove-tag", "attr", "attr-json", "add-attr", "remove-attr"},
 	}
 
 	command.RunE = func(command *cobra.Command, args []string) error {
@@ -68,17 +69,57 @@ func (a *app) newEdit() *cobra.Command {
 			}
 			patch.Tags = wire.Of(tags)
 		}
-		if attributes := flags.attributeValues(); len(attributes)+len(flags.removeAttributes) > 0 {
-			for _, key := range flags.removeAttributes {
-				attributes[key] = nil
-			}
-			patch.Attributes = wire.Of(attributes)
-		}
+		patch.Attributes, patch.AddAttributes, patch.RemoveAttributeValues = flags.attributePatch()
 
 		return a.updatePath(command, typed, patch, flags.metadataFlags)
 	}
 
 	return command
+}
+
+// addAttributeEdits adds --add-attr and --remove-attr for string-set and
+// key-removal edits on paths and storage containers.
+func (f *editFlags) addAttributeEdits(command *cobra.Command) {
+	arrayFlag(command, &f.addAttributes, "add-attr", "", formKeyValue, "Add a string member to an attribute set (promotes a non-empty scalar string)")
+	arrayFlag(command, &f.removeAttributes, "remove-attr", "", formKeyOptValue, "Remove an attribute key (KEY) or a member from a string-set attribute (KEY=VALUE)")
+}
+
+// addAttributeMutators adds --attr, --attr-json, --add-attr, and --remove-attr.
+func (f *editFlags) addAttributeMutators(command *cobra.Command) {
+	f.addAttributeSetters(command)
+	f.addAttributeEdits(command)
+}
+
+// attributePatch turns the attribute flags into the wire patch fields.
+func (f *editFlags) attributePatch() (wire.Field[map[string]any], *map[string][]string, *map[string][]string) {
+	attributes := f.attributeValues()
+	removeValues := map[string][]string{}
+	for _, raw := range f.removeAttributes {
+		key, value, hasValue, _ := parseKeyOptValue(raw)
+		if !hasValue {
+			attributes[key] = nil
+			continue
+		}
+		removeValues[key] = append(removeValues[key], value)
+	}
+	addValues := map[string][]string{}
+	for _, raw := range f.addAttributes {
+		key, value, _ := parseKeyValue(raw)
+		addValues[key] = append(addValues[key], value)
+	}
+
+	var attrsField wire.Field[map[string]any]
+	if len(attributes) > 0 {
+		attrsField = wire.Of(attributes)
+	}
+	var addField, removeField *map[string][]string
+	if len(addValues) > 0 {
+		addField = &addValues
+	}
+	if len(removeValues) > 0 {
+		removeField = &removeValues
+	}
+	return attrsField, addField, removeField
 }
 
 // addDescriptionAndTags adds --description and --tag with their removals:
@@ -90,21 +131,59 @@ func (f *editFlags) addDescriptionAndTags(command *cobra.Command) {
 	arrayFlag(command, &f.removeTags, "remove-tag", "", "KEY", "Remove a tag")
 }
 
-// checkSetAndRemoved refuses one key set and removed in one call.
+// checkSetAndRemoved refuses conflicting mutations of one key in one call.
 func (f *editFlags) checkSetAndRemoved() error {
 	for _, tag := range f.tags {
 		if key, _, _ := parseKeyValue(tag); slices.Contains(f.removeTags, key) {
 			return mistake("--tag and --remove-tag cannot be used together")
 		}
 	}
+	if err := checkAttributeSetters(f.attributes, f.attrJSON); err != nil {
+		return err
+	}
+
+	removeWhole := map[string]bool{}
+	removeMember := map[string]bool{}
+	for _, raw := range f.removeAttributes {
+		key, _, hasValue, _ := parseKeyOptValue(raw)
+		if hasValue {
+			removeMember[key] = true
+		} else {
+			removeWhole[key] = true
+		}
+	}
+	for key := range removeWhole {
+		if removeMember[key] {
+			return mistake("--remove-attr cannot both remove a key and a member of the same key")
+		}
+	}
+	addKeys := map[string]bool{}
+	for _, raw := range f.addAttributes {
+		key, _, _ := parseKeyValue(raw)
+		addKeys[key] = true
+	}
+
 	for _, attribute := range f.attributes {
-		if key, _, _ := parseKeyValue(attribute); slices.Contains(f.removeAttributes, key) {
+		key, _, _ := parseKeyValue(attribute)
+		if removeWhole[key] || removeMember[key] {
 			return mistake("--attr and --remove-attr cannot be used together")
+		}
+		if addKeys[key] {
+			return mistake("--attr and --add-attr cannot be used together")
 		}
 	}
 	for _, attribute := range f.attrJSON {
-		if key, _, _ := parseKeyValue(attribute); slices.Contains(f.removeAttributes, key) {
+		key, _, _ := parseKeyValue(attribute)
+		if removeWhole[key] || removeMember[key] {
 			return mistake("--attr-json and --remove-attr cannot be used together")
+		}
+		if addKeys[key] {
+			return mistake("--attr-json and --add-attr cannot be used together")
+		}
+	}
+	for key := range addKeys {
+		if removeWhole[key] || removeMember[key] {
+			return mistake("--add-attr and --remove-attr cannot be used together")
 		}
 	}
 
@@ -186,12 +265,26 @@ func setsValue(patch apiv1.PathPatch) bool {
 		}
 	}
 	for _, value := range patch.Attributes.Value {
-		if value != nil {
+		if value != nil && !isEmptyAttributeSlice(value) {
 			return true
 		}
 	}
+	if patch.AddAttributes != nil && len(*patch.AddAttributes) > 0 {
+		return true
+	}
 
 	return false
+}
+
+func isEmptyAttributeSlice(value any) bool {
+	switch typed := value.(type) {
+	case []string:
+		return len(typed) == 0
+	case []any:
+		return len(typed) == 0
+	default:
+		return false
+	}
 }
 
 func (a *app) newUntag() *cobra.Command {

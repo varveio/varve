@@ -120,7 +120,7 @@ func (filter PathFilter) NeedsOwnMetadata() bool {
 	}
 	terms, _ := filter.Condition.AttributeConjuncts()
 	for _, term := range terms {
-		if !strings.HasPrefix(term.Key, ReservedKeyPrefix) {
+		if !term.Negated && !strings.HasPrefix(term.Key, ReservedKeyPrefix) {
 			return true
 		}
 	}
@@ -291,13 +291,14 @@ type PathQuery struct {
 }
 
 // AttributeKeyCount is one attribute key set on matching paths: the paths
-// that carry it, those of them whose value is a number or a string, and
-// the least and greatest number, nil when no value is one.
+// that carry it, those of them whose value is a number, a string, or a
+// string array, and the least and greatest number, nil when no value is one.
 type AttributeKeyCount struct {
 	Key         string
 	PathCount   int64
 	NumberCount int64
 	StringCount int64
+	ArrayCount  int64
 	Min         *float64
 	Max         *float64
 }

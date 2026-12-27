@@ -7,8 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -406,11 +404,11 @@ func writeDescription(ctx context.Context, queries *sqlcgen.Queries, pathPK int6
 	return rowsChanged(result)
 }
 
-// writeAttributes removes and then sets one path's attributes as input says,
-// persisting changed keys by deleting existing rows for each changed key and
-// inserting validated Option C rows.
+// writeAttributes applies all attribute mutations to one path via
+// storage.ApplyAttributeMutationsInput and persists changed keys by deleting
+// existing rows for each changed key and inserting validated Option C rows.
 func writeAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64, input storage.RegisterPathInput) (bool, error) {
-	if !input.ClearAttributes && len(input.RemoveAttributes) == 0 && len(input.Attributes) == 0 {
+	if !input.ClearAttributes && len(input.RemoveAttributes) == 0 && len(input.Attributes) == 0 && len(input.AddAttributes) == 0 && len(input.RemoveAttributeValues) == 0 {
 		return false, nil
 	}
 
@@ -418,51 +416,13 @@ func writeAttributes(ctx context.Context, queries *sqlcgen.Queries, pathPK int64
 	if err != nil {
 		return false, err
 	}
-
-	next := make(map[string]storage.AttributeValue, len(existing)+len(input.Attributes))
-	for key, val := range existing {
-		if input.ClearAttributes && !strings.HasPrefix(key, storage.ReservedKeyPrefix) {
-			continue
-		}
-		next[key] = val
-	}
-	for _, key := range input.RemoveAttributes {
-		delete(next, key)
-	}
-	for key, val := range input.Attributes {
-		if _, err := storage.CanonicalAttributeValue(val); err != nil {
-			return false, err
-		}
-		next[key] = val
-	}
-	if len(input.Attributes) > 0 {
-		if _, err := storage.CanonicalAttributesJSON(next); err != nil {
-			return false, err
-		}
-	}
-
-	var changedKeys []string
-	for key, oldVal := range existing {
-		newVal, ok := next[key]
-		if !ok {
-			changedKeys = append(changedKeys, key)
-			continue
-		}
-		oldJSON, oldErr := storage.CanonicalAttributeValue(oldVal)
-		newJSON, newErr := storage.CanonicalAttributeValue(newVal)
-		if oldErr != nil || newErr != nil || oldJSON != newJSON {
-			changedKeys = append(changedKeys, key)
-		}
-	}
-	for key := range next {
-		if _, ok := existing[key]; !ok {
-			changedKeys = append(changedKeys, key)
-		}
+	next, changedKeys, err := storage.ApplyAttributeMutationsInput(existing, input)
+	if err != nil {
+		return false, err
 	}
 	if len(changedKeys) == 0 {
 		return false, nil
 	}
-	slices.Sort(changedKeys)
 
 	for _, key := range changedKeys {
 		if _, err := queries.DeletePathAttributeKey(ctx, sqlcgen.DeletePathAttributeKeyParams{PathPk: pathPK, Key: key}); err != nil {

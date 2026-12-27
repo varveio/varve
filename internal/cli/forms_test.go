@@ -103,7 +103,7 @@ func TestFlagValueNotUTF8(t *testing.T) {
 		{"register", "attr", "KEY=VALUE", "k=a\x9bb"},
 		{"edit", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
 		{"register", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
-		{"edit", "remove-attr", "KEY", "k\x9b"},
+		{"edit", "remove-attr", "KEY[=VALUE]", "k\x9b"},
 	} {
 		t.Run(tc.command+"/"+tc.flag, func(t *testing.T) {
 			runAgainst(t, server, tc.command, "work:a", "--"+tc.flag, tc.value).check(t, commandRun{

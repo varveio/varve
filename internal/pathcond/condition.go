@@ -26,17 +26,30 @@ type PathCondition interface {
 	AttributeConjuncts() (terms []AttributeTerm, whole bool)
 }
 
-// AttributeTerm is a test on one attribute: the row carries Key; with
-// Operator, its value compares to Bound by it, ">", ">=", "<" or "<=",
-// Bound and the value both a float64 or both a string compared by bytes;
-// otherwise, with Values or Globs, its value equals one of Values, each
-// a string, float64 or bool, or is text a glob of Globs matches: the
-// glob's parts in order, any text between them, the first at the start
-// and the last at the end.
+// AttributeTerm is a test on one attribute, or its path-level negation when
+// Negated is true (matching paths with no satisfying attribute row, including
+// paths that do not carry Key).
+//
+// The test forms are mutually exclusive:
+//   - Range (Lower != nil || Upper != nil): a single attribute row (or
+//     string-set member) satisfies both inclusive bounds (Lower <= v <= Upper),
+//     where Lower and Upper are both float64 or both string (compared by bytes).
+//   - Comparison (Operator != ""): a row's value compares to Bound by
+//     Operator (">", ">=", "<" or "<="), where Bound and value are both
+//     float64 or both string (compared by bytes).
+//   - Equality / glob (len(Values) > 0 || len(Globs) > 0): a row's value
+//     equals one of Values (each a string, float64 or bool) or is text (scalar
+//     string or string-set member) matching one of Globs (the glob's parts in
+//     order, any text between them, the first at the start and the last at
+//     the end).
+//   - Presence (none of the above set): the row carries Key.
 type AttributeTerm struct {
 	Key      string
+	Negated  bool
 	Operator string
 	Bound    any
+	Lower    any
+	Upper    any
 	Values   []any
 	Globs    [][]string
 }

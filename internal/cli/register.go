@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -51,11 +52,17 @@ func (m *metadataFlags) addDescriptionAndTag(command *cobra.Command) {
 	arrayFlag(command, &m.tags, "tag", "t", formKeyValue, "Set a tag")
 }
 
+// addAttributeSetters adds --attr and --attr-json, which paths and storage
+// containers both take.
+func (m *metadataFlags) addAttributeSetters(command *cobra.Command) {
+	arrayFlag(command, &m.attributes, "attr", "", formKeyValue, `Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b")`)
+	arrayFlag(command, &m.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean ([] removes key)")
+}
+
 // addPathSetters adds the setters only a path takes: its attributes, and
 // --no-refresh for the first reading of a path the write registers.
 func (m *metadataFlags) addPathSetters(command *cobra.Command) {
-	arrayFlag(command, &m.attributes, "attr", "", formKeyValue, "Set an attribute to a string")
-	arrayFlag(command, &m.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, number or boolean")
+	m.addAttributeSetters(command)
 	command.Flags().BoolVar(&m.anonymous, "anonymous", false, anonymousRegistrationHelp)
 	command.Flags().BoolVar(&m.noRefresh, "no-refresh", false, "Do not read storage for a first size when this registers a path")
 	m.addExact(command)
@@ -92,13 +99,48 @@ func (m *metadataFlags) tagValues() map[string]*string {
 }
 
 // attributeValues are --attr and --attr-json as the wire's attributes.
+// Repeating --attr for the same key builds a sorted, deduplicated string
+// array; a single --attr writes a literal scalar string.
 func (m *metadataFlags) attributeValues() map[string]any {
-	values := map[string]any{}
-	for _, attribute := range m.attributes {
-		key, value, _ := parseKeyValue(attribute)
-		values[key] = value
+	return buildAttributeValues(m.attributes, m.attrJSON)
+}
+
+// checkAttributeSetters refuses setting the same key with both --attr and
+// --attr-json in one command.
+func checkAttributeSetters(attrs, attrJSON []string) error {
+	attrKeys := map[string]bool{}
+	for _, attribute := range attrs {
+		key, _, _ := parseKeyValue(attribute)
+		attrKeys[key] = true
 	}
-	for _, attribute := range m.attrJSON {
+	for _, attribute := range attrJSON {
+		if key, _, _ := parseKeyValue(attribute); attrKeys[key] {
+			return mistake("--attr and --attr-json cannot be used together for the same key")
+		}
+	}
+	return nil
+}
+
+// buildAttributeValues turns --attr and --attr-json flags into the wire
+// attributes map. Repeating --attr for one key produces a sorted unique
+// string array, while a single --attr KEY=VALUE writes literal VALUE.
+func buildAttributeValues(attrs, attrJSON []string) map[string]any {
+	values := map[string]any{}
+	byKey := map[string][]string{}
+	for _, attribute := range attrs {
+		key, value, _ := parseKeyValue(attribute)
+		byKey[key] = append(byKey[key], value)
+	}
+	for key, list := range byKey {
+		if len(list) == 1 {
+			values[key] = list[0]
+			continue
+		}
+		sorted := slices.Clone(list)
+		slices.Sort(sorted)
+		values[key] = slices.Compact(sorted)
+	}
+	for _, attribute := range attrJSON {
 		key, value, _ := parseKeyJSON(attribute)
 		values[key] = value
 	}
@@ -135,6 +177,9 @@ func (a *app) newRegister() *cobra.Command {
 			return err
 		}
 		if err := metadata.checkTagValues(); err != nil {
+			return err
+		}
+		if err := checkAttributeSetters(metadata.attributes, metadata.attrJSON); err != nil {
 			return err
 		}
 

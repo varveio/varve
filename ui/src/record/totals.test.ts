@@ -17,10 +17,10 @@ it("writes the loaded rows as CSV with raw values, quoting and defusing untruste
   const row = {
     storageName: "bucket", storage_id: "bk_1", path: "a,b/", description: "=cmd \"x\"", kind: "prefix", registered_at: "2026-12-06T00:00:00Z",
     stats: { bytes: 2048, allocated_bytes: null, count: 3, modified_at: null }, exact: null,
-    tags: { project: { value: "atlas", inherited_from: "" } }, attributes: { "task.realtime-s": 30 },
+    tags: { project: { value: "atlas", inherited_from: "" } }, attributes: { "task.realtime-s": 30, "data.formats": ["bam", "fastq"] },
   } as unknown as RecordRow;
 
-  expect(rowsCSV([row], [{ kind: "tag", key: "project" }, { kind: "attribute", key: "task.realtime-s" }, { kind: "attribute", key: "missing" }])).toBe(
-    "storage,path,description,size_bytes,files,registered_at,project,task.realtime-s,missing\r\n"
-    + "bucket,\"a,b/\",\"'=cmd \"\"x\"\"\",2048,3,2026-12-06T00:00:00Z,atlas,30,\r\n");
+  expect(rowsCSV([row], [{ kind: "tag", key: "project" }, { kind: "attribute", key: "task.realtime-s" }, { kind: "attribute", key: "data.formats" }, { kind: "attribute", key: "missing" }])).toBe(
+    "storage,path,description,size_bytes,files,registered_at,project,task.realtime-s,data.formats,missing\r\n"
+    + "bucket,\"a,b/\",\"'=cmd \"\"x\"\"\",2048,3,2026-12-06T00:00:00Z,atlas,30,\"bam, fastq\",\r\n");
 });

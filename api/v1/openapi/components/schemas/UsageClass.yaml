@@ -7,10 +7,13 @@ properties:
   storage_class:
     type: string
     nullable: true
+    minLength: 1
+    maxLength: 256
     description: >-
       The class as the listing names it, in the provider's own
-      spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`); null
-      for the objects whose class the listing does not record.
+      spelling (`STANDARD`, `GLACIER_IR`, `NEARLINE`, `Hot`), at most
+      256 UTF-8 bytes; null for the objects whose class the listing
+      does not record.
   subtree:
     allOf:
       - $ref: 'Measure.yaml'

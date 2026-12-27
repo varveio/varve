@@ -271,6 +271,9 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 		}
 		return nil, nil
 	}
+	if err := ValidateFigures(figures); err != nil {
+		return nil, nil
+	}
 	return &figures, nil
 }
 

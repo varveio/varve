@@ -121,20 +121,26 @@ flags:
     name: attr
     value: KEY=VALUE
     repeatable: true
-    sends: 'attributes.KEY: VALUE, a string'
-    help: Set an attribute to a string
+    sends: 'attributes.KEY: VALUE as a string, or a sorted unique string array when KEY is repeated (`KEY=a,b` writes literal `"a,b"`)'
+    help: Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b")
   attr_json: &attr_json
     name: attr-json
     value: KEY=JSON
     repeatable: true
-    sends: 'attributes.KEY: the JSON value'
-    help: Set an attribute to a JSON string, number or boolean
+    sends: 'attributes.KEY: the JSON value (`[]` or `null` removes the key)'
+    help: Set an attribute to a JSON string, string array, number or boolean ([] removes key)
+  add_attr: &add_attr
+    name: add-attr
+    value: KEY=VALUE
+    repeatable: true
+    sends: 'add_attributes.KEY: [VALUE, ...]'
+    help: Add a string member to an attribute set (promotes a non-empty scalar string)
   remove_attr: &remove_attr
     name: remove-attr
-    value: KEY
+    value: KEY[=VALUE]
     repeatable: true
-    sends: 'attributes.KEY: null'
-    help: Remove an attribute
+    sends: 'attributes.KEY: null for KEY; remove_attribute_values.KEY: [VALUE, ...] for KEY=VALUE'
+    help: Remove an attribute key (KEY) or a member from a string-set attribute (KEY=VALUE)
   no_refresh: &no_refresh
     name: no-refresh
     sends: 'refresh: false'
@@ -980,12 +986,13 @@ commands:
       - *remove_tag
       - *attr
       - *attr_json
+      - *add_attr
       - *remove_attr
       - *no_refresh
       - *exact
     excludes:
       - [description, remove-description]
-    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, remove-attr]
+    needs_one_of: [description, remove-description, tag, remove-tag, attr, attr-json, add-attr, remove-attr]
     prints:
       - 'When `created`, print `Registered slug:path` as register does.'
       - 'When an existing registration changes, confirm the update. [Rules](spec/cli/commands/edit.md#the-updated-line).'

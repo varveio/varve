@@ -3,6 +3,9 @@ import type { components, operations } from "../v1.gen";
 import { APIFailure, every, get, type Page, patch, post, route } from "./request";
 
 export type Path = components["schemas"]["Path"];
+export type AttributeValue = components["schemas"]["AttributeValue"];
+export type AttributeWriteValue = components["schemas"]["AttributeWriteValue"];
+export type Attributes = components["schemas"]["Attributes"];
 
 /** pathKeys are the query keys of registered-path reads. */
 export const pathKeys = {

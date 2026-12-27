@@ -76,7 +76,7 @@ func (ops *operations) UpdatePath(ctx context.Context, request apiv1.UpdatePathR
 	}
 
 	body := *request.Body
-	write, err := ops.backend.Service.UpdatePath(ctx, id, path, pathPatch(body.Description, body.Tags, body.Attributes))
+	write, err := ops.backend.Service.UpdatePath(ctx, id, path, updatePathPatch(body))
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
@@ -299,7 +299,7 @@ func automaticRegistration(path *apiv1.Path) bool {
 }
 
 // pathPatch is the domain's patch for the members a createPath or
-// updatePath body writes. The domain checks every key and value.
+// batch item body writes. The domain checks every key and value.
 func pathPatch(description wire.Field[string], tags wire.Field[map[string]*string], attributes wire.Field[map[string]any]) storage.PathPatch {
 	patch := storage.PathPatch{
 		RemoveDescription: description.Null,
@@ -310,6 +310,20 @@ func pathPatch(description wire.Field[string], tags wire.Field[map[string]*strin
 	}
 	if description.Set && !description.Null {
 		patch.Description = &description.Value
+	}
+
+	return patch
+}
+
+// updatePathPatch is the domain's patch for an updatePath body, including
+// string-set attribute mutations.
+func updatePathPatch(body apiv1.PathPatch) storage.PathPatch {
+	patch := pathPatch(body.Description, body.Tags, body.Attributes)
+	if body.AddAttributes != nil {
+		patch.AddAttributes = *body.AddAttributes
+	}
+	if body.RemoveAttributeValues != nil {
+		patch.RemoveAttributeValues = *body.RemoveAttributeValues
 	}
 
 	return patch

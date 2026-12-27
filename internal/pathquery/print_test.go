@@ -58,14 +58,23 @@ func writeNode(n node, to *strings.Builder) {
 		writeField(n.field, to)
 		to.WriteString(" " + n.operator + " ")
 		writeLiteral(n.bound, to)
+	case *between:
+		writeField(n.field, to)
+		to.WriteString(" >= ")
+		writeLiteral(n.low, to)
+		to.WriteString(" AND ")
+		writeField(n.field, to)
+		to.WriteString(" <= ")
+		writeLiteral(n.high, to)
 	default:
 		panic(fmt.Sprintf("pathquery: no printer for a %T node", n))
 	}
 }
 
-// writeInner writes a node inside another, a junction in parentheses.
+// writeInner writes a node inside another, a junction or range in parentheses.
 func writeInner(inner node, to *strings.Builder) {
-	if _, isJunction := inner.(*junction); isJunction {
+	switch inner.(type) {
+	case *junction, *between:
 		to.WriteString("(")
 		writeNode(inner, to)
 		to.WriteString(")")

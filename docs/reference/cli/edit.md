@@ -27,19 +27,20 @@ varve edit TARGET
 
 | Flag | What it does |
 |---|---|
+| `--add-attr KEY=VALUE` | Add a string member to an attribute set (promotes a non-empty scalar string). Repeatable. |
 | `--anonymous` | Use no credentials if registration reads the Bucket live. |
-| `--attr KEY=VALUE` | Set an attribute to a string. Repeatable. |
-| `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |
+| `--attr KEY=VALUE` | Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b"). Repeatable. |
+| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean ([] removes key). Repeatable. |
 | `-d, --description TEXT` | Set the description. |
 | `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |
 | `--no-refresh` | Do not read storage for a first size when this registers a path. |
-| `--remove-attr KEY` | Remove an attribute. Repeatable. |
+| `--remove-attr KEY[=VALUE]` | Remove an attribute key (KEY) or a member from a string-set attribute (KEY=VALUE). Repeatable. |
 | `--remove-description` | Remove the description. |
 | `--remove-tag KEY` | Remove a tag. Repeatable. |
 | `-t, --tag KEY=VALUE` | Set a tag. Repeatable. |
 
 - `--description` and `--remove-description` cannot be used together.
-- It needs at least one of `--description`, `--remove-description`, `--tag`, `--remove-tag`, `--attr`, `--attr-json` or `--remove-attr`.
+- It needs at least one of `--description`, `--remove-description`, `--tag`, `--remove-tag`, `--attr`, `--attr-json`, `--add-attr` or `--remove-attr`.
 
 ## Global flags
 

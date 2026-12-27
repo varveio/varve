@@ -49,6 +49,7 @@ func rowOfQueryItem(item apiv1.PathQueryItem) pathRow {
 		registeredAt: item.RegisteredAt,
 		tags:         item.Tags,
 		description:  item.Description,
+		attributes:   item.Attributes,
 		match:        item.Match,
 	}
 }

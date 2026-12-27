@@ -43,8 +43,8 @@ varve register TARGET
 |---|---|
 | `--anonymous` | Use no credentials if registration reads the Bucket live. |
 | `--atomic` | With -f, save every registration or leave the record as it is. Needs `--file`. |
-| `--attr KEY=VALUE` | Set an attribute to a string. Repeatable. |
-| `--attr-json KEY=JSON` | Set an attribute to a JSON string, number or boolean. Repeatable. |
+| `--attr KEY=VALUE` | Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b"). Repeatable. |
+| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean ([] removes key). Repeatable. |
 | `-d, --description TEXT` | Set the description. |
 | `--dry-run` | With -f, preview what would change without writing to the record. Needs `--file`. |
 | `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |

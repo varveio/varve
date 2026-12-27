@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type ComponentProps } from "react";
-import { pathKeys, updatePath } from "../api/v1/paths";
+import { pathKeys, updatePath, type AttributeValue } from "../api/v1/paths";
 import { Button } from "../components/ui/button";
 import { CompactField, MetadataForm } from "./MetadataForm";
 import { applyPathWrite } from "./pathMetadataCache";
@@ -9,7 +9,32 @@ import { formatAttribute, useLinkResolver } from "../attributes/format";
 import { useStorageDisplay } from "../views/model";
 import { orderedKeys } from "./recordRows";
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item): item is string => typeof item === "string");
+}
+
+function formatListValue(values: string[]) {
+  const plain = values.every((item) => item.length > 0 && item === item.trim() && !item.includes(",") && !item.startsWith("["));
+  return plain ? values.join(", ") : JSON.stringify(values);
+}
+
+function parseListValue(raw: string): string[] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return isStringArray(parsed) && parsed.length > 0 && parsed.every((item) => item.length > 0) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  const items = trimmed.split(",").map((part) => part.trim()).filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
 function formatAttributeValue(value: unknown) {
+  if (isStringArray(value)) return formatListValue(value);
   switch (typeof value) {
     case "string":
       return value;
@@ -36,7 +61,7 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
 }) {
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
-  const [type, setType] = useState<"string" | "number" | "boolean">("string");
+  const [type, setType] = useState<"string" | "list" | "number" | "boolean">("string");
   const keyRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const { headerAttributes } = useStorageDisplay(storageID);
@@ -47,8 +72,8 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
   const pending = useIsMutating({ mutationKey }) > 0;
   const mutation = useMutation({
     mutationKey,
-    mutationFn: async (input: { remove?: string; key?: string; value?: unknown }) => updatePath(storageID, path, {
-      attributes: input.remove ? { [input.remove]: null } : { [input.key!]: input.value as string | number | boolean },
+    mutationFn: async (input: { remove?: string; key?: string; value?: AttributeValue }) => updatePath(storageID, path, {
+      attributes: input.remove ? { [input.remove]: null } : { [input.key!]: input.value! },
     }),
     onSuccess: (result, input) => {
       void applyPathWrite(queryClient, storageID, result);
@@ -61,8 +86,9 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
     },
   });
 
-  function parsedValue(): string | number | boolean | undefined {
+  function parsedValue(): AttributeValue | undefined {
     if (type === "string") return value;
+    if (type === "list") return parseListValue(value);
     if (type === "boolean") return value === "true" ? true : value === "false" ? false : undefined;
     const parsed = Number(value);
     return value.trim() && Number.isFinite(parsed) ? parsed : undefined;
@@ -73,7 +99,7 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
   function load(key: string, rawValue: unknown) {
     mutation.reset();
     setKey(key);
-    setType(typeof rawValue === "number" ? "number" : typeof rawValue === "boolean" ? "boolean" : "string");
+    setType(isStringArray(rawValue) ? "list" : typeof rawValue === "number" ? "number" : typeof rawValue === "boolean" ? "boolean" : "string");
     setValue(formatAttributeValue(rawValue));
   }
 
@@ -115,6 +141,7 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
       <CompactField autoFocus disabled={pending} ref={keyRef} label="Key" value={key} onChange={(event) => setKey(event.target.value)} />
       <ScalarSelect disabled={pending} label="Type" value={type} onChange={(event) => { setType(event.target.value as typeof type); setValue(""); }}>
         <option value="string">String</option>
+        <option value="list">List</option>
         <option value="number">Number</option>
         <option value="boolean">Boolean</option>
       </ScalarSelect>
@@ -124,7 +151,7 @@ export function AttributesField({ attributes, onClose, path, storageID }: {
           <option value="true">true</option>
           <option value="false">false</option>
         </ScalarSelect>
-        : <CompactField disabled={pending} label="Value" value={value} onChange={(event) => setValue(event.target.value)} />}
+        : <CompactField disabled={pending} label="Value" placeholder={type === "list" ? "Comma-separated values" : undefined} value={value} onChange={(event) => setValue(event.target.value)} />}
     </MetadataForm>
   </div>;
 }

@@ -41,8 +41,9 @@ it("lists the page's featured keys first, then the rest by paths", () => {
 it("prefetches what a picker then reads without asking again, attribute keys of the scope alone", async () => {
   const fetcher = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => Response.json(String(input).includes("/paths/query")
     ? { items: [], total: 0, next_cursor: null, groups: {}, attribute_keys: [
-      { key: "task.realtime-s", path_count: 4, number_count: 4, string_count: 0, min: 1, max: 9 },
-      { key: "ui.header-attributes", path_count: 1, number_count: 0, string_count: 1, min: null, max: null },
+      { key: "task.realtime-s", path_count: 4, number_count: 4, string_count: 0, array_count: 0, min: 1, max: 9 },
+      { key: "data.formats", path_count: 3, number_count: 0, string_count: 1, array_count: 2, min: null, max: null },
+      { key: "ui.header-attributes", path_count: 1, number_count: 0, string_count: 1, array_count: 0, min: null, max: null },
     ] }
     : { items: [{ key: "sample", path_count: 1, value_count: 1 }], next_cursor: null }));
   vi.stubGlobal("fetch", fetcher);
@@ -54,7 +55,10 @@ it("prefetches what a picker then reads without asking again, attribute keys of 
 
   await waitFor(() => expect(result.current.status).toBe("success"));
   expect(result.current.tags.map((entry) => entry.key)).toEqual(["sample"]);
-  expect(result.current.attributes).toEqual([{ kind: "attribute", key: "task.realtime-s", pathCount: 4, numbers: 4, strings: 0, min: 1, max: 9 }]);
+  expect(result.current.attributes).toEqual([
+    { kind: "attribute", key: "task.realtime-s", pathCount: 4, numbers: 4, strings: 0, arrays: 0, min: 1, max: 9 },
+    { kind: "attribute", key: "data.formats", pathCount: 3, numbers: 0, strings: 1, arrays: 2, min: null, max: null },
+  ]);
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(JSON.parse(String(fetcher.mock.calls.find(([input]) => String(input).includes("/paths/query"))![1]!.body))).toEqual({ filter: { storage_ids: ["bk_1"], under_path: "runs/", strictly_under: true }, include: ["attribute_keys"] });
 });
