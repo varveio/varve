@@ -218,6 +218,7 @@ end
   "path_count": 3,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": null,
     "created_at": "TIME",
     "description": "Scratch disk",

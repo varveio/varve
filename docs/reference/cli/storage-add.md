@@ -59,6 +59,8 @@ varve storage add PATH|URI
 | Flag | What it does |
 |---|---|
 | `--anonymous` | Read a public Bucket without credentials. For a `a URI` operand. |
+| `--attr KEY=VALUE` | Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b"). Repeatable. |
+| `--attr-json KEY=JSON` | Set an attribute to a JSON string, string array, number or boolean ([] removes key). Repeatable. |
 | `--azure-account-kind KIND` | StorageV2 or BlobStorage. For a `az://` operand. |
 | `--azure-assume-flat` | Take the namespace for flat when the storage account does not say. For a `az://` operand. |
 | `--azure-redundancy REDUNDANCY` | LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS. For a `az://` operand. |

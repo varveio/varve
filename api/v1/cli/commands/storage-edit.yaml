@@ -6,9 +6,12 @@
     columns:
       row: 'the row of `storage list` for the storage as the operation answered it'
     description: |
-      Set the slug, description, tags or settings. Varve stores the
-      description and tags on the root path. Paths in the storage inherit
-      the root's tags unless a nearer value overrides them.
+      Set the slug, description, tags, container attributes or settings.
+      Varve stores the description and tags on the root path, and paths in
+      the storage inherit the root's tags unless a nearer value overrides
+      them. Container attributes (--attr, --attr-json, --add-attr,
+      --remove-attr) describe the storage itself, are never inherited by
+      paths, and are distinct from attributes on the root path.
 
       Use --path to tell Varve where you mounted the same disk. Varve checks
       the new mount and writes only to the record.
@@ -22,6 +25,10 @@
       - {use_flag: remove_description}
       - {use_flag: tag}
       - {use_flag: remove_tag}
+      - {use_flag: attr}
+      - {use_flag: attr_json}
+      - {use_flag: add_attr}
+      - {use_flag: remove_attr}
       - name: live-listing
         sends: 'live_listing: true'
         help: Allow direct reads. The Bucket owner pays for live listing requests

@@ -74,6 +74,7 @@ Updated:              @ADDED@
 -- want/archive.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,
@@ -121,6 +122,7 @@ Updated:              @ADDED@
 -- want/results.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,
@@ -144,6 +146,7 @@ Updated:              @ADDED@
 -- want/media.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,

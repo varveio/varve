@@ -483,6 +483,9 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, mark
 		lines = append(lines, field{"Description", printable(*storage.Description)})
 	}
 	lines = append(lines, tagFields(storage.Tags)...)
+	if len(storage.Attributes) > 0 {
+		lines = append(lines, field{"Attributes", attributeLines(storage.Attributes)})
+	}
 
 	live := "off"
 	if storage.LiveListing {

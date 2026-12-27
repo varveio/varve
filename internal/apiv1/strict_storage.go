@@ -60,6 +60,7 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 		{name: "slug", nullable: true},
 		{name: "description"},
 		{name: "tags"},
+		{name: "attributes"},
 		{name: "live_listing"},
 		{name: "inventory_retention"},
 		{name: "cloud_account_id"},
@@ -219,13 +220,17 @@ func (request *WriteMarkerRequest) UnmarshalJSON(data []byte) error {
 
 // UnmarshalJSON decodes an updateStorage patch. The body is an object, {}
 // included. Null clears description, cloud_account_id, inventory_id, all
-// tags, a tag by key, an option by name, and the pricing settings, whole or by
-// member. Every other member refuses null.
+// tags, all container attributes, a tag or attribute by key, an option by
+// name, and the pricing settings, whole or by member. Every other member
+// refuses null.
 func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 	members, err := readObject(data, "", []objectMember{
 		{name: "slug"},
 		{name: "description", nullable: true},
 		{name: "tags", nullable: true},
+		{name: "attributes", nullable: true},
+		{name: "add_attributes"},
+		{name: "remove_attribute_values"},
 		{name: "live_listing"},
 		{name: "inventory_retention"},
 		{name: "cloud_account_id", nullable: true},
@@ -240,6 +245,12 @@ func (patch *StoragePatch) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if err := checkStorageTags(members, tagsMember{nullValues: true}); err != nil {
+		return err
+	}
+	if err := checkStringListMap(members, "add_attributes"); err != nil {
+		return err
+	}
+	if err := checkStringListMap(members, "remove_attribute_values"); err != nil {
 		return err
 	}
 	if err := checkOptionValues(members, true); err != nil {

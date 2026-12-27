@@ -20,6 +20,10 @@ and ignore options they do not understand.
 same values the path `""` shows, so every path in the storage
 inherits these tags.
 
+`attributes` belong to the storage container itself: they are never
+inherited by paths and are distinct from attributes set on the root
+path `""`.
+
 ## live_listing
 
 With it off, a read that would be live fails with

@@ -44,6 +44,7 @@ exec jq -e '.options == {"endpoint_url": "https://minio.lab.example:9000", "path
 -- want/archive-edited.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": "Results kept after a project ends",

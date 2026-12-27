@@ -8,6 +8,7 @@ StorageWork:
     description: Scratch disk of the lab's dev box
     tags:
       site: lab-2
+    attributes: {}
     live_listing: true
     inventory_retention: two
     inventory_id: null
@@ -35,6 +36,7 @@ StorageArchive:
     uri: s3://example-archive
     description: Results kept after a project ends
     tags: {}
+    attributes: {}
     live_listing: false
     inventory_retention: two
     inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -70,6 +72,7 @@ StoragePageStory:
       uri: file:///mnt/photos
       description: null
       tags: {}
+      attributes: {}
       live_listing: true
       inventory_retention: two
       inventory_id: null
@@ -94,6 +97,7 @@ StoragePageStory:
       uri: s3://example-archive
       description: Results kept after a project ends
       tags: {}
+      attributes: {}
       live_listing: false
       inventory_retention: two
       inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -126,6 +130,7 @@ StoragePageStory:
       description: Scratch disk of the lab's dev box
       tags:
         site: lab-2
+      attributes: {}
       live_listing: true
       inventory_retention: two
       inventory_id: null
@@ -179,6 +184,7 @@ CreateStorageResultFolder:
       uri: file:///mnt/work
       description: null
       tags: {}
+      attributes: {}
       live_listing: true
       inventory_retention: two
       inventory_id: null
@@ -247,6 +253,7 @@ CreateStorageResultBucket:
       uri: s3://example-archive
       description: null
       tags: {}
+      attributes: {}
       live_listing: false
       inventory_retention: two
       inventory_id: null
@@ -281,6 +288,7 @@ CreateStorageResultRepeat:
       uri: s3://example-archive
       description: Results kept after a project ends
       tags: {}
+      attributes: {}
       live_listing: false
       inventory_retention: two
       inventory_id: inv_d6jd41gfctc5g3p2m7j0
@@ -332,6 +340,7 @@ StorageWorkRenamed:
     description: null
     tags:
       site: lab-3
+    attributes: {}
     live_listing: true
     inventory_retention: two
     inventory_id: null
@@ -362,6 +371,7 @@ StorageRemovalWork:
       description: Scratch disk of the lab's dev box
       tags:
         site: lab-2
+      attributes: {}
       live_listing: true
       inventory_retention: two
       inventory_id: null

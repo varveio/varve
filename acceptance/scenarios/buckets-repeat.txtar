@@ -32,6 +32,7 @@ note: no paths registered yet
 -- want/archive.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,
@@ -84,6 +85,7 @@ Updated:              @ADDED@
   "registration_result": null,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": null,
     "created_at": "@AT@",
     "description": null,

@@ -80,6 +80,7 @@ fs_d6jc2s8fctc5g3p2m7g0
   "items": [
     {
       "anonymous": false,
+      "attributes": {},
       "cloud_account_id": null,
       "created_at": "TIME",
       "description": "Scratch disk",
@@ -109,6 +110,7 @@ fs_d6jc2s8fctc5g3p2m7g0
     },
     {
       "anonymous": false,
+      "attributes": {},
       "cloud_account_id": null,
       "created_at": "TIME",
       "description": null,

@@ -124,6 +124,7 @@ Updated:              @UPDATED@
 -- want/edited.json --
 {
   "anonymous": false,
+  "attributes": {},
   "cloud_account_id": null,
   "created_at": "TIME",
   "description": "Scratch disk",

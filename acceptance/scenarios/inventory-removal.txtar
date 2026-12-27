@@ -155,6 +155,7 @@ echo "$((count + 0)) file, the note, as it was"
   "path_count": 0,
   "storage": {
     "anonymous": false,
+    "attributes": {},
     "cloud_account_id": null,
     "created_at": "TIME",
     "description": null,

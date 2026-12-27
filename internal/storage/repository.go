@@ -135,8 +135,10 @@ type FilesystemRecord struct {
 	// BootVolumeGroup is where a Mac shows its boot Data volume's
 	// Filesystem, nil for every other Filesystem.
 	BootVolumeGroup *BootVolumeGroup
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// Attributes are direct container attributes stored on the storage itself.
+	Attributes map[string]AttributeValue
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // MachinePath is the absolute path the Filesystem is recorded at, as its
@@ -187,8 +189,10 @@ type BucketRecord struct {
 	// does not know, which a newer binary wrote: the Bucket is shown with
 	// the settings it knows, and is neither listed nor changed.
 	UnreadSettings bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Attributes are direct container attributes stored on the storage itself.
+	Attributes map[string]AttributeValue
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // BucketReader is who makes a Bucket's live reads, its listings, and the first

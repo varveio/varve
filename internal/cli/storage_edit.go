@@ -39,6 +39,7 @@ var storageEditRules = rules{
 		"cloud-account", "remove-cloud-account",
 		"gcs-location", "gcs-location-type", "gcs-data-location", "remove-gcs-location",
 		"azure-region", "azure-account-kind", "azure-redundancy", "remove-azure-pricing", "all-containers",
+		"attr", "attr-json", "add-attr", "remove-attr",
 	}, optionFlagNames(true), metadataFlagNames),
 }
 
@@ -69,6 +70,7 @@ func (a *app) newStorageEdit() *cobra.Command {
 	flags := command.Flags()
 	stringFlag(command, &given.slug, "slug", "", "SLUG", "A new slug")
 	metadata.addDescriptionAndTags(command)
+	metadata.addAttributeMutators(command)
 	flags.Bool("live-listing", false, "Let Varve read it directly")
 	flags.Bool("no-live-listing", false, "Read it only from an inventory")
 	stringFlag(command, &given.retention, "inventory-retention", "", "RETENTION", "Inventories made by Varve to keep: latest, two or all")
@@ -155,6 +157,7 @@ func storageEditPatch(h host, command *cobra.Command, given storageEditFlags, me
 	if patch.Description, patch.Tags, err = thingMetadataPatch(command, metadata); err != nil {
 		return patch, "", "", err
 	}
+	patch.Attributes, patch.AddAttributes, patch.RemoveAttributeValues = metadata.attributePatch()
 
 	if typed("slug") {
 		patch.Slug = wire.Of(given.slug)

@@ -80,7 +80,7 @@ func bucketAtIdentity(ctx context.Context, queries *sqlcgen.Queries, record stor
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
-	resource := storage.Resource{Bucket: &stored, Tags: map[string]string{}}
+	resource := storage.Resource{Bucket: &stored, Tags: map[string]string{}, Attributes: stored.Attributes}
 	if err := addRoot(ctx, queries, resource.ID(), &resource); err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -103,11 +103,21 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		return err
 	}
 
+	attrs := addition.Attributes
+	if attrs == nil {
+		attrs = record.Attributes
+	}
+	encodedAttrs, err := encodeStorageAttributes(attrs)
+	if err != nil {
+		return err
+	}
+
 	result, err := queries.InsertBucketResource(ctx, sqlcgen.InsertBucketResourceParams{
 		StorageID:          record.ID[:],
 		Slug:               record.Slug,
 		LiveListing:        sqliteBool(record.LiveListing),
 		InventoryRetention: string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
+		Attributes:         encodedAttrs,
 		CreatedAt:          formatTime(record.CreatedAt),
 		UpdatedAt:          formatTime(record.UpdatedAt),
 	})

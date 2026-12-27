@@ -62,6 +62,8 @@ type storageAddFlags struct {
 	slug         string
 	description  string
 	tags         []string
+	attributes   []string
+	attrJSON     []string
 	cloudAccount string
 	machine      string
 	options      optionFlags
@@ -81,6 +83,8 @@ func (a *app) newStorageAdd() *cobra.Command {
 	stringFlag(command, &given.slug, "slug", "", "SLUG", "The handle to give it")
 	stringFlag(command, &given.description, "description", "d", "TEXT", "Set the description")
 	arrayFlag(command, &given.tags, "tag", "t", formKeyValue, "Set a tag")
+	arrayFlag(command, &given.attributes, "attr", "", formKeyValue, `Set an attribute string (repeat KEY for a string set; KEY=a,b writes literal "a,b")`)
+	arrayFlag(command, &given.attrJSON, "attr-json", "", formKeyJSON, "Set an attribute to a JSON string, string array, number or boolean ([] removes key)")
 	flags.Bool("live-listing", false, "Let Varve read it directly (the default for a disk)")
 	flags.Bool("no-live-listing", false, "Read it only from an inventory (the default for a bucket)")
 	stringFlag(command, &given.retention, "inventory-retention", "", "RETENTION", "Inventories made by Varve to keep: latest, two (the default) or all")
@@ -204,7 +208,15 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 		}
 	}
 
+	if err := checkAttributeSetters(given.attributes, given.attrJSON); err != nil {
+		return apiv1.CreateStorageRequest{}, "", "", err
+	}
+
 	body = apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
+	if attrs := buildAttributeValues(given.attributes, given.attrJSON); len(attrs) > 0 {
+		wireAttrs := apiv1.Attributes(attrs)
+		body.Attributes = &wireAttrs
+	}
 	typed := typedFlags(flags)
 	if form == addPath {
 		err = writeFilesystemAdd(h, &body, word, typed)

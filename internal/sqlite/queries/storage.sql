@@ -28,6 +28,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -54,6 +55,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -80,6 +82,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -118,6 +121,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -143,6 +147,7 @@ SELECT
   fs.boot_volume_group,
   fs.volume_id_kind,
   fs.volume_id_value,
+  fs.attributes,
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
@@ -168,6 +173,7 @@ INSERT INTO storage_resources (
   boot_volume_group,
   volume_id_kind,
   volume_id_value,
+  attributes,
   created_at,
   updated_at
 ) VALUES (
@@ -183,6 +189,7 @@ INSERT INTO storage_resources (
   sqlc.narg(boot_volume_group),
   sqlc.narg(volume_id_kind),
   sqlc.narg(volume_id_value),
+  sqlc.arg(attributes),
   sqlc.arg(created_at),
   sqlc.arg(updated_at)
 );
@@ -196,18 +203,20 @@ INSERT INTO storage_resources (
   current_locator,
   live_listing,
   inventory_retention,
+  attributes,
   created_at,
   updated_at
 ) VALUES (
-  ?,
-  ?,
+  sqlc.arg(storage_id),
+  sqlc.arg(slug),
   'bucket',
   NULL,
   NULL,
-  ?,
-  ?,
-  ?,
-  ?
+  sqlc.arg(live_listing),
+  sqlc.arg(inventory_retention),
+  sqlc.arg(attributes),
+  sqlc.arg(created_at),
+  sqlc.arg(updated_at)
 );
 
 -- name: InsertBucketBinding :exec
@@ -262,6 +271,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -292,6 +302,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -320,6 +331,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -357,6 +369,7 @@ SELECT
   accounts.settings AS cloud_account_settings,
   resources.live_listing,
   resources.inventory_retention,
+  resources.attributes,
   resources.created_at,
   resources.updated_at,
   in_use.hierarchical_namespace
@@ -388,6 +401,15 @@ SET
 WHERE resource_kind = sqlc.arg(resource_kind)
   AND storage_id = sqlc.arg(storage_id)
   AND inventory_retention <> sqlc.arg(inventory_retention);
+
+-- name: SetStorageAttributes :exec
+UPDATE storage_resources
+SET
+  attributes = sqlc.arg(attributes),
+  updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = sqlc.arg(resource_kind)
+  AND storage_id = sqlc.arg(storage_id)
+  AND attributes <> sqlc.arg(attributes);
 
 -- name: GetStoragePK :one
 SELECT storage_pk

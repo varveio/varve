@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -130,7 +131,7 @@ func listResources(ctx context.Context, queries *sqlcgen.Queries) (map[extid.Sto
 		if err != nil {
 			return nil, err
 		}
-		resource := &storage.Resource{Filesystem: &record, Tags: map[string]string{}}
+		resource := &storage.Resource{Filesystem: &record, Tags: map[string]string{}, Attributes: record.Attributes}
 		resources[resource.ID()] = resource
 	}
 
@@ -143,7 +144,7 @@ func listResources(ctx context.Context, queries *sqlcgen.Queries) (map[extid.Sto
 		if err != nil {
 			return nil, err
 		}
-		resource := &storage.Resource{Bucket: &record, Tags: map[string]string{}}
+		resource := &storage.Resource{Bucket: &record, Tags: map[string]string{}, Attributes: record.Attributes}
 		resources[resource.ID()] = resource
 	}
 
@@ -205,7 +206,7 @@ func getResource(ctx context.Context, queries *sqlcgen.Queries, id extid.Storage
 		if err != nil {
 			return storage.Resource{}, err
 		}
-		return storage.Resource{Filesystem: &record, Tags: map[string]string{}}, nil
+		return storage.Resource{Filesystem: &record, Tags: map[string]string{}, Attributes: record.Attributes}, nil
 	case extid.Bucket:
 		row, err := queries.GetBucketByID(ctx, id.Payload[:])
 		if err != nil {
@@ -215,7 +216,7 @@ func getResource(ctx context.Context, queries *sqlcgen.Queries, id extid.Storage
 		if err != nil {
 			return storage.Resource{}, err
 		}
-		return storage.Resource{Bucket: &record, Tags: map[string]string{}}, nil
+		return storage.Resource{Bucket: &record, Tags: map[string]string{}, Attributes: record.Attributes}, nil
 	default:
 		return storage.Resource{}, storage.ErrStorageNotFound
 	}
@@ -553,7 +554,60 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 
+	currentAttrs, err := encodeStorageAttributes(current.Attributes)
+	if err != nil {
+		return err
+	}
+	changedAttrs, err := encodeStorageAttributes(changed.Attributes)
+	if err != nil {
+		return err
+	}
+	if changedAttrs != currentAttrs {
+		err := queries.SetStorageAttributes(ctx, sqlcgen.SetStorageAttributesParams{
+			Attributes:   changedAttrs,
+			UpdatedAt:    stamp,
+			ResourceKind: resourceKind(id),
+			StorageID:    id.Payload[:],
+		})
+		if err != nil {
+			return classify(err)
+		}
+	}
+
 	return writeStorageRoot(ctx, queries, storagePK, current, changed, stamp)
+}
+
+func encodeStorageAttributes(attrs map[string]storage.AttributeValue) (string, error) {
+	if len(attrs) == 0 {
+		return "{}", nil
+	}
+	encoded, err := storage.CanonicalAttributesJSON(attrs)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}
+
+func decodeStorageAttributes(raw string) (map[string]storage.AttributeValue, error) {
+	if raw == "" || raw == "{}" {
+		return map[string]storage.AttributeValue{}, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("decode storage attributes: %w", err)
+	}
+	if fields == nil {
+		return nil, errors.New("database contains null storage attributes")
+	}
+	result := make(map[string]storage.AttributeValue, len(fields))
+	for key, rawVal := range fields {
+		value, err := storage.DecodeAttributeValue(string(rawVal))
+		if err != nil {
+			return nil, fmt.Errorf("decode storage attribute %q: %w", key, err)
+		}
+		result[key] = value
+	}
+	return result, nil
 }
 
 // setFilesystemPlace writes a Filesystem's place, boot volume group and

@@ -40,6 +40,7 @@ example:
     uri: s3://example-archive
     description: null
     tags: {}
+    attributes: {}
     live_listing: false
     inventory_retention: two
     inventory_id: null

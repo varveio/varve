@@ -92,6 +92,9 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 	if body.Tags != nil {
 		bucket.Tags = *body.Tags
 	}
+	if body.Attributes != nil {
+		bucket.Attributes = *body.Attributes
+	}
 
 	return bucket, nil
 }

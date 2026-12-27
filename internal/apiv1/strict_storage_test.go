@@ -31,6 +31,9 @@ func TestStorageBodiesRefuseWhatTheContractDoesNot(t *testing.T) {
 		{"create null tag", false, `{"tags":{"team":null},"filesystem": {"path":"/x"}}`, "tags.team"},
 		{"create wrong tag type", false, `{"tags":{"site":"x","team":5},"filesystem": {"path":"/x"}}`, "tags.team"},
 		{"create tags not object", false, `{"tags":"team","filesystem": {"path":"/x"}}`, "tags"},
+		{"create null attributes", false, `{"attributes":null,"filesystem":{"path":"/x"}}`, "attributes"},
+		{"create attributes not object", false, `{"attributes":[],"filesystem":{"path":"/x"}}`, "attributes"},
+		{"create repeated attribute", false, `{"attributes":{"k":"a","k":"b"},"filesystem":{"path":"/x"}}`, "attributes.k"},
 		{"create neither uri nor filesystem", false, `{"slug":"lab"}`, "uri"},
 		{"create uri and filesystem", false, `{"uri":"s3://b","filesystem":{"path":"/x"}}`, "filesystem"},
 		{"create null uri", false, `{"uri":null}`, "uri"},
@@ -87,6 +90,13 @@ func TestStorageBodiesRefuseWhatTheContractDoesNot(t *testing.T) {
 		{"patch tags before nested unknown", true, `{"tags":[],"pricing_settings":{"zebra":1}}`, "tags"},
 		{"patch tag type before nested unknown", true, `{"tags":{"team":1},"pricing_settings":{"zebra":1}}`, "tags.team"},
 		{"patch azure folded", true, `{"pricing_settings":{"Region":"eastus"}}`, "pricing_settings.Region"},
+		{"patch null add_attributes", true, `{"add_attributes":null}`, "add_attributes"},
+		{"patch null remove_attribute_values", true, `{"remove_attribute_values":null}`, "remove_attribute_values"},
+		{"patch add_attributes null key", true, `{"add_attributes":{"k":null}}`, "add_attributes.k"},
+		{"patch add_attributes null elem", true, `{"add_attributes":{"k":[null]}}`, "add_attributes.k"},
+		{"patch add_attributes int elem", true, `{"add_attributes":{"k":[1]}}`, "add_attributes.k"},
+		{"patch remove_attribute_values wrong type", true, `{"remove_attribute_values":{"k":"a"}}`, "remove_attribute_values.k"},
+		{"patch repeated attribute key", true, `{"attributes":{"k":"a","k":"b"}}`, "attributes.k"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -145,8 +155,24 @@ func TestStoragePatchKeepsAbsentNullAndValueApart(t *testing.T) {
 	}
 
 	var cleared StoragePatch
-	if err := json.Unmarshal([]byte(`{"tags":null,"pricing_settings":null}`), &cleared); err != nil || !cleared.Tags.Null || !cleared.PricingSettings.Null {
-		t.Fatalf("null = (%+v, %v), want every tag and pricing setting removed", cleared, err)
+	if err := json.Unmarshal([]byte(`{"tags":null,"attributes":null,"pricing_settings":null}`), &cleared); err != nil || !cleared.Tags.Null || !cleared.Attributes.Null || !cleared.PricingSettings.Null {
+		t.Fatalf("null = (%+v, %v), want every tag, attribute and pricing setting removed", cleared, err)
+	}
+
+	var withAttrs StoragePatch
+	if err := json.Unmarshal([]byte(`{"attributes":{"storage_kind":"lake","tags":["a","b"]},"add_attributes":{"extra":["c"]},"remove_attribute_values":{"old":["d"]}}`), &withAttrs); err != nil {
+		t.Fatalf("decode storage patch attributes: %v", err)
+	}
+	if !withAttrs.Attributes.Set || withAttrs.Attributes.Null || withAttrs.AddAttributes == nil || withAttrs.RemoveAttributeValues == nil {
+		t.Fatalf("withAttrs = %+v", withAttrs)
+	}
+
+	var create CreateStorageRequest
+	if err := json.Unmarshal([]byte(`{"uri":"s3://b","attributes":{"storage_kind":"lake","formats":["bam","fastq"]}}`), &create); err != nil {
+		t.Fatalf("decode create storage attributes: %v", err)
+	}
+	if create.Attributes == nil || (*create.Attributes)["storage_kind"] != "lake" {
+		t.Fatalf("create.Attributes = %+v", create.Attributes)
 	}
 }
 

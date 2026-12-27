@@ -81,6 +81,10 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 	if err != nil {
 		return storage.BucketRecord{}, err
 	}
+	attributes, err := decodeStorageAttributes(row.Attributes)
+	if err != nil {
+		return storage.BucketRecord{}, err
+	}
 
 	copy(record.ID[:], row.StorageID)
 	record.InventoryID = inventoryID
@@ -90,6 +94,7 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 	record.LiveListing = row.LiveListing == 1
 	record.Reader = storage.BucketReader(row.Reader)
 	record.InventoryRetention = storage.InventoryRetention(row.InventoryRetention)
+	record.Attributes = attributes
 	record.CreatedAt, record.UpdatedAt = createdAt, updatedAt
 
 	return record, nil
