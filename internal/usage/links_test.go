@@ -81,6 +81,36 @@ func TestComputeCountsAFilesystemByARefreshsRules(t *testing.T) {
 	}
 }
 
+// TestComputeHandlesKindHardlink ensures that an entry of kind
+// listing.KindHardlink is accepted as a visible non-file entry with zero
+// logical bytes and never causes ErrInvalidObject or ErrIdentityUnknown.
+func TestComputeHandlesKindHardlink(t *testing.T) {
+	fileSize := int64(256)
+	zero := int64(0)
+	one := uint32(1)
+	walk := entryWalker{
+		{Key: []byte("a/"), Kind: listing.KindDir},
+		{Key: []byte("a/file.txt"), Kind: listing.KindFile, Size: &fileSize, Links: &one},
+		{Key: []byte("a/alias.txt"), Kind: listing.KindHardlink, Size: &zero, LinkTarget: []byte("a/file.txt")},
+	}
+
+	run := Run{
+		Objects:     WalkedLinksLengths(walk, nil),
+		ID:          "inv_hardlink",
+		PublishedAt: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC),
+	}
+	result, err := Compute(context.Background(), run, Request{Parts: AllParts, Components: true})
+	if err != nil {
+		t.Fatalf("Compute() = %v", err)
+	}
+	if result.Total.Objects != 1 || result.Total.Bytes != 256 {
+		t.Errorf("Total = %+v, want 1 file and 256 bytes", result.Total)
+	}
+	if hardlinks := group(t, result.Kinds, "hardlink"); hardlinks.Objects != 1 || hardlinks.Bytes != 0 {
+		t.Errorf("Kinds[hardlink] = %+v, want 1 entry and 0 bytes", hardlinks)
+	}
+}
+
 // TestComputeFilterKeepsFiles counts no directory's blocks once a filter
 // is set: the filter keeps files, and the file linked twice is one.
 func TestComputeFilterKeepsFiles(t *testing.T) {

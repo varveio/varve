@@ -80,6 +80,13 @@ func CurrentThrough(at time.Time, fromReport bool) time.Time {
 	return at.Add(-reportLag)
 }
 
+// CurrentThroughForBasis is the time up to which figures dated at with basis
+// are taken to be current: reportLag earlier only for a store's own report
+// (TimeBasisReport), and at itself otherwise.
+func CurrentThroughForBasis(at time.Time, basis TimeBasis) time.Time {
+	return CurrentThrough(at, basis == TimeBasisReport)
+}
+
 // CurrentThroughPtr is CurrentThrough of a time that can be absent (nil).
 func CurrentThroughPtr(at *time.Time, fromReport bool) *time.Time {
 	if at == nil {

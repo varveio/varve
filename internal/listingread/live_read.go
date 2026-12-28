@@ -195,6 +195,8 @@ func liveTarget(ctx context.Context, lister swathsource.Lister, device *uint64, 
 			kind = explore.EntryKindFile
 		case listing.KindSymlink:
 			kind = explore.EntryKindSymlink
+		case listing.KindHardlink, listing.KindOther:
+			kind = explore.EntryKindOther
 		}
 		facts := explore.LiveRead{Kind: &kind}
 		if entry.Kind == listing.KindDir && device != nil && entry.Device != nil && *device != *entry.Device {

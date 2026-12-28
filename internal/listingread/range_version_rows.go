@@ -224,7 +224,7 @@ func (rows *replacedRows) note(entry listing.Entry, rootDevice *uint64) {
 	if entry.Kind == listing.KindUnknown {
 		rows.unresolved++
 	}
-	if entry.Kind != listing.KindDir && (entry.Links == nil || *entry.Links != 1) {
+	if entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && (entry.Links == nil || *entry.Links != 1) {
 		rows.linked++
 	}
 	if !sameDevice(entry.Device, rootDevice) {

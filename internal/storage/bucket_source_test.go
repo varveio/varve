@@ -4,6 +4,7 @@
 package storage_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/varveio/swath/source"
@@ -50,7 +51,7 @@ func TestBucketSource(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			address, options, err := test.bucket.Source(test.anonymous, test.emulator)
-			if err != nil || address != test.address || options != test.options {
+			if err != nil || address != test.address || !reflect.DeepEqual(options, test.options) {
 				t.Errorf("Source() = %q, %+v, %v; want %q, %+v", address, options, err, test.address, test.options)
 			}
 		})

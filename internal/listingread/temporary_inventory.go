@@ -236,7 +236,8 @@ func (inventory *temporaryInventory) Write(rows []byte) (int, error) {
 // the Filesystem in use reads them.
 var temporaryKinds = map[string]listing.Kind{
 	"dir": listing.KindDir, "file": listing.KindFile, "symlink": listing.KindSymlink,
-	"other": listing.KindOther, "unknown": listing.KindUnknown,
+	"hardlink": listing.KindHardlink,
+	"other":    listing.KindOther, "unknown": listing.KindUnknown,
 	"fifo": listing.KindOther, "socket": listing.KindOther, "char_device": listing.KindOther, "block_device": listing.KindOther,
 }
 

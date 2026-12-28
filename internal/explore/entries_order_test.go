@@ -105,3 +105,27 @@ func TestEntrySortShownUsesABucketsLength(t *testing.T) {
 		}
 	}
 }
+
+// TestFilesystemEntryHandlesHardlink verifies that a listed hardlink maps to
+// a visible EntryKindOther with no regular-file exact bytes and preserves its
+// link target.
+func TestFilesystemEntryHandlesHardlink(t *testing.T) {
+	id, err := extid.ParseStorageID("fs_ck000000041061050o3g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := []byte("a/original")
+	zero := int64(0)
+	entry, err := filesystemEntry(id, "a", storage.FilesystemEntry{
+		Key:        []byte("a/alias"),
+		Kind:       "hardlink",
+		Length:     &zero,
+		LinkTarget: &target,
+	})
+	if err != nil {
+		t.Fatalf("filesystemEntry(hardlink) = %v", err)
+	}
+	if entry.Kind != EntryKindOther || entry.Exact != nil || string(entry.LinkTarget) != "a/original" {
+		t.Errorf("entry = %+v, want Kind=other, Exact=nil, LinkTarget=a/original", entry)
+	}
+}
