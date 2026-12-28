@@ -102,12 +102,12 @@ prints these steps, in this order, and no other:
 | Step | When |
 |---|---|
 | `to read it anyway, within 30 seconds: varve patterns TARGET --read-large`, TARGET as typed | Always. |
-| `to see its folders by size: varve du TARGET --depth 1`, TARGET as typed | Always. |
+| `to see its folders by size: varve du TARGET --depth 1`, TARGET as typed | COUNT is at most 100,000,000, or 5,000,000 on a read-only server: what a usage report reads on request. |
 | `to store its patterns: varve inventory analyze STORAGE`, STORAGE the storage slug | `not_registered` or `not_analyzed`, on a server that is not read-only |
 | `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: an analysis of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
-A `reason` the command does not know gives the first two steps alone.
+A `reason` the command does not know gives the first step and, by the same rule, the second, alone.
 
 A typed target that names a secret prints the sentence alone, as the
 other patterns limits do.

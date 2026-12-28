@@ -132,9 +132,9 @@ var wholeMountScenarios = map[string]string{
 	"refresh-unregistered-unread-require-full": "lab/sub/locked",
 	"refresh-unregistered-varve-home":          "",
 	"register-refresh-after-inventory":         "",
-	"summary":                                  "",
-	"summary-filesystem":                       "",
-	"summary-no-inventory":                     "",
+	"patterns":                                 "",
+	"patterns-filesystem":                      "",
+	"patterns-no-inventory":                    "",
 }
 
 // TestMain runs the tests or dispatches a helper started by the harness.

@@ -208,6 +208,15 @@ func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, invento
 	return s.duRefusal(ctx, at, usage, wire)
 }
 
+// largePathUsageLimit is the most objects of a path for which a refused
+// read of patterns offers du: what a server's usage report reads on
+// request (explore.DefaultUsageReadLimit), and what a read-only server's
+// does (compose.BoundedUsageLimits).
+const (
+	largePathUsageLimit         = 100_000_000
+	largePathUsageLimitReadOnly = 5_000_000
+)
+
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
 // reason: a path of a Bucket that a summary does not read on request,
 // how to read it anyway or see its folders by size and, by the reason, what stores its patterns, which
@@ -219,9 +228,15 @@ func summaryLargeText(h host, details failureDetails, address, typed, storage st
 		return failureText{sentence: sentence}
 	}
 
-	steps := []step{
-		{"to read it anyway, within 30 seconds", h.targetLine(programName+" patterns", typed, "--read-large")},
-		{"to see its folders by size", h.targetLine(programName+" du", typed, "--depth", "1")},
+	steps := []step{{"to read it anyway, within 30 seconds", h.targetLine(programName+" patterns", typed, "--read-large")}}
+	// du reads a path with no stored totals from its inventory, up to a
+	// limit of its own: above it the step would only be refused in turn.
+	usageLimit := int64(largePathUsageLimit)
+	if readOnly {
+		usageLimit = largePathUsageLimitReadOnly
+	}
+	if details.count("file_count") <= usageLimit {
+		steps = append(steps, step{"to see its folders by size", h.targetLine(programName+" du", typed, "--depth", "1")})
 	}
 	count := h.commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {

@@ -64,7 +64,7 @@ data/ERR{1}/{2}{3}.final.cram	2504	…	data/ERR3239276/NA06985.final.cram	0	\N
 …
 ```
 
-For Bucket prefixes over 1,000,000 objects without stored patterns, Varve refuses the read unless you pass `--read-large` (bounded to 30 seconds) or analyze the inventory first; `varve du TARGET --depth 1` shows the folders by size meanwhile.
+For Bucket prefixes over 1,000,000 objects without stored patterns, Varve refuses the read unless you pass `--read-large` (bounded to 30 seconds) or analyze the inventory first; `varve du TARGET --depth 1` shows the folders by size meanwhile, for a path of up to 100,000,000 objects.
 See [Use output in scripts](use-output-in-scripts.md) and the [`patterns` command reference](../reference/cli/patterns.md).
 
 ## 3. Find patterns in a local folder
