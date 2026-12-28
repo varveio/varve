@@ -22,7 +22,7 @@ require (
 	github.com/testcontainers/testcontainers-go/modules/localstack v0.45.0
 	github.com/varveio/pathshape v0.3.0
 	github.com/varveio/seekparquet/go v0.5.0
-	github.com/varveio/swath v0.6.1-0.20261226145214-32dee8eeec81
+	github.com/varveio/swath v0.6.1-0.20261228095314-5f6e60c04814
 	go.yaml.in/yaml/v3 v3.0.6
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.65.0
@@ -210,5 +210,3 @@ tool (
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 	github.com/sqlc-dev/sqlc/cmd/sqlc
 )
-
-replace github.com/varveio/swath => /workspaces/swath-worktrees/source-aliases
