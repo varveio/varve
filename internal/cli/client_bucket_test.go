@@ -24,15 +24,10 @@ import (
 	"github.com/varveio/varve/internal/testobjectstore"
 )
 
-// bucketHereRecord serves a record with two S3 Buckets on store: lake, which
-// the client reads, and kept, which the server reads. lake holds logs/a and
-// logs/b. seen records the requests the commands send.
-func bucketHereRecord(t *testing.T) (store *testobjectstore.Store, served *httptest.Server, seen *requestLog) {
+// clientPlacementServer serves a fresh record whose default Bucket reader is
+// the client, alongside a request log of everything sent to the server.
+func clientPlacementServer(t *testing.T) (served *httptest.Server, seen *requestLog) {
 	t.Helper()
-	store = testobjectstore.New(t, "lake")
-	store.Put("logs/a", 3, "STANDARD")
-	store.Put("logs/b", 5, "STANDARD")
-
 	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +36,18 @@ func bucketHereRecord(t *testing.T) (store *testobjectstore.Store, served *httpt
 	backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
 	listener := httptest.NewServer(server.NewHandler(backend))
 	t.Cleanup(listener.Close)
-	served, seen = proxied(t, listener, nil)
+	return proxied(t, listener, nil)
+}
+
+// bucketHereRecord serves a record with two S3 Buckets on store: lake, which
+// the client reads, and kept, which the server reads. lake holds logs/a and
+// logs/b. seen records the requests the commands send.
+func bucketHereRecord(t *testing.T) (store *testobjectstore.Store, served *httptest.Server, seen *requestLog) {
+	t.Helper()
+	store = testobjectstore.New(t, "lake")
+	store.Put("logs/a", 3, "STANDARD")
+	store.Put("logs/b", 5, "STANDARD")
+	served, seen = clientPlacementServer(t)
 
 	for _, args := range [][]string{
 		{"storage", "add", "s3://lake", "--s3-region", "us-east-1", "--endpoint-url", store.URL, "--s3-path-style", "--anonymous"},

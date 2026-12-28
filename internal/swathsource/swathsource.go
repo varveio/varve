@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
@@ -174,25 +173,4 @@ func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool
 	}
 
 	return source.Open(ctx, location, options)
-}
-
-// WalkRefused reports whether bucket is an S3 Bucket at a Cloudflare R2
-// endpoint: one whose host is under r2.cloudflarestorage.com, as swath reads
-// an endpoint's host, or whose compat option says r2. R2 does not list keys in byte order, so swath walks
-// no key range of it and walks it folder by folder, sorting each folder.
-// Varve writes no live walk of such a Bucket into an inventory.
-func WalkRefused(bucket storage.BucketRecord) bool {
-	if bucket.Provider != storage.BucketProviderS3 || bucket.Endpoint() == "" {
-		return false
-	}
-	if bucket.Options["compat"] == "r2" {
-		return true
-	}
-
-	host := bucket.Endpoint()
-	if endpoint := parsedEndpoint(host); endpoint != nil && endpoint.Host != "" {
-		host = endpoint.Hostname()
-	}
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	return strings.HasSuffix(host, ".r2.cloudflarestorage.com")
 }
