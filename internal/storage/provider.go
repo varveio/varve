@@ -209,6 +209,14 @@ func isBucketProtocol(p source.Protocol) bool {
 	return ok && spec.EntryModel == reader.EntryObject
 }
 
+// IsTreeSchema reports whether id is a Swath schema whose entries form a
+// hierarchical tree without local filesystem allocation or mount-boundary
+// semantics (reader.EntryTree, such as HDFS or an external tree listing).
+func IsTreeSchema(id reader.SchemaID) bool {
+	spec, ok := reader.Schema(id)
+	return ok && spec.EntryModel == reader.EntryTree
+}
+
 // requestClass reports whether a request can give an option of class. One
 // that names something only the reading machine may choose, and a class this
 // binary does not know, are left to that machine's environment.

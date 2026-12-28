@@ -289,14 +289,14 @@ func (listing *swathListing) readParts(ctx context.Context, manifest importedMan
 
 // importFigures are the figures of the listing of manifest, whose scope,
 // checked, is scope. For a whole Bucket listing in an object store whose
-// schema commits one regular file or current object per row
-// (reader.SchemaSpec.ManifestRowsAreFiles) they are statedFigures, else of
+// schema commits one current object per row
+// (reader.SchemaSpec.RowsAreCurrentObjects) they are statedFigures, else of
 // every row.
 func (listing *swathListing) importFigures(ctx context.Context, manifest importedManifest, scope filesystemImportScope, linkedFiles int, probe rootVolumeReader) (listingFigures, error) {
 	source, metadata := manifest.source, manifest.metadata
 	filesystem := source.kind == "local"
 	switch {
-	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0 && manifestRowsAreFiles(metadata.SchemaID):
+	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0 && rowsAreCurrentObjects(metadata.SchemaID):
 		figures, ok := statedFigures(metadata)
 		if !ok {
 			return listingFigures{}, notAListing(ctx)
@@ -363,12 +363,12 @@ func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) erro
 	return listing.dataset.CheckSchema(ctx)
 }
 
-// manifestRowsAreFiles reports whether every row committed by a manifest of
-// schema is a regular file or current object (not a directory, hardlink, or
-// version row), so statedFigures may take the manifest row count directly.
-func manifestRowsAreFiles(schema reader.SchemaID) bool {
+// rowsAreCurrentObjects reports whether every row committed by a manifest of
+// schema is a current object (not a directory, hardlink, or version row), so
+// statedFigures may take the manifest row count directly.
+func rowsAreCurrentObjects(schema reader.SchemaID) bool {
 	spec, ok := reader.Schema(schema)
-	return ok && spec.ManifestRowsAreFiles
+	return ok && spec.RowsAreCurrentObjects()
 }
 
 // statedFigures are the figures of a whole Bucket listing in an object
@@ -381,10 +381,10 @@ func manifestRowsAreFiles(schema reader.SchemaID) bool {
 // an inventory analysis sums them; the size of no object is 0. The
 // figures are whole, and as
 // complete as a walk would find them (swathsource.ReadEverything). ok is false when
-// the schema's rows are not all files (manifestRowsAreFiles) or when the parts
+// the schema's rows are not all current objects (rowsAreCurrentObjects) or when the parts
 // commit no count of rows (committedRows).
 func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
-	if !manifestRowsAreFiles(metadata.SchemaID) {
+	if !rowsAreCurrentObjects(metadata.SchemaID) {
 		return listingFigures{}, false
 	}
 	files := committedRows(metadata)
