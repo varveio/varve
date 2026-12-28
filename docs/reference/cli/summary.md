@@ -57,7 +57,7 @@ varve summary TARGET
 | `--patterns` | Show patterns even if they cover few files or bytes. |
 | `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the inventory in use, then read it. |
-| `--s3-region REGION` | Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket. Needs `--anonymous`. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 
 - `--anonymous` and `--refresh` cannot be used together.
 - `--patterns` and `--folders` cannot be used together.

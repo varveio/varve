@@ -54,7 +54,7 @@ varve du TARGET
 | `--max-duration DURATION` | Stop a live listing after this long, at least 1s. |
 | `-q, --query QUERY` | Count only the files that meet a query: ext:bam modified:<now-90d. |
 | `--refresh` | Refresh TARGET in the inventory in use, then read it. |
-| `--s3-region REGION` | Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket. Needs `--anonymous`. |
+| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 | `--sort FIELD` | Sort the rows under each folder by size, file_size, on_disk, cost, files or name. One of `size`, `file_size`, `on_disk`, `cost`, `files` or `name`. |
 | `-t, --tag KEY=VALUE` | Count only the files the tag applies to. Repeatable. |
 

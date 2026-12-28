@@ -294,7 +294,7 @@ commands:
         value: REGION
         needs: anonymous
         sends: 'option=region=REGION'
-        help: Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials
@@ -733,7 +733,7 @@ commands:
         value: REGION
         needs: anonymous
         sends: 'option=region=REGION'
-        help: Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials
@@ -850,7 +850,7 @@ commands:
         value: REGION
         needs: anonymous
         sends: 'option=region=REGION'
-        help: Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket
+        help: Use this AWS region for an unrecorded public S3 Bucket
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials
