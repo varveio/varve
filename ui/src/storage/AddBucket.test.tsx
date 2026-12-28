@@ -161,6 +161,70 @@ describe("adding a Bucket at a named store", () => {
     expect(await screen.findByRole("radio", { name: "Amazon S3 or compatible" })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: "MinIO" })).toBeNull();
   });
+
+  it("fills canonical protocol, defaults, guidance, and CLI commands from pasted alias URIs without sending POSTs", async () => {
+    const { posts } = renderAdd();
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+
+    // Static alias: t3:// pre-fills Tigris defaults, hides Add button, shows CLI commands.
+    await userEvent.paste("t3://logs");
+    expect((screen.getByRole("radio", { name: "Tigris" }) as HTMLInputElement).checked).toBe(true);
+    expect((text("Bucket") as HTMLInputElement).value).toBe("logs");
+    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://t3.storage.dev");
+    expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(commands()).toEqual([
+      "varve storage check s3://logs --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto",
+      "varve storage add s3://logs --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto",
+    ]);
+
+    // Case-insensitive Tigris alias: TIGRIS:// also works.
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("TIGRIS://photos/");
+    expect((screen.getByRole("radio", { name: "Tigris" }) as HTMLInputElement).checked).toBe(true);
+    expect((text("Bucket") as HTMLInputElement).value).toBe("photos");
+
+    // Reader-lookup alias: b2:// selects Backblaze B2, shows guidance, keeps Add hidden.
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("b2://archive");
+    expect((screen.getByRole("radio", { name: "Backblaze B2" }) as HTMLInputElement).checked).toBe(true);
+    expect((text("Bucket") as HTMLInputElement).value).toBe("archive");
+    expect(screen.getByText(/b2:\/\/ still needs an endpoint or region here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+
+    // Reader-env alias: r2:// selects Cloudflare R2, pre-fills region=auto, shows guidance.
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("r2://media");
+    expect((screen.getByRole("radio", { name: "Cloudflare R2" }) as HTMLInputElement).checked).toBe(true);
+    expect((text("Bucket") as HTMLInputElement).value).toBe("media");
+    expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect(screen.getByText(/r2:\/\/ still needs an endpoint here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+
+    expect(posts).toEqual([]);
+  });
+
+  it("handles a server-advertised alias with no matching preset dynamically from GET /protocols", async () => {
+    const customProtocols = protocols.map((item) => item.name === "s3" ? {
+      ...item,
+      aliases: [...item.aliases, {
+        scheme: "customs3",
+        label: "Custom Store",
+        defaults: { region: "eu-central-1" },
+        resolution: "reader_env" as const,
+        public: false,
+        help: "A custom S3-compatible store from GET /protocols",
+      }],
+    } : item);
+    const { posts } = renderAdd({}, "server", customProtocols);
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+    await userEvent.paste("customs3://datasets");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("datasets");
+    expect((text("Region") as HTMLInputElement).value).toBe("eu-central-1");
+    expect(screen.getByText(/customs3:\/\/ still needs an endpoint here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(posts).toEqual([]);
+  });
 });
 
 describe("checking access", () => {

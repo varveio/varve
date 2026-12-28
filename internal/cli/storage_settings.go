@@ -4,12 +4,16 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -275,23 +279,42 @@ func flagProvider(name string, edit bool) storage.BucketProvider {
 }
 
 // writeBucketAdd sets the address, options and pricing settings of a
-// request for the Bucket at word, a URI of the protocol.
-func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketProtocol, word string, given storageAddFlags, flags *pflag.FlagSet) error {
-	scheme := protocol.Scheme + "://"
+// request for the Bucket at word, a URI of the protocol or one of its aliases.
+// When an alias needs reader-side discovery on the CLI machine, it returns the
+// pending AliasLookup for the session to resolve before sending the request.
+func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketProtocol, rawScheme, word string, given storageAddFlags, flags *pflag.FlagSet) (*source.AliasLookup, error) {
+	scheme := rawScheme + "://"
 	name, err := uriBucket(word, scheme, len(protocol.Address))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	changed := typedFlags(flags)
+	options := given.options.typed(changed, false)
+	if _, _, isAlias := storage.ProtocolOfAlias(rawScheme); isAlias {
+		exp, err := source.ExpandAlias(scheme+name, optionStrings(options))
+		if err != nil {
+			return nil, aliasMistake(err, protocol, word)
+		}
+		body.PricingSettings = given.pricing.settings(changed)
+		body.URI = new(exp.Address)
+		if exp.Pending != nil {
+			return exp.Pending, nil
+		}
+		wireOpts := optionValuesFromText(protocol, exp.Options)
+		if len(wireOpts) > 0 {
+			body.Options = &wireOpts
+		}
+		return nil, nil
+	}
+
 	for _, option := range protocol.Options {
 		if option.Required && !changed(option.Flag) {
-			return mistakef("%s needs --%s", displayWord(word), option.Flag)
+			return nil, mistakef("%s needs --%s", displayWord(word), option.Flag)
 		}
 	}
-	options := given.options.typed(changed, false)
 	if region, _ := options[storage.OptionRegion].(string); protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
 		if err := checkAWSRegion(region); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
@@ -300,7 +323,74 @@ func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketPro
 		body.Options = &options
 	}
 	body.PricingSettings = given.pricing.settings(changed)
-	return nil
+	return nil, nil
+}
+
+// optionStrings converts typed wire option values into text options for Swath.
+func optionStrings(values apiv1.OptionValues) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	text := make(map[string]string, len(values))
+	for name, value := range values {
+		if value == nil {
+			continue
+		}
+		text[name] = fmt.Sprint(value)
+	}
+	return text
+}
+
+// optionValuesFromText converts Swath text options back into typed wire values
+// for protocol.
+func optionValuesFromText(protocol storage.BucketProtocol, text map[string]string) apiv1.OptionValues {
+	if len(text) == 0 {
+		return nil
+	}
+	values := make(apiv1.OptionValues, len(text))
+	for name, value := range text {
+		if option, known := protocol.Option(name); known && option.Type == source.OptionBool {
+			values[name] = value == "true"
+		} else {
+			values[name] = value
+		}
+	}
+	return values
+}
+
+// aliasMistake turns an offline ExpandAlias refusal into a command-line mistake
+// without echoing secrets.
+func aliasMistake(err error, protocol storage.BucketProtocol, word string) error {
+	var optErr *source.OptionError
+	if errors.As(err, &optErr) {
+		if opt, known := protocol.Option(optErr.Option); known && opt.Flag != "" {
+			return mistakef("--%s: %s", opt.Flag, optErr.Err.Error())
+		}
+		return mistakef("%s", optErr.Error())
+	}
+	return mistakef("%q is not a Bucket URI", displayWord(word))
+}
+
+// resolvePendingAlias completes reader-side discovery for a pending alias on
+// the CLI machine before sending canonical URI and options to the API.
+func resolvePendingAlias(ctx context.Context, protocol storage.BucketProtocol, pending *source.AliasLookup, anonymous bool) (string, apiv1.OptionValues, error) {
+	resolved, err := source.ResolveAlias(ctx, pending, source.ResolveAliasOptions{
+		Anonymous: anonymous,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", nil, ctx.Err()
+		}
+		switch {
+		case errors.Is(err, listing.ErrAuth):
+			return "", nil, newFailure(apierr.CodeStorageUnreachable, map[string]any{"reason": "access_denied"}, err.Error())
+		case errors.Is(err, listing.ErrUnavailable):
+			return "", nil, newFailure(apierr.CodeStorageUnreachable, map[string]any{"reason": "network"}, err.Error())
+		default:
+			return "", nil, newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "uri"}, err.Error())
+		}
+	}
+	return resolved.Address, optionValuesFromText(protocol, resolved.Options), nil
 }
 
 // writeStorageEdit sets the members of an updateStorage patch that only one

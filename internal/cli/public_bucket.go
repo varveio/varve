@@ -6,6 +6,8 @@ package cli
 import (
 	"context"
 
+	"github.com/varveio/swath/source"
+
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -44,17 +46,21 @@ func (s *session) resolveBucketRead(ctx context.Context, t typedTarget, anonymou
 	}
 	if at.public != nil && anonymous {
 		if region != "" {
-			if t.scheme != "s3" {
+			if t.scheme == "s3" {
+				if err := checkAWSRegion(region); err != nil {
+					return resolved{}, err
+				}
+			} else if aliasProto, _, isAlias := storage.ProtocolOfAlias(t.scheme); !isAlias || aliasProto.Scheme != "s3" {
 				return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
-			}
-			if err := checkAWSRegion(region); err != nil {
-				return resolved{}, err
 			}
 			at.public.region = &region
 		}
 		s.target = &at
 	} else if region != "" {
-		return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
+		_, alias, isAlias := storage.ProtocolOfAlias(t.scheme)
+		if !isAlias || !anonymous || alias.Resolution != source.AliasReaderLookup || optionOf(at.storage, storage.OptionRegion) != region {
+			return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
+		}
 	}
 	return at, nil
 }
@@ -108,6 +114,21 @@ func (s *session) readEntries(ctx context.Context, at resolved, p apiv1.ListEntr
 }
 
 func (s *session) publicBucketLocation(t typedTarget) (location, error) {
+	if _, alias, isAlias := storage.ProtocolOfAlias(t.scheme); isAlias {
+		var opts map[string]string
+		if region, _ := s.command.Flags().GetString("s3-region"); region != "" {
+			opts = map[string]string{storage.OptionRegion: region}
+		}
+		bucket, path, _, err := storage.SplitPublicBucketURI(t.word, opts)
+		if err != nil {
+			return location{}, err
+		}
+		root := alias.Scheme + "://" + bucket.Name
+		if bucket.Namespace != "" {
+			root = alias.Scheme + "://" + bucket.Namespace + "/" + bucket.Name
+		}
+		return location{storage: &apiv1.Storage{URI: root, Kind: apiv1.StorageKindBucket, Anonymous: true, LiveListing: true}, path: path}, nil
+	}
 	bucket, path, err := storage.SplitBucketURI(t.word)
 	if err != nil {
 		return location{}, err

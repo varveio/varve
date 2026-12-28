@@ -1,0 +1,43 @@
+type: object
+description: >-
+  An address scheme that expands to a protocol at one service, such as
+  `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+required: [scheme, label, defaults, resolution, public, help]
+properties:
+  scheme:
+    type: string
+    minLength: 1
+    description: The alias address scheme in lower case, without `://`.
+  label:
+    type: string
+    minLength: 1
+    description: The service's name for people.
+  defaults:
+    allOf:
+      - $ref: 'BucketOptions.yaml'
+    x-go-type: OptionValues
+    description: >-
+      Static option values implied by the alias when not given explicitly.
+  resolution:
+    type: string
+    enum: [static, reader_env, reader_lookup]
+    description: >-
+      What completing the alias needs beyond its static defaults: `static`
+      completes offline, `reader_env` may read the reader's environment or
+      shared configuration, and `reader_lookup` may contact the service on
+      the reading machine.
+  public:
+    type: boolean
+    description: >-
+      Whether an offline provider-owned public destination recipe exists
+      without reader-specific credentials or account IDs.
+  help:
+    type: string
+    description: What the alias expands to, in one sentence.
+example:
+  scheme: t3
+  label: Tigris
+  defaults: {endpoint_url: 'https://t3.storage.dev', path_style: false, region: auto}
+  resolution: static
+  public: true
+  help: A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing

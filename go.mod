@@ -210,3 +210,5 @@ tool (
 	github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 	github.com/sqlc-dev/sqlc/cmd/sqlc
 )
+
+replace github.com/varveio/swath => /workspaces/swath-worktrees/source-aliases

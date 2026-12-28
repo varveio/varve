@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -35,7 +36,13 @@ var (
 // addFlagTakes reports whether the storage add flag name takes form.
 func addFlagTakes(name string, form addForm) bool {
 	if protocol, found := storage.ProtocolOf(flagProvider(name, false)); found {
-		return form == addForm(protocol.Scheme+"://")
+		if form == addForm(protocol.Scheme+"://") {
+			return true
+		}
+		if aliasProto, _, isAlias := storage.ProtocolOfAlias(strings.TrimSuffix(string(form), "://")); isAlias {
+			return aliasProto.Provider == protocol.Provider
+		}
+		return false
 	}
 	switch {
 	case slices.Contains(addPathFlags, name):
@@ -103,7 +110,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err := (storageAddRules).check(command); err != nil {
 			return err
 		}
-		body, protocol, cloudAccount, err := storageAddRequest(a.host, command, args[0], given)
+		body, protocol, cloudAccount, pending, err := storageAddRequest(a.host, command, args[0], given)
 		if err != nil {
 			return err
 		}
@@ -119,6 +126,17 @@ func (a *app) newStorageAdd() *cobra.Command {
 
 		return a.run(command, writeRecord, addLimit, func(ctx context.Context, s *session) error {
 			s.storageProtocol = protocol
+			if pending != nil {
+				described, _ := storage.ProtocolNamed(protocol)
+				address, resolvedOptions, err := resolvePendingAlias(ctx, described, pending, body.Anonymous != nil && *body.Anonymous)
+				if err != nil {
+					return err
+				}
+				body.URI = &address
+				if len(resolvedOptions) > 0 {
+					body.Options = &resolvedOptions
+				}
+			}
 			if cloudAccount != "" {
 				account, err := getCloudAccount(ctx, s, cloudAccount)
 				if err != nil {
@@ -188,12 +206,12 @@ func (a *app) newStorageAdd() *cobra.Command {
 }
 
 // storageAddRequest builds the addStorage body from the operand and the
-// flags, with a Bucket's protocol and the cloud account to resolve, and finds the mistakes the
-// operand's form makes: a flag of another form, s3:// without --s3-region, a
-// URI with a key.
-func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (body apiv1.CreateStorageRequest, protocol, cloudAccount string, err error) {
+// flags, with a Bucket's protocol, the cloud account to resolve, and any
+// pending reader-side alias lookup, and finds the mistakes the operand's form
+// makes: a flag of another form, s3:// without --s3-region, a URI with a key.
+func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (body apiv1.CreateStorageRequest, protocol, cloudAccount string, pending *source.AliasLookup, err error) {
 	if err := h.grammar().refuseSignature(word); err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return apiv1.CreateStorageRequest{}, "", "", nil, err
 	}
 
 	flags := command.Flags()
@@ -204,12 +222,12 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		if flags.Changed(name) && !addFlagTakes(name, form) {
-			return apiv1.CreateStorageRequest{}, "", "", mistakef("--%s cannot be used with %s", name, form)
+			return apiv1.CreateStorageRequest{}, "", "", nil, mistakef("--%s cannot be used with %s", name, form)
 		}
 	}
 
 	if err := checkAttributeSetters(given.attributes, given.attrJSON); err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return apiv1.CreateStorageRequest{}, "", "", nil, err
 	}
 
 	body = apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
@@ -221,12 +239,16 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	if form == addPath {
 		err = writeFilesystemAdd(h, &body, word, typed)
 	} else {
-		described, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+		rawScheme := strings.TrimSuffix(string(form), "://")
+		described, ok := storage.ProtocolOfScheme(rawScheme)
+		if !ok {
+			described, _, _ = storage.ProtocolOfAlias(rawScheme)
+		}
 		protocol = described.Name
-		err = writeBucketAdd(&body, described, word, given, flags)
+		pending, err = writeBucketAdd(&body, described, rawScheme, word, given, flags)
 	}
 	if err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return apiv1.CreateStorageRequest{}, "", "", nil, err
 	}
 	if typed("slug") {
 		body.Slug = &given.slug
@@ -250,7 +272,7 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	if typed("reader") {
 		reader, err := parseReader(given.reader)
 		if err != nil {
-			return apiv1.CreateStorageRequest{}, "", "", err
+			return apiv1.CreateStorageRequest{}, "", "", nil, err
 		}
 		body.Reader = &reader
 	}
@@ -260,13 +282,13 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 
 	if !typed("cloud-account") {
-		return body, protocol, "", nil
+		return body, protocol, "", pending, nil
 	}
 	cloudAccount, err = parseOperand(h, operandCloudAccount, given.cloudAccount)
 	if err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return apiv1.CreateStorageRequest{}, "", "", nil, err
 	}
-	return body, protocol, cloudAccount, nil
+	return body, protocol, cloudAccount, pending, nil
 }
 
 // writeFilesystemAdd sets the filesystem of a request for the disk that has
@@ -307,11 +329,17 @@ func boolOf(value bool) *bool {
 }
 
 // storageAddForm reads the form of storage add's operand by its scheme
-// alone, that of a Bucket protocol; any word that is not such a URI,
-// file:// included, is a PATH.
+// alone, that of a Bucket protocol or registered alias; any word that is not
+// such a URI, file:// included, is a PATH.
 func storageAddForm(word string) addForm {
 	scheme, _, isURI := strings.Cut(word, "://")
-	if _, bucket := storage.ProtocolOfScheme(scheme); isURI && bucket {
+	if !isURI {
+		return addPath
+	}
+	if _, bucket := storage.ProtocolOfScheme(scheme); bucket {
+		return addForm(scheme + "://")
+	}
+	if _, _, alias := storage.ProtocolOfAlias(scheme); alias {
 		return addForm(scheme + "://")
 	}
 

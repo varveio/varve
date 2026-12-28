@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/varveio/swath/source"
+
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/fileuri"
@@ -342,22 +344,51 @@ func noSuchHead(head string) error {
 }
 
 // bucketByURI finds the Bucket a Bucket URI names, and the key in it: the
-// Bucket whose own URI the word is, or begins before a "/".
+// Bucket whose own URI the word is, or begins before a "/". Alias URIs expand
+// offline while preserving any literal key suffix byte-for-byte.
 func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location, error) {
 	buckets, err := s.listStorage(ctx, apiv1.StorageKindBucket)
 	if err != nil {
 		return location{}, err
 	}
 
+	matchWord := typed.word
+	matchEndpoint := ""
+	requireEndpoint := false
+	if _, _, isAlias := storage.ProtocolOfAlias(typed.scheme); isAlias {
+		var opts map[string]string
+		if region, _ := s.command.Flags().GetString("s3-region"); region != "" {
+			opts = map[string]string{storage.OptionRegion: region}
+		}
+		if exp, err := source.ExpandAlias(typed.word, opts); err == nil {
+			matchWord = exp.Address
+			if exp.Pending == nil {
+				matchEndpoint = exp.Options[storage.OptionEndpointURL]
+			}
+			requireEndpoint = true
+		} else if anonymous, _ := s.command.Flags().GetBool("anonymous"); anonymous && publicReadCommand(s.command.Name()) {
+			return s.publicBucketLocation(typed)
+		}
+	}
+
 	var found []apiv1.Storage
 	var key string
 	for _, bucket := range buckets {
-		rest, named := strings.CutPrefix(typed.word, bucket.URI)
+		rest, named := strings.CutPrefix(matchWord, bucket.URI)
 		if named && rest != "" {
 			rest, named = strings.CutPrefix(rest, "/")
 		}
 		if bucket.URI == "" || !named {
 			continue
+		}
+		if requireEndpoint {
+			endpoint := optionOf(bucket, storage.OptionEndpointURL)
+			if matchEndpoint != "" && endpoint != matchEndpoint {
+				continue
+			}
+			if matchEndpoint == "" && endpoint == "" {
+				continue
+			}
 		}
 		found, key = append(found, bucket), rest
 	}
@@ -391,7 +422,12 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Bucket of this record"}
 
-	protocol, _ := storage.ProtocolOfScheme(typed.scheme)
+	protocol, ok := storage.ProtocolOfScheme(typed.scheme)
+	var alias source.Alias
+	isAlias := false
+	if !ok {
+		protocol, alias, isAlias = storage.ProtocolOfAlias(typed.scheme)
+	}
 	parts := len(protocol.Address)
 	address := strings.SplitN(typed.rest, "/", parts+1)
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
@@ -403,8 +439,16 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		text.steps = []step{{"to add it", add}}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
-		if protocol.Anonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
-			text.steps = append(text.steps, step{"to read a public Bucket once", s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
+		canAnonymous := protocol.Anonymous
+		if isAlias {
+			canAnonymous = alias.Public
+		}
+		if canAnonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
+			anon := s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)
+			if isAlias && alias.Resolution == source.AliasReaderLookup && anon != untypable {
+				anon += " --s3-region REGION"
+			}
+			text.steps = append(text.steps, step{"to read a public Bucket once", anon})
 		}
 	}
 

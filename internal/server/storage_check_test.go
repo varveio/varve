@@ -86,3 +86,30 @@ func TestCheckStorageReadsABucket(t *testing.T) {
 		t.Errorf("checkStorage = %v %s, want reachable with nothing to suggest", err, recorded.Body)
 	}
 }
+
+// TestCheckNewStorageRefusesPendingAliases refuses aliases that require
+// reader-side discovery on the HTTP API without touching any provider.
+func TestCheckNewStorageRefusesPendingAliases(t *testing.T) {
+	record := newPushRecord(t)
+	for _, tc := range []struct {
+		name  string
+		body  string
+		field string
+	}{
+		{"bare b2", `{"uri": "b2://logs"}`, "uri"},
+		{"bare r2", `{"uri": "r2://logs"}`, "uri"},
+		{"t3 with evil endpoint", `{"uri": "t3://logs", "options": {"endpoint_url": "https://evil.example"}}`, "options.endpoint_url"},
+		{"t3 with wrong path_style type", `{"uri": "t3://logs", "options": {"path_style": "yes"}}`, "options.path_style"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response, err := http.Post(record.url+"/storage-check", "application/json", strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			refusal := decodeRefusal(response)
+			if response.StatusCode != http.StatusBadRequest || refusal.Code != "INVALID_REQUEST" || refusal.Details["field"] != tc.field {
+				t.Fatalf("%s: got %d %s %v, want 400 INVALID_REQUEST field %q", tc.name, response.StatusCode, refusal.Code, refusal.Details, tc.field)
+			}
+		})
+	}
+}

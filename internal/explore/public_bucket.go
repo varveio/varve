@@ -53,7 +53,7 @@ var publicBucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*[a-z0-9]$`)
 // ResolvePublicBucket applies recorded URI ambiguity and live-read policy
 // before constructing any transient binding. It contacts no provider.
 func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options map[string]string) (PublicBucketRead, error) {
-	bucket, path, err := storage.SplitBucketURI(uri)
+	bucket, path, aliased, err := storage.SplitPublicBucketURI(uri, options)
 	if err != nil {
 		return PublicBucketRead{}, err
 	}
@@ -62,13 +62,18 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 	if err != nil {
 		return PublicBucketRead{}, err
 	}
-	read := PublicBucketRead{service: s, Path: path, regionGiven: options[storage.OptionRegion] != ""}
+	read := PublicBucketRead{service: s, Path: path, regionGiven: aliased || options[storage.OptionRegion] != ""}
+	expandedEndpoint := bucket.Options[storage.OptionEndpointURL]
 	var names []string
 	for _, recorded := range buckets {
-		if storage.BucketURI(recorded) == root {
-			names = append(names, recorded.Slug)
-			read.bucket = recorded
+		if storage.BucketURI(recorded) != root {
+			continue
 		}
+		if aliased && recorded.Endpoint() != expandedEndpoint {
+			continue
+		}
+		names = append(names, recorded.Slug)
+		read.bucket = recorded
 	}
 	switch len(names) {
 	case 0:
@@ -77,7 +82,7 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 		if err := s.checkLiveBucket(*read.StorageID(), read.bucket); err != nil {
 			return PublicBucketRead{}, err
 		}
-		if len(options) > 0 {
+		if len(options) > 0 && (!aliased || !recordedOptionsMatch(read.bucket, options)) {
 			return PublicBucketRead{}, invalidBucketMember("option", "is not taken for a recorded Bucket, which is read by its own options")
 		}
 		return read, nil
@@ -89,18 +94,29 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 	if !protocol.NamespaceInAddress() && (!publicBucketName.MatchString(bucket.Name) || strings.Contains(bucket.Name, "..")) {
 		return PublicBucketRead{}, invalidBucketMember("uri", "must name a provider Bucket")
 	}
-	bucket.Options = maps.Clone(options)
-	if region, needed := protocol.Option(storage.OptionRegion); needed && region.Required {
-		if !read.regionGiven {
-			bucket.Options = map[string]string{storage.OptionRegion: storage.FirstRegion}
-			maps.Copy(bucket.Options, options)
-		}
-		if !storage.ValidAWSRegion(bucket.Options[storage.OptionRegion]) {
-			return PublicBucketRead{}, invalidBucketMember("options.region", "must name an AWS region")
+	if !aliased {
+		bucket.Options = maps.Clone(options)
+		if region, needed := protocol.Option(storage.OptionRegion); needed && region.Required {
+			if !read.regionGiven {
+				bucket.Options = map[string]string{storage.OptionRegion: storage.FirstRegion}
+				maps.Copy(bucket.Options, options)
+			}
+			if !storage.ValidAWSRegion(bucket.Options[storage.OptionRegion]) {
+				return PublicBucketRead{}, invalidBucketMember("options.region", "must name an AWS region")
+			}
 		}
 	}
 	read.bucket, err = storage.NewPublicBucketRecord(bucket)
 	return read, err
+}
+
+func recordedOptionsMatch(recorded storage.BucketRecord, options map[string]string) bool {
+	for name, value := range options {
+		if recorded.Options[name] != value {
+			return false
+		}
+	}
+	return true
 }
 
 // retryPublicRead restarts an unsigned operation from scratch at most once.
@@ -238,6 +254,9 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 		return r.service.ListEntries(ctx, *id, r.Path, request)
 	}
 	request.cursorURI = storage.BucketURI(r.bucket)
+	if endpoint := r.bucket.Endpoint(); endpoint != "" {
+		request.cursorURI = endpoint + "/" + request.cursorURI
+	}
 	id := bucketStorageID(r.bucket.ID)
 	if err := validateEntriesPath(id, r.Path); err != nil {
 		return EntryPage{}, err

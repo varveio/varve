@@ -49,6 +49,12 @@ type NewBucket struct {
 
 	// LookupLocation requests a read of location settings with the server client.
 	LookupLocation bool
+
+	// publicAliasEndpoint carries the provider-owned endpoint implied by a
+	// public-safe offline alias expansion (SplitPublicBucketURI). Because it is
+	// unexported, no caller outside storage can set it to smuggle an arbitrary
+	// endpoint_url into NewPublicBucketRecord.
+	publicAliasEndpoint string
 }
 
 // BucketAddition is one Bucket for the repository to add, with what is
@@ -345,6 +351,9 @@ func invalidBucketMember(field, problem string) error {
 func NewPublicBucketRecord(bucket NewBucket) (BucketRecord, error) {
 	protocol, _ := ProtocolOf(bucket.Provider)
 	for _, name := range slices.Sorted(maps.Keys(bucket.Options)) {
+		if name == OptionEndpointURL && bucket.publicAliasEndpoint != "" && bucket.Options[name] == bucket.publicAliasEndpoint {
+			continue
+		}
 		if option, known := protocol.Option(name); known && !option.Transient() {
 			return BucketRecord{}, invalidOption(name, "is not taken for a Bucket the record does not hold")
 		}

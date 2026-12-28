@@ -4933,6 +4933,7 @@ export interface components {
          *       "name": "vercel_blob",
          *       "label": "Vercel Blob",
          *       "scheme": "vercel",
+         *       "aliases": [],
          *       "address": [
          *         {
          *           "name": "store",
@@ -4968,6 +4969,8 @@ export interface components {
             label: string;
             /** @description The scheme of its addresses, without `://`. */
             scheme: string;
+            /** @description Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none. */
+            aliases: components["schemas"]["ProtocolAlias"][];
             /** @description The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
             address: components["schemas"]["ProtocolAddressPart"][];
             /** @description The options its Buckets take, in name order. */
@@ -4982,6 +4985,38 @@ export interface components {
             cloud_account_provider: string | null;
             /** @description The members of `PricingSettings` its Buckets take. */
             pricing_settings: string[];
+        };
+        /**
+         * @description An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+         * @example {
+         *       "scheme": "t3",
+         *       "label": "Tigris",
+         *       "defaults": {
+         *         "endpoint_url": "https://t3.storage.dev",
+         *         "path_style": false,
+         *         "region": "auto"
+         *       },
+         *       "resolution": "static",
+         *       "public": true,
+         *       "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing"
+         *     }
+         */
+        ProtocolAlias: {
+            /** @description The alias address scheme in lower case, without `://`. */
+            scheme: string;
+            /** @description The service's name for people. */
+            label: string;
+            /** @description Static option values implied by the alias when not given explicitly. */
+            defaults: components["schemas"]["BucketOptions"];
+            /**
+             * @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+             * @enum {string}
+             */
+            resolution: "static" | "reader_env" | "reader_lookup";
+            /** @description Whether an offline provider-owned public destination recipe exists without reader-specific credentials or account IDs. */
+            public: boolean;
+            /** @description What the alias expands to, in one sentence. */
+            help: string;
         };
         /**
          * @description One part of a Bucket's address.

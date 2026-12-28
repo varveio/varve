@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -60,19 +61,38 @@ func (a *app) newStorageCheck() *cobra.Command {
 			return a.checkRecorded(command, args[0])
 		}
 
-		protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+		rawScheme := strings.TrimSuffix(string(form), "://")
+		protocol, ok := storage.ProtocolOfScheme(rawScheme)
+		isAlias := false
+		if !ok {
+			protocol, _, isAlias = storage.ProtocolOfAlias(rawScheme)
+		}
 		name, err := uriBucket(args[0], string(form), len(protocol.Address))
 		if err != nil {
 			return err
 		}
 		body := apiv1.CheckStorageRequest{URI: string(form) + name}
 		given := options.typed(typed, false)
-		if len(given) > 0 {
-			body.Options = &given
-		}
-		if region, named := given[storage.OptionRegion].(string); named && !typed("endpoint-url") {
-			if err := checkAWSRegion(region); err != nil {
-				return err
+		var pending *source.AliasLookup
+		if isAlias {
+			exp, err := source.ExpandAlias(body.URI, optionStrings(given))
+			if err != nil {
+				return aliasMistake(err, protocol, args[0])
+			}
+			body.URI = exp.Address
+			if exp.Pending != nil {
+				pending = exp.Pending
+			} else if wireOpts := optionValuesFromText(protocol, exp.Options); len(wireOpts) > 0 {
+				body.Options = &wireOpts
+			}
+		} else {
+			if len(given) > 0 {
+				body.Options = &given
+			}
+			if region, named := given[storage.OptionRegion].(string); named && !typed("endpoint-url") {
+				if err := checkAWSRegion(region); err != nil {
+					return err
+				}
 			}
 		}
 		if typed("anonymous") {
@@ -83,7 +103,7 @@ func (a *app) newStorageCheck() *cobra.Command {
 				return err
 			}
 		}
-		return a.checkURI(command, protocol.Name, body, cloudAccount)
+		return a.checkURI(command, protocol, body, cloudAccount, pending)
 	}
 
 	return command
@@ -157,9 +177,19 @@ func (a *app) checkRecorded(command *cobra.Command, word string) error {
 
 // checkURI checks the Bucket body describes. A server whose new Buckets are
 // read by its clients refuses, and this command then reads it.
-func (a *app) checkURI(command *cobra.Command, protocol string, body apiv1.CheckStorageRequest, cloudAccount string) error {
+func (a *app) checkURI(command *cobra.Command, protocol storage.BucketProtocol, body apiv1.CheckStorageRequest, cloudAccount string, pending *source.AliasLookup) error {
 	return a.run(command, readRecord, thingLimit, func(ctx context.Context, s *session) error {
-		s.storageProtocol = protocol
+		s.storageProtocol = protocol.Name
+		if pending != nil {
+			address, resolvedOptions, err := resolvePendingAlias(ctx, protocol, pending, body.Anonymous != nil && *body.Anonymous)
+			if err != nil {
+				return err
+			}
+			body.URI = address
+			if len(resolvedOptions) > 0 {
+				body.Options = &resolvedOptions
+			}
+		}
 		var profile *string
 		if cloudAccount != "" {
 			account, err := getCloudAccount(ctx, s, cloudAccount)

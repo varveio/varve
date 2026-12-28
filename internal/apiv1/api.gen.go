@@ -1185,6 +1185,27 @@ func (e PriceBasis) Valid() bool {
 	}
 }
 
+// Defines values for ProtocolAliasResolution.
+const (
+	ProtocolAliasResolutionReaderEnv    ProtocolAliasResolution = "reader_env"
+	ProtocolAliasResolutionReaderLookup ProtocolAliasResolution = "reader_lookup"
+	ProtocolAliasResolutionStatic       ProtocolAliasResolution = "static"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolAliasResolution enum.
+func (e ProtocolAliasResolution) Valid() bool {
+	switch e {
+	case ProtocolAliasResolutionReaderEnv:
+		return true
+	case ProtocolAliasResolutionReaderLookup:
+		return true
+	case ProtocolAliasResolutionStatic:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProtocolOptionType.
 const (
 	ProtocolOptionTypeBool   ProtocolOptionType = "bool"
@@ -5545,10 +5566,13 @@ type PricingSettingsPatch struct {
 // needs to add one: the parts of its address, its options, and what
 // pricing settings it takes. A server of another version can have others.
 //
-// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"aliases":[],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
 type Protocol struct {
 	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
 	Address []ProtocolAddressPart `json:"address"`
+
+	// Aliases Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none.
+	Aliases []ProtocolAlias `json:"aliases"`
 
 	// Anonymous Whether a public Bucket can be read without credentials (`Storage.anonymous`).
 	Anonymous bool `json:"anonymous"`
@@ -5589,6 +5613,32 @@ type ProtocolAddressPart struct {
 	// Pattern A regular expression its value matches; absent when there is none to give.
 	Pattern *string `json:"pattern,omitempty"`
 }
+
+// ProtocolAlias An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+//
+// Example: {"defaults":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"help":"A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing","label":"Tigris","public":true,"resolution":"static","scheme":"t3"}
+type ProtocolAlias struct {
+	// Defaults Static option values implied by the alias when not given explicitly.
+	Defaults OptionValues `json:"defaults"`
+
+	// Help What the alias expands to, in one sentence.
+	Help string `json:"help"`
+
+	// Label The service's name for people.
+	Label string `json:"label"`
+
+	// Public Whether an offline provider-owned public destination recipe exists without reader-specific credentials or account IDs.
+	Public bool `json:"public"`
+
+	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+	Resolution ProtocolAliasResolution `json:"resolution"`
+
+	// Scheme The alias address scheme in lower case, without `://`.
+	Scheme string `json:"scheme"`
+}
+
+// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+type ProtocolAliasResolution string
 
 // ProtocolList Every protocol this server reads Buckets by.
 //

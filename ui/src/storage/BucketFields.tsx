@@ -9,7 +9,7 @@ import { CommandLineOnly } from "../components/CommandLineOnly";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
 import { Notice } from "../components/ui/region";
-import { addressPlaceholder, type BucketDraft, type BucketErrors, bucketRequest, bucketWords, hasAddress, needsCommandLine, offeredOptions, offersCloudAccount, onlyCommandLine, presetOf, typedAddress } from "./bucketDraft";
+import { addressPlaceholder, aliasGuidance, aliasOf, type BucketDraft, type BucketErrors, bucketRequest, bucketWords, hasAddress, needsCommandLine, offeredOptions, offersCloudAccount, onlyCommandLine, pastedAddressDraft, presetOf, typedAddress } from "./bucketDraft";
 import { Choice } from "./Choice";
 
 type Props = { draft: BucketDraft; errors?: BucketErrors; onChange(change: Partial<BucketDraft>): void; protocol: Protocol; protocols: Protocol[] };
@@ -23,8 +23,10 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
   const options = offeredOptions(protocol, draft);
   const cloudAccount = offersCloudAccount(protocol, draft);
   const preset = presetOf(protocol, draft);
-  // What a named store sets stands in sight, as what every Bucket needs does.
-  const shown = options.filter((option) => option.required || preset && option.name in preset.options);
+  const alias = aliasOf(protocol, draft);
+  const guidance = alias ? aliasGuidance(alias) : undefined;
+  // What a named store or alias sets stands in sight, as what every Bucket needs does.
+  const shown = options.filter((option) => option.required || (preset && option.name in preset.options) || (alias && option.name in alias.defaults));
   const optional = options.filter((option) => !shown.includes(option) && !onlyCommandLine(option));
   const commandLine = options.filter((option) => !shown.includes(option) && onlyCommandLine(option));
   const field = (option: ProtocolOption) => <OptionField
@@ -44,7 +46,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
         key={`${item.name} ${store.preset}`}
         label={store.label}
         name="protocol"
-        onChoose={() => onChange({ protocol: item.name, preset: store.preset, options: store.options, cloudAccount: "", anonymous: false })}
+        onChoose={() => onChange({ protocol: item.name, preset: store.preset, alias: undefined, options: store.options, cloudAccount: "", anonymous: false })}
       />))}
     </div>
     {/* Keyed by place, so that the field keeps its focus when a typed scheme changes the store. */}
@@ -58,7 +60,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
           const { value } = event.target;
           const whole = typedAddress(value, protocols);
           if (!whole) return onChange({ address: { ...draft.address, [part.name]: value } });
-          onChange(whole.protocol === protocol.name ? whole : { ...whole, preset: "", options: {}, cloudAccount: "", anonymous: false });
+          onChange(pastedAddressDraft(whole, protocol, protocols));
         }}
         spellCheck={false}
         value={draft.address[part.name] ?? ""}
@@ -66,6 +68,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
       {index === protocol.address.length - 1 && <p className="meta">You can also paste the whole address, such as <code>{addressPlaceholder(protocol)}</code>.</p>}
     </div>)}
     {preset && <p className="meta">{Object.values(preset.options).some((value) => /[A-Z]{2}/.test(String(value))) && "Replace each uppercase placeholder. "}A browser session cannot set an endpoint, so this page gives you the command to run.</p>}
+    {guidance && <p className="meta">{guidance}</p>}
     {shown.map(field)}
     <div className="flex flex-col gap-1">
       {protocol.anonymous && <label className="add-storage-check window-choice">

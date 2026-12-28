@@ -7,6 +7,50 @@
           "name": "bucket"
         }
       ],
+      "aliases": [
+        {
+          "defaults": {},
+          "help": "A Backblaze B2 bucket, using region or looking up the account's S3 endpoint",
+          "label": "Backblaze B2",
+          "public": true,
+          "resolution": "reader_lookup",
+          "scheme": "b2"
+        },
+        {
+          "defaults": {
+            "region": "auto"
+          },
+          "help": "A Cloudflare R2 bucket, using the configured R2 endpoint or CLOUDFLARE_ACCOUNT_ID",
+          "label": "Cloudflare R2",
+          "public": false,
+          "resolution": "reader_env",
+          "scheme": "r2"
+        },
+        {
+          "defaults": {
+            "endpoint_url": "https://t3.storage.dev",
+            "path_style": false,
+            "region": "auto"
+          },
+          "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing",
+          "label": "Tigris",
+          "public": true,
+          "resolution": "static",
+          "scheme": "t3"
+        },
+        {
+          "defaults": {
+            "endpoint_url": "https://t3.storage.dev",
+            "path_style": false,
+            "region": "auto"
+          },
+          "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing",
+          "label": "Tigris",
+          "public": true,
+          "resolution": "static",
+          "scheme": "tigris"
+        }
+      ],
       "anonymous": true,
       "cloud_account_provider": "aws",
       "credentials": "The AWS SDK's chain: the environment, the shared configuration's profile, IAM Identity Center, web identity, or the instance's role",
@@ -150,6 +194,7 @@
           "name": "bucket"
         }
       ],
+      "aliases": [],
       "anonymous": true,
       "cloud_account_provider": "gcp",
       "credentials": "Application Default Credentials: GOOGLE_APPLICATION_CREDENTIALS, gcloud's file, or the metadata server on Google Cloud",
@@ -188,6 +233,7 @@
           "name": "container"
         }
       ],
+      "aliases": [],
       "anonymous": true,
       "cloud_account_provider": "azure",
       "credentials": "The AZURE_STORAGE_SAS_TOKEN or AZURE_STORAGE_KEY environment variable, else Microsoft Entra ID as the Azure SDK finds it",
@@ -222,6 +268,7 @@
           "pattern": "^store_[0-9A-Za-z]+$"
         }
       ],
+      "aliases": [],
       "anonymous": false,
       "cloud_account_provider": null,
       "credentials": "The BLOB_READ_WRITE_TOKEN environment variable",

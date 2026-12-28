@@ -32,6 +32,9 @@ type BucketProtocol struct {
 	Label string
 	// Scheme begins its URI.
 	Scheme string
+	// Aliases are other address schemes that expand to this protocol at one
+	// service, sorted by scheme.
+	Aliases []source.Alias
 	// Address are the parts of its URI after "://", joined by "/". The last
 	// names the Bucket, and those before it the namespace it is in.
 	Address []source.AddressPart
@@ -174,7 +177,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		rules.flags = cmp.Or(rules.flags, strings.ReplaceAll(p.Name, "_", "-"))
 
 		protocol := BucketProtocol{
-			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Address: p.Address,
+			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Aliases: cloneAliases(p.Aliases), Address: p.Address,
 			Anonymous: p.Anonymous, Credentials: p.Credentials, SourceKind: p.SourceKind, Schema: p.Schema,
 			Account: rules.account, Presets: rules.presets, Pricing: rules.pricing, rules: rules,
 		}
@@ -214,6 +217,33 @@ func ProtocolNamed(name string) (BucketProtocol, bool) {
 // for a scheme no protocol this binary knows has.
 func ProtocolOfScheme(scheme string) (BucketProtocol, bool) {
 	return protocolWhere(func(protocol BucketProtocol) bool { return protocol.Scheme == scheme })
+}
+
+// ProtocolOfAlias is the protocol and alias whose URIs begin scheme://, and
+// false for a scheme no alias this binary knows has.
+func ProtocolOfAlias(scheme string) (BucketProtocol, source.Alias, bool) {
+	for _, protocol := range bucketProtocols {
+		for _, alias := range protocol.Aliases {
+			if alias.Scheme == scheme {
+				return protocol, alias, true
+			}
+		}
+	}
+	return BucketProtocol{}, source.Alias{}, false
+}
+
+// cloneAliases returns a deep copy of aliases so callers cannot mutate the
+// catalog's defaults maps.
+func cloneAliases(aliases []source.Alias) []source.Alias {
+	if len(aliases) == 0 {
+		return nil
+	}
+	cloned := make([]source.Alias, len(aliases))
+	for i, alias := range aliases {
+		alias.Defaults = maps.Clone(alias.Defaults)
+		cloned[i] = alias
+	}
+	return cloned
 }
 
 // protocolWhere is the first protocol, in the contract's order, that match

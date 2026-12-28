@@ -445,9 +445,12 @@ var (
 )
 
 // ReservedSlug reports whether a v1 slug is a reserved scheme, any protocol's
-// included, or a drive letter.
+// or alias's included, or a drive letter.
 func ReservedSlug(slug string) bool {
 	if _, scheme := ProtocolOfScheme(slug); scheme {
+		return true
+	}
+	if _, _, alias := ProtocolOfAlias(slug); alias {
 		return true
 	}
 	switch slug {

@@ -167,6 +167,9 @@ func (g grammar) scheme(word string) (string, error) {
 	if _, bucket := storage.ProtocolOfScheme(scheme); bucket || scheme == "" || scheme == "file" {
 		return scheme, nil
 	}
+	if _, _, alias := storage.ProtocolOfAlias(scheme); alias {
+		return scheme, nil
+	}
 
 	return "", mistakef("%s has a scheme Varve does not read", displayWord(word))
 }

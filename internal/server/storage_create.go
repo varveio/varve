@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -102,17 +103,37 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 // parseBucketTarget parses the URI, options, cloud account ID and anonymous
 // flag shared by AddStorage and CheckNewStorage.
 func parseBucketTarget(uri string, options *apiv1.OptionValues, cloudAccountID *string, anonymous *bool) (storage.NewBucket, error) {
-	bucket, err := storage.ParseBucketURI(uri)
-	if err != nil {
-		return storage.NewBucket{}, err
-	}
-	bucket.Anonymous = anonymous
-	if options != nil {
-		if err := checkOptionTypes(bucket.Provider, *options); err != nil {
+	scheme, _, hasScheme := strings.Cut(uri, "://")
+	aliasProto, _, isAlias := storage.ProtocolOfAlias(scheme)
+
+	var bucket storage.NewBucket
+	var err error
+	if hasScheme && isAlias {
+		var optionText map[string]string
+		if options != nil {
+			if err := checkOptionTypes(aliasProto.Provider, *options); err != nil {
+				return storage.NewBucket{}, err
+			}
+			optionText = optionsFromWire(*options)
+		}
+		bucket, err = storage.ParseBucketTarget(uri, optionText)
+		if err != nil {
 			return storage.NewBucket{}, err
 		}
-		bucket.Options = optionsFromWire(*options)
+	} else {
+		bucket, err = storage.ParseBucketURI(uri)
+		if err != nil {
+			return storage.NewBucket{}, err
+		}
+		if options != nil {
+			if err := checkOptionTypes(bucket.Provider, *options); err != nil {
+				return storage.NewBucket{}, err
+			}
+			bucket.Options = optionsFromWire(*options)
+		}
 	}
+
+	bucket.Anonymous = anonymous
 	if cloudAccountID != nil {
 		account, err := extid.ParseAs(*cloudAccountID, extid.CloudAccount)
 		if err != nil {
