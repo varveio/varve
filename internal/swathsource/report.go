@@ -9,28 +9,115 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/storage"
 )
 
-// reportUnnamed is the format of a report whose manifest names none.
+// reportUnnamed is the format of a store report whose manifest names none.
 const reportUnnamed = "unknown"
 
-// ReportFormat is the kind of what the dataset of metadata was converted from,
-// such as s3-inventory, and empty for one a listing made.
+// Provenance describes how a dataset was produced, who vouches for its times,
+// and whether a complete read of it may establish key absence.
+type Provenance struct {
+	Kind                storage.ProvenanceKind
+	TimeBasis           storage.TimeBasis
+	CanEstablishAbsence bool
+
+	// ReportFormat is the store report format (such as s3-inventory) when
+	// Kind is storage.ProvenanceStoreReport, and empty otherwise.
+	ReportFormat string
+}
+
+// ProvenanceOf classifies metadata's provenance, time basis, and absence
+// authority without treating external datasets or stated times as lagging
+// store reports.
+func ProvenanceOf(metadata reader.Metadata) Provenance {
+	isListing := metadata.Origin == nil && metadata.SourceTime == nil && (metadata.Coverage == nil || metadata.Coverage.Consistency == nil)
+	if isListing {
+		basis := storage.TimeBasisUnknown
+		if metadata.Coverage != nil && metadata.Coverage.ListingStartedAt != nil && metadata.Coverage.ListingFinishedAt != nil {
+			basis = storage.TimeBasisListing
+		}
+		return Provenance{
+			Kind:                storage.ProvenanceListing,
+			TimeBasis:           basis,
+			CanEstablishAbsence: storage.CanEstablishAbsence(storage.ProvenanceListing, basis),
+		}
+	}
+
+	basis := sourceTimeBasis(metadata.SourceTime)
+	originKind := metadata.OriginKind()
+
+	kind := storage.ProvenanceExternal
+	switch {
+	case knownStoreReportOrigin(originKind):
+		kind = storage.ProvenanceStoreReport
+	case knownExternalOrigin(originKind):
+		kind = storage.ProvenanceExternal
+	case basis == storage.TimeBasisReport:
+		kind = storage.ProvenanceStoreReport
+	}
+
+	var reportFormat string
+	if kind == storage.ProvenanceStoreReport {
+		reportFormat = originKind
+		if reportFormat == "" {
+			reportFormat = reportUnnamed
+		}
+	}
+
+	return Provenance{
+		Kind:                kind,
+		TimeBasis:           basis,
+		CanEstablishAbsence: storage.CanEstablishAbsence(kind, basis),
+		ReportFormat:        reportFormat,
+	}
+}
+
+func knownStoreReportOrigin(kind string) bool {
+	switch kind {
+	case reader.OriginS3Inventory, reader.OriginS3Metadata, reader.OriginGCSInventory, reader.OriginGCSInsights:
+		return true
+	default:
+		return false
+	}
+}
+
+func knownExternalOrigin(kind string) bool {
+	switch kind {
+	case reader.OriginListing, reader.OriginHDFSImage:
+		return true
+	default:
+		return false
+	}
+}
+
+func sourceTimeBasis(st *reader.SourceTime) storage.TimeBasis {
+	if st == nil || st.At == nil || st.Basis == nil {
+		return storage.TimeBasisUnknown
+	}
+	switch *st.Basis {
+	case reader.SourceTimeReport:
+		return storage.TimeBasisReport
+	case reader.SourceTimeStated:
+		return storage.TimeBasisStated
+	default:
+		// Swath treats any unrecognized SourceTime.Basis as a stated time.
+		return storage.TimeBasisStated
+	}
+}
+
+// ReportFormat is the kind of store's own report that the dataset of metadata
+// was converted from, such as s3-inventory, and empty for a direct listing or
+// an external dataset.
 func ReportFormat(metadata reader.Metadata) string {
-	if metadata.Origin == nil && metadata.SourceTime == nil && (metadata.Coverage == nil || metadata.Coverage.Consistency == nil) {
-		return ""
-	}
-	if kind := metadata.OriginKind(); kind != "" {
-		return kind
-	}
-	return reportUnnamed
+	return ProvenanceOf(metadata).ReportFormat
 }
 
 // ReadTimes are when the listing of metadata began and ended, and for a
-// converted report both the time it states. Each is nil when the manifest
-// does not say.
+// dataset not made by a listing both the source time it states. Each is nil
+// when the manifest does not say.
 func ReadTimes(metadata reader.Metadata) (started, finished *time.Time) {
-	if ReportFormat(metadata) != "" {
+	if ProvenanceOf(metadata).Kind != storage.ProvenanceListing {
 		if metadata.SourceTime == nil {
 			return nil, nil
 		}
@@ -42,20 +129,22 @@ func ReadTimes(metadata reader.Metadata) (started, finished *time.Time) {
 	return metadata.Coverage.ListingStartedAt, metadata.Coverage.ListingFinishedAt
 }
 
-// reportInventory is the inventory of a converted report. Swath proves no key
-// absent by a report, since it can lack recent changes. Varve allows for those
-// by the time it takes a report to be current through
-// (storage.CurrentThrough), so here a report that holds everything its source
-// gave answers as a listing that read everything does.
+// reportInventory is the inventory of a converted store report. Swath proves
+// no key absent by a report, since it can lack recent changes. Varve allows
+// for those by the time it takes a report to be current through
+// (storage.CurrentThrough), so here a store report with report-backed time
+// authority that holds everything its source gave answers as a listing that
+// read everything does.
 type reportInventory struct {
 	Inventory
 	at *time.Time
 }
 
-// openReport is inventory, or for a converted report that holds all of its
-// source's rows its reportInventory.
+// openReport is inventory, or for a converted store report with absence
+// authority that holds all of its source's rows its reportInventory.
 func openReport(inventory Inventory, metadata reader.Metadata) Inventory {
-	if ReportFormat(metadata) == "" || !ReadEverything(metadata.Coverage) {
+	provenance := ProvenanceOf(metadata)
+	if provenance.Kind != storage.ProvenanceStoreReport || !provenance.CanEstablishAbsence || !ReadEverything(metadata.Coverage) {
 		return inventory
 	}
 	_, at := ReadTimes(metadata)

@@ -428,7 +428,7 @@ func (measured *pageMeasure) add(key string, entries []listing.Entry, bounds *us
 // a device and an inode. Any other entry the tally counts or leaves out by
 // name, whatever order it arrives in.
 func linkedFile(entry listing.Entry) bool {
-	return entry.Kind != listing.KindDir && entry.AllocatedBytes != nil && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil
+	return entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && entry.AllocatedBytes != nil && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil
 }
 
 // holdBack copies a hard-linked file's name to count later, refusing more

@@ -197,9 +197,12 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 		Whole:          wholeScope(metadata.Scope),
 	}
 	read.OfStorage, read.StorageMatch = listsStorage(source, metadata)
+	provenance := swathsource.ProvenanceOf(metadata)
 	started, finished := swathsource.ReadTimes(metadata)
 	read.ListingStartedAt, read.ListingFinishedAt = recordableTime(started), recordableTime(finished)
-	read.ReportFormat = swathsource.ReportFormat(metadata)
+	read.Provenance = provenance.Kind
+	read.TimeBasis = provenance.TimeBasis
+	read.ReportFormat = provenance.ReportFormat
 	read.HierarchicalNamespace = swathsource.ListedHierarchicalNamespace(metadata)
 	if metadata.Coverage != nil {
 		read.PublishedAt = recordableTime(metadata.PublishedAt)
@@ -285,13 +288,15 @@ func (listing *swathListing) readParts(ctx context.Context, manifest importedMan
 }
 
 // importFigures are the figures of the listing of manifest, whose scope,
-// checked, is scope. For a whole Bucket listing in an object store they are
-// statedFigures, else of every row.
+// checked, is scope. For a whole Bucket listing in an object store whose
+// schema commits one regular file or current object per row
+// (reader.SchemaSpec.ManifestRowsAreFiles) they are statedFigures, else of
+// every row.
 func (listing *swathListing) importFigures(ctx context.Context, manifest importedManifest, scope filesystemImportScope, linkedFiles int, probe rootVolumeReader) (listingFigures, error) {
 	source, metadata := manifest.source, manifest.metadata
 	filesystem := source.kind == "local"
 	switch {
-	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0:
+	case listing.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0 && manifestRowsAreFiles(metadata.SchemaID):
 		figures, ok := statedFigures(metadata)
 		if !ok {
 			return listingFigures{}, notAListing(ctx)
@@ -358,6 +363,14 @@ func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) erro
 	return listing.dataset.CheckSchema(ctx)
 }
 
+// manifestRowsAreFiles reports whether every row committed by a manifest of
+// schema is a regular file or current object (not a directory, hardlink, or
+// version row), so statedFigures may take the manifest row count directly.
+func manifestRowsAreFiles(schema reader.SchemaID) bool {
+	spec, ok := reader.Schema(schema)
+	return ok && spec.ManifestRowsAreFiles
+}
+
 // statedFigures are the figures of a whole Bucket listing in an object
 // store, read from its manifest and its parts' footers instead of its
 // rows. Each row is one object, and checkRemoteParts proved that each
@@ -368,8 +381,12 @@ func (listing *swathListing) checkParts(ctx context.Context, madeHere bool) erro
 // an inventory analysis sums them; the size of no object is 0. The
 // figures are whole, and as
 // complete as a walk would find them (swathsource.ReadEverything). ok is false when
-// the parts commit no count of rows (committedRows).
+// the schema's rows are not all files (manifestRowsAreFiles) or when the parts
+// commit no count of rows (committedRows).
 func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
+	if !manifestRowsAreFiles(metadata.SchemaID) {
+		return listingFigures{}, false
+	}
 	files := committedRows(metadata)
 	if files < 0 {
 		return listingFigures{}, false
@@ -687,6 +704,7 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 				unknown = true
 			case listing.KindDir:
 				unknown = unknown || keptToDevice
+			case listing.KindSymlink, listing.KindHardlink, listing.KindOther:
 			}
 		}
 		return nil
@@ -759,6 +777,14 @@ func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem boo
 			}
 			if entry.Kind == listing.KindUnknown || filesystem && entry.Kind == listing.KindFile && entry.AllocatedBytes == nil {
 				uncounted = true
+			}
+			if !filesystem {
+				// Non-filesystem schemas (object stores and trees) carry logical
+				// sizes without local POSIX allocation or link-count identity.
+				entry.AllocatedBytes = nil
+				if entry.Kind == listing.KindFile {
+					entry.Kind = listing.KindObject
+				}
 			}
 			fed = append(fed, entry)
 		}

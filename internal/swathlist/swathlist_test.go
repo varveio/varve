@@ -32,7 +32,7 @@ func TestBucketListingTakesTheInventorysMode(t *testing.T) {
 			want.S3.Profile = profile
 		}
 		listing, err := BucketListing(bucket, "", anonymous)
-		if err != nil || listing.Source != "s3://archive" || *listing.Connection != want {
+		if err != nil || listing.Source != "s3://archive" || !reflect.DeepEqual(*listing.Connection, want) {
 			t.Errorf("BucketListing(anonymous %t) = %s %+v, %v; want %+v", anonymous, listing.Source, listing.Connection, err, want)
 		}
 	}

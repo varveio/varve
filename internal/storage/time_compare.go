@@ -56,6 +56,51 @@ func CompareTimes(a, b *time.Time) TimeComparison {
 	return TimeEqual
 }
 
+// ProvenanceKind classifies how an inventory dataset was produced.
+type ProvenanceKind string
+
+const (
+	// ProvenanceListing is a listing made directly from the storage.
+	ProvenanceListing ProvenanceKind = "listing"
+	// ProvenanceStoreReport is a dataset converted from a store's own
+	// inventory or metadata report (such as s3-inventory or gcs-insights).
+	ProvenanceStoreReport ProvenanceKind = "store_report"
+	// ProvenanceExternal is a dataset imported from an external listing,
+	// snapshot image, or unknown non-store-report origin.
+	ProvenanceExternal ProvenanceKind = "external"
+)
+
+// TimeBasis classifies who vouches for a dataset's recorded times.
+type TimeBasis string
+
+const (
+	// TimeBasisListing is a listing window recorded directly by Swath.
+	TimeBasisListing TimeBasis = "listing"
+	// TimeBasisReport is a time stated by a store's own report.
+	TimeBasisReport TimeBasis = "report"
+	// TimeBasisStated is a time stated by a caller or external tool and not
+	// verified against the storage or a store report.
+	TimeBasisStated TimeBasis = "stated"
+	// TimeBasisUnknown means the dataset has no usable time basis.
+	TimeBasisUnknown TimeBasis = "unknown"
+)
+
+// CanEstablishAbsence reports whether a complete dataset with this provenance
+// and time basis may treat an unlocated key as absent. Only direct listings
+// with listing times and store reports dated by the store itself have that
+// authority; external datasets and stated or unknown times never establish
+// absence.
+func CanEstablishAbsence(kind ProvenanceKind, basis TimeBasis) bool {
+	switch kind {
+	case ProvenanceListing:
+		return basis == TimeBasisListing
+	case ProvenanceStoreReport:
+		return basis == TimeBasisReport
+	default:
+		return false
+	}
+}
+
 // reportLag is how long before the time it states a store's own report is
 // taken to be complete: it can lack writes and deletes of that time. No store
 // gives a bound, so this is Varve's choice.
@@ -78,6 +123,13 @@ func CurrentThrough(at time.Time, fromReport bool) time.Time {
 		return at
 	}
 	return at.Add(-reportLag)
+}
+
+// CurrentThroughForBasis is the time up to which figures dated at with basis
+// are taken to be current: reportLag earlier only for a store's own report
+// (TimeBasisReport), and at itself otherwise.
+func CurrentThroughForBasis(at time.Time, basis TimeBasis) time.Time {
+	return CurrentThrough(at, basis == TimeBasisReport)
 }
 
 // CurrentThroughPtr is CurrentThrough of a time that can be absent (nil).

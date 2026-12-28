@@ -233,7 +233,7 @@ func (plan *refreshPlan) observe(found listing.LookupResult, rootDevice *uint64)
 	case entry.Kind == listing.KindSymlink:
 		plan.kind = observation.KindSymlink
 		plan.coverage.exclusions.Symlink = 1
-	case entry.Kind == listing.KindOther:
+	case entry.Kind == listing.KindOther, entry.Kind == listing.KindHardlink:
 		plan.kind = observation.KindOther
 	default:
 		plan.meaningful = false

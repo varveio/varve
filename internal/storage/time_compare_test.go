@@ -256,3 +256,49 @@ func TestPathFilterNormalizeTimeBounds(t *testing.T) {
 		t.Errorf("NormalizeTimeBounds() = empty false for sub-microsecond empty ObservedAt, want true")
 	}
 }
+
+func TestCanEstablishAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kind  ProvenanceKind
+		basis TimeBasis
+		want  bool
+	}{
+		{"listing with listing times", ProvenanceListing, TimeBasisListing, true},
+		{"listing with stated time", ProvenanceListing, TimeBasisStated, false},
+		{"listing with unknown time", ProvenanceListing, TimeBasisUnknown, false},
+		{"store report with report time", ProvenanceStoreReport, TimeBasisReport, true},
+		{"store report with stated time", ProvenanceStoreReport, TimeBasisStated, false},
+		{"store report with unknown time", ProvenanceStoreReport, TimeBasisUnknown, false},
+		{"store report with listing time", ProvenanceStoreReport, TimeBasisListing, false},
+		{"external with stated time", ProvenanceExternal, TimeBasisStated, false},
+		{"external with unknown time", ProvenanceExternal, TimeBasisUnknown, false},
+		{"external with report time", ProvenanceExternal, TimeBasisReport, false},
+		{"external with listing time", ProvenanceExternal, TimeBasisListing, false},
+		{"empty provenance", "", TimeBasisListing, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CanEstablishAbsence(tc.kind, tc.basis); got != tc.want {
+				t.Errorf("CanEstablishAbsence(%q, %q) = %t, want %t", tc.kind, tc.basis, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCurrentThroughForBasis(t *testing.T) {
+	at := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	lagged := at.Add(-48 * time.Hour)
+	for _, tc := range []struct {
+		basis TimeBasis
+		want  time.Time
+	}{
+		{TimeBasisListing, at},
+		{TimeBasisReport, lagged},
+		{TimeBasisStated, at},
+		{TimeBasisUnknown, at},
+	} {
+		if got := CurrentThroughForBasis(at, tc.basis); !got.Equal(tc.want) {
+			t.Errorf("CurrentThroughForBasis(%v, %q) = %v, want %v", at, tc.basis, got, tc.want)
+		}
+	}
+}

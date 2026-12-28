@@ -276,11 +276,12 @@ func missingScope(err error) bool {
 
 // entryKinds are the labels a usage report counts a Filesystem entry's kind by.
 var entryKinds = [...][]byte{
-	listing.KindFile:    []byte("file"),
-	listing.KindDir:     []byte("dir"),
-	listing.KindSymlink: []byte("symlink"),
-	listing.KindOther:   []byte("other"),
-	listing.KindUnknown: []byte("unknown"),
+	listing.KindFile:     []byte("file"),
+	listing.KindDir:      []byte("dir"),
+	listing.KindSymlink:  []byte("symlink"),
+	listing.KindHardlink: []byte("hardlink"),
+	listing.KindOther:    []byte("other"),
+	listing.KindUnknown:  []byte("unknown"),
 }
 
 // entryBatch is a walk's batch as a Batch. classes holds one copy of each

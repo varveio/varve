@@ -154,6 +154,13 @@ var knownRules = []protocolRules{
 var bucketProtocols = describeProtocols(source.Protocols())
 
 func describeProtocols(described []source.Protocol) []BucketProtocol {
+	eligible := make([]source.Protocol, 0, len(described))
+	for _, p := range described {
+		if isBucketProtocol(p) {
+			eligible = append(eligible, p)
+		}
+	}
+
 	rank := func(name string) int {
 		at := slices.IndexFunc(knownRules, func(rules protocolRules) bool { return rules.name == name })
 		if at < 0 {
@@ -161,10 +168,10 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		}
 		return at
 	}
-	slices.SortStableFunc(described, func(a, b source.Protocol) int { return rank(a.Name) - rank(b.Name) })
+	slices.SortStableFunc(eligible, func(a, b source.Protocol) int { return rank(a.Name) - rank(b.Name) })
 
-	protocols := make([]BucketProtocol, 0, len(described))
-	for _, p := range described {
+	protocols := make([]BucketProtocol, 0, len(eligible))
+	for _, p := range eligible {
 		var rules protocolRules
 		if at := rank(p.Name); at < len(knownRules) {
 			rules = knownRules[at]
@@ -189,6 +196,17 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		protocols = append(protocols, protocol)
 	}
 	return protocols
+}
+
+// isBucketProtocol reports whether p is a live-readable object-store protocol
+// that belongs to Varve's Bucket storage kind. Tree or listing-only protocols
+// (such as HDFS) are excluded until their own storage kind lands.
+func isBucketProtocol(p source.Protocol) bool {
+	if !p.Capabilities.Live {
+		return false
+	}
+	spec, ok := reader.Schema(p.Schema)
+	return ok && spec.EntryModel == reader.EntryObject
 }
 
 // requestClass reports whether a request can give an option of class. One

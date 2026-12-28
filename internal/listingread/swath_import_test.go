@@ -476,3 +476,116 @@ func TestExternalInventoryReadsFirstManifestWithMalformedCurrent(t *testing.T) {
 	}
 	defer reopened.Close()
 }
+
+// TestStatedFiguresRequiresManifestRowsAreFiles verifies that statedFigures
+// only accepts schemas whose manifest row count equals the count of regular
+// files or current objects, and that remote importFigures walks rows when
+// ManifestRowsAreFiles is false rather than counting directories and links as
+// files.
+func TestStatedFiguresRequiresManifestRowsAreFiles(t *testing.T) {
+	part := []seekparquet.PartEntry{{Rows: 5}}
+	for _, tc := range []struct {
+		schema reader.SchemaID
+		wantOK bool
+	}{
+		{reader.S3ObjectsV1, true},
+		{reader.GCSObjectsV1, true},
+		{reader.AzureObjectsV1, true},
+		{reader.VercelObjectsV1, true},
+		{reader.S3VersionsV1, false},
+		{reader.GCSGenerationsV1, false},
+		{reader.AzureVersionsV1, false},
+		{reader.LocalV1, false},
+		{reader.HDFSEntriesV1, false},
+		{reader.ExternalV1, false},
+		{"swath/unknown/v1", false},
+	} {
+		t.Run(string(tc.schema), func(t *testing.T) {
+			meta := reader.Metadata{
+				SchemaID: tc.schema,
+				Manifest: seekparquet.Metadata{Parts: part},
+			}
+			figures, ok := statedFigures(meta)
+			if ok != tc.wantOK {
+				t.Fatalf("statedFigures(%s) ok = %t, want %t (figures %+v)", tc.schema, ok, tc.wantOK, figures)
+			}
+			if ok && figures.files != 5 {
+				t.Errorf("statedFigures(%s).files = %d, want 5", tc.schema, figures.files)
+			}
+		})
+	}
+
+	t.Run("remote importFigures walks rows when ManifestRowsAreFiles is false", func(t *testing.T) {
+		directory := swathtest.Dataset(t, swathtest.LocalEntries)
+		swathtest.ServeS3(t, directory)
+
+		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", seekparquet.Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+
+		manifest := importedManifest{
+			taken:    true,
+			metadata: opened.dataset.Metadata(),
+			source:   inventorySource{kind: "tree", schema: reader.LocalV1},
+		}
+		figures, err := opened.importFigures(t.Context(), manifest, filesystemImportScope{}, maxLinkedFiles, rootVolumeReader{})
+		if err != nil {
+			t.Fatalf("importFigures() = %v", err)
+		}
+		// LocalEntries commits 12 rows (6 regular files summing to 5+10+100+3+2+9=129
+		// logical bytes, 4 directories, 1 symlink, 1 fifo). Walking counts only
+		// the 6 regular files and sums their logical sizes instead of taking
+		// statedFigures' 12 rows with nil size.
+		const wantBytes int64 = 5 + 10 + 100 + 3 + 2 + 9
+		if figures.entries != 12 || figures.files != 6 || figures.size == nil || *figures.size != wantBytes || !figures.whole {
+			t.Fatalf("importFigures() = %+v (size %v), want 12 entries, 6 files, size %d, whole",
+				figures, swathtest.Deref(figures.size), wantBytes)
+		}
+	})
+}
+
+// TestImportTallyHandlesKindHardlink verifies that listing.KindHardlink is
+// visible in entry counts without adding regular files, logical bytes, or
+// triggering errors in tallyListing and countNames.
+func TestImportTallyHandlesKindHardlink(t *testing.T) {
+	device := uint64(7)
+	zero := int64(0)
+	fileSize := int64(123)
+	fileAlloc := int64(4096)
+	one := uint32(1)
+	inode := uint64(10)
+
+	entries := []listing.Entry{
+		{Key: []byte("d/"), Kind: listing.KindDir, AllocatedBytes: &fileAlloc, Device: &device, Links: &one, Inode: new(uint64(9))},
+		{Key: []byte("d/file"), Kind: listing.KindFile, Size: &fileSize, AllocatedBytes: &fileAlloc, Device: &device, Links: &one, Inode: &inode},
+		{Key: []byte("d/hardlink"), Kind: listing.KindHardlink, Size: &zero, LinkTarget: []byte("d/file")},
+	}
+
+	figures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil, maxLinkedFiles)
+	if err != nil {
+		t.Fatalf("tallyListing(filesystem) = %v", err)
+	}
+	if figures.files != 1 || figures.size == nil || *figures.size != 123 || figures.allocated == nil || *figures.allocated != 8192 || !figures.whole {
+		t.Fatalf("tallyListing(filesystem) = %+v (size %v, allocated %v), want 1 file, size 123, allocated 8192, whole",
+			figures, swathtest.Deref(figures.size), swathtest.Deref(figures.allocated))
+	}
+
+	treeFigures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, false, int64(len(entries)), nil, maxLinkedFiles)
+	if err != nil {
+		t.Fatalf("tallyListing(tree) = %v", err)
+	}
+	if treeFigures.files != 1 || treeFigures.size == nil || *treeFigures.size != 123 || !treeFigures.whole {
+		t.Fatalf("tallyListing(tree) = %+v (size %v), want 1 file, size 123, whole",
+			treeFigures, swathtest.Deref(treeFigures.size))
+	}
+
+	nameFigures, err := countNames(t.Context(), wholeWalk{reversedInventory{entries: entries}}, int64(len(entries)), false)
+	if err != nil {
+		t.Fatalf("countNames() = %v", err)
+	}
+	if nameFigures.files != 1 || !nameFigures.whole {
+		t.Fatalf("countNames() = %+v, want 1 file, whole", nameFigures)
+	}
+}
