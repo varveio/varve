@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"html"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Store is an S3 endpoint that holds one bucket whose objects a test
@@ -40,9 +44,15 @@ type Store struct {
 	lists   int
 	// requests counts every request the endpoint was sent.
 	requests int
-	// sorted is the keys of objects in byte order, nil until a listing
+	// queries records each ListObjectsV2 query received.
+	queries []url.Values
+	// sorted is the keys of objects in store order, nil until a listing
 	// needs them after a change.
 	sorted []string
+	// compare, when non-nil, orders keys in place of UTF-8 byte order and
+	// pages through opaque continuation tokens.
+	compare func(a, b string) int
+	tokens  map[string]int
 
 	// refuseFrom, when not empty, refuses with 403 the next listing
 	// request that starts after it, once.
@@ -60,11 +70,81 @@ type storeObject struct {
 // New serves bucket, empty, until the test ends.
 func New(t *testing.T, bucket string) *Store {
 	t.Helper()
-	store := &Store{bucket: bucket, pageSize: 3, objects: make(map[string]storeObject), clock: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	store := &Store{bucket: bucket, pageSize: 3, objects: make(map[string]storeObject), clock: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), tokens: make(map[string]int)}
 	server := httptest.NewServer(http.HandlerFunc(store.serve))
 	t.Cleanup(server.Close)
 	store.URL = server.URL
 	return store
+}
+
+// NewHandler returns an unstarted Store wired to bucket so callers can serve it
+// behind their own HTTP or TLS listener via ServeHTTP.
+func NewHandler(bucket string) *Store {
+	return &Store{bucket: bucket, pageSize: 3, objects: make(map[string]storeObject), clock: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), tokens: make(map[string]int)}
+}
+
+// ServeHTTP handles S3 ListObjectsV2 and HeadObject requests for the store.
+func (store *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	store.serve(w, r)
+}
+
+// SetKeyOrder makes ListObjectsV2 return keys in compare order instead of UTF-8
+// byte order, paging with opaque continuation tokens.
+func (store *Store) SetKeyOrder(compare func(a, b string) int) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.compare = compare
+	store.sorted = nil
+	clear(store.tokens)
+}
+
+// R2KeyOrder compares keys in a non-UTF-8-byte order: it NFC-normalizes each
+// key, maps "_" to "!" (so "_" sorts before "A" and "a"), appends ":7e" (so a
+// key sorts after longer keys whose next character precedes ":", such as ".",
+// "/" or "0", matching Cloudflare R2's measured ":7e" rule), and compares the
+// resulting UTF-16 code units (so supplementary characters above U+FFFF sort
+// before BMP characters above U+DFFF), breaking ties by raw UTF-8 byte order.
+func R2KeyOrder(a, b string) int {
+	key := func(s string) []uint16 {
+		normalized := strings.ReplaceAll(norm.NFC.String(s), "_", "!")
+		return utf16.Encode([]rune(normalized + ":7e"))
+	}
+	if cmp := slices.Compare(key(a), key(b)); cmp != 0 {
+		return cmp
+	}
+	return strings.Compare(a, b)
+}
+
+// Queries returns a snapshot of every ListObjectsV2 query sent so far.
+func (store *Store) Queries() []url.Values {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	out := make([]url.Values, len(store.queries))
+	for i, q := range store.queries {
+		out[i] = maps.Clone(q)
+	}
+	return out
+}
+
+// Keys returns the store's current keys in its listing order.
+func (store *Store) Keys() []string {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.ensureSorted()
+	return slices.Clone(store.sorted)
+}
+
+func (store *Store) ensureSorted() {
+	if store.sorted != nil {
+		return
+	}
+	keys := slices.Collect(maps.Keys(store.objects))
+	if store.compare != nil {
+		slices.SortFunc(keys, store.compare)
+	} else {
+		slices.Sort(keys)
+	}
+	store.sorted = keys
 }
 
 // Put writes key with size bytes in class, a second later than the
@@ -146,6 +226,7 @@ func (store *Store) serve(w http.ResponseWriter, r *http.Request) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	store.lists++
+	store.queries = append(store.queries, maps.Clone(query))
 	if store.refuseFrom != "" && store.startsAfter(query) >= store.refuseFrom {
 		store.refuseFrom = ""
 		w.WriteHeader(http.StatusForbidden)
@@ -153,6 +234,10 @@ func (store *Store) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/xml")
+	if store.compare != nil {
+		fmt.Fprint(w, store.orderedPage(query))
+		return
+	}
 	fmt.Fprint(w, store.page(query, store.startsAfter(query)))
 }
 
@@ -265,6 +350,100 @@ func (store *Store) page(query url.Values, after string) string {
 	fmt.Fprintf(&body, "<IsTruncated>%t</IsTruncated>", truncated)
 	if truncated {
 		fmt.Fprintf(&body, "<NextContinuationToken>%s</NextContinuationToken>", hex.EncodeToString([]byte(last)))
+	}
+	body.WriteString(contents.String())
+	body.WriteString(prefixes.String())
+	body.WriteString("</ListBucketResult>")
+	return body.String()
+}
+
+// orderedPage serves one ListObjectsV2 page in store.compare order, using
+// opaque continuation tokens and URL-encoding keys when encoding-type=url.
+func (store *Store) orderedPage(query url.Values) string {
+	prefix, delimiter, maxKeys := query.Get("prefix"), query.Get("delimiter"), query.Get("max-keys")
+	startAfter, token, encoding := query.Get("start-after"), query.Get("continuation-token"), query.Get("encoding-type")
+	limit := store.pageSize
+	if asked, err := strconv.Atoi(maxKeys); err == nil && asked > 0 && asked < limit {
+		limit = asked
+	}
+
+	store.ensureSorted()
+	type pageEntry struct {
+		key    string
+		prefix bool
+	}
+	var entries []pageEntry
+	seenPrefix := make(map[string]bool)
+	for _, key := range store.sorted {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if delimiter != "" {
+			if index := strings.Index(key[len(prefix):], delimiter); index >= 0 {
+				rolled := key[:len(prefix)+index+len(delimiter)]
+				if !seenPrefix[rolled] {
+					seenPrefix[rolled] = true
+					entries = append(entries, pageEntry{key: rolled, prefix: true})
+				}
+				continue
+			}
+		}
+		entries = append(entries, pageEntry{key: key})
+	}
+
+	at := 0
+	switch {
+	case token != "":
+		at = store.tokens[token]
+	case startAfter != "":
+		for at < len(entries) && store.compare(entries[at].key, startAfter) <= 0 {
+			at++
+		}
+	}
+	end := min(at+limit, len(entries))
+	truncated := end < len(entries)
+	nextToken := ""
+	if truncated {
+		nextToken = fmt.Sprintf("tok-%d-%d", len(store.tokens), end)
+		store.tokens[nextToken] = end
+	}
+
+	enc := func(s string) string {
+		if encoding == "url" {
+			s = url.QueryEscape(s)
+		}
+		return html.EscapeString(s)
+	}
+
+	var contents, prefixes strings.Builder
+	for _, entry := range entries[at:end] {
+		if entry.prefix {
+			fmt.Fprintf(&prefixes, "<CommonPrefixes><Prefix>%s</Prefix></CommonPrefixes>", enc(entry.key))
+			continue
+		}
+		object := store.objects[entry.key]
+		fmt.Fprintf(&contents, `<Contents><Key>%s</Key><LastModified>%s</LastModified><ETag>&quot;%s&quot;</ETag><Size>%d</Size><StorageClass>%s</StorageClass></Contents>`,
+			enc(entry.key), object.modified.Format("2006-01-02T15:04:05.000Z"), object.etag(entry.key), object.size, html.EscapeString(object.class))
+	}
+
+	var body strings.Builder
+	fmt.Fprintf(&body, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>%s</Name><Prefix>%s</Prefix><KeyCount>%d</KeyCount><MaxKeys>%d</MaxKeys>`,
+		html.EscapeString(store.bucket), enc(prefix), end-at, limit)
+	if delimiter != "" {
+		fmt.Fprintf(&body, "<Delimiter>%s</Delimiter>", enc(delimiter))
+	}
+	if encoding != "" {
+		fmt.Fprintf(&body, "<EncodingType>%s</EncodingType>", html.EscapeString(encoding))
+	}
+	if startAfter != "" {
+		fmt.Fprintf(&body, "<StartAfter>%s</StartAfter>", enc(startAfter))
+	}
+	if token != "" {
+		fmt.Fprintf(&body, "<ContinuationToken>%s</ContinuationToken>", html.EscapeString(token))
+	}
+	fmt.Fprintf(&body, "<IsTruncated>%t</IsTruncated>", truncated)
+	if truncated {
+		fmt.Fprintf(&body, "<NextContinuationToken>%s</NextContinuationToken>", html.EscapeString(nextToken))
 	}
 	body.WriteString(contents.String())
 	body.WriteString(prefixes.String())

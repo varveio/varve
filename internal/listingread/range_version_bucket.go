@@ -17,19 +17,9 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
-var (
-	// errNoPrefix declines a read of a Bucket's exact key, which looks one
-	// object up and walks no prefix.
-	errNoPrefix = errors.New("the read walks no key prefix")
-
-	// errWalkRefused declines a Bucket at a Cloudflare R2 endpoint
-	// (swathsource.WalkRefused). Swath walks such a prefix folder by
-	// folder, and no test here holds the rows a refresh would write in
-	// for it to a fresh listing's. For a registered prefix the read is
-	// made plainly: it records the walked figures and writes nothing into
-	// the inventory.
-	errWalkRefused = errors.New("the store's live walk is refused")
-)
+// errNoPrefix declines a read of a Bucket's exact key, which looks one
+// object up and walks no prefix.
+var errNoPrefix = errors.New("the read walks no key prefix")
 
 // bucketRanges is a Bucket's live observer as a version of its inventory
 // in use asks it (versionRanges): a range is a key prefix ending in "/",
@@ -48,8 +38,7 @@ func (ranges *bucketRanges) refusal(reader.Metadata) error {
 }
 
 // arm hands the walk of the prefix path to prepare. A path that does not
-// end in "/" is an exact key, which the read looks up and does not walk,
-// and a Bucket whose live walk swath refuses hands on none.
+// end in "/" is an exact key, which the read looks up and does not walk.
 func (ranges *bucketRanges) arm(_ context.Context, path string, _ swathsource.Inventory, prepare *rangePrepare) (rangeCapture, error) {
 	return ranges.bucketObserver.arm(path, prepare)
 }
@@ -62,13 +51,10 @@ func (ranges *bucketRanges) scopes(_ context.Context, path string, _ swathsource
 }
 
 // walks refuses a read of path that walks no prefix: an exact key
-// (errNoPrefix), or a store whose live walk swath refuses (errWalkRefused).
+// (errNoPrefix).
 func (observer *bucketObserver) walks(path string) error {
 	if !strings.HasSuffix(path, "/") {
 		return errNoPrefix
-	}
-	if observer.walkRefused {
-		return errWalkRefused
 	}
 	return nil
 }

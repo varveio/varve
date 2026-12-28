@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // TestReadOnClientWritesTheDisksInventory refreshes both an unregistered and a
@@ -140,6 +141,86 @@ func TestBucketReadOnClientUpdatesInventory(t *testing.T) {
 	lake := storageID(t, served, "lake")
 	if count := seen.asked("POST /api/v1/storage/" + lake + "/path/refresh"); count != 0 {
 		t.Errorf("the server was asked to read the Bucket %d times", count)
+	}
+}
+
+// TestR2BucketReadOnClientUpdatesInventory refreshes a prefix of a Cloudflare
+// R2 Bucket (compat=r2, non-byte key order) read by the client. The client
+// uploads its refresh patch via drop-off, updates the inventory in use, and
+// ls/du/summary --refresh succeed without the server ever reading the Bucket.
+func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
+	_, served, seen := bucketHereRecord(t)
+	store := testobjectstore.New(t, "r2-lake")
+	store.SetKeyOrder(testobjectstore.R2KeyOrder)
+	for key, size := range map[string]int64{
+		"logs/file.jpg":      5,
+		"logs/file.jpg.orig": 7,
+		"logs/A":             3,
+		"logs/_":             4,
+		"logs/a":             6,
+		"logs/gone":          9,
+		"logs/\uFF01":        11,
+		"logs/\U00010000":    13,
+		"other/keep":         17,
+	} {
+		store.Put(key, size, "STANDARD")
+	}
+
+	run := func(args ...string) commandRun { return runAgainst(t, served, args...) }
+	if added := run("storage", "add", "s3://r2-lake", "--slug", "r2", "--s3-region", "auto", "--endpoint-url", store.URL, "--s3-path-style", "--s3-compat", "r2", "--anonymous"); added.exit != 0 {
+		t.Fatalf("storage add r2 = %+v", added)
+	}
+	if sent := run("refresh", "r2:"); sent.exit != 0 {
+		t.Fatalf("refresh r2: = %+v", sent)
+	}
+	if registered := run("register", "r2:logs/", "--no-refresh"); registered.exit != 0 {
+		t.Fatalf("register r2:logs/ = %+v", registered)
+	}
+
+	store.Put("logs/new.jpg", 19, "STANDARD")
+	store.Put("logs/new.jpg.orig", 23, "STANDARD")
+	store.Put("logs/a", 29, "STANDARD")
+	store.Remove("logs/gone")
+
+	beforeQueries := len(store.Queries())
+	refreshed := run("refresh", "r2:logs/", "-o", "json")
+	var result apiv1.RefreshResult
+	if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
+		t.Fatalf("refresh r2:logs/ = %+v", refreshed)
+	}
+	if result.InventoryID == nil {
+		t.Fatalf("refresh r2:logs/ inventory_id = nil, want updated inventory")
+	}
+	for _, q := range store.Queries()[beforeQueries:] {
+		if !strings.HasPrefix(q.Get("prefix"), "logs/") || q.Get("delimiter") != "/" || q.Has("start-after") {
+			t.Errorf("client R2 patch refresh sent unexpected query: %v", q)
+		}
+	}
+
+	shown := run("show", "r2:logs/", "-o", "json")
+	var path apiv1.Path
+	if err := json.Unmarshal([]byte(shown.stdout), &path); err != nil || shown.exit != 0 {
+		t.Fatalf("show r2:logs/ = %+v", shown)
+	}
+	// 8 initial logs/ keys - 1 deleted + 2 added = 9 objects; bytes = 5+7+3+4+29+11+13+19+23 = 114.
+	if path.Observation == nil || path.Observation.Subtree == nil || path.Observation.Subtree.FileCount != 9 || *path.Observation.Subtree.SizeBytes != 114 {
+		t.Errorf("show r2:logs/ = %s, want 9 objects of 114 bytes", shown.stdout)
+	}
+
+	listed := run("ls", "r2:logs/", "-o", "json")
+	if listed.exit != 0 || !strings.Contains(listed.stdout, `"logs/new.jpg"`) || !strings.Contains(listed.stdout, `"logs/new.jpg.orig"`) || strings.Contains(listed.stdout, `"logs/gone"`) {
+		t.Errorf("ls r2:logs/ after refresh = %+v, want new keys present and gone absent", listed)
+	}
+
+	for _, command := range []string{"ls", "du", "summary"} {
+		if got := run(command, "r2:logs/", "--refresh"); got.exit != 0 {
+			t.Errorf("%s r2:logs/ --refresh = %+v, want exit 0", command, got)
+		}
+	}
+
+	r2ID := storageID(t, served, "r2")
+	if count := seen.asked("POST /api/v1/storage/" + r2ID + "/path/refresh"); count != 0 {
+		t.Errorf("the server was asked to read the R2 Bucket %d times, want 0", count)
 	}
 }
 

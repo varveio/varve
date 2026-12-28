@@ -6,26 +6,43 @@
 package service
 
 import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
+	"math/big"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testobjectstore"
 )
@@ -575,5 +592,301 @@ func TestRemovingARefreshedBucketInventoryRemovesItsVersions(t *testing.T) {
 	}
 	if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.Lister.InventoriesDirectory()), id); len(left) != 0 {
 		t.Fatalf("files of the inventory after its removal: %q, want none", left)
+	}
+}
+
+// readS3SnapshotRows decodes every swath/s3-objects/v1 Parquet row of handle
+// in exact on-disk Parquet order without resorting, preserving all nullable
+// columns (including ETag, size, storage class, and last_modified).
+func readS3SnapshotRows(t *testing.T, handle storage.InventoryHandleRecord) []reader.S3Object {
+	t.Helper()
+	dataset := swathtest.OpenSnapshot(t, handle.Location, handle.ManifestSHA256)
+	spec, ok := reader.Schema(dataset.Metadata().SchemaID)
+	if !ok {
+		t.Fatalf("unknown schema %q", dataset.Metadata().SchemaID)
+	}
+	raw, err := dataset.SeekParquet().Rows(t.Context(), seekparquet.Query{
+		Limit:   1 << 20,
+		Columns: spec.ColumnNames(),
+	}, nil)
+	if err != nil {
+		t.Fatalf("Rows(%s): %v", handle.ManifestSHA256, err)
+	}
+
+	rows := make([]reader.S3Object, 0, len(raw))
+	for i, r := range raw {
+		obj, err := reader.DecodeS3Object(r)
+		if err != nil {
+			t.Fatalf("DecodeS3Object(%s) row %d: %v", handle.ManifestSHA256, i, err)
+		}
+		obj.Key = bytes.Clone(obj.Key)
+		if obj.ETag == nil || *obj.ETag == "" {
+			t.Fatalf("row %d (%q) missing ETag", i, obj.Key)
+		}
+		if i > 0 && bytes.Compare(rows[i-1].Key, obj.Key) >= 0 {
+			t.Fatalf("Parquet rows out of strict UTF-8 byte order at %d: %q >= %q", i, rows[i-1].Key, obj.Key)
+		}
+		rows = append(rows, obj)
+	}
+	return rows
+}
+
+// serveR2TLS serves store over TLS for host, routing both child listing
+// processes (via HTTPS_PROXY and AWS_CA_BUNDLE) and in-process live reads (via
+// http.DefaultTransport.DialContext) to the local listener without touching
+// DNS or the network.
+func serveR2TLS(t *testing.T, host string, store *testobjectstore.Store) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: host},
+		DNSNames:              []string{host},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	trustedFile := filepath.Join(t.TempDir(), "r2-ca.pem")
+	if err := os.WriteFile(trustedFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	origin := httptest.NewUnstartedServer(store)
+	origin.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	origin.StartTLS()
+	t.Cleanup(origin.Close)
+
+	originAddr := origin.Listener.Addr().String()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			http.Error(w, "only CONNECT", http.StatusMethodNotAllowed)
+			return
+		}
+		upstream, err := net.Dial("tcp", originAddr)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		client, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			_ = upstream.Close()
+			return
+		}
+		_, _ = client.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+		go func() {
+			_, _ = io.Copy(upstream, client)
+			_ = upstream.Close()
+		}()
+		_, _ = io.Copy(client, upstream)
+		_ = client.Close()
+	}))
+	t.Cleanup(proxy.Close)
+
+	t.Setenv("AWS_CA_BUNDLE", trustedFile)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("https_proxy", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+	t.Cleanup(swathsource.UseHostLookup(func(context.Context, string) ([]string, error) {
+		return []string{"192.0.2.1"}, nil
+	}))
+
+	prevTransport := http.DefaultTransport
+	cloned := prevTransport.(*http.Transport).Clone()
+	origDial := cloned.DialContext
+	if origDial == nil {
+		var dialer net.Dialer
+		origDial = dialer.DialContext
+	}
+	origProxy := cloned.Proxy
+	cloned.Proxy = func(req *http.Request) (*url.URL, error) {
+		if req.URL.Hostname() == host {
+			return nil, nil
+		}
+		if origProxy != nil {
+			return origProxy(req)
+		}
+		return nil, nil
+	}
+	cloned.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == host+":443" {
+			return origDial(ctx, network, originAddr)
+		}
+		return origDial(ctx, network, addr)
+	}
+	http.DefaultTransport = cloned
+	t.Cleanup(func() { http.DefaultTransport = prevTransport })
+}
+
+// assertR2FolderWalk verifies that every ListObjectsV2 query recorded since
+// from stayed under wantPrefix, used delimiter "/", and never sent start-after
+// (proving Swath's R2 folder walk ran for wantPrefix rather than the key-range
+// engine or a whole-bucket relist).
+func assertR2FolderWalk(t *testing.T, store *testobjectstore.Store, from int, wantPrefix string) {
+	t.Helper()
+	queries := store.Queries()
+	if len(queries) <= from {
+		t.Fatalf("expected ListObjectsV2 requests during refresh, got none (total=%d)", len(queries))
+	}
+	for _, q := range queries[from:] {
+		if !strings.HasPrefix(q.Get("prefix"), wantPrefix) {
+			t.Errorf("R2 refresh query %v prefix %q is outside %q", q, q.Get("prefix"), wantPrefix)
+		}
+		if q.Get("delimiter") != "/" {
+			t.Errorf("R2 refresh query %v lacked delimiter=/", q)
+		}
+		if q.Has("start-after") {
+			t.Errorf("R2 refresh query %v sent start-after (range engine instead of folder walk)", q)
+		}
+	}
+}
+
+// TestR2BucketPrefixRefreshMatchesFreshListing refreshes prefixes on a
+// Cloudflare R2 Bucket serving ListObjectsV2 in R2 non-byte order, both by
+// *.r2.cloudflarestorage.com host detection and by custom host with compat=r2.
+// Both mutating keys under a registered prefix and emptying a prefix advance
+// the inventory in use to a new patched version whose raw Parquet rows, ls
+// pages, du/usage figures, path-patterns, lookups and find/grouped totals
+// match a fresh full listing of the mutated R2 Bucket identically.
+func TestR2BucketPrefixRefreshMatchesFreshListing(t *testing.T) {
+	const r2Host = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
+
+	initialObjects := map[string]testobjectstore.Object{
+		"a":                 {Size: 1, Class: "STANDARD"},
+		"a/b":               {Size: 3, Class: "STANDARD"},
+		"a/b/":              {Size: 0, Class: "STANDARD"},
+		"a/b/0":             {Size: 4, Class: "STANDARD"},
+		"a/b/A":             {Size: 6, Class: "STANDARD"},
+		"a/b/_":             {Size: 8, Class: "STANDARD"},
+		"a/b/a":             {Size: 10, Class: "STANDARD"},
+		"a/b/file.jpg":      {Size: 12, Class: "STANDARD"},
+		"a/b/file.jpg.orig": {Size: 14, Class: "STANDARD"},
+		"a/b/e\u0301a":      {Size: 16, Class: "STANDARD"},
+		"a/b/f":             {Size: 18, Class: "STANDARD"},
+		"a/b/\uFF01":        {Size: 20, Class: "STANDARD"},
+		"a/b/\U00010000":    {Size: 22, Class: "STANDARD"},
+		"a/b/changed":       {Size: 11, Class: "STANDARD"},
+		"a/b/gone":          {Size: 7, Class: "STANDARD"},
+		"a/b/sub/keep":      {Size: 5, Class: "STANDARD"},
+		"a/b.txt":           {Size: 13, Class: "STANDARD"},
+		"a/b0":              {Size: 2, Class: "STANDARD"},
+		"a/c/x":             {Size: 17, Class: "GLACIER"},
+		"e/f/only":          {Size: 29, Class: "STANDARD_IA"},
+		"e/f/only.orig":     {Size: 31, Class: "STANDARD_IA"},
+		"z":                 {Size: 19, Class: "STANDARD_IA"},
+	}
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T) (*testobjectstore.Store, string)
+	}{
+		{
+			name: "r2.cloudflarestorage.com host",
+			setup: func(t *testing.T) (*testobjectstore.Store, string) {
+				store := testobjectstore.NewHandler("example-lake")
+				store.SetKeyOrder(testobjectstore.R2KeyOrder)
+				serveR2TLS(t, r2Host, store)
+				body := fmt.Sprintf(`{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "auto", "endpoint_url": "https://%s", "path_style": true}, "anonymous": true, "live_listing": true}`, r2Host)
+				return store, body
+			},
+		},
+		{
+			name: "custom host with compat=r2",
+			setup: func(t *testing.T) (*testobjectstore.Store, string) {
+				store := testobjectstore.New(t, "example-lake")
+				store.SetKeyOrder(testobjectstore.R2KeyOrder)
+				body := fmt.Sprintf(`{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "auto", "endpoint_url": %q, "path_style": true, "compat": "r2"}, "anonymous": true, "live_listing": true}`, store.URL)
+				return store, body
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, addBody := tc.setup(t)
+			for _, key := range slices.Sorted(maps.Keys(initialObjects)) {
+				obj := initialObjects[key]
+				store.Put(key, obj.Size, obj.Class)
+			}
+			if slices.IsSorted(store.Keys()) {
+				t.Fatal("fixture keys are in UTF-8 byte order; R2 non-byte order is not exercised")
+			}
+
+			lister := swathtest.NewListerRecord(t, openListerBackend)
+			status, added := lister.Serve(http.MethodPost, "/api/v1/storage", addBody)
+			if status != http.StatusCreated {
+				t.Fatalf("addStorage = %d %v", status, added)
+			}
+			id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			record := bucketRecord{BucketRecord: swathtest.BucketRecord{Lister: lister, Store: store, ID: id}}
+			for _, path := range []string{"a/", "a/b/", "a/b/new.jpg", "a/b/gone", "a/b/changed", "a/b", "e/", "e/f/"} {
+				record.Register(t, path)
+			}
+			record.List(t)
+
+			paths := []string{"a/b/", "a/b/sub/", "a/", "a/c/", "e/", "e/f/", ""}
+			keys := []string{"a/b/new.jpg", "a/b/gone", "a/b/changed", "a/b"}
+			record.reads(t, paths, keys)
+			before := record.Handle(t)
+
+			// 1. Mutate keys under a/b/: add, modify size/etag/class, delete; leave siblings untouched.
+			store.Put("a/b/new.jpg", 200000, "STANDARD_IA")
+			store.Put("a/b/new.jpg.orig", 41, "STANDARD")
+			store.Put("a/b/sub/added", 43, "STANDARD")
+			store.Put("a/b/\U00010001", 47, "STANDARD")
+			store.Put("a/b/changed", 23, "GLACIER")
+			store.Remove("a/b/gone")
+
+			beforeQueries := len(store.Queries())
+			result := record.Refresh(t, "a/b/")
+			assertR2FolderWalk(t, store, beforeQueries, "a/b/")
+
+			after := record.Handle(t)
+			if after.ManifestSHA256 == before.ManifestSHA256 || *after.InventoryID != *before.InventoryID {
+				t.Fatalf("handle after R2 refresh of a/b/ = %+v, want new version of %+v", after, before)
+			}
+			if result.InventoryID == nil || *result.InventoryID != *before.InventoryID {
+				t.Fatalf("refresh result inventory_id = %v, want %v", result.InventoryID, *before.InventoryID)
+			}
+			patchedRows := readS3SnapshotRows(t, after)
+			record.sameAsFreshListing(t, paths, keys)
+			freshRows := readS3SnapshotRows(t, record.Handle(t))
+			if !reflect.DeepEqual(patchedRows, freshRows) {
+				t.Fatalf("R2 patched Parquet rows differ from fresh full listing:\n got: %+v\nwant: %+v", patchedRows, freshRows)
+			}
+
+			// 2. Empty e/f/ completely and refresh it.
+			beforeEmpty := record.Handle(t)
+			store.Remove("e/f/only", "e/f/only.orig")
+			beforeEmptyQueries := len(store.Queries())
+			emptyRes := record.Refresh(t, "e/f/")
+			assertR2FolderWalk(t, store, beforeEmptyQueries, "e/f/")
+
+			afterEmpty := record.Handle(t)
+			if afterEmpty.ManifestSHA256 == beforeEmpty.ManifestSHA256 || *afterEmpty.InventoryID != *beforeEmpty.InventoryID {
+				t.Fatalf("handle after R2 refresh emptying e/f/ = %+v, want new version of %+v", afterEmpty, beforeEmpty)
+			}
+			if emptyRes.InventoryID == nil || *emptyRes.InventoryID != *beforeEmpty.InventoryID {
+				t.Fatalf("empty refresh result inventory_id = %v, want %v", emptyRes.InventoryID, *beforeEmpty.InventoryID)
+			}
+			emptyPatchedRows := readS3SnapshotRows(t, afterEmpty)
+			record.sameAsFreshListing(t, paths, keys)
+			emptyFreshRows := readS3SnapshotRows(t, record.Handle(t))
+			if !reflect.DeepEqual(emptyPatchedRows, emptyFreshRows) {
+				t.Fatalf("R2 emptied-folder Parquet rows differ from fresh full listing:\n got: %+v\nwant: %+v", emptyPatchedRows, emptyFreshRows)
+			}
+		})
 	}
 }

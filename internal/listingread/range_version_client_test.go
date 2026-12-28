@@ -69,7 +69,6 @@ func TestDeclinesPatchGroups(t *testing.T) {
 		{"not versioned", errNotVersioned, true, "not_versioned"},
 		{"refresh source refused", refusedRefreshSource("names", nil), true, "not_versioned"},
 		{"no prefix", errNoPrefix, true, "not_versioned"},
-		{"walk refused", errWalkRefused, true, "not_versioned"},
 		{"no versions platform", swathlist.ErrNoVersions, true, "not_versioned"},
 		{"lock missing", errLockMissing{err: fs.ErrNotExist}, true, "inventory_missing"},
 		{"manifest missing", errManifestMissing, true, "inventory_missing"},
@@ -130,7 +129,7 @@ func newBucketPatchFixture(t *testing.T) *patchFixture {
 	handle := fixtureHandle(t, files.Folder())
 	handle.Managed = true
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
-		Provider: storage.BucketProviderS3, Name: "fixture-bucket",
+		Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket",
 		Options: map[string]string{"region": "us-east-1", "path_style": "false"},
 	})
 	if err != nil {
@@ -678,5 +677,61 @@ func TestClientPatchNormalizesRangeTimestampsToServerWindow(t *testing.T) {
 		if !r.ListingStartedAt.Equal(began) || !r.ListingFinishedAt.Equal(ended) {
 			t.Errorf("RefreshedRange %q window = [%v, %v], want server [%v, %v]", string(r.StartKey), r.ListingStartedAt, r.ListingFinishedAt, began, ended)
 		}
+	}
+}
+
+// TestOfferInventoryBaseAcceptsR2Buckets verifies that OfferInventoryBase
+// offers a patch base for an R2 Bucket (both by *.r2.cloudflarestorage.com
+// endpoint and by custom host with compat=r2) on a prefix path, while still
+// declining an exact key.
+func TestOfferInventoryBaseAcceptsR2Buckets(t *testing.T) {
+	f := newBucketPatchFixture(t)
+	inUse := storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &f.handle}
+
+	for _, tc := range []struct {
+		name    string
+		options map[string]string
+	}{
+		{
+			name: "r2.cloudflarestorage.com host",
+			options: map[string]string{
+				"region":       "auto",
+				"endpoint_url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+				"path_style":   "true",
+			},
+		},
+		{
+			name: "custom host with compat=r2",
+			options: map[string]string{
+				"region":       "auto",
+				"endpoint_url": "https://r2-alias.example",
+				"path_style":   "true",
+				"compat":       "r2",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
+				Provider:  storage.BucketProviderS3,
+				Namespace: tc.options["endpoint_url"],
+				Name:      "fixture-bucket",
+				Options:   tc.options,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := f.resolver.OfferInventoryBase(t.Context(), f.id, binding, "bulk/", inUse)
+			if err != nil || base == nil {
+				t.Fatalf("OfferInventoryBase(bulk/) = (%+v, %v), want non-nil inventory base", base, err)
+			}
+			if base.ManifestSHA256 != strings.ToLower(f.handle.ManifestSHA256) {
+				t.Errorf("base.ManifestSHA256 = %q, want %q", base.ManifestSHA256, strings.ToLower(f.handle.ManifestSHA256))
+			}
+
+			exactBase, err := f.resolver.OfferInventoryBase(t.Context(), f.id, binding, "bulk", inUse)
+			if err != nil || exactBase != nil {
+				t.Fatalf("OfferInventoryBase(exact key) = (%+v, %v), want (nil, nil)", exactBase, err)
+			}
+		})
 	}
 }
