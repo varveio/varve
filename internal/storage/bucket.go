@@ -153,6 +153,13 @@ func validateBucketRegion(value string) error {
 	return nil
 }
 
+// CanonicalEndpoint normalizes an S3-compatible endpoint URL to the stored form
+// a Bucket uses for identity comparison, refusing malformed, link-local,
+// unspecified or non-canonical numeric hosts.
+func CanonicalEndpoint(value string) (string, error) {
+	return normalizeBucketEndpoint(value)
+}
+
 // normalizeBucketEndpoint is an endpoint in the form a Bucket stores and is
 // named within: the scheme and host in lowercase, the scheme's own port
 // dropped and the path without a '/' at its end. Its scheme is https, or

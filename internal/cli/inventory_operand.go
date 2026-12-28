@@ -20,7 +20,11 @@ func inventoryStorageOperand(h host, word string) (string, error) {
 		return parseOperand(h, operandStorage, word)
 	}
 
-	protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+	rawScheme := strings.TrimSuffix(string(form), "://")
+	protocol, ok := storage.ProtocolOfScheme(rawScheme)
+	if !ok {
+		protocol, _, _ = storage.ProtocolOfAlias(rawScheme)
+	}
 	if _, err := uriBucket(word, string(form), len(protocol.Address)); err != nil {
 		return "", mistakef("%q is not a STORAGE", displayWord(word))
 	}
@@ -36,7 +40,7 @@ func (s *session) inventoryStorageName(ctx context.Context, operand string) (str
 
 	scheme, rest, _ := strings.Cut(operand, "://")
 	bucket, err := s.bucketByURI(ctx, typedTarget{
-		word: operand, scheme: scheme, rest: rest,
+		word: operand, form: formURI, scheme: scheme, rest: rest,
 	})
 	if err != nil {
 		return "", err

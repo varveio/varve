@@ -127,13 +127,29 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	switch {
 	case tail == "" && len(head) == 1 && fileuri.IsDriveLetter(head[0]):
 		return typedTarget{}, mistakef("no storage can be called %q: single letters are reserved for Windows drives", head)
-	case storage.ReservedSlug(head), otherIDShape.MatchString(head):
+	case reservedHead(head), otherIDShape.MatchString(head):
 		return typedTarget{}, notATarget
 	case !idShape.MatchString(head) && !slugShape.MatchString(head):
 		return typedTarget{}, notATarget
 	}
 
 	return typedTarget{word: word, form: formHeadRest, head: head, tail: tail}, nil
+}
+
+// reservedHead reports whether head belongs to the fixed v1 HEAD reservation
+// list (api/v1/spec/cli/targets-forms.md#look-up-the-head). Newly reserved
+// slugs (such as URI alias schemes added in a later minor release) are refused
+// only when assigning a new slug, never as a TARGET HEAD, so existing storages
+// with those slugs remain addressable as HEAD:REST (api/v1/spec/cli/stability.md).
+func reservedHead(head string) bool {
+	if _, scheme := storage.ProtocolOfScheme(head); scheme {
+		return true
+	}
+	switch head {
+	case "file", "varve", "http", "https", "ftp", "sftp", "ssh", "nfs", "smb", "hdfs", "abfs", "abfss":
+		return true
+	}
+	return len(head) == 1 && head[0] >= 'a' && head[0] <= 'z'
 }
 
 // refuseSignature checks the literal query before the address is interpreted.

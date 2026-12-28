@@ -19,14 +19,17 @@ later release adds is no slug today; and a reserved one. The
 reserved slugs are the words that in front of `://` are a scheme,
 and a single letter, which in front of a colon is a Windows
 drive. The schemes are `file`, the `Protocol.scheme` of every
-protocol the server has, such as `s3` and `vercel`, and those it must never read as a slug with a key after it:
+protocol the server has, such as `s3` and `vercel`, every alias scheme in
+`Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`), and those it must never
+read as a slug with a key after it:
 `varve`, `http`, `https`, `ftp`, `sftp`, `ssh`, `nfs`, `smb`,
 `hdfs`, `abfs` and `abfss`. No other word is reserved: `data`,
 `local` and `remote` are slugs like any other. A new minor
 version may reserve more schemes, and no patch release does
 (*Stability* in spec/api/README.md). It refuses the new word only when a
 slug is given:
-a resource keeps the slug it has, and is still found by it.
+a resource keeps the slug it has, and is still found by it (including
+through `SLUG:PATH` targets in the CLI and by ID).
 
 ## Related rules
 
