@@ -239,3 +239,24 @@ func TestProtocolsExcludeNonBucketProtocols(t *testing.T) {
 		t.Errorf("describeProtocols() = %+v, want only paper_store", filtered)
 	}
 }
+
+func TestIsTreeSchema(t *testing.T) {
+	for _, tc := range []struct {
+		schema reader.SchemaID
+		want   bool
+	}{
+		{reader.HDFSEntriesV1, true},
+		{reader.ExternalV1, true},
+		{reader.LocalV1, false},
+		{reader.S3ObjectsV1, false},
+		{reader.S3VersionsV1, false},
+		{reader.GCSObjectsV1, false},
+		{reader.AzureObjectsV1, false},
+		{reader.VercelObjectsV1, false},
+		{"swath/unknown/v1", false},
+	} {
+		if got := IsTreeSchema(tc.schema); got != tc.want {
+			t.Errorf("IsTreeSchema(%q) = %t, want %t", tc.schema, got, tc.want)
+		}
+	}
+}

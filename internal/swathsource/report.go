@@ -12,33 +12,20 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// Provenance describes how a dataset was produced, who vouches for its times,
-// and whether a complete read of it may establish key absence.
-type Provenance struct {
-	Kind                storage.ProvenanceKind
-	TimeBasis           storage.TimeBasis
-	CanEstablishAbsence bool
-
-	// ReportFormat is the store report format (such as s3-inventory) when
-	// Kind is storage.ProvenanceStoreReport, and empty otherwise.
-	ReportFormat string
-}
-
-// ProvenanceOf classifies metadata's provenance, time basis, and absence
-// authority without treating external datasets, unknown origins, or stated
-// times as lagging store reports. Only a recognized store-report origin
-// qualifies as storage.ProvenanceStoreReport.
-func ProvenanceOf(metadata reader.Metadata) Provenance {
+// ProvenanceOf classifies metadata's provenance, time basis, and report format
+// without treating external datasets, unknown origins, or stated times as
+// lagging store reports. Only a recognized store-report origin qualifies as
+// storage.ProvenanceStoreReport.
+func ProvenanceOf(metadata reader.Metadata) storage.Provenance {
 	isListing := metadata.Origin == nil && metadata.SourceTime == nil && (metadata.Coverage == nil || metadata.Coverage.Consistency == nil)
 	if isListing {
 		basis := storage.TimeBasisUnknown
 		if metadata.Coverage != nil && metadata.Coverage.ListingStartedAt != nil && metadata.Coverage.ListingFinishedAt != nil {
 			basis = storage.TimeBasisListing
 		}
-		return Provenance{
-			Kind:                storage.ProvenanceListing,
-			TimeBasis:           basis,
-			CanEstablishAbsence: storage.CanEstablishAbsence(storage.ProvenanceListing, basis),
+		return storage.Provenance{
+			Kind:      storage.ProvenanceListing,
+			TimeBasis: basis,
 		}
 	}
 
@@ -47,16 +34,15 @@ func ProvenanceOf(metadata reader.Metadata) Provenance {
 
 	kind := storage.ProvenanceExternal
 	var reportFormat string
-	if storage.IsKnownStoreReportFormat(originKind) {
+	if storage.IsStoreReportFormat(originKind) {
 		kind = storage.ProvenanceStoreReport
 		reportFormat = originKind
 	}
 
-	return Provenance{
-		Kind:                kind,
-		TimeBasis:           basis,
-		CanEstablishAbsence: storage.CanEstablishAbsence(kind, basis),
-		ReportFormat:        reportFormat,
+	return storage.Provenance{
+		Kind:         kind,
+		TimeBasis:    basis,
+		ReportFormat: reportFormat,
 	}
 }
 
@@ -113,7 +99,7 @@ type reportInventory struct {
 // authority that holds all of its source's rows its reportInventory.
 func openReport(inventory Inventory, metadata reader.Metadata) Inventory {
 	provenance := ProvenanceOf(metadata)
-	if provenance.Kind != storage.ProvenanceStoreReport || !provenance.CanEstablishAbsence || !ReadEverything(metadata.Coverage) {
+	if provenance.Kind != storage.ProvenanceStoreReport || !provenance.CanEstablishAbsence() || !ReadEverything(metadata.Coverage) {
 		return inventory
 	}
 	_, at := ReadTimes(metadata)

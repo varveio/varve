@@ -477,12 +477,12 @@ func TestExternalInventoryReadsFirstManifestWithMalformedCurrent(t *testing.T) {
 	defer reopened.Close()
 }
 
-// TestStatedFiguresRequiresManifestRowsAreFiles verifies that statedFigures
-// only accepts schemas whose manifest row count equals the count of regular
-// files or current objects, and that remote importFigures walks rows when
-// ManifestRowsAreFiles is false rather than counting directories and links as
+// TestStatedFiguresRequiresCurrentObjectRows verifies that statedFigures
+// only accepts schemas whose manifest rows are current objects
+// (RowsAreCurrentObjects), and that remote importFigures walks rows when
+// RowsAreCurrentObjects is false rather than counting directories and links as
 // files.
-func TestStatedFiguresRequiresManifestRowsAreFiles(t *testing.T) {
+func TestStatedFiguresRequiresCurrentObjectRows(t *testing.T) {
 	part := []seekparquet.PartEntry{{Rows: 5}}
 	for _, tc := range []struct {
 		schema reader.SchemaID
@@ -515,7 +515,7 @@ func TestStatedFiguresRequiresManifestRowsAreFiles(t *testing.T) {
 		})
 	}
 
-	t.Run("remote importFigures walks rows when ManifestRowsAreFiles is false", func(t *testing.T) {
+	t.Run("remote importFigures walks rows when RowsAreCurrentObjects is false", func(t *testing.T) {
 		directory := swathtest.Dataset(t, swathtest.LocalEntries)
 		swathtest.ServeS3(t, directory)
 

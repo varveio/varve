@@ -280,7 +280,7 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 			publishedAt:         handle.PublishedAt,
 			version:             resolver.version,
 			scopePrefix:         handle.ScopePrefix,
-			canEstablishAbsence: provenance.CanEstablishAbsence,
+			canEstablishAbsence: provenance.CanEstablishAbsence(),
 			release:             releasing(lease.release, admitted),
 		}, nil
 	}

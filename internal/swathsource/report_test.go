@@ -28,34 +28,34 @@ func TestProvenanceOf(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name      string
-		metadata  reader.Metadata
-		want      Provenance
-		wantStart *time.Time
-		wantEnd   *time.Time
+		name        string
+		metadata    reader.Metadata
+		want        storage.Provenance
+		wantAbsence bool
+		wantStart   *time.Time
+		wantEnd     *time.Time
 	}{
 		{
 			name: "direct listing with listing times",
 			metadata: reader.Metadata{
 				Coverage: &reader.Coverage{ListingStartedAt: &started, ListingFinishedAt: &at},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceListing,
-				TimeBasis:           storage.TimeBasisListing,
-				CanEstablishAbsence: true,
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceListing,
+				TimeBasis: storage.TimeBasisListing,
 			},
-			wantStart: &started,
-			wantEnd:   &at,
+			wantAbsence: true,
+			wantStart:   &started,
+			wantEnd:     &at,
 		},
 		{
 			name: "direct listing without listing times",
 			metadata: reader.Metadata{
 				Coverage: &reader.Coverage{},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceListing,
-				TimeBasis:           storage.TimeBasisUnknown,
-				CanEstablishAbsence: false,
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceListing,
+				TimeBasis: storage.TimeBasisUnknown,
 			},
 		},
 		{
@@ -65,14 +65,14 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: true,
-				ReportFormat:        reader.OriginS3Inventory,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisReport,
+				ReportFormat: reader.OriginS3Inventory,
 			},
-			wantStart: &at,
-			wantEnd:   &at,
+			wantAbsence: true,
+			wantStart:   &at,
+			wantEnd:     &at,
 		},
 		{
 			name: "s3-metadata store report with report time",
@@ -81,14 +81,14 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: true,
-				ReportFormat:        reader.OriginS3Metadata,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisReport,
+				ReportFormat: reader.OriginS3Metadata,
 			},
-			wantStart: &at,
-			wantEnd:   &at,
+			wantAbsence: true,
+			wantStart:   &at,
+			wantEnd:     &at,
 		},
 		{
 			name: "gcs-inventory store report with report time",
@@ -97,14 +97,14 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: true,
-				ReportFormat:        reader.OriginGCSInventory,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisReport,
+				ReportFormat: reader.OriginGCSInventory,
 			},
-			wantStart: &at,
-			wantEnd:   &at,
+			wantAbsence: true,
+			wantStart:   &at,
+			wantEnd:     &at,
 		},
 		{
 			name: "gcs-insights store report with report time",
@@ -113,14 +113,14 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: true,
-				ReportFormat:        reader.OriginGCSInsights,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisReport,
+				ReportFormat: reader.OriginGCSInsights,
 			},
-			wantStart: &at,
-			wantEnd:   &at,
+			wantAbsence: true,
+			wantStart:   &at,
+			wantEnd:     &at,
 		},
 		{
 			name: "s3-inventory store report missing source_time cannot establish absence",
@@ -128,11 +128,10 @@ func TestProvenanceOf(t *testing.T) {
 				Origin:   originJSON(reader.OriginS3Inventory),
 				Coverage: &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisUnknown,
-				CanEstablishAbsence: false,
-				ReportFormat:        reader.OriginS3Inventory,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisUnknown,
+				ReportFormat: reader.OriginS3Inventory,
 			},
 		},
 		{
@@ -142,11 +141,10 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &statedBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceStoreReport,
-				TimeBasis:           storage.TimeBasisStated,
-				CanEstablishAbsence: false,
-				ReportFormat:        reader.OriginS3Inventory,
+			want: storage.Provenance{
+				Kind:         storage.ProvenanceStoreReport,
+				TimeBasis:    storage.TimeBasisStated,
+				ReportFormat: reader.OriginS3Inventory,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -158,11 +156,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &statedBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisStated,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisStated,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -174,11 +170,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisReport,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -188,11 +182,9 @@ func TestProvenanceOf(t *testing.T) {
 			metadata: reader.Metadata{
 				Origin: originJSON(reader.OriginHDFSImage),
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisUnknown,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisUnknown,
 			},
 		},
 		{
@@ -202,11 +194,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisReport,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -217,11 +207,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisReport,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -233,11 +221,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisReport,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisReport,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -249,11 +235,9 @@ func TestProvenanceOf(t *testing.T) {
 				SourceTime: &reader.SourceTime{Basis: &unknownBasis, At: &at},
 				Coverage:   &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisStated,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisStated,
 			},
 			wantStart: &at,
 			wantEnd:   &at,
@@ -263,11 +247,9 @@ func TestProvenanceOf(t *testing.T) {
 			metadata: reader.Metadata{
 				Coverage: &reader.Coverage{Consistency: &eventual},
 			},
-			want: Provenance{
-				Kind:                storage.ProvenanceExternal,
-				TimeBasis:           storage.TimeBasisUnknown,
-				CanEstablishAbsence: false,
-				ReportFormat:        "",
+			want: storage.Provenance{
+				Kind:      storage.ProvenanceExternal,
+				TimeBasis: storage.TimeBasisUnknown,
 			},
 		},
 	} {
@@ -275,6 +257,9 @@ func TestProvenanceOf(t *testing.T) {
 			got := ProvenanceOf(tc.metadata)
 			if got != tc.want {
 				t.Errorf("ProvenanceOf() = %+v, want %+v", got, tc.want)
+			}
+			if got.CanEstablishAbsence() != tc.wantAbsence {
+				t.Errorf("ProvenanceOf().CanEstablishAbsence() = %t, want %t", got.CanEstablishAbsence(), tc.wantAbsence)
 			}
 			if rf := ReportFormat(tc.metadata); rf != tc.want.ReportFormat {
 				t.Errorf("ReportFormat() = %q, want %q", rf, tc.want.ReportFormat)
