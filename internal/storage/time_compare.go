@@ -3,7 +3,11 @@
 
 package storage
 
-import "time"
+import (
+	"time"
+
+	"github.com/varveio/swath/reader"
+)
 
 // TimeComparison is the ordering of two instants, or TimeUnknown when either
 // instant is absent.
@@ -84,6 +88,19 @@ const (
 	// TimeBasisUnknown means the dataset has no usable time basis.
 	TimeBasisUnknown TimeBasis = "unknown"
 )
+
+// IsKnownStoreReportFormat reports whether format is a recognized Swath
+// store-report origin (such as s3-inventory or gcs-insights). Unrecognized
+// formats never qualify as ProvenanceStoreReport or acquire report-lag or
+// absence authority.
+func IsKnownStoreReportFormat(format string) bool {
+	switch format {
+	case reader.OriginS3Inventory, reader.OriginS3Metadata, reader.OriginGCSInventory, reader.OriginGCSInsights:
+		return true
+	default:
+		return false
+	}
+}
 
 // CanEstablishAbsence reports whether a complete dataset with this provenance
 // and time basis may treat an unlocated key as absent. Only direct listings

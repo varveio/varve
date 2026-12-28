@@ -399,31 +399,58 @@ func (importer *InventoryImporter) putInUse(ctx context.Context, id extid.Storag
 	return stored.Record, err
 }
 
-func (listing ImportedListing) provenance() ProvenanceKind {
-	if listing.Provenance != "" {
-		return listing.Provenance
+// resolveProvenance resolves and validates listing's Provenance, TimeBasis,
+// and ReportFormat together. Legacy synthetic literals that leave both
+// Provenance and TimeBasis empty default from ReportFormat and timestamps;
+// any explicit unrecognized value or contradictory combination returns ok=false.
+func (listing ImportedListing) resolveProvenance() (provenance ProvenanceKind, basis TimeBasis, ok bool) {
+	if listing.Provenance == "" && listing.TimeBasis == "" {
+		if listing.ReportFormat != "" {
+			if !IsKnownStoreReportFormat(listing.ReportFormat) {
+				return "", "", false
+			}
+			provenance = ProvenanceStoreReport
+			if listing.ListingStartedAt != nil && listing.ListingFinishedAt != nil {
+				basis = TimeBasisReport
+			} else {
+				basis = TimeBasisUnknown
+			}
+		} else {
+			provenance = ProvenanceListing
+			if listing.ListingStartedAt != nil && listing.ListingFinishedAt != nil {
+				basis = TimeBasisListing
+			} else {
+				basis = TimeBasisUnknown
+			}
+		}
+		return provenance, basis, true
 	}
-	if listing.ReportFormat != "" {
-		return ProvenanceStoreReport
-	}
-	return ProvenanceListing
-}
 
-func (listing ImportedListing) timeBasis() TimeBasis {
-	if listing.TimeBasis != "" {
-		return listing.TimeBasis
+	switch listing.Provenance {
+	case ProvenanceListing, ProvenanceExternal:
+		if listing.ReportFormat != "" {
+			return "", "", false
+		}
+	case ProvenanceStoreReport:
+		if !IsKnownStoreReportFormat(listing.ReportFormat) {
+			return "", "", false
+		}
+	default:
+		return "", "", false
 	}
-	if listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil {
-		return TimeBasisUnknown
+
+	switch listing.TimeBasis {
+	case TimeBasisListing, TimeBasisReport, TimeBasisStated, TimeBasisUnknown:
+	default:
+		return "", "", false
 	}
-	if listing.provenance() == ProvenanceStoreReport {
-		return TimeBasisReport
-	}
-	return TimeBasisListing
+
+	return listing.Provenance, listing.TimeBasis, true
 }
 
 func (listing ImportedListing) usesStoreReportLag() bool {
-	return listing.provenance() == ProvenanceStoreReport && listing.timeBasis() == TimeBasisReport
+	provenance, basis, ok := listing.resolveProvenance()
+	return ok && provenance == ProvenanceStoreReport && basis == TimeBasisReport
 }
 
 // keepsInUse reports whether the commit of listing leaves the inventory that
@@ -492,12 +519,11 @@ type listingTerms struct {
 // UseRefusedNotOneFilesystem is given as a new listing can mend it.
 func (importer *InventoryImporter) refusal(checked checkedListing, listing ImportedListing, terms listingTerms) error {
 	untimed := listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil
-	provenance := listing.provenance()
-	basis := listing.timeBasis()
+	provenance, basis, validProvenance := listing.resolveProvenance()
 	switch {
 	case terms.manifestSHA256 != "" && terms.manifestSHA256 != listing.ManifestSHA256:
 		return checked.refuse(InventoryDigestMismatch)
-	case !ValidSHA256(listing.ManifestSHA256), untimed && provenance != ProvenanceStoreReport:
+	case !ValidSHA256(listing.ManifestSHA256), !validProvenance, untimed && provenance != ProvenanceStoreReport:
 		return checked.refuse(InventoryNotAListing)
 	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
@@ -535,10 +561,11 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 // moved back to now, as it would keep every later reading out.
 func (importer *InventoryImporter) inFuture(listing ImportedListing) string {
 	latest := Instant(importer.now()).Add(futureAllowance)
+	provenance, _, _ := listing.resolveProvenance()
 
 	var said string
 	switch {
-	case listing.provenance() == ProvenanceStoreReport && listing.ListingFinishedAt.After(latest):
+	case provenance == ProvenanceStoreReport && listing.ListingFinishedAt.After(latest):
 		said = "is dated " + listing.ListingFinishedAt.UTC().Format(contractTime)
 	case listing.ListingFinishedAt.After(latest):
 		said = "ended at " + listing.ListingFinishedAt.UTC().Format(contractTime)
@@ -572,6 +599,11 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 		useError = useNotFinished()
 	}
 
+	var reportFormat string
+	if provenance, _, ok := listing.resolveProvenance(); ok && provenance == ProvenanceStoreReport {
+		reportFormat = listing.ReportFormat
+	}
+
 	return ExternalInventory{
 		ID:           inventoryID,
 		StorageID:    id,
@@ -589,7 +621,7 @@ func (importer *InventoryImporter) newRow(id extid.StorageID, listing ImportedLi
 			LeftOut:               listing.LeftOut,
 			ListingStartedAt:      listing.ListingStartedAt,
 			ListingFinishedAt:     *listing.ListingFinishedAt,
-			ReportFormat:          listing.ReportFormat,
+			ReportFormat:          reportFormat,
 			HierarchicalNamespace: listing.HierarchicalNamespace,
 			ManifestSHA256:        listing.ManifestSHA256,
 		},

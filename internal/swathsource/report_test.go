@@ -196,6 +196,53 @@ func TestProvenanceOf(t *testing.T) {
 			},
 		},
 		{
+			name: "unknown origin with report time stays external and cannot establish absence",
+			metadata: reader.Metadata{
+				Origin:     originJSON("third-party"),
+				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
+				Coverage:   &reader.Coverage{Consistency: &eventual},
+			},
+			want: Provenance{
+				Kind:                storage.ProvenanceExternal,
+				TimeBasis:           storage.TimeBasisReport,
+				CanEstablishAbsence: false,
+				ReportFormat:        "",
+			},
+			wantStart: &at,
+			wantEnd:   &at,
+		},
+		{
+			name: "missing origin with report time stays external and cannot establish absence",
+			metadata: reader.Metadata{
+				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
+				Coverage:   &reader.Coverage{Consistency: &eventual},
+			},
+			want: Provenance{
+				Kind:                storage.ProvenanceExternal,
+				TimeBasis:           storage.TimeBasisReport,
+				CanEstablishAbsence: false,
+				ReportFormat:        "",
+			},
+			wantStart: &at,
+			wantEnd:   &at,
+		},
+		{
+			name: "unnamed origin with report time stays external and cannot establish absence",
+			metadata: reader.Metadata{
+				Origin:     json.RawMessage(`{}`),
+				SourceTime: &reader.SourceTime{Basis: &reportBasis, At: &at},
+				Coverage:   &reader.Coverage{Consistency: &eventual},
+			},
+			want: Provenance{
+				Kind:                storage.ProvenanceExternal,
+				TimeBasis:           storage.TimeBasisReport,
+				CanEstablishAbsence: false,
+				ReportFormat:        "",
+			},
+			wantStart: &at,
+			wantEnd:   &at,
+		},
+		{
 			name: "unrecognized source_time basis is treated as stated",
 			metadata: reader.Metadata{
 				Origin:     originJSON("third-party"),
@@ -307,6 +354,31 @@ func TestOpenInventoryAbsenceAuthority(t *testing.T) {
 				delete(cov, "listing_finished_at")
 				cov["consistency"] = "eventual"
 				swath["origin"] = map[string]any{"kind": reader.OriginS3Inventory}
+			},
+			wantState:  listing.LookupUnknown,
+			wantSumEnd: false,
+		},
+		{
+			name: "unknown origin with report time does not promote LookupUnknown to LookupAbsent",
+			edit: func(swath map[string]any) {
+				cov := swath["coverage"].(map[string]any)
+				delete(cov, "listing_started_at")
+				delete(cov, "listing_finished_at")
+				cov["consistency"] = "eventual"
+				swath["origin"] = map[string]any{"kind": "third-party"}
+				swath["source_time"] = map[string]any{"basis": string(reader.SourceTimeReport), "at": reportedAt}
+			},
+			wantState:  listing.LookupUnknown,
+			wantSumEnd: false,
+		},
+		{
+			name: "missing origin with report time does not promote LookupUnknown to LookupAbsent",
+			edit: func(swath map[string]any) {
+				cov := swath["coverage"].(map[string]any)
+				delete(cov, "listing_started_at")
+				delete(cov, "listing_finished_at")
+				cov["consistency"] = "eventual"
+				swath["source_time"] = map[string]any{"basis": string(reader.SourceTimeReport), "at": reportedAt}
 			},
 			wantState:  listing.LookupUnknown,
 			wantSumEnd: false,

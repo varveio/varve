@@ -572,12 +572,20 @@ func TestImportTallyHandlesKindHardlink(t *testing.T) {
 			figures, swathtest.Deref(figures.size), swathtest.Deref(figures.allocated))
 	}
 
-	treeFigures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, false, int64(len(entries)), nil, maxLinkedFiles)
+	treeEntries := []listing.Entry{
+		{Key: []byte("d/"), Kind: listing.KindDir},
+		{Key: []byte("d/file"), Kind: listing.KindFile, Size: &fileSize},
+		{Key: []byte("d/unsized"), Kind: listing.KindFile},
+		{Key: []byte("d/symlink"), Kind: listing.KindSymlink, LinkTarget: []byte("d/file")},
+		{Key: []byte("d/hardlink"), Kind: listing.KindHardlink, Size: &zero, LinkTarget: []byte("d/file")},
+	}
+	treeFigures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: treeEntries}}, false, int64(len(treeEntries)), nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatalf("tallyListing(tree) = %v", err)
 	}
-	if treeFigures.files != 1 || treeFigures.size == nil || *treeFigures.size != 123 || !treeFigures.whole {
-		t.Fatalf("tallyListing(tree) = %+v (size %v), want 1 file, size 123, whole",
+	if treeFigures.entries != 5 || treeFigures.files != 2 || treeFigures.size == nil || *treeFigures.size != 123 ||
+		treeFigures.leftOut != (storage.LeftOut{UnsizedFiles: 1}) || !treeFigures.whole {
+		t.Fatalf("tallyListing(tree) = %+v (size %v), want 5 entries, 2 files, size 123, 1 unsized file, 0 unmeasured, whole",
 			treeFigures, swathtest.Deref(treeFigures.size))
 	}
 

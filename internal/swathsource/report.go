@@ -12,9 +12,6 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// reportUnnamed is the format of a store report whose manifest names none.
-const reportUnnamed = "unknown"
-
 // Provenance describes how a dataset was produced, who vouches for its times,
 // and whether a complete read of it may establish key absence.
 type Provenance struct {
@@ -28,8 +25,9 @@ type Provenance struct {
 }
 
 // ProvenanceOf classifies metadata's provenance, time basis, and absence
-// authority without treating external datasets or stated times as lagging
-// store reports.
+// authority without treating external datasets, unknown origins, or stated
+// times as lagging store reports. Only a recognized store-report origin
+// qualifies as storage.ProvenanceStoreReport.
 func ProvenanceOf(metadata reader.Metadata) Provenance {
 	isListing := metadata.Origin == nil && metadata.SourceTime == nil && (metadata.Coverage == nil || metadata.Coverage.Consistency == nil)
 	if isListing {
@@ -48,21 +46,10 @@ func ProvenanceOf(metadata reader.Metadata) Provenance {
 	originKind := metadata.OriginKind()
 
 	kind := storage.ProvenanceExternal
-	switch {
-	case knownStoreReportOrigin(originKind):
-		kind = storage.ProvenanceStoreReport
-	case knownExternalOrigin(originKind):
-		kind = storage.ProvenanceExternal
-	case basis == storage.TimeBasisReport:
-		kind = storage.ProvenanceStoreReport
-	}
-
 	var reportFormat string
-	if kind == storage.ProvenanceStoreReport {
+	if storage.IsKnownStoreReportFormat(originKind) {
+		kind = storage.ProvenanceStoreReport
 		reportFormat = originKind
-		if reportFormat == "" {
-			reportFormat = reportUnnamed
-		}
 	}
 
 	return Provenance{
@@ -70,24 +57,6 @@ func ProvenanceOf(metadata reader.Metadata) Provenance {
 		TimeBasis:           basis,
 		CanEstablishAbsence: storage.CanEstablishAbsence(kind, basis),
 		ReportFormat:        reportFormat,
-	}
-}
-
-func knownStoreReportOrigin(kind string) bool {
-	switch kind {
-	case reader.OriginS3Inventory, reader.OriginS3Metadata, reader.OriginGCSInventory, reader.OriginGCSInsights:
-		return true
-	default:
-		return false
-	}
-}
-
-func knownExternalOrigin(kind string) bool {
-	switch kind {
-	case reader.OriginListing, reader.OriginHDFSImage:
-		return true
-	default:
-		return false
 	}
 }
 
