@@ -550,7 +550,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 			return classify(err)
 		}
 	}
-	if current.Filesystem != nil && current.Filesystem.Remote != nil && !storage.SameRemoteFilesystemSettings(current.Filesystem.Remote, changed.Filesystem.Remote) {
+	if current.Filesystem != nil && current.Filesystem.Remote != nil && !storage.SameRemoteFilesystemBinding(current.Filesystem.Remote, changed.Filesystem.Remote) {
 		if err := changeRemoteFilesystemBinding(ctx, queries, *changed.Filesystem, stamp); err != nil {
 			return err
 		}

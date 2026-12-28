@@ -2731,7 +2731,7 @@ it("ranks Filesystem tag groups by allocation and bounds each group by its own c
 });
 
 it("uses logical size_bytes instead of allocated_bytes for remote filesystems", async () => {
-  const remoteResource = { ...workResource, listable: false, machine: null, mountedAt: undefined, protocol: "external", remote: true };
+  const remoteResource = { ...workResource, canCreateInventory: false, inventorySource: "import_only" as const, machine: null, mountedAt: undefined, protocol: "external", sizeBasis: "logical" as const };
   const remoteUsage = {
     ...workUsage,
     subtree: measure(4, 35 * 1024, null),

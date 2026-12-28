@@ -24,8 +24,8 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
 	if stated := request.Body.Filesystem; stated != nil {
-		if stated.URI != nil {
-			return ops.addRemoteFilesystem(ctx, *request.Body, storage.ExternalFilesystemProtocolName, *stated.URI)
+		if stated.ExternalURI != nil {
+			return ops.addRemoteFilesystem(ctx, *request.Body, storage.ExternalFilesystemProtocolName, *stated.ExternalURI)
 		}
 		filesystem, err := newFilesystem(*request.Body)
 		if err != nil {
@@ -40,7 +40,7 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 	}
 	if request.Body.URI != nil {
 		if scheme, _, isURI := strings.Cut(*request.Body.URI, "://"); isURI {
-			if protocol, ok := storage.RemoteFilesystemProtocolOfScheme(scheme); ok {
+			if protocol, ok := storage.TreeProtocolForScheme(scheme); ok {
 				return ops.addRemoteFilesystem(ctx, *request.Body, protocol.Name, *request.Body.URI)
 			}
 		}
@@ -71,7 +71,7 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 }
 
 // addRemoteFilesystem adds a remote or imported Filesystem (such as hdfs://
-// or an import-only external filesystem via filesystem.uri).
+// or an import-only external filesystem via filesystem.external_uri).
 func (ops *operations) addRemoteFilesystem(ctx context.Context, body apiv1.CreateStorageRequest, protocolName, uri string) (apiv1.AddStorageResponseObject, error) {
 	switch {
 	case body.Refresh != nil:

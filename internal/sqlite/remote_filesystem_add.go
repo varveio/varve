@@ -7,9 +7,9 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"maps"
-	"slices"
+	"fmt"
 
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
@@ -69,7 +69,7 @@ func (store *Store) AddRemoteFilesystem(ctx context.Context, addition storage.Re
 }
 
 func remoteFilesystemAtIdentity(ctx context.Context, queries *sqlcgen.Queries, binding storage.RemoteFilesystemBinding) (storage.Resource, bool, error) {
-	row, err := queries.GetRemoteFilesystemByIdentity(ctx, sqlcgen.GetRemoteFilesystemByIdentityParams{
+	storageID, err := queries.GetRemoteFilesystemIDByIdentity(ctx, sqlcgen.GetRemoteFilesystemIDByIdentityParams{
 		Protocol: binding.Protocol,
 		Uri:      binding.URI,
 	})
@@ -80,6 +80,10 @@ func remoteFilesystemAtIdentity(ctx context.Context, queries *sqlcgen.Queries, b
 		return storage.Resource{}, false, classify(err)
 	}
 
+	row, err := queries.GetFilesystemByID(ctx, storageID)
+	if err != nil {
+		return storage.Resource{}, false, classify(err)
+	}
 	stored, err := filesystemRecord(filesystemRow(row))
 	if err != nil {
 		return storage.Resource{}, false, err
@@ -101,16 +105,11 @@ func insertRemoteFilesystem(ctx context.Context, queries *sqlcgen.Queries, addit
 	if conflict, ok := slugConflict(ctx, queries, slug); ok {
 		return conflict
 	}
-	settings, err := storage.EncodeRemoteFilesystemSettings(record.Remote.Options)
+	settings, err := encodeRemoteFilesystemSettings(record.Remote.Options)
 	if err != nil {
 		return err
 	}
-
-	attrs := addition.Attributes
-	if attrs == nil {
-		attrs = record.Attributes
-	}
-	encodedAttrs, err := encodeStorageAttributes(attrs)
+	encodedAttrs, err := encodeStorageAttributes(record.Attributes)
 	if err != nil {
 		return err
 	}
@@ -141,34 +140,11 @@ func insertRemoteFilesystem(ctx context.Context, queries *sqlcgen.Queries, addit
 		return classify(err)
 	}
 
-	var description any
-	if addition.Description != nil {
-		description = *addition.Description
-	}
-	if err := queries.InsertEmptyRegisteredPath(ctx, sqlcgen.InsertEmptyRegisteredPathParams{
-		StoragePk:    storagePK,
-		Description:  description,
-		RegisteredAt: formatTime(record.CreatedAt),
-		UpdatedAt:    formatTime(record.UpdatedAt),
-	}); err != nil {
-		return classify(err)
-	}
-
-	for _, key := range slices.Sorted(maps.Keys(addition.Tags)) {
-		if err := queries.InsertStorageRootTag(ctx, sqlcgen.InsertStorageRootTagParams{
-			StoragePk: storagePK,
-			Key:       key,
-			Value:     addition.Tags[key],
-		}); err != nil {
-			return classify(err)
-		}
-	}
-
-	return nil
+	return insertStorageRoot(ctx, queries, storagePK, addition.Description, addition.Tags, record.CreatedAt, record.UpdatedAt)
 }
 
 func changeRemoteFilesystemBinding(ctx context.Context, queries *sqlcgen.Queries, changed storage.FilesystemRecord, stamp string) error {
-	settings, err := storage.EncodeRemoteFilesystemSettings(changed.Remote.Options)
+	settings, err := encodeRemoteFilesystemSettings(changed.Remote.Options)
 	if err != nil {
 		return err
 	}
@@ -180,11 +156,52 @@ func changeRemoteFilesystemBinding(ctx context.Context, queries *sqlcgen.Queries
 	if err != nil {
 		return classify(err)
 	}
-	if written != 1 {
-		return errors.New("update storage: the remote filesystem binding was not found")
+	if written == 0 {
+		return storage.ErrStorageNotFound
 	}
 	return classify(queries.TouchFilesystem(ctx, sqlcgen.TouchFilesystemParams{
 		UpdatedAt: stamp,
 		StorageID: changed.ID[:],
 	}))
+}
+
+func encodeRemoteFilesystemSettings(options map[string]string) (string, error) {
+	if len(options) == 0 {
+		return "{}", nil
+	}
+	encoded, err := json.Marshal(options)
+	if err != nil {
+		return "", fmt.Errorf("encode remote filesystem settings: %w", err)
+	}
+	return string(encoded), nil
+}
+
+func decodeRemoteFilesystemSettings(raw []byte) (map[string]string, error) {
+	if len(raw) == 0 || string(raw) == "{}" {
+		return nil, nil
+	}
+	var options map[string]string
+	if err := json.Unmarshal(raw, &options); err != nil {
+		return nil, fmt.Errorf("decode remote filesystem settings: %w", err)
+	}
+	if len(options) == 0 {
+		return nil, nil
+	}
+	return options, nil
+}
+
+func decodeRemoteFilesystemBinding(protocol, uri, settings, reader sql.NullString) (storage.RemoteFilesystemBinding, error) {
+	if !uri.Valid || uri.String == "" {
+		return storage.RemoteFilesystemBinding{}, errors.New("database contains a remote filesystem without a URI")
+	}
+	options, err := decodeRemoteFilesystemSettings([]byte(settings.String))
+	if err != nil {
+		return storage.RemoteFilesystemBinding{}, err
+	}
+	return storage.RemoteFilesystemBinding{
+		Protocol: protocol.String,
+		URI:      uri.String,
+		Options:  options,
+		Reader:   storage.BucketReader(reader.String).OrServer(),
+	}, nil
 }

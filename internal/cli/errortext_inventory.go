@@ -77,10 +77,8 @@ func (s *session) noInventorySteps(ctx context.Context, st apiv1.Storage, label,
 		if err != nil || record.OwnMachine == nil || record.OwnMachine.ID != fs.MachineID {
 			return nil
 		}
-	} else if st.Kind == apiv1.StorageKindFilesystem && st.Protocol != nil {
-		if protocol, ok := storage.RemoteFilesystemProtocolNamed(*st.Protocol); ok && !protocol.Capabilities.List {
-			return []step{{"to import an inventory", s.app.commandLine(programName+" inventory import", label, "<listing-dir>")}}
-		}
+	} else if protocol, ok := treeProtocolOf(st); ok && !protocol.Capabilities.List {
+		return []step{{"to import an inventory", s.app.commandLine(programName+" inventory import", label, "<listing-dir>")}}
 	}
 
 	var steps []step

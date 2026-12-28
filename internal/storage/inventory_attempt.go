@@ -298,7 +298,7 @@ func (lister *InventoryLister) filesystemPlace(ctx context.Context, id extid.Sto
 		return listingPlace{}, err
 	}
 	if record.Remote != nil {
-		protocol, known := RemoteFilesystemProtocolNamed(record.Remote.Protocol)
+		protocol, known := TreeProtocolNamed(record.Remote.Protocol)
 		if !known || !protocol.Capabilities.List {
 			return listingPlace{}, RemoteFilesystemNotListable(id, *record.Remote)
 		}

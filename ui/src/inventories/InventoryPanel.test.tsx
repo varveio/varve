@@ -850,8 +850,8 @@ describe("a Filesystem whose machine page was read before another inventory came
   });
 
   it("does not offer Start for import-only external or client-read remote filesystems", async () => {
-    const extResource: StorageResource = { id: "fs_ck000000041061050o3g", listable: false, protocol: "external", remote: true, slug: "dwd" };
-    const hdfsClientResource: StorageResource = { clientOnly: true, id: "fs_ck000000041061050o40", listable: true, protocol: "hdfs", remote: true, slug: "analytics" };
+    const extResource: StorageResource = { canCreateInventory: false, id: "fs_ck000000041061050o3g", inventorySource: "import_only", protocol: "external", sizeBasis: "logical", slug: "dwd" };
+    const hdfsClientResource: StorageResource = { canCreateInventory: false, clientOnly: true, id: "fs_ck000000041061050o40", inventorySource: "client", protocol: "hdfs", sizeBasis: "logical", slug: "analytics" };
     fakeAPI({
       ...storyAnswers(),
       [collection]: { items: [], next_cursor: null, total: 0 },

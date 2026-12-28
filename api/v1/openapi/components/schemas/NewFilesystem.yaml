@@ -2,9 +2,9 @@ type: object
 description: >-
   A folder on the server's machine whose Filesystem is to be added; with
   `machine_id` naming another machine, the top of a mount on that
-  machine, which the server does not read; or, with `uri`, an import-only
-  external filesystem identified by its canonical URI. Exactly one of
-  `path` and `uri` is required.
+  machine, which the server does not read; or, with `external_uri`, an
+  import-only external filesystem identified by its canonical URI.
+  Exactly one of `path` and `external_uri` is required.
 additionalProperties: false
 properties:
   path:
@@ -17,8 +17,8 @@ properties:
       through one. For a Filesystem of another machine, the top of a
       mount on that machine, spelled as `FilesystemSettings.path`
       requires (*A Filesystem of another machine* in
-      spec/api/addStorage.md). Mutually exclusive with `uri`.
-  uri:
+      spec/api/addStorage.md). Mutually exclusive with `external_uri`.
+  external_uri:
     type: string
     minLength: 1
     description: >-

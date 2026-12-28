@@ -10,7 +10,7 @@ registers the folder and normally takes a first measurement.
 
 Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
 vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
-Filesystem, or --external URI for an import-only external
+Filesystem, or --import-only URI for an import-only external
 Filesystem. `varve protocol list` lists the Bucket forms this
 version takes, with the options of each.
 With --anonymous, omit --cloud-account and any option that names a
@@ -18,10 +18,11 @@ credential, such as --s3-profile.
 Only --lookup-location contacts the provider. With --anonymous the
 lookup sends no credentials.
 
---reader says who reads the Bucket. client: the client that runs
-a command reads it, with its credentials, and the server never
-does. server: only the server reads it. Without --reader the
-Bucket takes the server's default.
+--reader says who reads a Bucket or listable remote Filesystem.
+client: the client that runs a command reads it, with its
+credentials or host configuration, and the server never does.
+server: only the server reads it. Without --reader the storage
+takes the server's default.
 A server that serves other clients does not look up the location
 of a Bucket read by the client.
 
@@ -54,7 +55,7 @@ varve storage add PATH|URI
 
 | Argument | What it is |
 |---|---|
-| `PATH\|URI` | A folder on this machine, or the URI of a bucket or container |
+| `PATH\|URI` | A folder on this machine, or the URI of a bucket, container, or remote filesystem |
 
 ## Flags
 
@@ -70,11 +71,11 @@ varve storage add PATH|URI
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag. For a `a URI` operand. |
 | `-d, --description TEXT` | Set the description. |
 | `--endpoint-url URL` | The URL of an S3-compatible store. For a `s3://` operand. |
-| `--external` | Add an import-only external filesystem by its canonical URI (never fetched over the network). For a `a URI` operand. |
 | `--gcs-billing-project PROJECT` | The project billed for the requests, which a requester-pays bucket needs. For a `gs://` operand. |
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. For a `gs://` operand. |
 | `--gcs-location LOCATION` | Set the Bucket's location (for example, us-central1). For a `gs://` operand. |
 | `--gcs-location-type TYPE` | region, dual-region or multi-region. For a `gs://` operand. |
+| `--import-only` | Add an import-only external filesystem by its canonical URI (never fetched over the network). For a `a URI` operand. |
 | `--inventory-retention RETENTION` | Set retention for inventories Varve makes (latest, two by default, or all). |
 | `--live-listing` | Allow direct reads (the default for new storage). The Bucket owner pays for live listing requests. |
 | `--lookup-location` | Save the location from S3 or GCS in place of your settings. If Varve skips the S3 lookup, it keeps the region you gave. For a `a URI` operand. |
@@ -87,7 +88,7 @@ varve storage add PATH|URI
 | `--no-s3-fips` | Turn off --s3-fips. For a `s3://` operand. |
 | `--no-s3-path-style` | Turn off --s3-path-style. For a `s3://` operand. |
 | `--no-s3-requester-pays` | Turn off --s3-requester-pays. For a `s3://` operand. |
-| `--reader READER` | client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default. For a `a URI` operand. |
+| `--reader READER` | client: only the client that runs a command reads the storage. server: only the server. Without it, the server's default. For a `a URI` operand. |
 | `--s3-compat COMPAT` | The store behind the endpoint: told by its host name (auto), Cloudflare R2 (r2), Backblaze B2 (b2) or any other (s3). For a `s3://` operand. |
 | `--s3-dualstack` | Use AWS's dual-stack (IPv6) endpoint. For a `s3://` operand. |
 | `--s3-fips` | Use AWS's FIPS endpoint. For a `s3://` operand. |
@@ -127,7 +128,7 @@ varve storage add PATH|URI
 
 It calls [`addStorage`](../api.md#addstorage).
 
-- `PATH|URI`: `uri` for a Bucket, as typed; `filesystem.path`, absolute, for a path.
+- `PATH|URI`: `uri` for a Bucket or remote Filesystem, as typed; `filesystem.external_uri` with --import-only; `filesystem.path`, absolute, for a path.
 
 ## Output
 
@@ -157,7 +158,7 @@ varve storage add az://mediastore/images --slug media
 varve storage add gs://example-public --anonymous --slug open-data
 varve storage add vercel://store_a1B2c3D4 --slug uploads
 varve storage add hdfs://analytics --slug analytics
-varve storage add --external https://opendata.dwd.de/ --slug dwd
+varve storage add --import-only https://opendata.dwd.de/ --slug dwd
 ```
 
 ## Rules

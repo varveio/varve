@@ -259,7 +259,7 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 		return nil, storage.ErrInventoryVersionChanged
 	}
 	metadata := lease.listing.Metadata()
-	if id.Type == extid.Filesystem && !isTreeSchema(metadata.SchemaID) {
+	if id.Type == extid.Filesystem && !storage.IsTreeSchema(metadata.SchemaID) {
 		if err := filesystemRefreshRefusal(metadata); err != nil {
 			lease.release()
 			return nil, err
@@ -271,7 +271,7 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 		return nil, inventoryRefreshError(ctx, err)
 	}
 
-	if id.Type == extid.Filesystem && isTreeSchema(metadata.SchemaID) {
+	if id.Type == extid.Filesystem && storage.IsTreeSchema(metadata.SchemaID) {
 		provenance := swathsource.ProvenanceOf(metadata)
 		return &treeInventoryObserver{
 			unreadEntriesOnly:   handle.UnreadEntriesOnly,
@@ -480,14 +480,7 @@ func (observer *filesystemInventoryObserver) ObserveMany(ctx context.Context, ta
 			if !results[i].Meaningful {
 				continue
 			}
-			if from, at, ok := observationRangeWindow(extid.Filesystem, observer.metadata, nil, nil, requested[i], results[i].Result.Kind); ok {
-				if from != nil {
-					results[i].Result.StartedAt = *from
-				} else {
-					results[i].Result.StartedAt = time.Time{}
-				}
-				results[i].Result.ObservedAt = at
-			}
+			applyRefreshedRangeWindow(extid.Filesystem, observer.metadata, requested[i], &results[i].Result)
 		}
 	}
 	if observer.scopePrefix != observer.manifestPrefix {
@@ -517,18 +510,14 @@ var (
 // the listing carries surviving RefreshedRanges; false for a base-only listing
 // so callers keep the inventory's recorded listing window.
 func (observer *filesystemInventoryObserver) PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (storage.ObservationWindow, bool) {
-	if observer == nil || len(observer.metadata.RefreshedRanges) == 0 {
+	if observer == nil {
 		return storage.ObservationWindow{}, false
 	}
 	manifestPath := path
 	if observer.scopePrefix != observer.manifestPrefix {
 		manifestPath = importManifestPath(observer.scopePrefix, observer.manifestPrefix, path)
 	}
-	from, at, ok := observationRangeWindow(extid.Filesystem, observer.metadata, baseStart, baseEnd, manifestPath, kind)
-	if !ok {
-		return storage.ObservationWindow{}, false
-	}
-	return storage.ObservationWindow{From: from, At: at}, true
+	return pathRangeWindow(extid.Filesystem, observer.metadata, manifestPath, kind, baseStart, baseEnd)
 }
 
 // Close closes the lister and releases the run's lease, even when closing
@@ -575,15 +564,8 @@ func (observer *inventoryObserver) ObserveMany(ctx context.Context, target obser
 		if err != nil {
 			return nil, observer.readError(ctx, err)
 		}
-		if meaningful && len(observer.metadata.RefreshedRanges) > 0 {
-			if from, at, ok := observationRangeWindow(extid.Bucket, observer.metadata, nil, nil, path, result.Kind); ok {
-				if from != nil {
-					result.StartedAt = *from
-				} else {
-					result.StartedAt = time.Time{}
-				}
-				result.ObservedAt = at
-			}
+		if meaningful {
+			applyRefreshedRangeWindow(extid.Bucket, observer.metadata, path, &result)
 		}
 		results[index] = observation.TargetResult{Path: path, Meaningful: meaningful, Result: result}
 	}
@@ -594,10 +576,38 @@ func (observer *inventoryObserver) ObserveMany(ctx context.Context, target obser
 // the listing carries surviving RefreshedRanges; false for a base-only listing
 // so callers keep the inventory's recorded listing window.
 func (observer *inventoryObserver) PathWindow(path string, kind observation.Kind, baseStart, baseEnd *time.Time) (storage.ObservationWindow, bool) {
-	if observer == nil || len(observer.metadata.RefreshedRanges) == 0 {
+	if observer == nil {
 		return storage.ObservationWindow{}, false
 	}
-	from, at, ok := observationRangeWindow(extid.Bucket, observer.metadata, baseStart, baseEnd, path, kind)
+	return pathRangeWindow(extid.Bucket, observer.metadata, path, kind, baseStart, baseEnd)
+}
+
+// applyRefreshedRangeWindow overrides result's StartedAt and ObservedAt from
+// metadata's surviving RefreshedRanges when an honest range window applies.
+func applyRefreshedRangeWindow(kind extid.Type, metadata reader.Metadata, path string, result *observation.Result) {
+	if len(metadata.RefreshedRanges) == 0 {
+		return
+	}
+	from, at, ok := observationRangeWindow(kind, metadata, nil, nil, path, result.Kind)
+	if !ok {
+		return
+	}
+	if from != nil {
+		result.StartedAt = *from
+	} else {
+		result.StartedAt = time.Time{}
+	}
+	result.ObservedAt = at
+}
+
+// pathRangeWindow reports the honest observation window [From, At] for path
+// when metadata carries surviving RefreshedRanges; false for a base-only
+// listing so callers keep the inventory's recorded listing window.
+func pathRangeWindow(kind extid.Type, metadata reader.Metadata, path string, obsKind observation.Kind, baseStart, baseEnd *time.Time) (storage.ObservationWindow, bool) {
+	if len(metadata.RefreshedRanges) == 0 {
+		return storage.ObservationWindow{}, false
+	}
+	from, at, ok := observationRangeWindow(kind, metadata, baseStart, baseEnd, path, obsKind)
 	if !ok {
 		return storage.ObservationWindow{}, false
 	}

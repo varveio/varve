@@ -24,7 +24,7 @@ func (ops *operations) CheckNewStorage(ctx context.Context, request apiv1.CheckN
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
 	if scheme, _, isURI := strings.Cut(request.Body.URI, "://"); isURI {
-		if proto, ok := storage.RemoteFilesystemProtocolOfScheme(scheme); ok && !proto.Capabilities.Live {
+		if proto, ok := storage.TreeProtocolForScheme(scheme); ok && !proto.Capabilities.Live {
 			return nil, apierr.New(apierr.CodeStorageNotListable, fmt.Sprintf("%s storage is not live-listable", proto.Label), map[string]any{"protocol": proto.Name, "uri": request.Body.URI})
 		}
 	}

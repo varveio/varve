@@ -124,7 +124,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 
 		mounts := stopsAtMounts(metadata)
 		if request.Cursor == nil && len(level) > 0 && request.Scope != handle.ScopePrefix {
-			if page.Self == nil && (!isTreeSchema(metadata.SchemaID) || len(page.Entries) == 0) {
+			if page.Self == nil && (!storage.IsTreeSchema(metadata.SchemaID) || len(page.Entries) == 0) {
 				return false, missingPath()
 			}
 			if page.Self != nil && mounts {

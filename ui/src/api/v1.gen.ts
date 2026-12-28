@@ -4785,7 +4785,7 @@ export interface components {
          */
         InventoryRetention: "latest" | "two" | "all";
         /**
-         * @description Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+         * @description Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
          * @example client
          * @enum {string}
          */
@@ -5233,7 +5233,7 @@ export interface components {
         };
         /**
          * @description A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
-         *     local disk or an import-only external filesystem (`filesystem.uri`),
+         *     local disk or an import-only external filesystem (`filesystem.external_uri`),
          *     and `uri`, for a Bucket or a remote Filesystem (such as
          *     `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
          *     protocol. `options`, `pricing_settings`, `cloud_account_id`,
@@ -5286,16 +5286,16 @@ export interface components {
             refresh?: boolean;
         };
         /**
-         * @description A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `uri` is required.
+         * @description A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
          * @example {
          *       "path": "/mnt/work/atlas"
          *     }
          */
         NewFilesystem: {
-            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `uri`. */
+            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
             path?: string;
             /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
-            uri?: string;
+            external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];
             /**

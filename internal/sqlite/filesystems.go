@@ -114,19 +114,11 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 	var declaredLocator, currentLocator string
 	var remote *storage.RemoteFilesystemBinding
 	if row.RemoteProtocol.Valid {
-		if !row.RemoteUri.Valid || row.RemoteUri.String == "" {
-			return storage.FilesystemRecord{}, errors.New("database contains a remote filesystem without a URI")
-		}
-		options, err := storage.DecodeRemoteFilesystemSettings([]byte(row.RemoteSettings.String))
+		binding, err := decodeRemoteFilesystemBinding(row.RemoteProtocol, row.RemoteUri, row.RemoteSettings, row.RemoteReader)
 		if err != nil {
 			return storage.FilesystemRecord{}, err
 		}
-		remote = &storage.RemoteFilesystemBinding{
-			Protocol: row.RemoteProtocol.String,
-			URI:      row.RemoteUri.String,
-			Options:  options,
-			Reader:   storage.BucketReader(row.RemoteReader.String).OrServer(),
-		}
+		remote = &binding
 	} else {
 		if len(row.MachineID) != len(extid.Payload{}) {
 			return storage.FilesystemRecord{}, errors.New("database contains a filesystem without a machine")

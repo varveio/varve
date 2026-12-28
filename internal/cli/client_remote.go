@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -14,20 +15,30 @@ import (
 	"github.com/varveio/varve/internal/swathlist"
 )
 
+// treeProtocolOf returns named's remote or imported Filesystem protocol when
+// named is a remote Filesystem whose protocol this binary knows.
+func treeProtocolOf(named apiv1.Storage) (storage.TreeProtocol, bool) {
+	if !named.IsRemoteFilesystem() {
+		return storage.TreeProtocol{}, false
+	}
+	return storage.TreeProtocolNamed(*named.Protocol)
+}
+
 // readsRemoteFilesystemOnClient reports whether named is a listable remote
 // Filesystem (such as hdfs://) configured with reader=client that this command
 // must list on the client when talking to a remote server.
 func (s *session) readsRemoteFilesystemOnClient(named apiv1.Storage) bool {
-	if s.endpoint == "" || named.Kind != apiv1.StorageKindFilesystem || named.Filesystem != nil || named.Protocol == nil || named.Reader == nil || *named.Reader != apiv1.BucketReaderClient {
+	if s.endpoint == "" || named.Reader == nil || *named.Reader != apiv1.BucketReaderClient {
 		return false
 	}
-	proto, known := storage.RemoteFilesystemProtocolNamed(*named.Protocol)
+	proto, known := treeProtocolOf(named)
 	return known && proto.Capabilities.List
 }
 
 // clientRemoteFilesystem is a listable remote Filesystem (such as HDFS) that
-// this CLI lists on the client using reader-local environment configuration
-// and uploads to the server via drop-off.
+// this CLI lists on the client using persisted protocol options plus
+// reader-local environment configuration and uploads to the server via
+// drop-off.
 type clientRemoteFilesystem struct {
 	storage apiv1.Storage
 	id      extid.StorageID
@@ -43,9 +54,17 @@ func (s *session) clientRemoteFilesystemFor(ctx context.Context, named apiv1.Sto
 	if err != nil {
 		return nil, err
 	}
+	var options map[string]string
+	if len(named.Options) > 0 {
+		options = make(map[string]string, len(named.Options))
+		for name, value := range named.Options {
+			options[name] = fmt.Sprint(value)
+		}
+	}
 	binding := storage.RemoteFilesystemBinding{
 		Protocol: *named.Protocol,
 		URI:      named.URI,
+		Options:  options,
 		Reader:   storage.ReaderClient,
 	}
 	return &clientRemoteFilesystem{

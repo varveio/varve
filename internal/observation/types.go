@@ -160,9 +160,9 @@ type Stats struct {
 	ModifiedAt        *time.Time
 	UnsizedFiles      int64
 	UnmeasuredEntries int64
-	// NoAllocation marks an EntryTree observation that carries logical sizes
-	// without POSIX block allocation, so AllocatedBytes stays nil.
-	NoAllocation bool
+	// AllocationUnavailable marks an EntryTree observation that carries logical
+	// sizes without POSIX block allocation, so AllocatedBytes stays nil.
+	AllocationUnavailable bool
 }
 
 // Known is a sum of the known values, measured of which have one and
@@ -183,9 +183,9 @@ type Exact struct {
 	// A filesystem inventory may omit lengths while reporting allocation.
 	SizeBytes  *int64
 	ModifiedAt *time.Time
-	// NoAllocation marks an EntryTree observation that carries logical size
-	// without POSIX block allocation, so AllocatedBytes stays nil.
-	NoAllocation bool
+	// AllocationUnavailable marks an EntryTree observation that carries logical
+	// size without POSIX block allocation, so AllocatedBytes stays nil.
+	AllocationUnavailable bool
 }
 
 // Result is one complete or meaningful lower-bound aggregate observation.

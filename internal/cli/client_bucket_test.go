@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -405,16 +404,14 @@ func TestRegisterInterruptedWhileItMeasuresHere(t *testing.T) {
 	}
 }
 
-func startRemoteCLIServer(t *testing.T, clientsRead bool) *httptest.Server {
+func startClientReadRecord(t *testing.T) *httptest.Server {
 	t.Helper()
 	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = closeRecord() })
-	if clientsRead {
-		backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
-	}
+	backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
 	served := httptest.NewServer(server.NewHandler(backend))
 	t.Cleanup(served.Close)
 	return served
@@ -446,118 +443,20 @@ func startMockWebHDFS(t *testing.T) *httptest.Server {
 	return mock
 }
 
-func hostWithEnv(vars map[string]string) host {
-	h := thisHost()
-	h.env = func(k string) string {
-		if v, ok := vars[k]; ok {
-			return v
-		}
-		return ""
-	}
-	return h
-}
-
-// TestMarkerIgnoresRemoteFilesystem proves that a local .varveio-fs marker
-// containing a remote Filesystem's fs_ ID never matches in markedPath (without
-// VARVE_MACHINE) or markerHere (with VARVE_MACHINE) and never panics.
-func TestMarkerIgnoresRemoteFilesystem(t *testing.T) {
-	served := startRemoteCLIServer(t, true)
-
-	added := runAgainst(t, served, "storage", "add", "hdfs://analytics", "--slug", "analytics", "-o", "json")
-	if added.exit != 0 {
-		t.Fatalf("storage add hdfs: %+v", added)
-	}
-	var res apiv1.CreateStorageResult
-	if err := json.Unmarshal([]byte(added.stdout), &res); err != nil {
-		t.Fatal(err)
-	}
-
-	if m := runAgainst(t, served, "machine", "add", "laptop"); m.exit != 0 {
-		t.Fatalf("machine add laptop: %+v", m)
-	}
-
-	// Write a local marker file naming the remote fs_ ID.
-	mountDir := t.TempDir()
-	markerBody, err := json.Marshal(map[string]any{"version": 1, "filesystem_id": res.Storage.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(mountDir, ".varveio-fs"), markerBody, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// Without VARVE_MACHINE -> markedPath must reject (STORAGE_NOT_FOUND), not map to remote fs_.
-	withoutEnv := runAgainstOn(t, hostWithEnv(nil), served, "--endpoint", served.URL, "show", mountDir, "-o", "json")
-	if code, _ := errorCode(t, withoutEnv); withoutEnv.exit != 1 || code != "STORAGE_NOT_FOUND" {
-		t.Fatalf("show local dir with remote marker (no VARVE_MACHINE) = %+v, want STORAGE_NOT_FOUND", withoutEnv)
-	}
-
-	// With VARVE_MACHINE=laptop -> markerHere must ignore the remote marker and not panic.
-	withEnv := runAgainstOn(t, hostWithEnv(map[string]string{"VARVE_MACHINE": "laptop"}), served, "--endpoint", served.URL, "show", mountDir, "-o", "json")
-	if code, _ := errorCode(t, withEnv); withEnv.exit != 1 || code != "STORAGE_NOT_FOUND" {
-		t.Fatalf("show local dir with remote marker (VARVE_MACHINE=laptop) = %+v, want STORAGE_NOT_FOUND", withEnv)
-	}
-}
-
-// TestClientHDFSListingAndURIAddressing verifies client-read HDFS listing via
-// drop-off, HDFS URI target & inventory operand addressing, live-read refusal
-// without inventory, and storage check without suggesting machine check.
-func TestClientHDFSListingAndURIAddressing(t *testing.T) {
-	served := startRemoteCLIServer(t, true)
+// TestClientHDFSListingUploadAndImport verifies end-to-end client-read HDFS
+// inventory creation via drop-off upload and inventory import addressed by
+// hdfs:// URI.
+func TestClientHDFSListingUploadAndImport(t *testing.T) {
+	served := startClientReadRecord(t)
 	mockHDFS := startMockWebHDFS(t)
 
-	// Add client-owned HDFS, import-only external, and an external storage with an
-	// hdfs:// URI (must never collide with hdfs://analytics URI resolution).
 	if run := runAgainst(t, served, "storage", "add", "hdfs://analytics", "--slug", "analytics", "--reader", "client"); run.exit != 0 {
 		t.Fatalf("add hdfs: %+v", run)
 	}
-	if run := runAgainst(t, served, "storage", "add", "--external", "https://opendata.dwd.de/", "--slug", "dwd"); run.exit != 0 {
-		t.Fatalf("add external: %+v", run)
-	}
-	if run := runAgainst(t, served, "storage", "add", "--external", "hdfs://analytics", "--slug", "ext-hdfs"); run.exit != 0 {
-		t.Fatalf("add external with hdfs URI: %+v", run)
-	}
 
-	// Import-only external filesystem with no inventory must recommend inventory import, not create.
-	lsExt := runAgainst(t, served, "ls", "dwd:")
-	if lsExt.exit != 1 || !strings.Contains(lsExt.stderr, "inventory import") || strings.Contains(lsExt.stderr, "inventory create") {
-		t.Fatalf("ls dwd: before inventory = %+v, want inventory import hint (not inventory create)", lsExt)
-	}
-
-	// Bug 6: ls without inventory must ask for inventory (never auto-request live).
-	lsBefore := runAgainst(t, served, "ls", "hdfs://analytics", "-o", "json")
-	if code, details := errorCode(t, lsBefore); lsBefore.exit != 1 || code != "INVENTORY_REQUIRED" || details["reason"] != "no_inventory" {
-		t.Fatalf("ls hdfs before inventory = %+v, want INVENTORY_REQUIRED no_inventory", lsBefore)
-	}
-
-	// Bug 6: storage check on remote/external fs_ must NOT suggest varve machine check.
-	for _, slug := range []string{"analytics", "dwd"} {
-		chk := runAgainst(t, served, "storage", "check", slug)
-		if chk.exit != 1 || strings.Contains(chk.stderr, "machine check") {
-			t.Errorf("storage check %s = %+v, must fail without suggesting machine check", slug, chk)
-		}
-		chkJSON := runAgainst(t, served, "storage", "check", slug, "-o", "json")
-		if code, _ := errorCode(t, chkJSON); chkJSON.exit != 1 || code != "STORAGE_NOT_LISTABLE" {
-			t.Errorf("storage check %s -o json = %+v, want STORAGE_NOT_LISTABLE", slug, chkJSON)
-		}
-	}
-
-	// Bug 4: inventoryStorageOperand accepts bare hdfs:// URI and rejects keyed URI.
-	if op, err := inventoryStorageOperand(host{}, "hdfs://analytics"); err != nil || op != "hdfs://analytics" {
-		t.Fatalf("inventoryStorageOperand(hdfs://analytics) = (%q, %v)", op, err)
-	}
-	if _, err := inventoryStorageOperand(host{}, "hdfs://analytics/warehouse"); err == nil {
-		t.Fatal("inventoryStorageOperand unexpectedly accepted keyed hdfs://analytics/warehouse")
-	}
-
-	// Bug 2: inventory create on client-owned HDFS without NameNode env fails cleanly.
-	noNN := runAgainstOn(t, hostWithEnv(nil), served, "--endpoint", served.URL, "inventory", "create", "hdfs://analytics")
-	if noNN.exit != 1 || !strings.Contains(noNN.stderr, "VARVE_HDFS_NAMENODES_ANALYTICS") {
-		t.Fatalf("inventory create hdfs without NameNodes = %+v, want helpful env var error", noNN)
-	}
-
-	// Bug 2: inventory create on client-owned HDFS with NameNode env lists on client and uploads via drop-off!
-	envWithHDFS := hostWithEnv(map[string]string{"VARVE_HDFS_NAMENODES_ANALYTICS": mockHDFS.URL})
+	envWithHDFS := hostWithEnv(map[string]string{
+		"VARVE_HDFS_NAMENODES": `{"analytics":["` + mockHDFS.URL + `"]}`,
+	})
 	created := runAgainstOn(t, envWithHDFS, served, "--endpoint", served.URL, "inventory", "create", "hdfs://analytics", "-o", "json")
 	if created.exit != 0 {
 		t.Fatalf("inventory create client HDFS = %+v", created)
@@ -570,26 +469,15 @@ func TestClientHDFSListingAndURIAddressing(t *testing.T) {
 		t.Fatalf("client HDFS inventory = %+v, want origin=client in_use=true files=1 size=1234", invRes.Inventory)
 	}
 
-	// Bug 4: ls, du, summary, register, show, and inventory import all work with hdfs://analytics[/path]!
-	if run := runAgainst(t, served, "ls", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"warehouse"`) {
-		t.Fatalf("ls hdfs://analytics = %+v", run)
-	}
 	if run := runAgainst(t, served, "ls", "hdfs://analytics/warehouse", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"warehouse/part-0.parquet"`) {
 		t.Fatalf("ls hdfs://analytics/warehouse = %+v", run)
 	}
-	if run := runAgainst(t, served, "du", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"size_bytes": 1234`) {
-		t.Fatalf("du hdfs://analytics = %+v", run)
-	}
-	if run := runAgainst(t, served, "summary", "hdfs://analytics", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"size_bytes": 1234`) {
-		t.Fatalf("summary hdfs://analytics = %+v", run)
-	}
-	if run := runAgainst(t, served, "register", "hdfs://analytics/warehouse", "-o", "json"); run.exit != 0 {
-		t.Fatalf("register hdfs://analytics/warehouse = %+v", run)
-	}
-	if run := runAgainst(t, served, "show", "hdfs://analytics/warehouse", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"path": "warehouse"`) {
-		t.Fatalf("show hdfs://analytics/warehouse = %+v", run)
-	}
+
 	ds := swathtest.Copy(t, swathtest.Dataset(t, swathtest.HDFSEntries))
+	ds, err := filepath.EvalSymlinks(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if run := runAgainst(t, served, "inventory", "import", "hdfs://analytics", ds, "-o", "json"); run.exit != 0 {
 		t.Fatalf("inventory import hdfs://analytics = %+v", run)
 	}

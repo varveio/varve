@@ -124,8 +124,8 @@ func (s *session) serverReadsLive(ctx context.Context, st apiv1.Storage) bool {
 
 // storageSupportsLive reports whether st's protocol supports live reads.
 func storageSupportsLive(st apiv1.Storage) bool {
-	if st.Kind == apiv1.StorageKindFilesystem && st.Filesystem == nil && st.Protocol != nil {
-		proto, known := storage.RemoteFilesystemProtocolNamed(*st.Protocol)
+	if st.IsRemoteFilesystem() {
+		proto, known := treeProtocolOf(st)
 		return known && proto.Capabilities.Live
 	}
 	return true

@@ -185,11 +185,11 @@ func WalkedLiveFilesystem(walker Walker, device *uint64) Scanner {
 	return walkedObjects{walker: walker, bounds: NewBounds(nil, device), lengths: true, live: true}
 }
 
-// WalkedTree scans a remote or imported EntryTree inventory (such as HDFS or
-// an external listing). Every regular file counts by logical length without
+// WalkedEntryTree scans a remote or imported EntryTree inventory (such as HDFS
+// or an external listing). Every regular file counts by logical length without
 // POSIX link-count identity or block allocation; non-file entries (directories,
 // symlinks, hardlinks, other) contribute zero file bytes.
-func WalkedTree(walker Walker) Scanner {
+func WalkedEntryTree(walker Walker) Scanner {
 	return walkedObjects{walker: walker, lengths: true, tree: true}
 }
 
@@ -308,7 +308,7 @@ type entryBatch struct {
 // check refuses an entry of no kind a usage report counts, and in an
 // inventory read for lengths an entry of a known kind without its identity
 // unless the listing can lose one entry's identity (WalkedLinksLengths) or
-// is an EntryTree schema without POSIX link counts (WalkedTree). A
+// is an EntryTree schema without POSIX link counts (WalkedEntryTree). A
 // Filesystem entry the listing does not identify, or with no space on disk
 // outside lengths, otherwise counts in no figure (Identity) but
 // Result.UncountedEntries, as a refresh leaves it out and truncates; an

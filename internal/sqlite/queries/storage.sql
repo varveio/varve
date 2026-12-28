@@ -151,34 +151,11 @@ LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.storage_id = ?;
 
--- name: GetRemoteFilesystemByIdentity :one
+-- name: GetRemoteFilesystemIDByIdentity :one
 SELECT
-  fs.storage_id,
-  in_use.inventory_id,
-  fs.slug,
-  fs.declared_locator,
-  fs.current_locator,
-  machines.machine_id,
-  machines.name AS machine_name,
-  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
-  rfb.protocol AS remote_protocol,
-  rfb.uri AS remote_uri,
-  rfb.settings AS remote_settings,
-  rfb.reader AS remote_reader,
-  fs.live_listing,
-  fs.inventory_retention,
-  fs.marker_expected,
-  fs.boot_volume_group,
-  fs.volume_id_kind,
-  fs.volume_id_value,
-  fs.attributes,
-  fs.created_at,
-  fs.updated_at
-FROM storage_resources AS fs
-LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
-LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
-LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
-LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+  fs.storage_id
+FROM remote_filesystem_bindings AS rfb
+JOIN storage_resources AS fs ON fs.storage_pk = rfb.storage_pk
 WHERE fs.resource_kind = 'filesystem'
   AND rfb.protocol = CAST(sqlc.arg(protocol) AS TEXT)
   AND rfb.uri = CAST(sqlc.arg(uri) AS TEXT);

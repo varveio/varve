@@ -22,8 +22,8 @@ import (
 type addForm string
 
 const (
-	addPath     addForm = "a path"
-	addExternal addForm = "an external URI"
+	addPath       addForm = "a path"
+	addImportOnly addForm = "an import-only URI"
 )
 
 // addPathFlags are the flags of storage add that only a PATH takes, and
@@ -37,20 +37,14 @@ var (
 
 // addFlagTakes reports whether the storage add flag name takes form.
 func addFlagTakes(name string, form addForm) bool {
-	if name == "external" {
-		return form == addExternal
-	}
 	if protocol, found := storage.ProtocolOf(flagProvider(name, false)); found {
 		return form == addForm(protocol.Scheme+"://")
 	}
-	if form == addExternal {
+	if form == addImportOnly {
 		return !slices.Contains(addPathFlags, name) && !slices.Contains(addURIFlags, name)
 	}
-	if proto, found := storage.RemoteFilesystemProtocolOfScheme(strings.TrimSuffix(string(form), "://")); found {
-		if name == "reader" {
-			return proto.Capabilities.List
-		}
-		return !slices.Contains(addPathFlags, name) && !slices.Contains(addURIFlags, name)
+	if proto, found := storage.TreeProtocolForScheme(strings.TrimSuffix(string(form), "://")); found {
+		return (name == "reader" && proto.Capabilities.List) || (!slices.Contains(addPathFlags, name) && !slices.Contains(addURIFlags, name))
 	}
 	switch {
 	case slices.Contains(addPathFlags, name):
@@ -89,7 +83,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 	var given storageAddFlags
 	command := &cobra.Command{
 		Use:   "add PATH|URI",
-		Short: "Add a disk by a folder on it, or a bucket by its URI",
+		Short: "Add a Filesystem or Bucket to the record",
 		Args:  operands([]string{"PATH|URI"}, 0, false),
 	}
 	operationCommand(command)
@@ -107,10 +101,10 @@ func (a *app) newStorageAdd() *cobra.Command {
 	flags.Bool("write-marker", false, "Also write the file .varveio-fs at the top of the disk")
 	flags.Bool("no-refresh", false, "Do not read the folder's size when registering it")
 	stringFlag(command, &given.machine, "machine", "", "MACHINE", "The machine the disk is on, when it is not the server's")
-	flags.Bool("external", false, "Add an import-only external filesystem by its canonical URI (never fetched over the network)")
+	flags.Bool("import-only", false, "Add an import-only external filesystem by its canonical URI (never fetched over the network)")
 	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
-	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server")
+	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the storage; server: only the server")
 	stringFlag(command, &given.cloudAccount, "cloud-account", "", "CLOUD_ACCOUNT", "The cloud account it belongs to")
 	given.options.add(command, false)
 	given.pricing.add(command)
@@ -123,7 +117,7 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		machine, err := a.diskMachine(command, body.Filesystem != nil && body.Filesystem.URI == nil, given.machine)
+		machine, err := a.diskMachine(command, body.Filesystem != nil && body.Filesystem.ExternalURI == nil, given.machine)
 		if err != nil {
 			return err
 		}
@@ -213,10 +207,10 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 
 	flags := command.Flags()
-	external, _ := flags.GetBool("external")
+	importOnly, _ := flags.GetBool("import-only")
 	form := storageAddForm(word)
-	if external {
-		form = addExternal
+	if importOnly {
+		form = addImportOnly
 	}
 	names := slices.Concat(addPathFlags, addURIFlags, optionFlagNames(false))
 	for _, flag := range pricingFlags {
@@ -239,15 +233,15 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 	typed := typedFlags(flags)
 	switch {
-	case form == addExternal:
+	case form == addImportOnly:
 		uri := word
-		body.Filesystem = &apiv1.NewFilesystem{URI: &uri}
+		body.Filesystem = &apiv1.NewFilesystem{ExternalURI: &uri}
 		protocol = storage.ExternalFilesystemProtocolName
 	case form == addPath:
 		err = writeFilesystemAdd(h, &body, word, typed)
 	default:
 		scheme := strings.TrimSuffix(string(form), "://")
-		if remoteProto, isRemote := storage.RemoteFilesystemProtocolOfScheme(scheme); isRemote {
+		if remoteProto, isRemote := storage.TreeProtocolForScheme(scheme); isRemote {
 			uri := word
 			body.URI = &uri
 			protocol = remoteProto.Name
@@ -347,7 +341,7 @@ func storageAddForm(word string) addForm {
 		if _, bucket := storage.ProtocolOfScheme(scheme); bucket {
 			return addForm(scheme + "://")
 		}
-		if _, remote := storage.RemoteFilesystemProtocolOfScheme(scheme); remote {
+		if _, remote := storage.TreeProtocolForScheme(scheme); remote {
 			return addForm(scheme + "://")
 		}
 	}

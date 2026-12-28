@@ -12,7 +12,7 @@
 
       Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
       vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
-      Filesystem, or --external URI for an import-only external
+      Filesystem, or --import-only URI for an import-only external
       Filesystem. `varve protocol list` lists the Bucket forms this
       version takes, with the options of each.
       With --anonymous, omit --cloud-account and any option that names a
@@ -20,10 +20,11 @@
       Only --lookup-location contacts the provider. With --anonymous the
       lookup sends no credentials.
 
-      --reader says who reads the Bucket. client: the client that runs
-      a command reads it, with its credentials, and the server never
-      does. server: only the server reads it. Without --reader the
-      Bucket takes the server's default.
+      --reader says who reads a Bucket or listable remote Filesystem.
+      client: the client that runs a command reads it, with its
+      credentials or host configuration, and the server never does.
+      server: only the server reads it. Without --reader the storage
+      takes the server's default.
       A server that serves other clients does not look up the location
       of a Bucket read by the client.
 
@@ -47,8 +48,8 @@
       over plain HTTP.
     arguments:
       - name: PATH|URI
-        help: A folder on this machine, or the URI of a bucket or container
-        sends: '`uri` for a Bucket, as typed; `filesystem.path`, absolute, for a path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
+        help: A folder on this machine, or the URI of a bucket, container, or remote filesystem
+        sends: '`uri` for a Bucket or remote Filesystem, as typed; `filesystem.external_uri` with --import-only; `filesystem.path`, absolute, for a path. [Rules](spec/cli/commands/storage-add.md#the-storage-operand).'
     flags:
       - {use_flag: slug}
       - {use_flag: description}
@@ -82,9 +83,9 @@
         for: PATH
         sends: 'refresh: false; through an endpoint for the machine `VARVE_MACHINE` names, `refresh: false` on the `registerPath` of a folder below the top, and no first measurement on this machine'
         help: Register the folder without a first size reading
-      - name: external
+      - name: import-only
         for: a URI
-        sends: 'filesystem.uri'
+        sends: 'filesystem.external_uri'
         help: Add an import-only external filesystem by its canonical URI (never fetched over the network)
       - name: anonymous
         for: a URI
@@ -94,7 +95,7 @@
         value: READER
         for: a URI
         sends: reader
-        help: "client: only the client that runs a command reads the Bucket. server: only the server. Without it, the server's default"
+        help: "client: only the client that runs a command reads the storage. server: only the server. Without it, the server's default"
       - name: lookup-location
         for: a URI
         sends: 'lookup_location: true'
@@ -236,4 +237,4 @@
       - varve storage add gs://example-public --anonymous --slug open-data
       - varve storage add vercel://store_a1B2c3D4 --slug uploads
       - varve storage add hdfs://analytics --slug analytics
-      - varve storage add --external https://opendata.dwd.de/ --slug dwd
+      - varve storage add --import-only https://opendata.dwd.de/ --slug dwd

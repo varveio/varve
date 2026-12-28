@@ -8411,9 +8411,10 @@ components:
     BucketReader:
       type: string
       description: >-
-        Who reads a Bucket. `client`: the client that runs a command reads
-        the Bucket, with its own credentials, and sends the server what it
-        read; the server refuses to read it. `server`: only the server reads it.
+        Who reads a Bucket or listable remote Filesystem. `client`: the client
+        that runs a command reads the storage, with its own credentials or
+        host configuration, and sends the server what it read; the server
+        refuses to read it. `server`: only the server reads it.
         `Storage.reader` says what each value reads and refuses.
       enum: [client, server]
       example: client
@@ -9213,7 +9214,7 @@ components:
       type: object
       description: |
         A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
-        local disk or an import-only external filesystem (`filesystem.uri`),
+        local disk or an import-only external filesystem (`filesystem.external_uri`),
         and `uri`, for a Bucket or a remote Filesystem (such as
         `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
         protocol. `options`, `pricing_settings`, `cloud_account_id`,
@@ -9324,9 +9325,9 @@ components:
       description: >-
         A folder on the server's machine whose Filesystem is to be added; with
         `machine_id` naming another machine, the top of a mount on that
-        machine, which the server does not read; or, with `uri`, an import-only
-        external filesystem identified by its canonical URI. Exactly one of
-        `path` and `uri` is required.
+        machine, which the server does not read; or, with `external_uri`, an
+        import-only external filesystem identified by its canonical URI.
+        Exactly one of `path` and `external_uri` is required.
       additionalProperties: false
       properties:
         path:
@@ -9339,8 +9340,8 @@ components:
             through one. For a Filesystem of another machine, the top of a
             mount on that machine, spelled as `FilesystemSettings.path`
             requires (*A Filesystem of another machine* in
-            spec/api/addStorage.md). Mutually exclusive with `uri`.
-        uri:
+            spec/api/addStorage.md). Mutually exclusive with `external_uri`.
+        external_uri:
           type: string
           minLength: 1
           description: >-

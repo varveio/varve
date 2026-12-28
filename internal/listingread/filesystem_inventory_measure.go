@@ -129,7 +129,7 @@ func inventorySourcePrefix(source inventorySource, handle storage.InventoryHandl
 	if handle.ScopePrefix == "" {
 		return ""
 	}
-	if source.isRemoteTree() {
+	if storage.IsTreeSchema(source.schema) {
 		return handle.ScopePrefix
 	}
 	return source.filesystemScope(metadata).manifestPrefix()
@@ -149,6 +149,22 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 	return []byte(path)
 }
 
+// treeSummarySize converts an EntryTree TargetSummary's known byte sum and
+// missing-size counts into (bytes, SizeBytes), treating KnownBytes == nil as
+// unknown (except when Entries == 0, whose sum is 0).
+func treeSummarySize(summary listing.TargetSummary) (int64, *int64) {
+	if summary.BytesOverflow {
+		return 0, nil
+	}
+	if summary.KnownBytes != nil {
+		return *summary.KnownBytes, observation.Known(*summary.KnownBytes, summary.Entries-summary.SizeMissing, summary.SizeMissing)
+	}
+	if summary.Entries == 0 {
+		return 0, new(int64)
+	}
+	return 0, nil
+}
+
 // directoryTotals are the totals of a page's directories, aligned with the
 // page and nil for any other entry: what a refresh of each directory from
 // the listing publishes (directoryMeasures), or, for a listing of names
@@ -156,7 +172,7 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 // directory is nil when the time limit ends before they are counted. scope
 // is the key of the directory the page lists.
 func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]*directoryTotal, error) {
-	if isTreeSchema(metadata.SchemaID) {
+	if storage.IsTreeSchema(metadata.SchemaID) {
 		summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
 		if err != nil {
 			return nil, err
@@ -166,18 +182,12 @@ func directoryTotals(ctx, limited context.Context, inventory swathsource.Invento
 			if counted == nil {
 				continue
 			}
-			leftOut := storage.LeftOut{UnsizedFiles: counted.SizeMissing}
-			var length *int64
-			if !counted.BytesOverflow && counted.KnownBytes != nil {
-				length = observation.Known(*counted.KnownBytes, counted.Entries-counted.SizeMissing, counted.SizeMissing)
-			} else if counted.Entries == 0 {
-				length = new(int64)
-			}
+			_, length := treeSummarySize(*counted)
 			totals[index] = &directoryTotal{
 				ListingStats: storage.ListingStats{
 					Count:      counted.Entries,
 					ModifiedAt: counted.Newest,
-					LeftOut:    leftOut,
+					LeftOut:    storage.LeftOut{UnsizedFiles: counted.SizeMissing},
 				},
 				length: length,
 			}

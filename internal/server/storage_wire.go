@@ -313,7 +313,7 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 			for k, v := range record.Remote.Options {
 				result.Options[k] = v
 			}
-			if proto, known := storage.RemoteFilesystemProtocolNamed(record.Remote.Protocol); known && proto.Capabilities.List {
+			if proto, known := storage.TreeProtocolNamed(record.Remote.Protocol); known && proto.Capabilities.List {
 				reader := apiv1.BucketReader(record.Remote.Reader)
 				result.Reader = &reader
 			}

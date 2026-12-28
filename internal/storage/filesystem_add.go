@@ -197,7 +197,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 		}
 	}
 	if request.BootVolumeGroup != nil {
-		return FilesystemAdded{}, invalidBucketMember("filesystem.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
+		return FilesystemAdded{}, invalidStorageMember("filesystem.boot_volume_group", "is taken only for a Filesystem of another machine; the server reads its own machine's")
 	}
 
 	description, tags, err := storageRoot(request.Description, request.Tags)
@@ -210,7 +210,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 	}
 	if request.Slug != nil {
 		if reason := slugRefusal(*request.Slug); reason != "" {
-			return FilesystemAdded{}, invalidBucketMember("slug", slugProblem(*request.Slug, reason))
+			return FilesystemAdded{}, invalidStorageMember("slug", slugProblem(*request.Slug, reason))
 		}
 	}
 	if err := checkRetention(request.InventoryRetention); err != nil {
@@ -358,7 +358,7 @@ func (request NewFilesystem) judge(given FilesystemRecord, top TopMarker, record
 // keys' bytes. The members of filesystem are instructions and are never compared.
 func (request NewFilesystem) repeatConflict(given FilesystemRecord, description *string, tags map[string]string, attributes map[string]AttributeValue, recorded Resource) error {
 	stored := *recorded.Filesystem
-	members := []bucketMember{
+	members := []storageMember{
 		{"slug", request.Slug != nil, sameValue(given.Slug, stored.Slug)},
 		{"description", description != nil, sameValue(description, recorded.Description)},
 		{"live_listing", request.LiveListing != nil, given.LiveListing == stored.LiveListing},
@@ -366,7 +366,7 @@ func (request NewFilesystem) repeatConflict(given FilesystemRecord, description 
 	}
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
-		members = append(members, bucketMember{"tags." + key, true, ok && value == tags[key]})
+		members = append(members, storageMember{"tags." + key, true, ok && value == tags[key]})
 	}
 	recordedAttrs := recorded.Attributes
 	if recordedAttrs == nil {
@@ -374,7 +374,7 @@ func (request NewFilesystem) repeatConflict(given FilesystemRecord, description 
 	}
 	for _, key := range slices.Sorted(maps.Keys(attributes)) {
 		value, ok := recordedAttrs[key]
-		members = append(members, bucketMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
+		members = append(members, storageMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
 	}
 
 	for _, member := range members {
@@ -421,10 +421,10 @@ func addFilesystemError(err error, candidate, reason string) error {
 // the request member that gave the folder.
 func (s *Service) mountedFolder(ctx context.Context, folder, field string) (mountedFolder, error) {
 	if !filepath.IsAbs(folder) {
-		return mountedFolder{}, invalidBucketMember(field, "is not an absolute path")
+		return mountedFolder{}, invalidStorageMember(field, "is not an absolute path")
 	}
 	if slices.Contains(strings.Split(filepath.ToSlash(folder), "/"), "..") {
-		return mountedFolder{}, invalidBucketMember(field, `has a ".." component`)
+		return mountedFolder{}, invalidStorageMember(field, `has a ".." component`)
 	}
 	if s.files == nil {
 		// A service that inspects no disk finds no folder's mount.
@@ -434,13 +434,13 @@ func (s *Service) mountedFolder(ctx context.Context, folder, field string) (moun
 	locator := fileLocator(filepath.ToSlash(cleaned))
 	inspected, err := s.files.InspectFilesystem(locator)
 	if errors.Is(err, ErrFolderSymlink) {
-		return mountedFolder{}, invalidBucketMember(field, "is a symbolic link")
+		return mountedFolder{}, invalidStorageMember(field, "is a symbolic link")
 	}
 	if err != nil {
-		return mountedFolder{}, invalidBucketMember(field, "is not an existing folder, or is a symbolic link")
+		return mountedFolder{}, invalidStorageMember(field, "is not an existing folder, or is a symbolic link")
 	}
 	if inspected.CurrentLocator != locator {
-		return mountedFolder{}, invalidBucketMember(field, "is reached through a symbolic link")
+		return mountedFolder{}, invalidStorageMember(field, "is reached through a symbolic link")
 	}
 	if s.markers == nil {
 		return mountedFolder{}, errNoMountLookup()

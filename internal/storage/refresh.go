@@ -143,7 +143,7 @@ func observationRecord(result observation.Result) ObservationRecord {
 		record.Exact = &ExactRecord{Bytes: exact.Bytes, SizeBytes: &exact.Bytes, ModifiedAt: InstantPtr(exact.ModifiedAt)}
 		if result.Kind == observation.KindFile {
 			record.Exact.SizeBytes = exact.SizeBytes
-			if exact.NoAllocation {
+			if exact.AllocationUnavailable {
 				record.Exact.AllocatedBytes = nil
 				record.Exact.Bytes = ShownBytes(exact.SizeBytes, nil)
 			} else {
@@ -157,7 +157,7 @@ func observationRecord(result observation.Result) ObservationRecord {
 		record.Stats.SizeBytes = observation.Known(stats.Bytes, stats.Count-stats.UnsizedFiles, stats.UnsizedFiles)
 		if result.Kind == observation.KindDirectory {
 			record.Stats.SizeBytes = stats.SizeBytes
-			if stats.NoAllocation {
+			if stats.AllocationUnavailable {
 				record.Stats.AllocatedBytes = nil
 				record.Stats.Bytes = ShownBytes(stats.SizeBytes, nil)
 			} else {

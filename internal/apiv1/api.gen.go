@@ -2101,7 +2101,7 @@ type BucketOptions = OptionValues
 // Example: {"profile":"lab-readonly","requester_pays":null}
 type BucketOptionsPatch = OptionValues
 
-// BucketReader Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+// BucketReader Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
 //
 // Example: client
 type BucketReader string
@@ -2388,7 +2388,7 @@ type CreatePathRequest struct {
 }
 
 // CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
-// local disk or an import-only external filesystem (`filesystem.uri`),
+// local disk or an import-only external filesystem (`filesystem.external_uri`),
 // and `uri`, for a Bucket or a remote Filesystem (such as
 // `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
 // protocol. `options`, `pricing_settings`, `cloud_account_id`,
@@ -2411,7 +2411,7 @@ type CreateStorageRequest struct {
 	// Description Free text about the storage.
 	Description *string `json:"description,omitempty"`
 
-	// Filesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `uri` is required.
+	// Filesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 	//
 	// Example: {"path":"/mnt/work/atlas"}
 	Filesystem *NewFilesystem `json:"filesystem,omitempty"`
@@ -3894,12 +3894,15 @@ type NewAWSAccount struct {
 	Profile *AWSProfile `json:"profile,omitempty"`
 }
 
-// NewFilesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `uri` is required.
+// NewFilesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 //
 // Example: {"path":"/mnt/work/atlas"}
 type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
+
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.
 	MachineID *MachineID `json:"machine_id,omitempty"`
@@ -3907,11 +3910,8 @@ type NewFilesystem struct {
 	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
 	MountOnly *bool `json:"mount_only,omitempty"`
 
-	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `uri`.
+	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`.
 	Path string `json:"path,omitempty"`
-
-	// URI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
-	URI *string `json:"uri,omitempty"`
 
 	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
 	WriteMarker *bool `json:"write_marker,omitempty"`

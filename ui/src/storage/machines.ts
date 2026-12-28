@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { type Machine, recordMachine, recordQuery } from "../api/v1/machines";
-import { clientsRead } from "../api/clientsRead";
-import { type Storage, storageOption } from "../api/v1/storage";
+import type { Storage } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
+import { type BucketProvider, type FilesystemPlacement, toStorageResource } from "./resources";
+
+export type { BucketProvider };
 
 /**
  * THIS_MACHINE and BUCKETS are the reserved `machine` URL values beside a machine name:
@@ -35,9 +37,6 @@ export type Filesystem = {
   updated_at: string;
 };
 
-/** BucketProvider names a Bucket's provider as the location pages and the inspector name it. */
-export type BucketProvider = "s3" | "gcs" | "azblob";
-
 /**
  * useRecordMachine reads the record's own machine (`getRecord`). pending is true while that read
  * is outstanding; machine is null while the record has none, and undefined when the read failed.
@@ -47,69 +46,29 @@ export function useRecordMachine() {
   return { machine: record.isSuccess ? recordMachine(record.data) : undefined, pending: record.isPending, features: record.data?.server?.features ?? [] };
 }
 
-const legacyProviders: Record<string, BucketProvider> = { azure_blob: "azblob", gcs: "gcs", s3: "s3" };
+/** filesystemPlacement resolves a local disk Filesystem's machine placement against the loaded machines. */
+export function filesystemPlacement(
+  settings: NonNullable<Storage["filesystem"]>,
+  machines: Machine[],
+  own: Machine | null | undefined,
+): FilesystemPlacement {
+  const machine = machines.find((item) => item.id === settings.machine_id)?.slug;
+  const bootDisk = (settings.boot_volume_group ?? null) !== null;
+  const onOwnMachine = settings.machine_id === own?.id;
+  return {
+    machine: onOwnMachine ? null : machine ?? "another machine",
+    mountedAt: machine ? { machine, path: bootDisk ? "/" : settings.path } : undefined,
+    onOwnMachine,
+  };
+}
 
 /**
- * storageResource is a storage as the location pages read it. A Filesystem names its machine when
- * that is not the record's own, and where it is mounted. A Bucket names its provider, its cloud
- * account and its own AWS profile or Azure storage account. clientOnly says that only the client
- * that runs a command reads it (clientsRead).
+ * storageResource is a storage as the location pages read it, combining machine resolution for
+ * local disk Filesystems with machine-independent resource conversion in `resources.ts`.
  */
 export function storageResource(storage: Storage, machines: Machine[], own: Machine | null | undefined, features?: string[]): StorageResource {
-  const settings = storage.filesystem;
-  if (settings) {
-    const machine = machines.find((item) => item.id === settings.machine_id)?.slug;
-    const bootDisk = (settings.boot_volume_group ?? null) !== null;
-    return {
-      attributes: storage.attributes,
-      id: storage.id,
-      inventory_retention: storage.inventory_retention,
-      live_listing: storage.live_listing,
-      liveSupported: features?.includes("live.filesystem"),
-      inventory_id: storage.inventory_id,
-      locator: storage.uri,
-      machine: settings.machine_id === own?.id ? null : machine ?? "another machine",
-      mountedAt: machine ? { machine, path: bootDisk ? "/" : settings.path } : undefined,
-      slug: storage.slug,
-    };
-  }
-
-  const protocol = storage.protocol;
-  if (storage.kind === "filesystem") {
-    return {
-      attributes: storage.attributes,
-      clientOnly: storage.reader === "client" && clientsRead(),
-      id: storage.id,
-      inventory_id: storage.inventory_id,
-      inventory_retention: storage.inventory_retention,
-      listable: storage.reader !== null,
-      live_listing: storage.live_listing,
-      liveSupported: false,
-      locator: storage.uri,
-      machine: null,
-      protocol,
-      remote: true,
-      slug: storage.slug,
-    };
-  }
-
-  return {
-    attributes: storage.attributes,
-    aws_profile: storageOption(storage, "profile"),
-    clientOnly: storage.reader === "client" && clientsRead(),
-    cloud_account_id: storage.cloud_account_id,
-    id: storage.id,
-    inventory_retention: storage.inventory_retention,
-    live_listing: storage.live_listing,
-    liveSupported: features?.includes(`live.${protocol}`),
-    inventory_id: storage.inventory_id,
-    locator: storage.uri,
-    protocol,
-    region: storageOption(storage, "region") ?? undefined,
-    provider: protocol ? legacyProviders[protocol] : undefined,
-    slug: storage.slug,
-    storage_account: protocol === "azure_blob" ? storage.uri.split("/")[2] ?? null : null,
-  };
+  const placement = storage.filesystem ? filesystemPlacement(storage.filesystem, machines, own) : undefined;
+  return toStorageResource(storage, placement, features);
 }
 
 /**

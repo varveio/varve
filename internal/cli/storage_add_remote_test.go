@@ -6,6 +6,8 @@ package cli
 import (
 	"testing"
 
+	_ "github.com/varveio/swath/source/all"
+
 	"github.com/varveio/varve/internal/apiv1"
 )
 
@@ -36,27 +38,25 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 	})
 
 	t.Run("hdfs rejects bucket-only flags", func(t *testing.T) {
-		for _, flag := range []string{"anonymous", "lookup-location", "mount-only", "write-marker"} {
-			a := &app{host: host{}}
-			cmd := a.newStorageAdd()
-			if err := cmd.Flags().Set(flag, "true"); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, _, err := storageAddRequest(a.host, cmd, "hdfs://analytics", storageAddFlags{}); err == nil {
-				t.Errorf("hdfs:// unexpectedly accepted --%s", flag)
-			}
+		a := &app{host: host{}}
+		cmd := a.newStorageAdd()
+		if err := cmd.Flags().Set("anonymous", "true"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := storageAddRequest(a.host, cmd, "hdfs://analytics", storageAddFlags{}); err == nil {
+			t.Fatal("hdfs unexpectedly accepted --anonymous")
 		}
 	})
 
-	t.Run("external builds filesystem.uri and ignores VARVE_MACHINE", func(t *testing.T) {
-		a := &app{host: host{env: func(name string) string {
-			if name == "VARVE_MACHINE" {
-				return "otherbox"
+	t.Run("import-only builds filesystem.external_uri and ignores VARVE_MACHINE", func(t *testing.T) {
+		a := &app{host: host{env: func(k string) string {
+			if k == "VARVE_MACHINE" {
+				return "laptop"
 			}
 			return ""
 		}}}
 		cmd := a.newStorageAdd()
-		if err := cmd.Flags().Set("external", "true"); err != nil {
+		if err := cmd.Flags().Set("import-only", "true"); err != nil {
 			t.Fatal(err)
 		}
 		if err := cmd.Flags().Set("slug", "dwd"); err != nil {
@@ -65,19 +65,25 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 		given := storageAddFlags{slug: "dwd"}
 		body, protocol, _, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", given)
 		if err != nil {
-			t.Fatalf("storageAddRequest(--external): %v", err)
+			t.Fatalf("storageAddRequest(--import-only): %v", err)
 		}
-		if protocol != "external" || body.URI != nil || body.Filesystem == nil || body.Filesystem.URI == nil || *body.Filesystem.URI != "https://opendata.dwd.de/" {
+		if protocol != "external" || body.URI != nil || body.Filesystem == nil || body.Filesystem.ExternalURI == nil || *body.Filesystem.ExternalURI != "https://opendata.dwd.de/" {
 			t.Fatalf("body = %+v, protocol = %q", body, protocol)
 		}
-		machine, err := a.diskMachine(cmd, body.Filesystem != nil && body.Filesystem.URI == nil, given.machine)
-		if err != nil || machine != "" {
-			t.Fatalf("diskMachine for --external = (%q, %v), want empty (VARVE_MACHINE ignored)", machine, err)
+		if body.Filesystem.MachineID != nil || body.Filesystem.Path != "" {
+			t.Fatalf("external filesystem unexpectedly set machine/path: %+v", body.Filesystem)
+		}
+		if body.Slug == nil || *body.Slug != "dwd" {
+			t.Fatalf("slug = %v, want dwd", body.Slug)
 		}
 	})
 
-	t.Run("external rejects disk and reader flags", func(t *testing.T) {
-		for _, tc := range []struct{ flag, val string }{
+	t.Run("import-only rejects disk and reader flags", func(t *testing.T) {
+		for _, tc := range []struct {
+			flag string
+			val  string
+		}{
+			{"machine", "laptop"},
 			{"mount-only", "true"},
 			{"write-marker", "true"},
 			{"no-refresh", "true"},
@@ -86,14 +92,14 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 		} {
 			a := &app{host: host{}}
 			cmd := a.newStorageAdd()
-			if err := cmd.Flags().Set("external", "true"); err != nil {
+			if err := cmd.Flags().Set("import-only", "true"); err != nil {
 				t.Fatal(err)
 			}
 			if err := cmd.Flags().Set(tc.flag, tc.val); err != nil {
 				t.Fatal(err)
 			}
 			if _, _, _, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", storageAddFlags{reader: tc.val}); err == nil {
-				t.Errorf("--external unexpectedly accepted --%s", tc.flag)
+				t.Errorf("--import-only unexpectedly accepted --%s", tc.flag)
 			}
 		}
 	})

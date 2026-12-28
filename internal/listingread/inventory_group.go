@@ -77,7 +77,7 @@ func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.St
 		return nil, err
 	}
 	namesOnly := id.Type == extid.Filesystem && collectedTier(metadata) == namesTier
-	tree := isTreeSchema(metadata.SchemaID)
+	tree := storage.IsTreeSchema(metadata.SchemaID)
 	manifest := selection.Handle.ScopePrefix
 	if id.Type == extid.Filesystem {
 		manifest = inventorySourcePrefix(binding, selection.Handle, metadata)

@@ -157,7 +157,7 @@ func (s *session) clientReaderFor(ctx context.Context, named apiv1.Storage, anon
 	if anonymous {
 		return nil, nil, nil
 	}
-	if named.Filesystem == nil {
+	if named.IsRemoteFilesystem() {
 		remote, err := s.clientRemoteFilesystemFor(ctx, named)
 		if remote == nil || err != nil {
 			return nil, nil, err

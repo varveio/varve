@@ -257,13 +257,13 @@ func updateStorageError(err error) error {
 func checkStorageUpdate(update StorageUpdate) (StorageUpdate, error) {
 	if update.Slug != nil {
 		if reason := slugRefusal(*update.Slug); reason != "" {
-			return StorageUpdate{}, invalidBucketMember("slug", slugProblem(*update.Slug, reason))
+			return StorageUpdate{}, invalidStorageMember("slug", slugProblem(*update.Slug, reason))
 		}
 	}
 	if update.Description.Value != nil {
 		cleaned, err := cleanDescription(*update.Description.Value)
 		if err != nil {
-			return StorageUpdate{}, invalidBucketMember("description", "is empty, holds U+0000 or is not UTF-8; null removes a description")
+			return StorageUpdate{}, invalidStorageMember("description", "is empty, holds U+0000 or is not UTF-8; null removes a description")
 		}
 		update.Description.Value = &cleaned
 	}
@@ -359,7 +359,7 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 		}
 		if update.Reader != nil && filesystem.Remote != nil {
 			if !update.Reader.Valid() {
-				return Resource{}, invalidBucketMember("reader", "is client or server")
+				return Resource{}, invalidStorageMember("reader", "is client or server")
 			}
 			remote := *filesystem.Remote
 			remote.Reader = *update.Reader
@@ -386,38 +386,38 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 func (update StorageUpdate) checkMembers(current Resource) error {
 	if current.Filesystem != nil {
 		if remote := current.Filesystem.Remote; remote != nil {
-			protocol, known := RemoteFilesystemProtocolNamed(remote.Protocol)
+			protocol, known := TreeProtocolNamed(remote.Protocol)
 			switch {
 			case update.AllContainers:
-				return invalidBucketMember("all_containers", "is taken only by an Azure container")
+				return invalidStorageMember("all_containers", "is taken only by an Azure container")
 			case update.CloudAccount.Set:
-				return invalidBucketMember("cloud_account_id", "is not taken by a Filesystem, null included")
+				return invalidStorageMember("cloud_account_id", "is not taken by a Filesystem, null included")
 			case update.Anonymous != nil && *update.Anonymous:
-				return invalidBucketMember("anonymous", "is not taken by a Filesystem")
+				return invalidStorageMember("anonymous", "is not taken by a Filesystem")
 			case update.Reader != nil && (!known || !protocol.Capabilities.List):
-				return invalidBucketMember("reader", "is not taken by an import-only Filesystem")
+				return invalidStorageMember("reader", "is not taken by an import-only Filesystem")
 			case update.Filesystem != nil:
-				return invalidBucketMember("filesystem", "is not taken by a remote or imported Filesystem")
+				return invalidStorageMember("filesystem", "is not taken by a remote or imported Filesystem")
 			case update.Options != nil:
-				return invalidBucketMember("options", "is taken only by a Bucket")
+				return invalidStorageMember("options", "is taken only by a Bucket")
 			case update.Pricing != nil:
-				return invalidBucketMember("pricing_settings", "is taken only by a Bucket")
+				return invalidStorageMember("pricing_settings", "is taken only by a Bucket")
 			}
 			return nil
 		}
 		switch {
 		case update.AllContainers:
-			return invalidBucketMember("all_containers", "is taken only by an Azure container")
+			return invalidStorageMember("all_containers", "is taken only by an Azure container")
 		case update.CloudAccount.Set:
-			return invalidBucketMember("cloud_account_id", "is not taken by a Filesystem, null included")
+			return invalidStorageMember("cloud_account_id", "is not taken by a Filesystem, null included")
 		case update.Anonymous != nil && *update.Anonymous:
-			return invalidBucketMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
+			return invalidStorageMember("anonymous", "is not taken by a Filesystem, which is read on this machine")
 		case update.Reader != nil:
-			return invalidBucketMember("reader", "is not taken by a Filesystem, which is read on its own machine")
+			return invalidStorageMember("reader", "is not taken by a Filesystem, which is read on its own machine")
 		case update.Options != nil:
-			return invalidBucketMember("options", "is taken only by a Bucket")
+			return invalidStorageMember("options", "is taken only by a Bucket")
 		case update.Pricing != nil:
-			return invalidBucketMember("pricing_settings", "is taken only by a Bucket")
+			return invalidStorageMember("pricing_settings", "is taken only by a Bucket")
 		}
 		return nil
 	}
@@ -426,10 +426,10 @@ func (update StorageUpdate) checkMembers(current Resource) error {
 		return err
 	}
 	if update.AllContainers && current.Bucket.Provider != BucketProviderAzure {
-		return invalidBucketMember("all_containers", "is taken only by an Azure container")
+		return invalidStorageMember("all_containers", "is taken only by an Azure container")
 	}
 	if update.Filesystem != nil {
-		return invalidBucketMember("filesystem", "is taken only by a Filesystem")
+		return invalidStorageMember("filesystem", "is taken only by a Filesystem")
 	}
 	return nil
 }
@@ -473,7 +473,7 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 	if update.Pricing != nil {
 		for _, name := range update.Pricing.members() {
 			if !slices.Contains(protocol.Pricing, name) {
-				return BucketRecord{}, invalidBucketMember("pricing_settings."+name, "is not taken by "+protocol.rules.noun)
+				return BucketRecord{}, invalidStorageMember("pricing_settings."+name, "is not taken by "+protocol.rules.noun)
 			}
 		}
 	}
@@ -507,7 +507,7 @@ func (update StorageUpdate) bucket(stored BucketRecord, accounts CloudAccountLoo
 	changed.Anonymous = binding.Anonymous
 	if update.Reader != nil {
 		if !update.Reader.Valid() {
-			return BucketRecord{}, invalidBucketMember("reader", "is client or server")
+			return BucketRecord{}, invalidStorageMember("reader", "is client or server")
 		}
 		changed.Reader = *update.Reader
 	}

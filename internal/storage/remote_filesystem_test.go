@@ -25,20 +25,20 @@ func TestRemoteFilesystemProtocolsCatalog(t *testing.T) {
 
 	// RemoteFilesystemProtocols auto-discovers Swath EntryTree protocols (hdfs)
 	// and includes the built-in import-only external protocol.
-	hdfs, ok := RemoteFilesystemProtocolNamed("hdfs")
+	hdfs, ok := TreeProtocolNamed("hdfs")
 	if !ok {
-		t.Fatal("RemoteFilesystemProtocolNamed(\"hdfs\") not found")
+		t.Fatal("TreeProtocolNamed(\"hdfs\") not found")
 	}
 	if hdfs.Schema != reader.HDFSEntriesV1 || hdfs.SourceKind != "hdfs" || !hdfs.Capabilities.List || hdfs.Capabilities.Live || hdfs.Capabilities.Refresh {
 		t.Errorf("hdfs protocol = %+v, want HDFSEntriesV1 List=true Live=false Refresh=false", hdfs)
 	}
-	if byScheme, ok := RemoteFilesystemProtocolOfScheme("hdfs"); !ok || byScheme.Name != "hdfs" {
-		t.Errorf("RemoteFilesystemProtocolOfScheme(\"hdfs\") = (%+v, %v)", byScheme, ok)
+	if byScheme, ok := TreeProtocolForScheme("hdfs"); !ok || byScheme.Name != "hdfs" {
+		t.Errorf("TreeProtocolForScheme(\"hdfs\") = (%+v, %v)", byScheme, ok)
 	}
 
-	ext, ok := RemoteFilesystemProtocolNamed(ExternalFilesystemProtocolName)
+	ext, ok := TreeProtocolNamed(ExternalFilesystemProtocolName)
 	if !ok {
-		t.Fatal("RemoteFilesystemProtocolNamed(\"external\") not found")
+		t.Fatal("TreeProtocolNamed(\"external\") not found")
 	}
 	if ext.Schema != reader.ExternalV1 || ext.SourceKind != "external" || ext.Capabilities.List || ext.Capabilities.Live || ext.Capabilities.Refresh {
 		t.Errorf("external protocol = %+v, want ExternalV1 List=false Live=false Refresh=false", ext)
@@ -46,12 +46,12 @@ func TestRemoteFilesystemProtocolsCatalog(t *testing.T) {
 }
 
 func TestParseRemoteFilesystemURI(t *testing.T) {
-	proto, uri, slug, err := ParseRemoteFilesystemURI("hdfs://analytics/")
+	parsed, err := ParseRemoteFilesystemURI("hdfs://analytics/")
 	if err != nil {
 		t.Fatalf("ParseRemoteFilesystemURI(hdfs://analytics/): %v", err)
 	}
-	if proto.Name != "hdfs" || uri != "hdfs://analytics" || slug != "analytics" {
-		t.Fatalf("got (%q, %q, %q), want (hdfs, hdfs://analytics, analytics)", proto.Name, uri, slug)
+	if parsed.Protocol.Name != "hdfs" || parsed.URI != "hdfs://analytics" || parsed.SlugCandidate != "analytics" {
+		t.Fatalf("got %+v, want (hdfs, hdfs://analytics, analytics)", parsed)
 	}
 
 	for _, bad := range []string{
@@ -62,20 +62,20 @@ func TestParseRemoteFilesystemURI(t *testing.T) {
 		"s3://example-bucket",
 		"not-a-uri",
 	} {
-		if _, _, _, err := ParseRemoteFilesystemURI(bad); err == nil {
+		if _, err := ParseRemoteFilesystemURI(bad); err == nil {
 			t.Errorf("ParseRemoteFilesystemURI(%q) unexpectedly succeeded", bad)
 		}
 	}
 }
 
-func TestValidateExternalURI(t *testing.T) {
+func TestParseExternalURI(t *testing.T) {
 	for _, good := range []string{
 		"https://opendata.dwd.de/",
 		"ftp://ftp.example.org/pub/data",
 		"custom+scheme://archive-01/root",
 	} {
-		if _, _, err := ValidateExternalURI(good); err != nil {
-			t.Errorf("ValidateExternalURI(%q) = %v, want nil", good, err)
+		if _, _, err := ParseExternalURI(good); err != nil {
+			t.Errorf("ParseExternalURI(%q) = %v, want nil", good, err)
 		}
 	}
 
@@ -90,10 +90,10 @@ func TestValidateExternalURI(t *testing.T) {
 		"https://user:supersecret@example.org/data/",
 		"https://apitoken123@example.org/data/",
 	} {
-		if _, _, err := ValidateExternalURI(bad); err == nil {
-			t.Errorf("ValidateExternalURI(%q) unexpectedly succeeded", bad)
+		if _, _, err := ParseExternalURI(bad); err == nil {
+			t.Errorf("ParseExternalURI(%q) unexpectedly succeeded", bad)
 		} else if strings.Contains(err.Error(), "supersecret") || strings.Contains(err.Error(), "apitoken123") {
-			t.Errorf("ValidateExternalURI(%q) leaked credential in error: %v", bad, err)
+			t.Errorf("ParseExternalURI(%q) leaked credential in error: %v", bad, err)
 		}
 	}
 }

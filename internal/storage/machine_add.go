@@ -86,12 +86,12 @@ func checkNewMachine(request NewMachine) (NewMachine, error) {
 // that differs from recorded, nil when none does. The description comes first,
 // then the tags by key.
 func (request NewMachine) repeatConflict(recorded MachineRecord) error {
-	members := []bucketMember{
+	members := []storageMember{
 		{"description", request.Description != nil, sameValue(request.Description, recorded.Description)},
 	}
 	for _, key := range slices.Sorted(maps.Keys(request.Tags)) {
 		value, ok := recorded.Tags[key]
-		members = append(members, bucketMember{"tags." + key, true, ok && value == request.Tags[key]})
+		members = append(members, storageMember{"tags." + key, true, ok && value == request.Tags[key]})
 	}
 
 	for _, member := range members {

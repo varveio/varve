@@ -301,7 +301,7 @@ func (service *Refresher) CheckClientRefresh(ctx context.Context, id extid.Stora
 // (commitInventory) check CheckClientRead (Capabilities.List) instead.
 func CheckClientLiveRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
 	if id.Type == extid.Filesystem && filesystem.Remote != nil {
-		protocol, known := RemoteFilesystemProtocolNamed(filesystem.Remote.Protocol)
+		protocol, known := TreeProtocolNamed(filesystem.Remote.Protocol)
 		if !known || !protocol.Capabilities.Live {
 			return RemoteFilesystemNotLiveListable(id, *filesystem.Remote)
 		}
@@ -316,7 +316,7 @@ func CheckClientLiveRead(id extid.StorageID, filesystem FilesystemRecord, bucket
 func CheckClientRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
 	if id.Type == extid.Filesystem {
 		if filesystem.Remote != nil {
-			protocol, known := RemoteFilesystemProtocolNamed(filesystem.Remote.Protocol)
+			protocol, known := TreeProtocolNamed(filesystem.Remote.Protocol)
 			if !known || !protocol.Capabilities.List {
 				return RemoteFilesystemNotListable(id, *filesystem.Remote)
 			}

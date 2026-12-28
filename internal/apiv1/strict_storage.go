@@ -32,7 +32,7 @@ type tagsMember struct {
 var (
 	newFilesystemMembers = []objectMember{
 		{name: "path"},
-		{name: "uri"},
+		{name: "external_uri"},
 		{name: "machine_id"},
 		{name: "mount_only"},
 		{name: "write_marker"},
@@ -84,7 +84,7 @@ func (request *CreateStorageRequest) UnmarshalJSON(data []byte) error {
 		return memberError("slug", "cannot be null")
 	case filesystem && isJSONNull(members["slug"]):
 		if fsMembers, fsErr := readMembers(members["filesystem"], "filesystem"); fsErr == nil {
-			if _, hasURI := fsMembers["uri"]; hasURI {
+			if _, hasExternalURI := fsMembers["external_uri"]; hasExternalURI {
 				return memberError("slug", "cannot be null")
 			}
 		}
@@ -188,16 +188,16 @@ func (request *NewFilesystem) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	_, hasPath := members["path"]
-	_, hasURI := members["uri"]
+	_, hasExternalURI := members["external_uri"]
 	switch {
-	case hasPath && hasURI:
-		return memberError("filesystem.uri", `is not taken beside "filesystem.path"`)
-	case !hasPath && !hasURI:
+	case hasPath && hasExternalURI:
+		return memberError("filesystem.external_uri", `is not taken beside "filesystem.path"`)
+	case !hasPath && !hasExternalURI:
 		return memberError("filesystem.path", "is required")
-	case hasURI:
+	case hasExternalURI:
 		for _, name := range []string{"machine_id", "mount_only", "write_marker", "boot_volume_group"} {
 			if _, given := members[name]; given {
-				return memberError("filesystem."+name, `is not taken beside "filesystem.uri"`)
+				return memberError("filesystem."+name, `is not taken beside "filesystem.external_uri"`)
 			}
 		}
 	}

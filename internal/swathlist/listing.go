@@ -17,9 +17,10 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// HDFSNameNodesVariable is the fallback environment variable on the reading
-// host that supplies comma-separated WebHDFS NameNode HTTP(S) origins when no
-// nameservice-specific variable (HDFSNameNodesEnvKey) is set.
+// HDFSNameNodesVariable is the environment variable on the listing host that
+// supplies WebHDFS NameNode HTTP(S) origins for hdfs:// Filesystems: either
+// comma-separated URLs or a JSON object mapping exact nameservice names to
+// one URL string or an array of URL strings.
 const HDFSNameNodesVariable = "VARVE_HDFS_NAMENODES"
 
 // Listing is the one document a listing child reads on its standard input:
@@ -34,8 +35,9 @@ type Listing struct {
 	FilesystemRoot bool   `json:"filesystem_root,omitempty"`
 	OneFileSystem  bool   `json:"one_file_system,omitempty"`
 
-	// Connection is how a Bucket's listing reaches its store, as
-	// source.Open takes it. It is nil for a Filesystem and a resume.
+	// Connection is how a Bucket's or remote Filesystem's listing reaches its
+	// store, as source.Open takes it. It is nil for a local Filesystem and a
+	// resume.
 	Connection *source.Options `json:"connection,omitempty"`
 
 	// ResumeAnonymous resumes the run without credentials.
@@ -63,87 +65,96 @@ func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, 
 	return Listing{Source: address, Connection: &options}, nil
 }
 
-// HDFSNameNodesEnvKey returns the nameservice-specific environment variable
-// name (VARVE_HDFS_NAMENODES_<UPPER_ALNUM_NS>) read on the listing host.
-func HDFSNameNodesEnvKey(nameservice string) string {
-	var b strings.Builder
-	b.Grow(len(HDFSNameNodesVariable) + 1 + len(nameservice))
-	b.WriteString(HDFSNameNodesVariable)
-	b.WriteByte('_')
-	for i := 0; i < len(nameservice); i++ {
-		c := nameservice[i]
-		switch {
-		case c >= 'a' && c <= 'z':
-			b.WriteByte(c - 'a' + 'A')
-		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
-			b.WriteByte(c)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	return b.String()
-}
-
-// ResolveHDFSNameNodes reads reader-local WebHDFS NameNode URLs for
-// nameservice from lookup, checking HDFSNameNodesEnvKey(nameservice) first
-// and falling back to HDFSNameNodesVariable. It returns a helpful error when
-// neither variable is set or when any comma-separated origin is empty.
-func ResolveHDFSNameNodes(nameservice string, lookup func(string) (string, bool)) ([]string, error) {
-	specific := HDFSNameNodesEnvKey(nameservice)
-	var raw string
-	var chosen string
-	if value, ok := lookup(specific); ok && strings.TrimSpace(value) != "" {
-		raw, chosen = value, specific
-	} else if value, ok := lookup(HDFSNameNodesVariable); ok && strings.TrimSpace(value) != "" {
-		raw, chosen = value, HDFSNameNodesVariable
-	} else {
-		return nil, fmt.Errorf("HDFS NameNode URLs are not configured for %q: set %s or %s on the reading host", nameservice, specific, HDFSNameNodesVariable)
+// resolveHDFSNameNodes reads reader-local WebHDFS NameNode URLs for
+// nameservice from HDFSNameNodesVariable via lookup. When the trimmed value
+// begins with '{', it is parsed as a JSON object mapping exact nameservice
+// names to a single URL string or an array of URL strings; otherwise it is
+// parsed as comma-separated HTTP(S) origins.
+func resolveHDFSNameNodes(nameservice string, lookup func(string) (string, bool)) ([]string, error) {
+	raw, ok := lookup(HDFSNameNodesVariable)
+	trimmed := strings.TrimSpace(raw)
+	if !ok || trimmed == "" {
+		return nil, fmt.Errorf("HDFS NameNode URLs are not configured for %q: set %s on the reading host", nameservice, HDFSNameNodesVariable)
 	}
 
-	parts := strings.Split(raw, ",")
+	if strings.HasPrefix(trimmed, "{") {
+		return parseHDFSNameNodeMap(nameservice, trimmed)
+	}
+
+	parts := strings.Split(trimmed, ",")
 	urls := make([]string, 0, len(parts))
 	for _, part := range parts {
-		trimmed := strings.TrimSpace(part)
-		if trimmed == "" {
-			return nil, fmt.Errorf("%s contains an empty NameNode URL", chosen)
+		origin := strings.TrimSpace(part)
+		if origin == "" {
+			return nil, fmt.Errorf("%s contains an empty NameNode URL", HDFSNameNodesVariable)
 		}
-		urls = append(urls, trimmed)
+		urls = append(urls, origin)
 	}
 	return urls, nil
 }
 
-// HDFSListing builds a Listing for the HDFS nameservice at uri ("hdfs://<ns>")
-// using reader-local NameNode HTTP(S) origins validated by Swath's hdfs
-// protocol option decoder.
-func HDFSListing(uri string, nameNodes []string) (Listing, error) {
-	if len(nameNodes) == 0 {
-		return Listing{}, errors.New("HDFS listing requires at least one NameNode URL")
+func parseHDFSNameNodeMap(nameservice, raw string) ([]string, error) {
+	var byCluster map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &byCluster); err != nil {
+		return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
 	}
-	options, err := source.DecodeOptionValues("hdfs", map[string][]string{"namenode": nameNodes})
-	if err != nil {
-		return Listing{}, fmt.Errorf("invalid HDFS NameNode configuration: %w", err)
+	entry, ok := byCluster[nameservice]
+	if !ok {
+		return nil, fmt.Errorf("%s has no entry for HDFS nameservice %q", HDFSNameNodesVariable, nameservice)
 	}
-	return Listing{Source: uri, Connection: &options}, nil
+
+	var single string
+	if err := json.Unmarshal(entry, &single); err == nil {
+		origin := strings.TrimSpace(single)
+		if origin == "" {
+			return nil, fmt.Errorf("%s[%q] contains an empty NameNode URL", HDFSNameNodesVariable, nameservice)
+		}
+		return []string{origin}, nil
+	}
+
+	var many []string
+	if err := json.Unmarshal(entry, &many); err != nil {
+		return nil, fmt.Errorf("%s[%q] must be a URL string or an array of URL strings", HDFSNameNodesVariable, nameservice)
+	}
+	if len(many) == 0 {
+		return nil, fmt.Errorf("%s[%q] must contain at least one NameNode URL", HDFSNameNodesVariable, nameservice)
+	}
+	urls := make([]string, 0, len(many))
+	for _, item := range many {
+		origin := strings.TrimSpace(item)
+		if origin == "" {
+			return nil, fmt.Errorf("%s[%q] contains an empty NameNode URL", HDFSNameNodesVariable, nameservice)
+		}
+		urls = append(urls, origin)
+	}
+	return urls, nil
 }
 
 // RemoteFilesystemListing builds a Listing for a listable remote Filesystem
-// binding using reader-local configuration looked up through lookup.
+// binding, preserving its persisted protocol options and injecting any
+// reader-local configuration looked up through lookup.
 func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func(string) (string, bool)) (Listing, error) {
-	protocol, known := storage.RemoteFilesystemProtocolNamed(remote.Protocol)
+	protocol, known := storage.TreeProtocolNamed(remote.Protocol)
 	if !known || !protocol.Capabilities.List {
 		return Listing{}, fmt.Errorf("remote filesystem protocol %q is not listable", remote.Protocol)
 	}
+
+	values := make(map[string][]string, len(remote.Options)+1)
+	for key, value := range remote.Options {
+		values[key] = []string{value}
+	}
 	if remote.Protocol == "hdfs" {
 		nameservice := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
-		nameNodes, err := ResolveHDFSNameNodes(nameservice, lookup)
+		nameNodes, err := resolveHDFSNameNodes(nameservice, lookup)
 		if err != nil {
 			return Listing{}, err
 		}
-		return HDFSListing(remote.URI, nameNodes)
+		values["namenode"] = nameNodes
 	}
-	options, err := source.DecodeOptionValues(protocol.Scheme, nil)
+
+	options, err := source.DecodeOptionValues(protocol.Scheme, values)
 	if err != nil {
-		return Listing{}, err
+		return Listing{}, fmt.Errorf("invalid %s configuration: %w", protocol.Label, err)
 	}
 	return Listing{Source: remote.URI, Connection: &options}, nil
 }

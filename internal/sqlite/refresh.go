@@ -106,16 +106,11 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 }
 
 func remoteFilesystemRefreshBinding(target sqlcgen.GetFilesystemRefreshTargetRow) (storage.RefreshBinding, error) {
-	options, err := storage.DecodeRemoteFilesystemSettings([]byte(target.RemoteSettings.String))
+	binding, err := decodeRemoteFilesystemBinding(target.RemoteProtocol, target.RemoteUri, target.RemoteSettings, target.RemoteReader)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	return storage.NewRemoteFilesystemRefreshBinding(storage.RemoteFilesystemBinding{
-		Protocol: target.RemoteProtocol.String,
-		URI:      target.RemoteUri.String,
-		Options:  options,
-		Reader:   storage.BucketReader(target.RemoteReader.String).OrServer(),
-	})
+	return storage.NewRemoteFilesystemRefreshBinding(binding)
 }
 
 // otherMachineID is the ID of the machine a Filesystem is on, and false for

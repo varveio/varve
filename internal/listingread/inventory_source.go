@@ -49,20 +49,6 @@ type inventorySource struct {
 	// exactURI is true for import-only external filesystems, whose manifest
 	// source.uri must match uri verbatim.
 	exactURI bool
-	// tree is true for remote or imported tree Filesystems (EntryTree).
-	tree bool
-}
-
-// isRemoteTree reports whether source is a remote or imported tree Filesystem.
-func (source inventorySource) isRemoteTree() bool {
-	return source.tree
-}
-
-// isTreeSchema reports whether schema uses Swath's EntryTree model (such as
-// swath/hdfs-entries/v1 or swath/external-entries/v1).
-func isTreeSchema(schema reader.SchemaID) bool {
-	spec, ok := reader.Schema(schema)
-	return ok && spec.EntryModel == reader.EntryTree
 }
 
 // bucketInventorySource is a Bucket's, as its protocol describes the listings
@@ -105,7 +91,7 @@ func FilesystemRoot(locator string) (string, error) {
 // remoteFilesystemInventorySource is the inventory source of a remote or
 // imported Filesystem binding.
 func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (inventorySource, error) {
-	protocol, ok := storage.RemoteFilesystemProtocolNamed(remote.Protocol)
+	protocol, ok := storage.TreeProtocolNamed(remote.Protocol)
 	if !ok {
 		return inventorySource{}, fmt.Errorf("inventory source: unknown remote filesystem protocol %q", remote.Protocol)
 	}
@@ -116,7 +102,6 @@ func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (in
 			resource: "Filesystem",
 			uri:      remote.URI,
 			exactURI: true,
-			tree:     true,
 		}, nil
 	}
 	container := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
@@ -127,7 +112,6 @@ func remoteFilesystemInventorySource(remote storage.RemoteFilesystemBinding) (in
 		resource:   "Filesystem",
 		uri:        remote.URI,
 		namespaced: true,
-		tree:       true,
 	}, nil
 }
 
@@ -232,7 +216,7 @@ func (source inventorySource) acceptRecordedScope(metadata reader.Metadata, pref
 			!stopsAtMounts(metadata) {
 			return refuseInventory("the manifest does not describe the recorded folder")
 		}
-	} else if source.tree {
+	} else if storage.IsTreeSchema(source.schema) {
 		if err := source.acceptSource(metadata); err != nil {
 			return err
 		}
@@ -268,7 +252,7 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		return missingMember("coverage.unreadable")
 	case *coverage.Unreadable < 0:
 		return refuseInventory("coverage.unreadable %d is not a count", *coverage.Unreadable)
-	case unreadEntries(metadata) != 0 && source.kind != "local" && !source.tree:
+	case unreadEntries(metadata) != 0 && source.kind != "local" && !storage.IsTreeSchema(source.schema):
 		// A partial refreshed range counts too: Varve reads a Bucket's
 		// listing as one that could read every key.
 		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))

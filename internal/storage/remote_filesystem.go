@@ -5,7 +5,6 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -25,9 +24,7 @@ import (
 // URI accepted by addStorage.
 const maxExternalURIBytes = 2048
 
-var (
-	externalSchemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
-)
+var externalSchemePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
 
 // NewRemoteFilesystem is a remote or imported Filesystem that addStorage adds:
 // either a Swath EntryTree protocol URI (such as "hdfs://analytics") or an
@@ -61,83 +58,91 @@ type RemoteFilesystemAddition struct {
 	Record      FilesystemRecord
 	Description *string
 	Tags        map[string]string
-	Attributes  map[string]AttributeValue
 
 	Repeat func(Resource) error
 	Admit  func() error
 }
 
+// RemoteFilesystemAddress is a parsed Swath EntryTree storage URI (such as
+// "hdfs://analytics"), with its canonical URI and default slug candidate.
+type RemoteFilesystemAddress struct {
+	Protocol      TreeProtocol
+	URI           string
+	SlugCandidate string
+}
+
 // ParseRemoteFilesystemURI parses a Swath EntryTree protocol URI such as
-// "hdfs://analytics" (allowing one trailing "/"), validates each address part
-// against Swath's AddressPart.Pattern, and returns the protocol, canonical URI,
-// and default slug candidate (the last address part).
-func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemProtocol, string, string, error) {
+// "hdfs://analytics" (allowing one trailing "/"), validating each address part
+// against Swath's AddressPart.Pattern.
+func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemAddress, error) {
 	scheme, rest, found := strings.Cut(raw, "://")
 	if !found || scheme == "" {
-		return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", "is not a supported storage URI")
+		return RemoteFilesystemAddress{}, invalidStorageMember("uri", "is not a supported storage URI")
 	}
-	protocol, ok := RemoteFilesystemProtocolOfScheme(scheme)
+	protocol, ok := TreeProtocolForScheme(scheme)
 	if !ok {
-		return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", "has an unsupported scheme")
+		return RemoteFilesystemAddress{}, invalidStorageMember("uri", "has an unsupported scheme")
 	}
 	if strings.ContainsAny(rest, "@?#") {
-		return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", "must be "+protocol.AddressForm())
+		return RemoteFilesystemAddress{}, invalidStorageMember("uri", "must be "+protocol.AddressForm())
 	}
 	trimmed := strings.TrimSuffix(rest, "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) != len(protocol.Address) {
-		return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", "must be "+protocol.AddressForm())
+		return RemoteFilesystemAddress{}, invalidStorageMember("uri", "must be "+protocol.AddressForm())
 	}
 	for i, part := range protocol.Address {
 		if parts[i] == "" || !utf8.ValidString(parts[i]) || hasControlOrSpace(parts[i]) {
-			return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", "must be "+protocol.AddressForm())
+			return RemoteFilesystemAddress{}, invalidStorageMember("uri", "must be "+protocol.AddressForm())
 		}
 		if part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
-			return RemoteFilesystemProtocol{}, "", "", invalidBucketMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.AddressForm(), parts[i], strings.ToLower(part.Label)))
+			return RemoteFilesystemAddress{}, invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.AddressForm(), parts[i], strings.ToLower(part.Label)))
 		}
 	}
-	canonical := protocol.Scheme + "://" + strings.Join(parts, "/")
-	candidate := parts[len(parts)-1]
-	return protocol, canonical, candidate, nil
+	return RemoteFilesystemAddress{
+		Protocol:      protocol,
+		URI:           protocol.Scheme + "://" + strings.Join(parts, "/"),
+		SlugCandidate: parts[len(parts)-1],
+	}, nil
 }
 
-// ValidateExternalURI checks an import-only external filesystem URI without
+// ParseExternalURI checks an import-only external filesystem URI without
 // contacting any network host. It requires valid UTF-8, bounded length, no NUL,
-// control characters or whitespace, and a valid RFC 3986 scheme followed by
-// "://" and a non-empty authority/path. It returns the canonical URI and a
-// best-effort default slug candidate (which may be empty or invalid, causing
-// SLUG_REQUIRED when no explicit slug was supplied).
-func ValidateExternalURI(raw string) (string, string, error) {
-	const field = "filesystem.uri"
+// control characters or whitespace, no embedded credentials, and a valid
+// RFC 3986 scheme followed by "://" and a non-empty authority/path. It returns
+// the canonical URI and a best-effort default slug candidate (which may be
+// empty or invalid, causing SLUG_REQUIRED when no explicit slug was supplied).
+func ParseExternalURI(raw string) (string, string, error) {
+	const field = "filesystem.external_uri"
 	if raw == "" {
-		return "", "", invalidBucketMember(field, "must not be empty")
+		return "", "", invalidStorageMember(field, "must not be empty")
 	}
 	if len(raw) > maxExternalURIBytes {
-		return "", "", invalidBucketMember(field, fmt.Sprintf("must be at most %d bytes", maxExternalURIBytes))
+		return "", "", invalidStorageMember(field, fmt.Sprintf("must be at most %d bytes", maxExternalURIBytes))
 	}
 	if !utf8.ValidString(raw) {
-		return "", "", invalidBucketMember(field, "must be valid UTF-8")
+		return "", "", invalidStorageMember(field, "must be valid UTF-8")
 	}
 	if hasControlOrSpace(raw) {
-		return "", "", invalidBucketMember(field, "must not contain control characters or whitespace")
+		return "", "", invalidStorageMember(field, "must not contain control characters or whitespace")
 	}
 	scheme, rest, found := strings.Cut(raw, "://")
 	if !found || !externalSchemePattern.MatchString(scheme) || rest == "" {
-		return "", "", invalidBucketMember(field, "must be a URI with a scheme, such as https://example.org/data/")
+		return "", "", invalidStorageMember(field, "must be a URI with a scheme, such as https://example.org/data/")
 	}
 	authority := rest
 	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
 		authority = rest[:end]
 	}
 	if strings.Contains(authority, "@") {
-		return "", "", invalidBucketMember(field, "must not contain embedded user credentials")
+		return "", "", invalidStorageMember(field, "must not contain embedded user credentials")
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme == "" || (parsed.Host == "" && parsed.Path == "") {
-		return "", "", invalidBucketMember(field, "is not a valid URI")
+		return "", "", invalidStorageMember(field, "is not a valid URI")
 	}
 	if parsed.User != nil {
-		return "", "", invalidBucketMember(field, "must not contain embedded user credentials")
+		return "", "", invalidStorageMember(field, "must not contain embedded user credentials")
 	}
 	candidate := parsed.Hostname()
 	if candidate == "" {
@@ -164,39 +169,39 @@ func hasControlOrSpace(s string) bool {
 // stated members match, or STORAGE_CONFLICT otherwise.
 func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFilesystem) (Resource, bool, error) {
 	var (
-		protocol  RemoteFilesystemProtocol
+		protocol  TreeProtocol
 		canonical string
 		candidate string
 		err       error
 	)
 
 	if request.Protocol == ExternalFilesystemProtocolName {
-		protocol, _ = RemoteFilesystemProtocolNamed(ExternalFilesystemProtocolName)
-		canonical, candidate, err = ValidateExternalURI(request.URI)
+		protocol, _ = TreeProtocolNamed(ExternalFilesystemProtocolName)
+		canonical, candidate, err = ParseExternalURI(request.URI)
 		if err != nil {
 			return Resource{}, false, err
 		}
 		if len(request.Options) > 0 {
-			for _, name := range slices.Sorted(maps.Keys(request.Options)) {
-				return Resource{}, false, invalidOption(name, "is not taken by an external Filesystem")
-			}
+			first := slices.Sorted(maps.Keys(request.Options))[0]
+			return Resource{}, false, invalidOption(first, "is not taken by an external Filesystem")
 		}
 		if request.Reader != nil {
-			return Resource{}, false, invalidBucketMember("reader", "is not taken by an external Filesystem, which is import-only")
+			return Resource{}, false, invalidStorageMember("reader", "is not taken by an external Filesystem, which is import-only")
 		}
 	} else {
-		protocol, canonical, candidate, err = ParseRemoteFilesystemURI(request.URI)
-		if err != nil {
-			return Resource{}, false, err
+		parsed, parseErr := ParseRemoteFilesystemURI(request.URI)
+		if parseErr != nil {
+			return Resource{}, false, parseErr
 		}
+		protocol, canonical, candidate = parsed.Protocol, parsed.URI, parsed.SlugCandidate
 		if request.Protocol != "" && request.Protocol != protocol.Name {
-			return Resource{}, false, invalidBucketMember("uri", "does not match protocol "+request.Protocol)
+			return Resource{}, false, invalidStorageMember("uri", "does not match protocol "+request.Protocol)
 		}
 		if err := protocol.checkOptions(request.Options); err != nil {
 			return Resource{}, false, err
 		}
 		if request.Reader != nil && !request.Reader.Valid() {
-			return Resource{}, false, invalidBucketMember("reader", "is client or server")
+			return Resource{}, false, invalidStorageMember("reader", "is client or server")
 		}
 	}
 
@@ -216,7 +221,7 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 	if explicit {
 		slug = *request.Slug
 		if reason := slugRefusal(slug); reason != "" {
-			return Resource{}, false, invalidBucketMember("slug", slugProblem(slug, reason))
+			return Resource{}, false, invalidStorageMember("slug", slugProblem(slug, reason))
 		}
 	}
 
@@ -235,14 +240,9 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 		return Resource{}, false, fmt.Errorf("generate filesystem ID: %w", err)
 	}
 
-	var opts map[string]string
-	if len(request.Options) > 0 {
-		opts = maps.Clone(request.Options)
-	}
-	slugCopy := slug
 	record := FilesystemRecord{
 		ID:                 id,
-		Slug:               &slugCopy,
+		Slug:               &slug,
 		LiveListing:        liveListing,
 		InventoryRetention: RetentionOrDefault(request.InventoryRetention),
 		Attributes:         attributes,
@@ -251,7 +251,7 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 		Remote: &RemoteFilesystemBinding{
 			Protocol: protocol.Name,
 			URI:      canonical,
-			Options:  opts,
+			Options:  maps.Clone(request.Options),
 			Reader:   reader,
 		},
 	}
@@ -260,7 +260,6 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 		Record:      record,
 		Description: description,
 		Tags:        tags,
-		Attributes:  attributes,
 		Repeat: func(recorded Resource) error {
 			return request.repeatConflict(record, description, tags, attributes, recorded)
 		},
@@ -280,7 +279,7 @@ func (s *Service) AddRemoteFilesystem(ctx context.Context, request NewRemoteFile
 	return resource, created, nil
 }
 
-func (protocol RemoteFilesystemProtocol) checkOptions(given map[string]string) error {
+func (protocol TreeProtocol) checkOptions(given map[string]string) error {
 	for _, name := range slices.Sorted(maps.Keys(given)) {
 		if _, ok := protocol.Option(name); !ok {
 			return invalidOption(name, "is not an option of "+protocol.Label)
@@ -309,7 +308,7 @@ func (request NewRemoteFilesystem) repeatConflict(given FilesystemRecord, descri
 	if given.Remote != nil {
 		givenReader = given.Remote.Reader.OrServer()
 	}
-	members := []bucketMember{
+	members := []storageMember{
 		{"slug", request.Slug != nil, sameValue(given.Slug, stored.Slug)},
 		{"description", description != nil, sameValue(description, recorded.Description)},
 		{"live_listing", request.LiveListing != nil, given.LiveListing == stored.LiveListing},
@@ -321,11 +320,11 @@ func (request NewRemoteFilesystem) repeatConflict(given FilesystemRecord, descri
 		if stored.Remote != nil {
 			storedVal = stored.Remote.Options[name]
 		}
-		members = append(members, bucketMember{"options." + name, true, request.Options[name] == storedVal})
+		members = append(members, storageMember{"options." + name, true, request.Options[name] == storedVal})
 	}
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
-		members = append(members, bucketMember{"tags." + key, true, ok && value == tags[key]})
+		members = append(members, storageMember{"tags." + key, true, ok && value == tags[key]})
 	}
 	recordedAttrs := recorded.Attributes
 	if recordedAttrs == nil {
@@ -333,7 +332,7 @@ func (request NewRemoteFilesystem) repeatConflict(given FilesystemRecord, descri
 	}
 	for _, key := range slices.Sorted(maps.Keys(attributes)) {
 		value, ok := recordedAttrs[key]
-		members = append(members, bucketMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
+		members = append(members, storageMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
 	}
 
 	for _, member := range members {
@@ -372,9 +371,9 @@ func remoteFilesystemSlugRequired(candidate, reason string) error {
 	})
 }
 
-// SameRemoteFilesystemSettings reports whether two remote filesystem bindings
-// have the same options and reader.
-func SameRemoteFilesystemSettings(left, right *RemoteFilesystemBinding) bool {
+// SameRemoteFilesystemBinding reports whether two remote filesystem bindings
+// have the same protocol, URI, options, and reader.
+func SameRemoteFilesystemBinding(left, right *RemoteFilesystemBinding) bool {
 	if left == nil || right == nil {
 		return left == right
 	}
@@ -382,34 +381,6 @@ func SameRemoteFilesystemSettings(left, right *RemoteFilesystemBinding) bool {
 		left.URI == right.URI &&
 		left.Reader.OrServer() == right.Reader.OrServer() &&
 		maps.Equal(left.Options, right.Options)
-}
-
-// EncodeRemoteFilesystemSettings serializes a remote filesystem's options as
-// a JSON object for remote_filesystem_bindings.settings.
-func EncodeRemoteFilesystemSettings(options map[string]string) (string, error) {
-	if len(options) == 0 {
-		return "{}", nil
-	}
-	encoded, err := json.Marshal(options)
-	if err != nil {
-		return "", fmt.Errorf("encode remote filesystem settings: %w", err)
-	}
-	return string(encoded), nil
-}
-
-// DecodeRemoteFilesystemSettings parses remote_filesystem_bindings.settings.
-func DecodeRemoteFilesystemSettings(raw []byte) (map[string]string, error) {
-	if len(raw) == 0 || string(raw) == "{}" {
-		return nil, nil
-	}
-	var options map[string]string
-	if err := json.Unmarshal(raw, &options); err != nil {
-		return nil, fmt.Errorf("decode remote filesystem settings: %w", err)
-	}
-	if len(options) == 0 {
-		return nil, nil
-	}
-	return options, nil
 }
 
 // CheckServerReadRemote refuses a server-initiated listing of a remote

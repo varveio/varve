@@ -171,7 +171,7 @@ func checkRetention(retention *InventoryRetention) error {
 		return nil
 	}
 
-	return invalidBucketMember("inventory_retention", "is not latest, two or all")
+	return invalidStorageMember("inventory_retention", "is not latest, two or all")
 }
 
 // RetentionOrDefault is a new storage's inventory retention: the one stated,

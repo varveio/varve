@@ -11,31 +11,18 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func TestHDFSNameNodesEnvKey(t *testing.T) {
-	cases := []struct {
-		nameservice string
-		want        string
-	}{
-		{"analytics", "VARVE_HDFS_NAMENODES_ANALYTICS"},
-		{"ns-prod.1:8020", "VARVE_HDFS_NAMENODES_NS_PROD_1_8020"},
-		{"Cluster_01", "VARVE_HDFS_NAMENODES_CLUSTER_01"},
-	}
-	for _, tc := range cases {
-		if got := HDFSNameNodesEnvKey(tc.nameservice); got != tc.want {
-			t.Errorf("HDFSNameNodesEnvKey(%q) = %q, want %q", tc.nameservice, got, tc.want)
-		}
-	}
-}
-
 func TestResolveHDFSNameNodes(t *testing.T) {
-	t.Run("prefers nameservice-specific variable", func(t *testing.T) {
+	lookup := func(env map[string]string) func(string) (string, bool) {
+		return func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	}
+
+	t.Run("comma-separated origins for single cluster", func(t *testing.T) {
 		env := map[string]string{
-			"VARVE_HDFS_NAMENODES":           "http://fallback:9870",
-			"VARVE_HDFS_NAMENODES_ANALYTICS": " http://nn1:9870 , https://nn2:9871 ",
+			HDFSNameNodesVariable: " http://nn1:9870 , https://nn2:9871 ",
 		}
-		got, err := ResolveHDFSNameNodes("analytics", func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+		got, err := resolveHDFSNameNodes("analytics", lookup(env))
 		if err != nil {
-			t.Fatalf("ResolveHDFSNameNodes: %v", err)
+			t.Fatalf("resolveHDFSNameNodes: %v", err)
 		}
 		want := []string{"http://nn1:9870", "https://nn2:9871"}
 		if !reflect.DeepEqual(got, want) {
@@ -43,34 +30,59 @@ func TestResolveHDFSNameNodes(t *testing.T) {
 		}
 	})
 
-	t.Run("falls back to generic variable", func(t *testing.T) {
+	t.Run("JSON map distinguishes colliding nameservice punctuation", func(t *testing.T) {
 		env := map[string]string{
-			"VARVE_HDFS_NAMENODES": "http://fallback:9870",
+			HDFSNameNodesVariable: `{"ns-prod":["http://nn1:9870","http://nn2:9870"],"ns.prod":"http://nn3:9870","ns_prod":["https://nn4:9871"]}`,
 		}
-		got, err := ResolveHDFSNameNodes("analytics", func(k string) (string, bool) { v, ok := env[k]; return v, ok })
-		if err != nil {
-			t.Fatalf("ResolveHDFSNameNodes: %v", err)
+		cases := []struct {
+			ns   string
+			want []string
+		}{
+			{"ns-prod", []string{"http://nn1:9870", "http://nn2:9870"}},
+			{"ns.prod", []string{"http://nn3:9870"}},
+			{"ns_prod", []string{"https://nn4:9871"}},
 		}
-		want := []string{"http://fallback:9870"}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("got %v, want %v", got, want)
+		for _, tc := range cases {
+			got, err := resolveHDFSNameNodes(tc.ns, lookup(env))
+			if err != nil {
+				t.Fatalf("resolveHDFSNameNodes(%q): %v", tc.ns, err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("resolveHDFSNameNodes(%q) = %v, want %v", tc.ns, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("JSON map refuses missing nameservice", func(t *testing.T) {
+		env := map[string]string{
+			HDFSNameNodesVariable: `{"ns-prod":["http://nn1:9870"]}`,
+		}
+		_, err := resolveHDFSNameNodes("ns.prod", lookup(env))
+		if err == nil || !strings.Contains(err.Error(), "ns.prod") {
+			t.Fatalf("resolveHDFSNameNodes(missing) = %v, want error naming ns.prod", err)
 		}
 	})
 
 	t.Run("refuses cleanly when unset", func(t *testing.T) {
-		_, err := ResolveHDFSNameNodes("analytics", func(string) (string, bool) { return "", false })
-		if err == nil {
-			t.Fatal("expected error when NameNode env vars are unset")
-		}
-		if !strings.Contains(err.Error(), "VARVE_HDFS_NAMENODES_ANALYTICS") || !strings.Contains(err.Error(), "VARVE_HDFS_NAMENODES") {
-			t.Fatalf("error %q should name both env vars", err.Error())
+		_, err := resolveHDFSNameNodes("analytics", lookup(nil))
+		if err == nil || !strings.Contains(err.Error(), HDFSNameNodesVariable) {
+			t.Fatalf("resolveHDFSNameNodes(unset) = %v, want error naming %s", err, HDFSNameNodesVariable)
 		}
 	})
 
-	t.Run("refuses empty comma-separated element", func(t *testing.T) {
-		env := map[string]string{"VARVE_HDFS_NAMENODES": "http://nn1:9870, "}
-		if _, err := ResolveHDFSNameNodes("analytics", func(k string) (string, bool) { v, ok := env[k]; return v, ok }); err == nil {
-			t.Fatal("expected error for empty NameNode URL element")
+	t.Run("refuses malformed inputs", func(t *testing.T) {
+		for _, bad := range []string{
+			"http://nn1:9870, ",
+			"{not json",
+			`{"analytics": ""}`,
+			`{"analytics": []}`,
+			`{"analytics": ["http://nn1:9870", ""]}`,
+			`{"analytics": 123}`,
+		} {
+			env := map[string]string{HDFSNameNodesVariable: bad}
+			if _, err := resolveHDFSNameNodes("analytics", lookup(env)); err == nil {
+				t.Errorf("resolveHDFSNameNodes(%q) unexpectedly succeeded", bad)
+			}
 		}
 	})
 }
@@ -78,10 +90,14 @@ func TestResolveHDFSNameNodes(t *testing.T) {
 func TestRemoteFilesystemListing(t *testing.T) {
 	t.Run("hdfs builds Swath connection options", func(t *testing.T) {
 		env := map[string]string{
-			"VARVE_HDFS_NAMENODES_ANALYTICS": "http://127.0.0.1:9870,http://127.0.0.1:9871",
+			HDFSNameNodesVariable: `{"analytics":["http://127.0.0.1:9870","http://127.0.0.1:9871"]}`,
 		}
 		doc, err := RemoteFilesystemListing(
-			storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: "hdfs://analytics", Reader: storage.ReaderServer},
+			storage.RemoteFilesystemBinding{
+				Protocol: "hdfs",
+				URI:      "hdfs://analytics",
+				Reader:   storage.ReaderServer,
+			},
 			func(k string) (string, bool) { v, ok := env[k]; return v, ok },
 		)
 		if err != nil {
@@ -92,12 +108,30 @@ func TestRemoteFilesystemListing(t *testing.T) {
 		}
 		wantNodes := []string{"http://127.0.0.1:9870", "http://127.0.0.1:9871"}
 		if doc.Connection == nil || !reflect.DeepEqual(doc.Connection.HDFS.NameNodes, wantNodes) {
-			t.Fatalf("Connection.HDFS.NameNodes = %+v, want %v", doc.Connection, wantNodes)
+			t.Fatalf("Connection.HDFS = %+v, want NameNodes=%v", doc.Connection, wantNodes)
+		}
+	})
+
+	t.Run("forwards persisted binding options to Swath option decoder", func(t *testing.T) {
+		env := map[string]string{
+			HDFSNameNodesVariable: `{"analytics":"http://127.0.0.1:9870"}`,
+		}
+		_, err := RemoteFilesystemListing(
+			storage.RemoteFilesystemBinding{
+				Protocol: "hdfs",
+				URI:      "hdfs://analytics",
+				Options:  map[string]string{"unknown_persisted_option": "value"},
+				Reader:   storage.ReaderServer,
+			},
+			func(k string) (string, bool) { v, ok := env[k]; return v, ok },
+		)
+		if err == nil || !strings.Contains(err.Error(), "unknown_persisted_option") {
+			t.Fatalf("expected persisted option to reach decoder and fail on unknown key, got %v", err)
 		}
 	})
 
 	t.Run("hdfs rejects invalid NameNode URL", func(t *testing.T) {
-		env := map[string]string{"VARVE_HDFS_NAMENODES": "ftp://bad:21"}
+		env := map[string]string{HDFSNameNodesVariable: "ftp://bad:21"}
 		if _, err := RemoteFilesystemListing(
 			storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: "hdfs://analytics", Reader: storage.ReaderServer},
 			func(k string) (string, bool) { v, ok := env[k]; return v, ok },

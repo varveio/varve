@@ -31,7 +31,7 @@ func (s *session) locate(ctx context.Context, typed typedTarget) (location, erro
 		if typed.scheme == "file" {
 			return s.machinePath(ctx, typed)
 		}
-		if _, remote := storage.RemoteFilesystemProtocolOfScheme(typed.scheme); remote {
+		if _, remote := storage.TreeProtocolForScheme(typed.scheme); remote {
 			return s.remoteFilesystemByURI(ctx, typed)
 		}
 		return s.bucketByURI(ctx, typed)
@@ -92,7 +92,7 @@ func (s *session) markedPath(ctx context.Context, path string) (location, storag
 	if err != nil {
 		return location{}, storage.TopMarker{}, err
 	}
-	if named.Kind != apiv1.StorageKindFilesystem || named.Filesystem == nil {
+	if named.Kind != apiv1.StorageKindFilesystem || named.IsRemoteFilesystem() || named.Filesystem == nil {
 		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 
@@ -414,49 +414,54 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	return explained(failure, text)
 }
 
+// splitRemoteFilesystemURI parses a Swath EntryTree protocol URI target such
+// as "hdfs://analytics/warehouse" into its canonical storage address and
+// normalized relative path inside it.
+func splitRemoteFilesystemURI(word string) (storage.RemoteFilesystemAddress, string, bool) {
+	scheme, rest, isURI := strings.Cut(word, "://")
+	if !isURI {
+		return storage.RemoteFilesystemAddress{}, "", false
+	}
+	protocol, known := storage.TreeProtocolForScheme(scheme)
+	if !known {
+		return storage.RemoteFilesystemAddress{}, "", false
+	}
+	parts := len(protocol.Address)
+	segments := strings.SplitN(rest, "/", parts+1)
+	if len(segments) < parts {
+		return storage.RemoteFilesystemAddress{}, "", false
+	}
+	bare := scheme + "://" + strings.Join(segments[:parts], "/")
+	parsed, err := storage.ParseRemoteFilesystemURI(bare)
+	if err != nil {
+		return storage.RemoteFilesystemAddress{}, "", false
+	}
+	var rel string
+	if len(segments) > parts {
+		rel = filesystemPath(segments[parts])
+	}
+	return parsed, rel, true
+}
+
 // remoteFilesystemByURI finds the recorded remote Filesystem a Swath
 // EntryTree protocol URI (such as hdfs://analytics[/path]) names, and the
-// relative path inside it.
+// relative path inside it, matching canonical (protocol, uri) identity directly.
 func (s *session) remoteFilesystemByURI(ctx context.Context, typed typedTarget) (location, error) {
-	protocol, known := storage.RemoteFilesystemProtocolOfScheme(typed.scheme)
-	if !known {
+	parsed, rel, ok := splitRemoteFilesystemURI(typed.word)
+	if !ok {
 		return location{}, s.noSuchRemoteFilesystem(typed)
 	}
 	filesystems, err := s.listStorage(ctx, apiv1.StorageKindFilesystem)
 	if err != nil {
 		return location{}, err
 	}
-
-	var found []apiv1.Storage
-	var rel string
-	for _, fs := range filesystems {
-		if fs.Filesystem != nil || fs.Protocol == nil || *fs.Protocol != protocol.Name || fs.URI == "" {
-			continue
+	for i := range filesystems {
+		fs := filesystems[i]
+		if fs.IsRemoteFilesystem() && *fs.Protocol == parsed.Protocol.Name && fs.URI == parsed.URI {
+			return location{storage: &fs, path: rel}, nil
 		}
-		rest, named := strings.CutPrefix(typed.word, fs.URI)
-		if named && rest != "" {
-			rest, named = strings.CutPrefix(rest, "/")
-		}
-		if !named {
-			continue
-		}
-		found, rel = append(found, fs), filesystemPath(rest)
 	}
-
-	switch len(found) {
-	case 0:
-		return location{}, s.noSuchRemoteFilesystem(typed)
-	case 1:
-		return location{storage: &found[0], path: rel}, nil
-	default:
-		slugs := make([]string, len(found))
-		for i, fs := range found {
-			slugs[i] = slugText(fs)
-		}
-		slices.Sort(slugs)
-		return location{}, newFailure(apierr.CodeInvalidRequest, nil,
-			fmt.Sprintf("%s names %d Filesystems (%s); name one by its slug", displayWord(typed.word), len(found), strings.Join(slugs, ", ")))
-	}
+	return location{}, s.noSuchRemoteFilesystem(typed)
 }
 
 func (s *session) noSuchRemoteFilesystem(typed typedTarget) error {
@@ -464,12 +469,8 @@ func (s *session) noSuchRemoteFilesystem(typed typedTarget) error {
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Filesystem of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Filesystem of this record"}
 
-	protocol, _ := storage.RemoteFilesystemProtocolOfScheme(typed.scheme)
-	parts := len(protocol.Address)
-	address := strings.SplitN(typed.rest, "/", parts+1)
-	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
-	if len(bare) <= kept {
-		add := s.app.commandLine(programName+" storage add", bare)
+	if parsed, _, ok := splitRemoteFilesystemURI(typed.word); ok && len(parsed.URI) <= kept {
+		add := s.app.commandLine(programName+" storage add", parsed.URI)
 		text.steps = []step{{"to add it", add}}
 	}
 	return explained(failure, text)

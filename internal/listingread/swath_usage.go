@@ -161,7 +161,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		BelowRoot:     recorded != "",
 	}
 
-	if id.Type == extid.Filesystem && len(scope) == 0 && !isTreeSchema(metadata.SchemaID) {
+	if id.Type == extid.Filesystem && len(scope) == 0 && !storage.IsTreeSchema(metadata.SchemaID) {
 		listing.run.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 	}
 	// A whole Bucket's inventory counts a summary by key prefix. A scoped
@@ -346,8 +346,8 @@ func multiNameLimit(id extid.StorageID, inventory *extid.Payload) error {
 // file without its identity means the tier records none, as stat on
 // Windows, and the read is refused (usage.WalkedLengths).
 func usageObjects(ctx context.Context, lister swathsource.Inventory, metadata reader.Metadata, lengths bool) (usage.Scanner, error) {
-	if isTreeSchema(metadata.SchemaID) {
-		return usage.WalkedTree(lister), nil
+	if storage.IsTreeSchema(metadata.SchemaID) {
+		return usage.WalkedEntryTree(lister), nil
 	}
 	bounds, err := measureBounds(ctx, lister, metadata, nil, nil)
 	if err != nil {

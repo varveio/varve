@@ -88,19 +88,10 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 	if path != "" {
 		scope = append(scope, '/')
 	}
-	if isTreeSchema(metadata.SchemaID) {
+	if storage.IsTreeSchema(metadata.SchemaID) {
 		result, unread, err := treePatterns(readCtx, rows, scope, source.limits.summaryRowLimit())
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-				return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: result.EntriesRead, Err: ctxErr}
-			}
-			if refusal, limited := rowLimited(err); limited {
-				return pathshape.Summary{}, 0, false, refusal
-			}
-			if refusedUsage(err) {
-				source.inventories.evict(id, opened)
-			}
-			return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
 		}
 		return result, unread, false, nil
 	}
@@ -120,29 +111,27 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 			read.root, err = lease.entry.root.get(readCtx, handle.InventoryID, &discovery)
 		}
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-				return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: discovery.entries, Err: ctxErr}
-			}
-			if refusal, limited := rowLimited(err); limited {
-				return pathshape.Summary{}, 0, false, refusal
-			}
-			return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, discovery.entries, false, err)
 		}
 	}
 	result, err := read.compute(readCtx, &discovery, discovery.Lister, id, handle.InventoryID)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-			return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: result.EntriesRead, Err: ctxErr}
-		}
-		if refusal, limited := rowLimited(err); limited {
-			return pathshape.Summary{}, 0, false, refusal
-		}
-		if refusedUsage(err) {
-			source.inventories.evict(id, opened)
-		}
-		return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+		return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
 	}
 	return result, read.unread, read.omitted, nil
+}
+
+func (source *listingSource) filesystemPatternsError(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, opened *swathListing, entriesRead int64, evict bool, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return &pathshape.Stopped{Entries: entriesRead, Err: ctxErr}
+	}
+	if refusal, limited := rowLimited(err); limited {
+		return refusal
+	}
+	if evict && refusedUsage(err) {
+		source.inventories.evict(id, opened)
+	}
+	return usageCause(inventoryListingRefusal(id, handle, err))
 }
 
 // treePatterns computes path patterns over an EntryTree Filesystem listing,
