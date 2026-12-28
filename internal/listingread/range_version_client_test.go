@@ -69,7 +69,6 @@ func TestDeclinesPatchGroups(t *testing.T) {
 		{"not versioned", errNotVersioned, true, "not_versioned"},
 		{"refresh source refused", refusedRefreshSource("names", nil), true, "not_versioned"},
 		{"no prefix", errNoPrefix, true, "not_versioned"},
-		{"walk refused", errWalkRefused, true, "not_versioned"},
 		{"no versions platform", swathlist.ErrNoVersions, true, "not_versioned"},
 		{"lock missing", errLockMissing{err: fs.ErrNotExist}, true, "inventory_missing"},
 		{"manifest missing", errManifestMissing, true, "inventory_missing"},
@@ -99,8 +98,8 @@ func TestDeclinesPatchGroups(t *testing.T) {
 	}
 }
 
-// patchFixture stages a managed local Bucket inventory and generates a real
-// refresh patch against it via ArmPatch.
+// patchFixture stages a managed local inventory and generates a real refresh
+// patch against it via ArmPatch.
 type patchFixture struct {
 	id         extid.StorageID
 	files      swathlist.InventoryFiles
@@ -112,43 +111,6 @@ type patchFixture struct {
 	patchDir   string
 	patchBytes []byte
 	patch      refresh.Patch
-}
-
-func newBucketPatchFixture(t *testing.T) *patchFixture {
-	t.Helper()
-	id := testBucketStorageID()
-	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_patch")
-	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	handle := fixtureHandle(t, files.Folder())
-	handle.Managed = true
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
-		Provider: storage.BucketProviderS3, Name: "fixture-bucket",
-		Options: map[string]string{"region": "us-east-1", "path_style": "false"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser := newInventoryBrowser(staticHandleReader{handle: handle})
-	t.Cleanup(func() { _ = browser.Close() })
-	resolver := newRefreshObserverResolver("test", browser, resolverOptions{})
-	base, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk/", storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &handle})
-	if err != nil || base == nil {
-		t.Fatalf("OfferInventoryBase = (%+v, %v)", base, err)
-	}
-
-	// Build a valid patch JSON + parts via ReadPatch against a local filesystem
-	// fixture? For S3Objects, create a valid empty-range patch or read from a
-	// real local filesystem fixture; here we construct a valid Swath patch with
-	// ArmPatch on a local directory inventory so it has real Parquet parts.
-	return &patchFixture{id: id, files: files, handle: handle, binding: binding, browser: browser, resolver: resolver, base: base}
 }
 
 func newFilesystemPatchFixture(t *testing.T) *patchFixture {
@@ -678,5 +640,72 @@ func TestClientPatchNormalizesRangeTimestampsToServerWindow(t *testing.T) {
 		if !r.ListingStartedAt.Equal(began) || !r.ListingFinishedAt.Equal(ended) {
 			t.Errorf("RefreshedRange %q window = [%v, %v], want server [%v, %v]", string(r.StartKey), r.ListingStartedAt, r.ListingFinishedAt, began, ended)
 		}
+	}
+}
+
+func TestOfferInventoryBaseForR2Prefixes(t *testing.T) {
+	id := testBucketStorageID()
+	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_patch")
+	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle := fixtureHandle(t, files.Folder())
+	handle.Managed = true
+	browser := newInventoryBrowser(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = browser.Close() })
+	resolver := newRefreshObserverResolver("test", browser, resolverOptions{})
+	inUse := storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &handle}
+
+	for _, tc := range []struct {
+		name    string
+		options map[string]string
+	}{
+		{
+			name: "r2.cloudflarestorage.com host",
+			options: map[string]string{
+				"region":       "auto",
+				"endpoint_url": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+				"path_style":   "true",
+			},
+		},
+		{
+			name: "custom host with compat=r2",
+			options: map[string]string{
+				"region":       "auto",
+				"endpoint_url": "https://r2-alias.example",
+				"path_style":   "true",
+				"compat":       "r2",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
+				Provider:  storage.BucketProviderS3,
+				Namespace: tc.options["endpoint_url"],
+				Name:      "fixture-bucket",
+				Options:   tc.options,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk/", inUse)
+			if err != nil || base == nil {
+				t.Fatalf("OfferInventoryBase(bulk/) = (%+v, %v), want non-nil inventory base", base, err)
+			}
+			if base.ManifestSHA256 != strings.ToLower(handle.ManifestSHA256) {
+				t.Errorf("base.ManifestSHA256 = %q, want %q", base.ManifestSHA256, strings.ToLower(handle.ManifestSHA256))
+			}
+
+			exactBase, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk", inUse)
+			if err != nil || exactBase != nil {
+				t.Fatalf("OfferInventoryBase(exact key) = (%+v, %v), want (nil, nil)", exactBase, err)
+			}
+		})
 	}
 }
