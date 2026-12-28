@@ -44,15 +44,15 @@ func (ranges *bucketRanges) arm(_ context.Context, path string, _ swathsource.In
 }
 
 func (ranges *bucketRanges) scopes(_ context.Context, path string, _ swathsource.Inventory, _ *rangePrepare) ([]string, bool, error) {
-	if err := ranges.walks(path); err != nil {
+	if err := requireKeyPrefix(path); err != nil {
 		return nil, false, err
 	}
 	return []string{path}, false, nil
 }
 
-// walks refuses a read of path that walks no prefix: an exact key
+// requireKeyPrefix refuses a read of path that walks no prefix: an exact key
 // (errNoPrefix).
-func (observer *bucketObserver) walks(path string) error {
+func requireKeyPrefix(path string) error {
 	if !strings.HasSuffix(path, "/") {
 		return errNoPrefix
 	}
@@ -60,7 +60,7 @@ func (observer *bucketObserver) walks(path string) error {
 }
 
 func (observer *bucketObserver) arm(path string, prepare *rangePrepare) (*bucketCapture, error) {
-	if err := observer.walks(path); err != nil {
+	if err := requireKeyPrefix(path); err != nil {
 		return nil, err
 	}
 

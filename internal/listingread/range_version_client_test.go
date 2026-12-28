@@ -98,8 +98,8 @@ func TestDeclinesPatchGroups(t *testing.T) {
 	}
 }
 
-// patchFixture stages a managed local Bucket inventory and generates a real
-// refresh patch against it via ArmPatch.
+// patchFixture stages a managed local inventory and generates a real refresh
+// patch against it via ArmPatch.
 type patchFixture struct {
 	id         extid.StorageID
 	files      swathlist.InventoryFiles
@@ -111,43 +111,6 @@ type patchFixture struct {
 	patchDir   string
 	patchBytes []byte
 	patch      refresh.Patch
-}
-
-func newBucketPatchFixture(t *testing.T) *patchFixture {
-	t.Helper()
-	id := testBucketStorageID()
-	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_patch")
-	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	handle := fixtureHandle(t, files.Folder())
-	handle.Managed = true
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{
-		Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket",
-		Options: map[string]string{"region": "us-east-1", "path_style": "false"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser := newInventoryBrowser(staticHandleReader{handle: handle})
-	t.Cleanup(func() { _ = browser.Close() })
-	resolver := newRefreshObserverResolver("test", browser, resolverOptions{})
-	base, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk/", storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &handle})
-	if err != nil || base == nil {
-		t.Fatalf("OfferInventoryBase = (%+v, %v)", base, err)
-	}
-
-	// Build a valid patch JSON + parts via ReadPatch against a local filesystem
-	// fixture? For S3Objects, create a valid empty-range patch or read from a
-	// real local filesystem fixture; here we construct a valid Swath patch with
-	// ArmPatch on a local directory inventory so it has real Parquet parts.
-	return &patchFixture{id: id, files: files, handle: handle, binding: binding, browser: browser, resolver: resolver, base: base}
 }
 
 func newFilesystemPatchFixture(t *testing.T) *patchFixture {
@@ -680,13 +643,24 @@ func TestClientPatchNormalizesRangeTimestampsToServerWindow(t *testing.T) {
 	}
 }
 
-// TestOfferInventoryBaseAcceptsR2Buckets verifies that OfferInventoryBase
-// offers a patch base for an R2 Bucket (both by *.r2.cloudflarestorage.com
-// endpoint and by custom host with compat=r2) on a prefix path, while still
-// declining an exact key.
-func TestOfferInventoryBaseAcceptsR2Buckets(t *testing.T) {
-	f := newBucketPatchFixture(t)
-	inUse := storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &f.handle}
+func TestOfferInventoryBaseForR2Prefixes(t *testing.T) {
+	id := testBucketStorageID()
+	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_patch")
+	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(files.Folder(), os.DirFS(swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle := fixtureHandle(t, files.Folder())
+	handle.Managed = true
+	browser := newInventoryBrowser(staticHandleReader{handle: handle})
+	t.Cleanup(func() { _ = browser.Close() })
+	resolver := newRefreshObserverResolver("test", browser, resolverOptions{})
+	inUse := storage.InventoryInUse{ID: extid.Payload{9}, Completed: true, Handle: &handle}
 
 	for _, tc := range []struct {
 		name    string
@@ -720,15 +694,15 @@ func TestOfferInventoryBaseAcceptsR2Buckets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			base, err := f.resolver.OfferInventoryBase(t.Context(), f.id, binding, "bulk/", inUse)
+			base, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk/", inUse)
 			if err != nil || base == nil {
 				t.Fatalf("OfferInventoryBase(bulk/) = (%+v, %v), want non-nil inventory base", base, err)
 			}
-			if base.ManifestSHA256 != strings.ToLower(f.handle.ManifestSHA256) {
-				t.Errorf("base.ManifestSHA256 = %q, want %q", base.ManifestSHA256, strings.ToLower(f.handle.ManifestSHA256))
+			if base.ManifestSHA256 != strings.ToLower(handle.ManifestSHA256) {
+				t.Errorf("base.ManifestSHA256 = %q, want %q", base.ManifestSHA256, strings.ToLower(handle.ManifestSHA256))
 			}
 
-			exactBase, err := f.resolver.OfferInventoryBase(t.Context(), f.id, binding, "bulk", inUse)
+			exactBase, err := resolver.OfferInventoryBase(t.Context(), id, binding, "bulk", inUse)
 			if err != nil || exactBase != nil {
 				t.Fatalf("OfferInventoryBase(exact key) = (%+v, %v), want (nil, nil)", exactBase, err)
 			}

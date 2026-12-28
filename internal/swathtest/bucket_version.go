@@ -6,6 +6,7 @@
 package swathtest
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -57,9 +58,29 @@ func NewBucketRecord(t *testing.T, open OpenBackend, objects map[string]testobje
 // NewBucketRecordOn is NewBucketRecord over an existing test object store.
 func NewBucketRecordOn(t *testing.T, open OpenBackend, store *testobjectstore.Store, registered ...string) BucketRecord {
 	t.Helper()
+	return NewBucketRecordWithOptions(t, open, store, map[string]any{
+		"region":       "us-east-1",
+		"endpoint_url": store.URL,
+		"path_style":   true,
+	}, registered...)
+}
+
+// NewBucketRecordWithOptions adds lake over store using options, registers
+// each of registered with team=keep, and completes a managed inventory in use.
+func NewBucketRecordWithOptions(t *testing.T, open OpenBackend, store *testobjectstore.Store, options map[string]any, registered ...string) BucketRecord {
+	t.Helper()
 	record := BucketRecord{Lister: NewListerRecord(t, open), Store: store}
-	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
-	status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", body)
+	payload, err := json.Marshal(map[string]any{
+		"slug":         "lake",
+		"uri":          "s3://example-lake",
+		"options":      options,
+		"anonymous":    true,
+		"live_listing": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, added := record.Lister.Serve(http.MethodPost, "/api/v1/storage", string(payload))
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}

@@ -144,14 +144,10 @@ func TestBucketReadOnClientUpdatesInventory(t *testing.T) {
 	}
 }
 
-// TestR2BucketReadOnClientUpdatesInventory refreshes a prefix of a Cloudflare
-// R2 Bucket (compat=r2, non-byte key order) read by the client. The client
-// uploads its refresh patch via drop-off, updates the inventory in use, and
-// ls/du/summary --refresh succeed without the server ever reading the Bucket.
 func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
-	_, served, seen := bucketHereRecord(t)
+	served, seen := clientPlacementServer(t)
 	store := testobjectstore.New(t, "r2-lake")
-	store.SetKeyOrder(testobjectstore.R2KeyOrder)
+	store.SetKeyOrder(testobjectstore.CompareR2Keys)
 	for key, size := range map[string]int64{
 		"logs/file.jpg":      5,
 		"logs/file.jpg.orig": 7,
@@ -182,7 +178,7 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	store.Put("logs/a", 29, "STANDARD")
 	store.Remove("logs/gone")
 
-	beforeQueries := len(store.Queries())
+	from := store.Lists()
 	refreshed := run("refresh", "r2:logs/", "-o", "json")
 	var result apiv1.RefreshResult
 	if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
@@ -191,18 +187,13 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	if result.InventoryID == nil {
 		t.Fatalf("refresh r2:logs/ inventory_id = nil, want updated inventory")
 	}
-	for _, q := range store.Queries()[beforeQueries:] {
-		if !strings.HasPrefix(q.Get("prefix"), "logs/") || q.Get("delimiter") != "/" || q.Has("start-after") {
-			t.Errorf("client R2 patch refresh sent unexpected query: %v", q)
-		}
-	}
+	testobjectstore.CheckR2FolderWalk(t, store, from, "logs/")
 
 	shown := run("show", "r2:logs/", "-o", "json")
 	var path apiv1.Path
 	if err := json.Unmarshal([]byte(shown.stdout), &path); err != nil || shown.exit != 0 {
 		t.Fatalf("show r2:logs/ = %+v", shown)
 	}
-	// 8 initial logs/ keys - 1 deleted + 2 added = 9 objects; bytes = 5+7+3+4+29+11+13+19+23 = 114.
 	if path.Observation == nil || path.Observation.Subtree == nil || path.Observation.Subtree.FileCount != 9 || *path.Observation.Subtree.SizeBytes != 114 {
 		t.Errorf("show r2:logs/ = %s, want 9 objects of 114 bytes", shown.stdout)
 	}
