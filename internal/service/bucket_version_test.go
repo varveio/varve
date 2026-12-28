@@ -6,6 +6,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,12 +16,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
@@ -575,5 +579,151 @@ func TestRemovingARefreshedBucketInventoryRemovesItsVersions(t *testing.T) {
 	}
 	if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.Lister.InventoriesDirectory()), id); len(left) != 0 {
 		t.Fatalf("files of the inventory after its removal: %q, want none", left)
+	}
+}
+
+// checkedS3Rows scans every swath/s3-objects/v1 row of handle in exact on-disk
+// Parquet order, verifying non-empty ETags and strict UTF-8 byte order.
+func checkedS3Rows(t *testing.T, handle storage.InventoryHandleRecord) []reader.S3Object {
+	t.Helper()
+	dataset := swathtest.OpenSnapshot(t, handle.Location, handle.ManifestSHA256)
+	spec, ok := reader.Schema(dataset.Metadata().SchemaID)
+	if !ok {
+		t.Fatalf("unknown schema %q", dataset.Metadata().SchemaID)
+	}
+
+	var rows []reader.S3Object
+	err := dataset.SeekParquet().Scan(t.Context(), seekparquet.Query{Columns: spec.ColumnNames()}, nil, func(batch *seekparquet.Batch) error {
+		for i := range batch.Len() {
+			obj, err := reader.DecodeS3Object(batch.Row(i))
+			if err != nil {
+				return err
+			}
+			obj.Key = bytes.Clone(obj.Key)
+			if obj.ETag == nil || *obj.ETag == "" {
+				t.Fatalf("row %d (%q) missing ETag", len(rows), obj.Key)
+			}
+			if len(rows) > 0 && bytes.Compare(rows[len(rows)-1].Key, obj.Key) >= 0 {
+				t.Fatalf("Parquet rows out of strict UTF-8 byte order at %d: %q >= %q", len(rows), rows[len(rows)-1].Key, obj.Key)
+			}
+			rows = append(rows, obj)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Scan(%s): %v", handle.ManifestSHA256, err)
+	}
+	return rows
+}
+
+func TestR2BucketPrefixRefreshMatchesFreshListing(t *testing.T) {
+	const r2Host = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
+
+	initialObjects := map[string]testobjectstore.Object{
+		"a":                 {Size: 1, Class: "STANDARD"},
+		"a/b":               {Size: 3, Class: "STANDARD"},
+		"a/b/":              {Size: 0, Class: "STANDARD"},
+		"a/b/0":             {Size: 4, Class: "STANDARD"},
+		"a/b/A":             {Size: 6, Class: "STANDARD"},
+		"a/b/_":             {Size: 8, Class: "STANDARD"},
+		"a/b/a":             {Size: 10, Class: "STANDARD"},
+		"a/b/file.jpg":      {Size: 12, Class: "STANDARD"},
+		"a/b/file.jpg.orig": {Size: 14, Class: "STANDARD"},
+		"a/b/e\u0301a":      {Size: 16, Class: "STANDARD"},
+		"a/b/f":             {Size: 18, Class: "STANDARD"},
+		"a/b/\uFF01":        {Size: 20, Class: "STANDARD"},
+		"a/b/\U00010000":    {Size: 22, Class: "STANDARD"},
+		"a/b/changed":       {Size: 11, Class: "STANDARD"},
+		"a/b/gone":          {Size: 7, Class: "STANDARD"},
+		"a/b/sub/keep":      {Size: 5, Class: "STANDARD"},
+		"a/b.txt":           {Size: 13, Class: "STANDARD"},
+		"a/b0":              {Size: 2, Class: "STANDARD"},
+		"a/c/x":             {Size: 17, Class: "GLACIER"},
+		"e/f/only":          {Size: 29, Class: "STANDARD_IA"},
+		"e/f/only.orig":     {Size: 31, Class: "STANDARD_IA"},
+		"z":                 {Size: 19, Class: "STANDARD_IA"},
+	}
+	registered := []string{"a/", "a/b/", "a/b/new.jpg", "a/b/gone", "a/b/changed", "a/b", "e/", "e/f/"}
+	paths := []string{"a/b/", "a/b/sub/", "a/", "a/c/", "e/", "e/f/", ""}
+	keys := []string{"a/b/new.jpg", "a/b/gone", "a/b/changed", "a/b"}
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T) (*testobjectstore.Store, map[string]any)
+	}{
+		{
+			name: "r2.cloudflarestorage.com host",
+			setup: func(t *testing.T) (*testobjectstore.Store, map[string]any) {
+				store := testobjectstore.NewHandler("example-lake")
+				serveR2TLS(t, r2Host, store)
+				return store, map[string]any{
+					"region":       "auto",
+					"endpoint_url": "https://" + r2Host,
+					"path_style":   true,
+				}
+			},
+		},
+		{
+			name: "custom host with compat=r2",
+			setup: func(t *testing.T) (*testobjectstore.Store, map[string]any) {
+				store := testobjectstore.New(t, "example-lake")
+				return store, map[string]any{
+					"region":       "auto",
+					"endpoint_url": store.URL,
+					"path_style":   true,
+					"compat":       "r2",
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, options := tc.setup(t)
+			store.SetKeyOrder(testobjectstore.CompareR2Keys)
+			for _, key := range slices.Sorted(maps.Keys(initialObjects)) {
+				obj := initialObjects[key]
+				store.Put(key, obj.Size, obj.Class)
+			}
+			if slices.IsSorted(store.Keys()) {
+				t.Fatal("fixture keys are in UTF-8 byte order; R2 non-byte order is not exercised")
+			}
+
+			record := bucketRecord{BucketRecord: swathtest.NewBucketRecordWithOptions(t, openListerBackend, store, options, registered...)}
+			record.reads(t, paths, keys)
+
+			checkRefresh := func(prefix string) {
+				t.Helper()
+				before := record.Handle(t)
+				from := store.Lists()
+
+				result := record.Refresh(t, prefix)
+				testobjectstore.CheckR2FolderWalk(t, store, from, prefix)
+
+				after := record.Handle(t)
+				if after.ManifestSHA256 == before.ManifestSHA256 || *after.InventoryID != *before.InventoryID {
+					t.Fatalf("handle after R2 refresh of %s = %+v, want new version of %+v", prefix, after, before)
+				}
+				if result.InventoryID == nil || *result.InventoryID != *before.InventoryID {
+					t.Fatalf("refresh %s inventory_id = %v, want %v", prefix, result.InventoryID, *before.InventoryID)
+				}
+
+				patchedRows := checkedS3Rows(t, after)
+				record.sameAsFreshListing(t, paths, keys)
+				freshRows := checkedS3Rows(t, record.Handle(t))
+				if !reflect.DeepEqual(patchedRows, freshRows) {
+					t.Fatalf("R2 patched Parquet rows for %s differ from fresh full listing:\n got: %+v\nwant: %+v", prefix, patchedRows, freshRows)
+				}
+			}
+
+			store.Put("a/b/new.jpg", 200000, "STANDARD_IA")
+			store.Put("a/b/new.jpg.orig", 41, "STANDARD")
+			store.Put("a/b/sub/added", 43, "STANDARD")
+			store.Put("a/b/\U00010001", 47, "STANDARD")
+			store.Put("a/b/changed", 23, "GLACIER")
+			store.Remove("a/b/gone")
+			checkRefresh("a/b/")
+
+			store.Remove("e/f/only", "e/f/only.orig")
+			checkRefresh("e/f/")
+		})
 	}
 }
