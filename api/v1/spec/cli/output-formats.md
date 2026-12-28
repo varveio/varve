@@ -104,7 +104,7 @@ When the operation did answer, the CLI writes the answer to standard output what
 Standard error is empty except for the requested verbose lines.
 An inventory that ended `failed` is in the answer.
 
-One command is the exception: `summary` refuses a Filesystem TARGET that is no folder after `getPathPatterns` answered ([*Refuse a TARGET that is no folder*](commands/summary-inventory.md#refuse-a-target-that-is-no-folder)).
+One command is the exception: `patterns` refuses a Filesystem TARGET that is no folder after `getPathPatterns` answered ([*Refuse a TARGET that is no folder*](commands/patterns-inventory.md#refuse-a-target-that-is-no-folder)).
 It prints nothing on standard output and the failure on standard error, as for an operation that did not answer.
 
 ## `--verbose`

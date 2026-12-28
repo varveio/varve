@@ -37,7 +37,7 @@ func TestReadOnlyServerRefusals(t *testing.T) {
 		{[]string{"tag", "work:atlas", "team=atlas"}, "PATCH " + work + "/path", standInAnswer{403, `{"error": {"code": "READ_ONLY", "details": {"reason": "operation"}, "message": "This Varve server is read-only.", "request_id": null}}`}, "path=atlas", "error: This Varve server is read-only.\n"},
 		{[]string{"ls", "work:"}, "GET " + work + "/entries", noInventory, "path=", noInventoryText + "  to list the registered paths at or under this folder: varve paths work:\n"},
 		{[]string{"du", "work:"}, "GET " + work + "/usage", noInventory, "path=&depth=1", noInventoryText},
-		{[]string{"summary", "work:"}, "GET " + work + "/path-patterns", noInventory, "path=", noInventoryText},
+		{[]string{"patterns", "work:"}, "GET " + work + "/path-patterns", noInventory, "path=", noInventoryText},
 		{[]string{"ls", "work:", "--live"}, "GET " + work + "/entries", standInAnswer{403, `{"error": {"code": "READ_ONLY", "details": {"reason": "live_read"}, "message": "This Varve server is read-only and reads no storage live.", "request_id": null}}`}, "path=&source=live", "error: This Varve server is read-only and reads no storage live.\n"},
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {

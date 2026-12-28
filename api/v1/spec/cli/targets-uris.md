@@ -48,7 +48,7 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
 | `vercel://STORE/KEY` | The key in the recorded Vercel Blob store of that ID. |
 
-With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. A `vercel://` URI has no such read and is refused. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
+With no recorded match, `du`, `patterns` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. A `vercel://` URI has no such read and is refused. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
 A single recorded match uses its own settings and must permit live listing.
 If the Bucket URI matches several, the CLI returns `INVALID_REQUEST` and lists their slugs. S3 buckets can share a name at different endpoints or in different partitions.
 

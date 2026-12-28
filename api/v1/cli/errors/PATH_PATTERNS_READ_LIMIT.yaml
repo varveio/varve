@@ -1,7 +1,7 @@
   - code: PATH_PATTERNS_READ_LIMIT
-    sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
+    sentence: 'Report the entry limit and, for a live read, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-patterns-entry-limit-sentence).'
     steps:
-      - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
+      - 'for a live read, give only `to take an inventory: varve inventory create SLUG`'
       - 'With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](spec/cli/errors-inventories.md#the-large-path-steps) alone'
-      - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has'
-      - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.'
+      - 'For a read of an inventory: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/patterns-details.md#build-the-command-for-a-folder) has'
+      - 'For a read of an inventory: `to find the patterns of one folder of it: varve patterns ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.'

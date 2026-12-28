@@ -158,7 +158,7 @@ func TestReadsOfABucketReadOnClient(t *testing.T) {
 	}
 	store.Put("logs/c", 7, "STANDARD")
 
-	for _, command := range []string{"ls", "du", "summary"} {
+	for _, command := range []string{"ls", "du", "patterns"} {
 		if live := run(command, "lake:logs/", "--live"); live.exit != 1 || !strings.Contains(live.stderr, "inventory create") {
 			t.Errorf("%s lake:logs/ --live = %+v, want a refusal with an inventory create step", command, live)
 		}

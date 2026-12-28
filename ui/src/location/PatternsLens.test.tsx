@@ -79,7 +79,7 @@ it("says how much the patterns match and where most of the rest is, then each pa
   expect(inside.getByText("7.7 GiB · 300 files")).toBeTruthy();
   expect(inside.getByText("4.0 MiB · 22 files")).toBeTruthy();
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toBe("/s/archive/atlas/drafts/?view=patterns");
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/" })).toBeTruthy();
   expect(inside.getByText(/patterns learned from 320 names/)).toBeTruthy();
 
   // Its folder is one the answer does not size, so it leads with what the pattern holds.
@@ -267,7 +267,7 @@ it("shows a summary that answered though the usage read failed, and waits for on
   // A summary read through another inventory is not shown beside this one's figures.
   renderInside({ [patternsURL]: { ...patternsAnswer, inventory_id: "inv_00000000000000000000" } });
   const other = within(await screen.findByRole("region", { name: "Patterns" }));
-  await other.findByText("varve summary archive:atlas/");
+  await other.findByText("varve patterns archive:atlas/");
   expect(other.queryByText(/^1 pattern matches/)).toBeNull();
   expect(other.getByRole("status", { name: "Reading what is inside" })).toBeTruthy();
 });
@@ -326,7 +326,7 @@ it("shows a counted summary the record stored for a path over a million files, u
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText(/1 pattern repeats here/)).toBeTruthy();
-  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.getByText("varve patterns archive:atlas/")).toBeTruthy();
   expect(inside.queryByText(/more than the 1,000,000/)).toBeNull();
 });
 
@@ -347,7 +347,7 @@ it("says in one line that a large folder is not described on the spot, reads not
   // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
-  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
+  expect(inside.getByText("varve patterns archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("status")).toBeNull();
   expect(asked(patternsURL)).toBe(1);
   cleanup();
@@ -376,7 +376,7 @@ it("reads a large folder once Read anyway is pressed, and shows its patterns und
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(inside.getByRole("status", { name: "Reading what is inside" }).textContent).toContain("for up to 30 seconds");
   expect((await inside.findByText(/^1 pattern matches/)).textContent).toBe("1 pattern matches >99% of the size and 93% of the files");
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/ --read-large" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/ --read-large" })).toBeTruthy();
   expect(inside.queryByText(/lower bound/)).toBeNull();
   expect(asked(patternsURL)).toBe(2);
 });
@@ -411,7 +411,7 @@ it("says the same of a Bucket's root, under the summary command, with Read anywa
 
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
-  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:" })).toBeTruthy();
 });
 
 it("dates a read asked for with Read anyway by its inventory, though the folder has no stored totals", async () => {

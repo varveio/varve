@@ -47,25 +47,25 @@ Prebuilt binaries for Linux, macOS, and Windows (`amd64` and `arm64`; see [known
 
 ## Try it on a public bucket
 
-The [1000 Genomes](https://registry.opendata.aws/1000-genomes/) S3 bucket is public and needs no AWS credentials. For a one-shot look with no setup and nothing saved, run `varve du s3://1000genomes/ --anonymous` or `varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous`.
+The [1000 Genomes](https://registry.opendata.aws/1000-genomes/) S3 bucket is public and needs no AWS credentials. For a one-shot look with no setup and nothing saved, run `varve du s3://1000genomes/ --anonymous` or `varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous`.
 
-To save one listing and query `du` and `summary` offline:
+To save one listing and query `du` and `patterns` offline:
 
 <!-- example: seed=empty bucket=1000genomes -->
 ```sh
 varve storage add s3://1000genomes --s3-region us-east-1 --anonymous
 varve inventory create 1000genomes
 varve du 1000genomes:
-varve summary 1000genomes:1000G_2504_high_coverage/
+varve patterns 1000genomes:1000G_2504_high_coverage/
 ```
 
-Creating an inventory or running live `du`/`summary` talks to S3 (your own buckets incur provider LIST requests; see [what a listing costs](docs/concepts/inventories.md#what-a-listing-costs)). By default Varve keeps a new listing and the one it replaces and deletes its other ended listings; run `varve storage edit 1000genomes --inventory-retention all` first to keep every listing. See [Add a bucket](docs/guide/add-a-bucket.md) for your own AWS, GCS, Azure, or S3-compatible buckets.
+Creating an inventory or running live `du`/`patterns` talks to S3 (your own buckets incur provider LIST requests; see [what a listing costs](docs/concepts/inventories.md#what-a-listing-costs)). By default Varve keeps a new listing and the one it replaces and deletes its other ended listings; run `varve storage edit 1000genomes --inventory-retention all` first to keep every listing. See [Add a bucket](docs/guide/add-a-bucket.md) for your own AWS, GCS, Azure, or S3-compatible buckets.
 
 <a id="patterns"></a>
 
 ## Summarize repeating file-name patterns
 
-![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
+![varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
 
 *Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone. Patterns describe the names that were sampled; they are not selection globs ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
 
@@ -107,16 +107,16 @@ Tags inherit down the tree unless a nested path overrides the same key, and ever
 
 ## Your own disk
 
-The same commands work on local disks, external drives, and mounted network shares. With no inventory saved, `du` and `summary` walk the folder live and report space on disk:
+The same commands work on local disks, external drives, and mounted network shares. With no inventory saved, `du` and `patterns` walk the folder live and report space on disk:
 
 <!-- example: seed=empty disk=~/code -->
 ```sh
 varve storage add ~/code --slug home
 varve du ~/code -d 1
-varve summary ~/code
+varve patterns ~/code
 ```
 
-Adding `~/code` records its whole filesystem; live `du` and `summary` walk only the existing folder you pass, while `inventory create` lists the whole disk and saves its names and sizes locally (which can take minutes on a full drive). See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-storage.md), and [Summarize a local folder](docs/guide/summarize-file-patterns.md#3-summarize-a-local-folder).
+Adding `~/code` records its whole filesystem; live `du` and `patterns` walk only the existing folder you pass, while `inventory create` lists the whole disk and saves its names and sizes locally (which can take minutes on a full drive). See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-storage.md), and [Summarize a local folder](docs/guide/summarize-file-patterns.md#3-summarize-a-local-folder).
 
 ## Beside what you already use
 
@@ -129,7 +129,7 @@ Adding `~/code` records its whole filesystem; live `du` and `summary` walk only 
 
 - **Parallel bucket listing:** Powered by [Swath](https://github.com/varveio/swath), which splits key ranges dynamically across workers — 37M NOAA objects in 60.9 s on 4 vCPUs ([field guide](https://varve.io/swath/field-guide/)) and 1.09B objects in 238 s on 64 vCPUs ([measured runs](https://github.com/varveio/swath/blob/v0.6.0/docs/measurements/listing-runs.md)).
 - **Plain Parquet inventories:** Listings use [SeekParquet](https://github.com/varveio/seekparquet) — a draft sorted-key Parquet profile queried directly with no database import and readable by DuckDB or pyarrow ([inventory selection](docs/internals/inventory-selection.md)).
-- **Pattern inference from names alone:** `varve summary` uses the two-pass engine published standalone as [Pathshape](https://github.com/varveio/pathshape) (Go library and CLI): Pass 1 samples names to learn frozen rules, Pass 2 recounts matching files across the listing for file counts and byte totals ([internals](docs/internals/file-patterns.md)).
+- **Pattern inference from names alone:** `varve patterns` uses the two-pass engine published standalone as [Pathshape](https://github.com/varveio/pathshape) (Go library and CLI): Pass 1 samples names to learn frozen rules, Pass 2 recounts matching files across the listing for file counts and byte totals ([internals](docs/internals/file-patterns.md)).
 - **Local, typed record:** Your SQLite record and saved listings live in `~/.varveio` and stay on your machine by default (Apache-2.0, no sign-up, no telemetry). The CLI, browser UI, and server share one [`api/v1/`](api/v1/) contract ([data model](docs/internals/model.md) · [back up](docs/guide/backup.md) · [restore](docs/guide/restore.md) · [known limits](docs/guide/known-limits.md)).
 
 ## Varve Cloud

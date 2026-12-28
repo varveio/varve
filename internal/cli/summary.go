@@ -20,7 +20,13 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
-const summaryCommand = "summary"
+const (
+	patternsCommand = "patterns"
+
+	// patternsAlias is the name patterns had before 0.4. It still runs the
+	// command, which then notes the name it has now.
+	patternsAlias = "summary"
+)
 
 // summaryWait bounds the call of summary a little past getPathPatterns's own
 // 30-second limit, so that the operation's refusal arrives before the call
@@ -29,7 +35,7 @@ const summaryWait = 35 * time.Second
 
 func (a *app) newSummary() *cobra.Command {
 	var live liveReadFlags
-	command := &cobra.Command{Use: summaryCommand + " TARGET", Short: "Summarize the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
+	command := &cobra.Command{Use: patternsCommand + " TARGET", Aliases: []string{patternsAlias}, Short: "Find the repeating file-name and folder patterns under a folder or prefix", Args: operands([]string{"TARGET"}, 0, false)}
 	command.Flags().Bool("fields", false, "Show the observed fields under each pattern")
 	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
 	command.Flags().Bool("patterns", false, "Show the patterns even where they sum up little")
@@ -42,6 +48,9 @@ func (a *app) newSummary() *cobra.Command {
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"patterns", "folders"}, {"read-large", "live"}, {"read-large", "anonymous"}}}).check(command); err != nil {
 			return err
+		}
+		if command.CalledAs() == patternsAlias {
+			a.note(command, programName+" "+patternsAlias+" is now "+programName+" "+patternsCommand)
 		}
 		target, err := a.refreshReadTarget(args[0], live.refresh)
 		if err != nil {
@@ -115,7 +124,7 @@ func (a *app) newSummary() *cobra.Command {
 				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit {
 					details := failureDetails(failure.Details())
 					bytes := details.count("allocated_bytes")
-					sentence := fmt.Sprintf("summary reached its %s-entry limit after counting %s files and %s on disk",
+					sentence := fmt.Sprintf("finding patterns reached its %s-entry limit after counting %s files and %s on disk",
 						FormatCount(details.count("limit_entries")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
 					return explained(failure, failureText{sentence: sentence, steps: []step{
 						{"to take an inventory", a.commandLine(programName+" inventory create", at.label())},
@@ -201,16 +210,19 @@ func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, invento
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
 // reason: a path of a Bucket that a summary does not read on request,
-// how to read it anyway and, by the reason, what stores its patterns, which
+// how to read it anyway or see its folders by size and, by the reason, what stores its patterns, which
 // a read-only server does not, or how to list it. address is the target as
 // it is printed, typed as it was typed, and storage the storage's slug.
 func summaryLargeText(h host, details failureDetails, address, typed, storage string, readOnly bool) failureText {
-	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
+	sentence := fmt.Sprintf("finding the patterns of %s means reading %s objects, more than the %s read on request", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
 	if _, kept := redacted(typed); kept < len(typed) {
 		return failureText{sentence: sentence}
 	}
 
-	steps := []step{{"to read it anyway, within 30 seconds", h.targetLine(programName+" summary", typed, "--read-large")}}
+	steps := []step{
+		{"to read it anyway, within 30 seconds", h.targetLine(programName+" patterns", typed, "--read-large")},
+		{"to see its folders by size", h.targetLine(programName+" du", typed, "--depth", "1")},
+	}
 	count := h.commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {
 	case reason == "not_registered" && !readOnly:
@@ -231,9 +243,9 @@ func summaryLargeText(h host, details failureDetails, address, typed, storage st
 // was typed, and word its Bucket address, under which the folder step
 // names FOLDER/.
 func summaryLimitText(h host, code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool, source []string) failureText {
-	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
+	sentence := fmt.Sprintf("finding patterns exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
 	if code == apierr.CodePathPatternsReadLimit {
-		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
+		sentence = fmt.Sprintf("finding patterns reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
 	}
 
 	if _, kept := redacted(typed); kept < len(typed) {
@@ -242,7 +254,7 @@ func summaryLimitText(h host, code apierr.Code, details failureDetails, address,
 
 	return failureText{sentence: sentence, steps: []step{
 		{"to see its folders by size", h.targetLine(h.commandLine(programName+" du", source...), typed, "--depth", "1")},
-		{"to summarize one folder of it", h.targetLine(h.commandLine(programName+" summary", source...), summaryFolderWord(word, prefix, "FOLDER", filesystem))},
+		{"to find the patterns of one folder of it", h.targetLine(h.commandLine(programName+" patterns", source...), summaryFolderWord(word, prefix, "FOLDER", filesystem))},
 	}}
 }
 
@@ -466,7 +478,7 @@ func summaryFolderCommand(h host, target, prefix, child string, filesystem bool,
 	if strings.IndexByte(word, 0) >= 0 {
 		return "This folder contains NUL and cannot be passed as a command-line argument."
 	}
-	line := h.commandLine(programName+" summary", flags...)
+	line := h.commandLine(programName+" patterns", flags...)
 	if strings.HasPrefix(word, "-") {
 		line += " --"
 	}

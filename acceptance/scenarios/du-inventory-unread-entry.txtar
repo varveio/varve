@@ -36,7 +36,7 @@ stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
 [hold-holds] stdout '^a\.txt +file +1 +[0-9]'
 [hold-holds] ! stdout '≥'
 [hold-holds] cmp stderr want/unread.txt
-[hold-holds] varve summary lab/data
+[hold-holds] varve patterns lab/data
 [hold-holds] stdout '^work:\S*lab/data +1 file · [0-9]'
 [hold-holds] ! stdout 'at least'
 [hold-holds] cmp stderr want/unread.txt
@@ -45,7 +45,7 @@ stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
 [!hold-holds] varve du lab/data
 [!hold-holds] stdout '^work:\S*lab/data +2 +[0-9]'
 [!hold-holds] empty stderr
-[!hold-holds] varve summary lab/data
+[!hold-holds] varve patterns lab/data
 [!hold-holds] stdout '^work:\S*lab/data +2 files · [0-9]'
 [!hold-holds] empty stderr
 

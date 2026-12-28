@@ -1,4 +1,4 @@
-# Summary pattern rows
+# Pattern rows
 
 A pattern describes the names it counted. Use it as a description, not as a glob to select with.
 

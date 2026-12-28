@@ -35,16 +35,16 @@ func TestSummaryFolderCommand(t *testing.T) {
 		target, prefix, child, want string
 		filesystem                  bool
 	}{
-		{"g1k:", "", "phase1", "varve summary g1k:phase1/", false},
-		{"s3://example", "", "phase1", "varve summary s3://example/phase1/", false},
-		{"s3://example//./", "/./", "a b", "varve summary 's3://example//./a b/'", false},
+		{"g1k:", "", "phase1", "varve patterns g1k:phase1/", false},
+		{"s3://example", "", "phase1", "varve patterns s3://example/phase1/", false},
+		{"s3://example//./", "/./", "a b", "varve patterns 's3://example//./a b/'", false},
 		{"g1k:", "", "a\x00b", "This folder contains NUL and cannot be passed as a command-line argument.", false},
-		{"archive:pre", "pre", "fix", "varve summary archive:prefix/", false},
-		{"archive:pre//", "pre//", "it's", `varve summary 'archive:pre//it'\''s/'`, false},
-		{"work:runs", "runs", "raw", "varve summary work:runs/raw/", true},
-		{"work:", "", "raw", "varve summary work:raw/", true},
-		{"-data", "data", "raw", "varve summary -- -data/raw/", true},
-		{"lab/data", "data", "raw", "varve summary lab/data/raw/", true},
+		{"archive:pre", "pre", "fix", "varve patterns archive:prefix/", false},
+		{"archive:pre//", "pre//", "it's", `varve patterns 'archive:pre//it'\''s/'`, false},
+		{"work:runs", "runs", "raw", "varve patterns work:runs/raw/", true},
+		{"work:", "", "raw", "varve patterns work:raw/", true},
+		{"-data", "data", "raw", "varve patterns -- -data/raw/", true},
+		{"lab/data", "data", "raw", "varve patterns lab/data/raw/", true},
 	} {
 		if got := summaryFolderCommand(thisHost(), tc.target, tc.prefix, tc.child, tc.filesystem); got != tc.want {
 			t.Errorf("command = %q, want %q", got, tc.want)
@@ -81,8 +81,8 @@ func TestSummaryNoHeader(t *testing.T) {
 
 	const header = "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"
 	const row = "ts/{1}.json\t2\t20\tts/01.json\t0\t\\N\n"
-	runAgainst(t, server, "summary", "archive:", "-o", "tsv").check(t, commandRun{stdout: header + row})
-	runAgainst(t, server, "summary", "archive:", "-o", "tsv", "--no-header").check(t, commandRun{stdout: row})
+	runAgainst(t, server, "patterns", "archive:", "-o", "tsv").check(t, commandRun{stdout: header + row})
+	runAgainst(t, server, "patterns", "archive:", "-o", "tsv", "--no-header").check(t, commandRun{stdout: row})
 
 	// The table is a report, not a list: --no-header leaves it as it is.
 	const report = "Inventory as of 0001-01-01 00:00 UTC · @AGE@\n" +
@@ -93,7 +93,7 @@ func TestSummaryNoHeader(t *testing.T) {
 		"                         e.g. ts/01.json\n" +
 		"  Outside the pattern: 0 files · 0 B\n"
 	for _, args := range [][]string{{"-o", "table"}, {"-o", "table", "--no-header"}} {
-		got := runAgainst(t, server, append([]string{"summary", "archive:"}, args...)...)
+		got := runAgainst(t, server, append([]string{"patterns", "archive:"}, args...)...)
 		got.check(t, commandRun{stdout: withInventoryAge(report, got.stdout)})
 	}
 }
@@ -115,10 +115,10 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
 	})
 
-	runAgainst(t, server, "summary", local).check(t, commandRun{
-		stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+	runAgainst(t, server, "patterns", local).check(t, commandRun{
+		stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 			"  to see its folders by size: varve du " + local + " --depth 1\n" +
-			"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
+			"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		exit: 1,
 	})
 }
@@ -130,7 +130,7 @@ func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
 	text := summaryLimitText(thisHost(), apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false, nil)
 
-	want := `varve summary $'archive:la\001ke/FOLDER/'`
+	want := `varve patterns $'archive:la\001ke/FOLDER/'`
 	if windowsTargetGrammar {
 		want = untypable
 	}
@@ -146,7 +146,7 @@ func TestSummaryTimeLimitStepsOfADashTarget(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
 	text := summaryLimitText(thisHost(), apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true, nil)
 
-	for index, want := range []string{"varve du --depth 1 -- -data", "varve summary -- -data/FOLDER/"} {
+	for index, want := range []string{"varve du --depth 1 -- -data", "varve patterns -- -data/FOLDER/"} {
 		if got := text.steps[index].text; got != want {
 			t.Errorf("step %d = %q, want %q", index, got, want)
 		}
@@ -188,7 +188,7 @@ func TestSummaryEstimateTypedByURI(t *testing.T) {
 		routes["GET /api/v1/record"] = []standInAnswer{ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": ["path-patterns"]}}`, readOnly))}
 		server, _ := serveRoutes(t, routes)
 
-		got := runAgainst(t, server, "--endpoint", server.URL, "summary", "s3://fixture-bucket/logs/")
+		got := runAgainst(t, server, "--endpoint", server.URL, "patterns", "s3://fixture-bucket/logs/")
 		if !strings.Contains(got.stdout, ": at least 5,000 files, at least 488.3 KiB.") || !strings.Contains(got.stdout, "  run\\u{20}/{1}.log\n") {
 			t.Errorf("read-only %t: stdout = %q, want lower bounds and the space escaped", readOnly, got.stdout)
 		}
@@ -245,13 +245,13 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 		args  []string
 		want  commandRun
 	}{
-		{name: "file", usage: file, args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a file (4.0 KiB on disk), not a folder" + inFolder}},
-		{name: "file in json", usage: file, args: []string{"summary", "work:data/a", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
-		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a symbolic link, and Varve does not follow links" + inFolder}},
-		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/data/a") + " --mount-only\n"}},
-		{name: "missing from a complete listing", usage: usage(standInInventoryID, `"kind":null`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: no such path in this inventory: work:data/a\n  to see what is there: varve ls work:data\n"}},
-		{name: "another inventory", usage: usage(other, `"kind":"file"`), args: []string{"summary", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
-		{name: "getUsage failed", usage: refusal(http.StatusConflict, "INVENTORY_REQUIRED", `{}`), args: []string{"summary", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
+		{name: "file", usage: file, args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a file (4.0 KiB on disk), not a folder" + inFolder}},
+		{name: "file in json", usage: file, args: []string{"patterns", "work:data/a", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
+		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a symbolic link, and Varve does not follow links" + inFolder}},
+		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add " + nativeFixturePath("/mnt/work/data/a") + " --mount-only\n"}},
+		{name: "missing from a complete listing", usage: usage(standInInventoryID, `"kind":null`), args: []string{"patterns", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: no such path in this inventory: work:data/a\n  to see what is there: varve ls work:data\n"}},
+		{name: "another inventory", usage: usage(other, `"kind":"file"`), args: []string{"patterns", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
+		{name: "getUsage failed", usage: refusal(http.StatusConflict, "INVENTORY_REQUIRED", `{}`), args: []string{"patterns", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -582,7 +582,7 @@ func TestWriteSummary(t *testing.T) {
 				"        ≥60  ≥114.8 MiB  ts/  · has a pattern\n" +
 				"  at least 69 files directly in this folder · at least 288.1 MiB\n" +
 				"  Largest files: dump (286.1 MiB)\n" +
-				"  Next: varve summary archive:ts/\n",
+				"  Next: varve patterns archive:ts/\n",
 			stderr: "warning: the listing is not complete\n",
 		}},
 		{"unread entries only", truncated("", false, new(int64(3))), "archive:", "archive:", "", false, []string{"patterns"}, 0, commandRun{
@@ -667,7 +667,7 @@ func TestWriteSummary(t *testing.T) {
 		{"space on disk", onDisk, "work:", "work:", "", true, nil, 0, commandRun{
 			// The coverage line's "of known space on disk (1 unsized
 			// file)" is what the build prints today, from pathshape. The
-			// contract (api/v1/spec/cli/commands/summary-patterns.md, Print
+			// contract (api/v1/spec/cli/commands/patterns-rows.md, Print
 			// pattern coverage) words it "(known bytes; N unsized files)".
 			// The two disagree, and which one changes awaits a maintainer's
 			// decision; this literal pins the current output until then.
@@ -710,7 +710,7 @@ func TestWriteSummary(t *testing.T) {
 				"          3       100 B  it's here/\n" +
 				"  + other folders · 7 files · 900 B\n" +
 				"  More than 32 folders here. To list them by size: varve du s3://bucket/a//\n" +
-				"  Next: varve summary 's3://bucket/a//it'\\''s here/'\n",
+				"  Next: varve patterns 's3://bucket/a//it'\\''s here/'\n",
 		}},
 		{"folders with a typed --endpoint", unexplained("", "raw"), "archive:", "archive:", "", false, []string{"endpoint"}, 0, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
@@ -720,7 +720,7 @@ func TestWriteSummary(t *testing.T) {
 				"          3       100 B  raw/\n" +
 				"  + other folders · 7 files · 900 B\n" +
 				"  More than 32 folders here. To list them by size: varve --endpoint 'unix:/run/my varve' du archive:\n" +
-				"  Next: varve --endpoint 'unix:/run/my varve' summary archive:raw/\n",
+				"  Next: varve --endpoint 'unix:/run/my varve' patterns archive:raw/\n",
 		}},
 		{"a narrow terminal", long, "archive:", "archive:", "", false, nil, 60, commandRun{
 			stdout: "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
@@ -816,13 +816,13 @@ func TestSummaryRefusals(t *testing.T) {
 		args   []string
 		want   commandRun
 	}{
-		{"a time limit", archive(standInInventoried, timeLimit), []string{"summary", "archive:lake/"}, commandRun{
+		{"a time limit", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+			stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},
-		{"a time limit in json", archive(standInInventoried, timeLimit), []string{"summary", "archive:lake/", "-o", "json"}, commandRun{
+		{"a time limit in json", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "-o", "json"}, commandRun{
 			exit: 1,
 			stderr: "{\n" +
 				"  \"error\": {\n" +
@@ -836,76 +836,80 @@ func TestSummaryRefusals(t *testing.T) {
 				"  }\n" +
 				"}\n",
 		}},
-		{"a time limit of a live read", archive(live, timeLimit), []string{"summary", "archive:public/", "--live"}, commandRun{
+		{"a time limit of a live read", archive(live, timeLimit), []string{"patterns", "archive:public/", "--live"}, commandRun{
 			exit: 1,
-			stderr: "error: summary exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: finding patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --live archive:public/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary --live archive:public/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns --live archive:public/FOLDER/\n",
 		}},
-		{"a time limit of an unrecorded Bucket", archive(live, timeLimit), []string{"summary", "s3://example-public/public/", "--anonymous", "--s3-region", "eu-west-1", "--max-duration", "3s"}, commandRun{
+		{"a time limit of an unrecorded Bucket", archive(live, timeLimit), []string{"patterns", "s3://example-public/public/", "--anonymous", "--s3-region", "eu-west-1", "--max-duration", "3s"}, commandRun{
 			exit: 1,
-			stderr: "error: summary exceeded 30 seconds: s3://example-public/public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: finding patterns exceeded 30 seconds: s3://example-public/public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --anonymous --s3-region eu-west-1 --max-duration 3s s3://example-public/public/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary --anonymous --s3-region eu-west-1 --max-duration 3s s3://example-public/public/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns --anonymous --s3-region eu-west-1 --max-duration 3s s3://example-public/public/FOLDER/\n",
 		}},
-		{"a time limit of a Bucket read live for want of an inventory", archive(notListed, timeLimit), []string{"summary", "archive:public/"}, commandRun{
+		{"a time limit of a Bucket read live for want of an inventory", archive(notListed, timeLimit), []string{"patterns", "archive:public/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: finding patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --live archive:public/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary --live archive:public/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns --live archive:public/FOLDER/\n",
 		}},
-		{"a read limit", archive(standInInventoried, refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 1000001, "limit_entries": 1000000}`)), []string{"summary", "archive:lake/"}, commandRun{
+		{"a read limit", archive(standInInventoried, refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 1000001, "limit_entries": 1000000}`)), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary reads at most 1,000,000 entries: archive:lake/ holds more\n" +
+			stderr: "error: finding patterns reads at most 1,000,000 entries: archive:lake/ holds more\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},
-		{"a large path not registered", archive(standInInventoried, large("not_registered")), []string{"summary", "archive:lake/"}, commandRun{
+		{"a large path not registered", archive(standInInventoried, large("not_registered")), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000\n" +
-				"  to read it anyway, within 30 seconds: varve summary archive:lake/ --read-large\n" +
+			stderr: "error: finding the patterns of archive:lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request\n" +
+				"  to read it anyway, within 30 seconds: varve patterns archive:lake/ --read-large\n" +
+				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to store its patterns: varve inventory analyze archive\n" +
 				"  if they are still not stored: varve register archive:lake/\n",
 		}},
-		{"a large path not analyzed", archive(standInInventoried, large("not_analyzed")), []string{"summary", "archive:lake/"}, commandRun{
+		{"a large path not analyzed", archive(standInInventoried, large("not_analyzed")), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000\n" +
-				"  to read it anyway, within 30 seconds: varve summary archive:lake/ --read-large\n" +
+			stderr: "error: finding the patterns of archive:lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request\n" +
+				"  to read it anyway, within 30 seconds: varve patterns archive:lake/ --read-large\n" +
+				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to store its patterns: varve inventory analyze archive\n",
 		}},
-		{"a large path of a prefix listing", archive(standInInventoried, large("prefix_listing")), []string{"summary", "archive:lake/"}, commandRun{
+		{"a large path of a prefix listing", archive(standInInventoried, large("prefix_listing")), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000\n" +
-				"  to read it anyway, within 30 seconds: varve summary archive:lake/ --read-large\n" +
+			stderr: "error: finding the patterns of archive:lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request\n" +
+				"  to read it anyway, within 30 seconds: varve patterns archive:lake/ --read-large\n" +
+				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to list what it holds, a page at a time: varve ls archive:lake/\n",
 		}},
-		{"a large path for a later reason", archive(standInInventoried, large("a_later_reason")), []string{"summary", "archive:lake/"}, commandRun{
+		{"a large path for a later reason", archive(standInInventoried, large("a_later_reason")), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000\n" +
-				"  to read it anyway, within 30 seconds: varve summary archive:lake/ --read-large\n",
+			stderr: "error: finding the patterns of archive:lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request\n" +
+				"  to read it anyway, within 30 seconds: varve patterns archive:lake/ --read-large\n" +
+				"  to see its folders by size: varve du archive:lake/ --depth 1\n",
 		}},
-		{"a large path read anyway", archive(standInInventoried, timeLimit), []string{"summary", "archive:lake/", "--read-large"}, commandRun{
+		{"a large path read anyway", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large"}, commandRun{
 			exit: 1,
-			stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+			stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
-				"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
+				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},
-		{"--read-large of a live read", archive(standInInventoried, timeLimit), []string{"summary", "archive:lake/", "--read-large", "--live"}, commandRun{
+		{"--read-large of a live read", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large", "--live"}, commandRun{
 			exit: 2,
 			stderr: "error: --read-large and --live cannot be used together\n" +
-				"  see: varve summary --help\n",
+				"  see: varve patterns --help\n",
 		}},
-		{"--read-large of an anonymous read", archive(standInInventoried, timeLimit), []string{"summary", "archive:lake/", "--read-large", "--anonymous"}, commandRun{
+		{"--read-large of an anonymous read", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large", "--anonymous"}, commandRun{
 			exit: 2,
 			stderr: "error: --read-large and --anonymous cannot be used together\n" +
-				"  see: varve summary --help\n",
+				"  see: varve patterns --help\n",
 		}},
-		{"--read-large with no inventory in use", archive(standInArchive, timeLimit), []string{"summary", "archive:lake/", "--read-large"}, commandRun{
+		{"--read-large with no inventory in use", archive(standInArchive, timeLimit), []string{"patterns", "archive:lake/", "--read-large"}, commandRun{
 			exit: 2,
 			stderr: "error: --read-large reads the inventory in use\n" +
-				"  see: varve summary --help\n",
+				"  see: varve patterns --help\n",
 		}},
-		{"a null file count", archive(standInArchive, ok(`{"subtree":{"file_count":null},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)), []string{"summary", "archive:"}, commandRun{
+		{"a null file count", archive(standInArchive, ok(`{"subtree":{"file_count":null},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)), []string{"patterns", "archive:"}, commandRun{
 			exit: 1,
 			stderr: "error: summary response contains a null file count\n" +
 				"  this is a fault in varve; --verbose shows the request\n" +
@@ -917,7 +921,7 @@ func TestSummaryRefusals(t *testing.T) {
 			"GET /api/v1/record":                            {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
 			"GET /api/v1/storage/" + id + "/path-patterns":  {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","storage_id":"` + id + `"},"request_id":null}}`}},
 			"GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0": {ok(`{"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"other"}`)},
-		}, []string{"summary", "work:"}, commandRun{
+		}, []string{"patterns", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine other, not of the one this record is on\n" +
 				"  to list it on other: varve inventory create work\n",
@@ -928,7 +932,7 @@ func TestSummaryRefusals(t *testing.T) {
 			"GET /api/v1/record":                            {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
 			"GET /api/v1/storage/" + id + "/path-patterns":  {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","storage_id":"` + id + `"},"request_id":null}}`}},
 			"GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0": {refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "mch_d6jc2rofctc5g3p2m7f0"}`)},
-		}, []string{"summary", "work:"}, commandRun{
+		}, []string{"patterns", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine mch_d6jc2rofctc5g3p2m7f0, not of the one this record is on\n" +
 				"  to list it on mch_d6jc2rofctc5g3p2m7f0: varve inventory create work\n",
@@ -938,7 +942,7 @@ func TestSummaryRefusals(t *testing.T) {
 			"GET /api/v1/storage/" + id:                    {ok(filesystem)},
 			"GET /api/v1/record":                           {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
 			"GET /api/v1/storage/" + id + "/path-patterns": {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine":"other","storage_id":"` + id + `"},"request_id":null}}`}},
-		}, []string{"summary", "work:"}, commandRun{
+		}, []string{"patterns", "work:"}, commandRun{
 			exit: 1,
 			stderr: "error: work is a disk of the machine other, not of the one this record is on\n" +
 				"  to list it on other: varve inventory create work\n",
@@ -999,8 +1003,8 @@ func TestSummaryFolderCommandsReadAsAsked(t *testing.T) {
 			"GET /api/v1/storage/archive":                               {ok(tc.storage)},
 			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(report)},
 		})
-		got := runAgainst(t, server, append([]string{"summary", tc.target, "--all", "--folders"}, strings.Fields(tc.flags)...)...)
-		if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve summary "+tc.typed+" "+tc.target+"raw/\n") ||
+		got := runAgainst(t, server, append([]string{"patterns", tc.target, "--all", "--folders"}, strings.Fields(tc.flags)...)...)
+		if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve patterns "+tc.typed+" "+tc.target+"raw/\n") ||
 			!strings.Contains(got.stdout, "To list them by size: varve du "+tc.typed+" "+tc.target+"\n") {
 			t.Errorf("%s %s: want both commands to read with %q, got %+v", tc.target, tc.flags, tc.typed, got)
 		}
@@ -1019,13 +1023,13 @@ func TestSummaryLargePathSteps(t *testing.T) {
 		steps    []string
 	}{
 		{summaryLargeText(thisHost(), details, "archive:lake/", "archive:lake/", "archive", true),
-			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
-			[]string{"varve summary archive:lake/ --read-large"}},
+			"finding the patterns of archive:lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request",
+			[]string{"varve patterns archive:lake/ --read-large", "varve du archive:lake/ --depth 1"}},
 		{summaryLargeText(thisHost(), details, "s3://[redacted]@bucket/lake/", "s3://key:secret@bucket/lake/", "archive", false),
-			"summary does not read s3://[redacted]@bucket/lake/ on request: it holds 2,345,678 objects, more than 1,000,000", nil},
+			"finding the patterns of s3://[redacted]@bucket/lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request", nil},
 		{summaryLargeText(thisHost(), details, "-lake/", "-lake/", "archive", false),
-			"summary does not read -lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
-			[]string{"varve summary --read-large -- -lake/", "varve inventory analyze archive", "varve register -- -lake/"}},
+			"finding the patterns of -lake/ means reading 2,345,678 objects, more than the 1,000,000 read on request",
+			[]string{"varve patterns --read-large -- -lake/", "varve du --depth 1 -- -lake/", "varve inventory analyze archive", "varve register -- -lake/"}},
 	} {
 		var steps []string
 		for _, step := range tc.text.steps {
@@ -1130,7 +1134,7 @@ archive:  28 files · 10.1 MiB
          20    19.5 KiB  runs/  · has a pattern
   8 files directly in this folder · 10.0 MiB
   Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve summary archive:runs/
+  Next: varve patterns archive:runs/
 `
 
 	const wantAllReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
@@ -1201,7 +1205,7 @@ archive:  at least 28 files · at least 10.1 MiB
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   at least 8 files directly in this folder · at least 10.0 MiB
   Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve summary archive:runs/
+  Next: varve patterns archive:runs/
   Outside examples:
     README.md (1.2 KiB)
     LICENSE (512 B)
@@ -1224,7 +1228,7 @@ archive:  ≥28 files · ≥10.1 MiB
         ≥20   ≥19.5 KiB  runs/  · has a pattern
   ≥8 files directly in this folder · ≥10.0 MiB
   Largest files: outlier-1.tar.gz (10.0 MiB)
-  Next: varve summary --live archive:runs/
+  Next: varve patterns --live archive:runs/
   Outside examples:
     README.md (1.2 KiB)
     LICENSE (512 B)
@@ -1361,7 +1365,7 @@ archive:  3 files · 1.3 KiB
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(stand.sent)
-			run := runAgainst(t, server, append([]string{"summary", "archive:"}, tc.args...)...)
+			run := runAgainst(t, server, append([]string{"patterns", "archive:"}, tc.args...)...)
 			run.check(t, commandRun{stdout: withInventoryAge(tc.want, run.stdout)})
 
 			// The flag sends nothing: every run asks for the same answer.

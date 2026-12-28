@@ -1,6 +1,6 @@
 # How Varve summarizes file patterns
 
-`varve summary` shows which file names follow a pattern and how many files
+`varve patterns` shows which file names follow a pattern and how many files
 and bytes those patterns cover. The core pattern-inference engine is also
 published standalone as a Go library and CLI in
 [Pathshape](https://github.com/varveio/pathshape).
@@ -13,17 +13,17 @@ In `work:runs`, put six 11-byte files at `raw/run-01.bin` through
 by making `raw/run-07.bin` a hard link to it. Take an inventory of
 `work` with `varve inventory create work`.
 
-Run `varve summary work:runs -o json`. The two rows,
+Run `varve patterns work:runs -o json`. The two rows,
 `raw/run-{1}.bin` and `logs/run-{1}.log`, together cover 12 files and
 132 bytes. `README.md` sorts before its second name, so it counts once
 under `outside` with 7 bytes. The whole folder (`subtree`) has 13 files
 and 139 bytes.
 
-Run `varve summary work:runs/raw/ -o json`. This request chooses names
+Run `varve patterns work:runs/raw/ -o json`. This request chooses names
 again within `raw/`. Here the README's only name is `run-07.bin`, and
 the row covers all seven files and 73 bytes. Nothing is outside the row.
 
-[acceptance/scenarios/summary.txtar](../../acceptance/scenarios/summary.txtar)
+[acceptance/scenarios/patterns.txtar](../../acceptance/scenarios/patterns.txtar)
 checks these figures using the fixture's local paths `lab/data/runs`
 and `lab/data/runs/raw`.
 
@@ -156,7 +156,7 @@ or `Rules.Count` on several, whose lanes merge into the same summary.
 [Stored pattern tests](../../internal/storage/stored_patterns_test.go)
 
 `inventory analyze` uses these pieces to store every registered path's
-layouts, which `summary` answers from with no read; see
+layouts, which `patterns` answers from with no read; see
 [the record](record.md#stored-totals). A stored estimate answers only a
 path of more than `storage.ScanFileLimit` objects: a smaller one is read
 on request, so a count never makes its summary less exact. The estimate

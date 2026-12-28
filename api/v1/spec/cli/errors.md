@@ -229,7 +229,7 @@ The Bucket's reader can have changed after the command read it. Print the first 
 | Command | Step |
 |---|---|
 | `refresh` of a target below the root | `to refresh it on this client: ` and the command again |
-| Any other, such as `ls`, `du`, `summary` or `inventory resume` | `to list it on this client: varve inventory create SLUG` |
+| Any other, such as `ls`, `du`, `patterns` or `inventory resume` | `to list it on this client: varve inventory create SLUG` |
 
 ## The server base address step
 

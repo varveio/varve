@@ -314,7 +314,7 @@ Sentence: Identify the machine that owns the disk or the machine named by the op
 
 Steps:
 
-- For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
+- For a live `ls`, `du` or `patterns`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
 - For `refresh` and `inventory create`, show the command run on the disk’s machine. [Rules](../../api/v1/spec/cli/errors-paths.md#reading-a-disk-on-another-machine).
 
 ## [MACHINE_CONFLICT](../../api/v1/cli/errors/MACHINE_CONFLICT.yaml)
@@ -369,10 +369,10 @@ Sentence: Say why the named inventory cannot be used or why the inventory in use
 Steps:
 
 - For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-single-filesystem-step).
-- For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).
+- For `ls`, `du` or `patterns` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).
 - Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
-- for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable
+- for `du` or `patterns` with reason `multi_name_limit`, print no step: the listing is readable
 - For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`
 - With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](../../api/v1/spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).
 - With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`
@@ -437,25 +437,25 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Show the time limit and how many entries Varve read. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-summary-time-limit-sentence).
+Sentence: Show the time limit and how many entries Varve read. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-patterns-time-limit-sentence).
 
 Steps:
 
-- `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has
-- Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
+- `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/patterns-details.md#build-the-command-for-a-folder) has
+- Show how to find the patterns of one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-patterns-step).
 
 ## [PATH_PATTERNS_READ_LIMIT](../../api/v1/cli/errors/PATH_PATTERNS_READ_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Report the entry limit and, for a live summary, how much Varve counted. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).
+Sentence: Report the entry limit and, for a live read, how much Varve counted. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-patterns-entry-limit-sentence).
 
 Steps:
 
-- for a live summary, give only `to take an inventory: varve inventory create SLUG`
+- for a live read, give only `to take an inventory: varve inventory create SLUG`
 - With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](../../api/v1/spec/cli/errors-inventories.md#the-large-path-steps) alone
-- For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has
-- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.
+- For a read of an inventory: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/patterns-details.md#build-the-command-for-a-folder) has
+- For a read of an inventory: `to find the patterns of one folder of it: varve patterns ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.
 
 ## [USAGE_READ_LIMIT](../../api/v1/cli/errors/USAGE_READ_LIMIT.yaml)
 

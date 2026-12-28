@@ -1,8 +1,8 @@
-  - name: summary
+  - name: patterns
     group: paths
     requires_capabilities: [path-patterns]
-    summary: Summarize the repeating path patterns under a folder or Bucket prefix
-    usage: varve summary TARGET
+    summary: Find the repeating file-name and folder patterns under a folder or prefix
+    usage: varve patterns TARGET
     operation: getPathPatterns
     operation_when:
       - 'for recorded storage: `getPathPatterns`'
@@ -12,7 +12,7 @@
       Varve shows repeating path patterns such as
       runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
       When the patterns cover too little, the report shows immediate folders
-      and the largest files.
+      and the largest files. No pattern has to be given: Varve finds them.
 
       Varve reads the inventory in use, even for an unregistered path,
       and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -31,12 +31,14 @@
 
       Any other path of a Bucket that holds more than 1,000,000 objects
       is not read: Varve says how to store its patterns. --read-large
-      reads it within 30 seconds, and may summarize only the first
+      reads it within 30 seconds, and may cover only the first
       objects by name.
+
+      varve summary, the earlier name of this command, still works.
     arguments:
       - name: TARGET
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
-        sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
+        sends: 'Selects the folder or key prefix to read. [Rules](spec/cli/commands/patterns-formats.md#the-target-argument).'
     flags:
       - name: s3-region
         value: REGION
@@ -81,9 +83,9 @@
         - [SIZE, size_bytes, 'tsv only; `matched.size_bytes`']
         - [EXAMPLE, example, 'tsv only; the first of the row''s `examples`']
         - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
-        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
+        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/patterns-formats.md#the-allocated-column).']
     exit_1_when: 'the answer''s `subtree.file_count` is 0 for a Filesystem read from the inventory in use, and `getUsage` of TARGET at depth 0, from the same inventory, has a `kind` of `file`, `symlink` or `other`, an `issue` of `nested_mount`, or a null `kind` with `coverage` `full`'
     examples:
-      - varve summary s3://1000genomes/phase3/ --anonymous
-      - 'varve summary archive:'
-      - varve summary archive:atlas/2026/ -o json
+      - varve patterns s3://1000genomes/phase3/ --anonymous
+      - 'varve patterns archive:'
+      - varve patterns archive:atlas/2026/ -o json

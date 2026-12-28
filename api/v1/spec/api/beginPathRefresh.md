@@ -5,7 +5,7 @@ The server never reads such a disk ([`addStorage`](addStorage.md)).
 The client begins the refresh with `beginPathRefresh`, which answers a refresh plan, reads the paths the plan names, and completes the refresh with [`completePathRefresh`](completePathRefresh.md).
 When the inventory in use can take the read as a new version, the plan includes `inventory_base`, the client writes an inventory patch, uploads it to a drop-off reserved with `plan_token` ([`reserveDropOff`](reserveDropOff.md), [`uploadDropOffFile`](uploadDropOffFile.md)), and names that drop-off in `completePathRefresh`.
 The server publishes it by the rules of a live [`refreshPath`](refreshPath-publication.md#what-a-read-publishes), as one read.
-`varve refresh`, `--refresh` of `du`, `ls` and `summary`, and the first measurement of `varve register`, `edit` and `tag`, make these calls when Varve runs on the machine of the disk, and for a Bucket read by the client.
+`varve refresh`, `--refresh` of `du`, `ls` and `patterns`, and the first measurement of `varve register`, `edit` and `tag`, make these calls when Varve runs on the machine of the disk, and for a Bucket read by the client.
 
 ## The order of the checks
 

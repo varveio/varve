@@ -264,7 +264,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		return client, func() error { return nil }, err
 	}
 	const uri = "s3://fixture-bucket/atlas/"
-	for _, cmd := range []string{"du", "summary", "ls"} {
+	for _, cmd := range []string{"du", "patterns", "ls"} {
 		var local map[string]any
 		for _, served := range []bool{false, true} {
 			var out, stderr bytes.Buffer

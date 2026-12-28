@@ -806,11 +806,11 @@ commands:
       - varve du ./runs --sort files -o wide
       - varve du archive:atlas/ -t owner=ana -q ext:bam
 
-  - name: summary
+  - name: patterns
     group: paths
     requires_capabilities: [path-patterns]
-    summary: Summarize the repeating path patterns under a folder or Bucket prefix
-    usage: varve summary TARGET
+    summary: Find the repeating file-name and folder patterns under a folder or prefix
+    usage: varve patterns TARGET
     operation: getPathPatterns
     operation_when:
       - 'for recorded storage: `getPathPatterns`'
@@ -820,7 +820,7 @@ commands:
       Varve shows repeating path patterns such as
       runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
       When the patterns cover too little, the report shows immediate folders
-      and the largest files.
+      and the largest files. No pattern has to be given: Varve finds them.
 
       Varve reads the inventory in use, even for an unregistered path,
       and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -839,12 +839,14 @@ commands:
 
       Any other path of a Bucket that holds more than 1,000,000 objects
       is not read: Varve says how to store its patterns. --read-large
-      reads it within 30 seconds, and may summarize only the first
+      reads it within 30 seconds, and may cover only the first
       objects by name.
+
+      varve summary, the earlier name of this command, still works.
     arguments:
       - name: TARGET
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
-        sends: 'Selects the folder or key prefix to summarize. [Rules](spec/cli/commands/summary-formats.md#the-target-argument).'
+        sends: 'Selects the folder or key prefix to read. [Rules](spec/cli/commands/patterns-formats.md#the-target-argument).'
     flags:
       - name: s3-region
         value: REGION
@@ -889,12 +891,12 @@ commands:
         - [SIZE, size_bytes, 'tsv only; `matched.size_bytes`']
         - [EXAMPLE, example, 'tsv only; the first of the row''s `examples`']
         - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
-        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
+        - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/patterns-formats.md#the-allocated-column).']
     exit_1_when: 'the answer''s `subtree.file_count` is 0 for a Filesystem read from the inventory in use, and `getUsage` of TARGET at depth 0, from the same inventory, has a `kind` of `file`, `symlink` or `other`, an `issue` of `nested_mount`, or a null `kind` with `coverage` `full`'
     examples:
-      - varve summary s3://1000genomes/phase3/ --anonymous
-      - 'varve summary archive:'
-      - varve summary archive:atlas/2026/ -o json
+      - varve patterns s3://1000genomes/phase3/ --anonymous
+      - 'varve patterns archive:'
+      - varve patterns archive:atlas/2026/ -o json
 
   - name: register
     group: paths
@@ -2663,8 +2665,8 @@ commands:
       Bucket stays analyzed; putting another inventory in use clears them.
 
       Varve also stores, for the root and each registered path, its path
-      patterns, as summary shows them: counted where a sample of the names
-      holds every file, estimated otherwise; summary reads a path of at
+      patterns, as varve patterns shows them: counted where a sample of the names
+      holds every file, estimated otherwise; varve patterns reads a path of at
       most 1,000,000 objects in place of an estimate. With
       --pattern-counts known, Varve counts in the same read every file of
       the root, of each registered path with no registered path below it
@@ -2675,7 +2677,7 @@ commands:
       again as the read for each path counted.
 
       Varve also registers every folder above a registered path, so that
-      du and summary answer each folder on the way down to it from stored
+      du and patterns answer each folder on the way down to it from stored
       totals, however many files it holds, and unregisters those it
       registered that no longer lie above one. This takes no extra read.
       --no-register-parents leaves them as they are. These automatic
@@ -2683,7 +2685,7 @@ commands:
       asked for.
 
       Varve also registers every folder of at least 1,000,000 objects, the
-      most files a summary reads one by one on request (du reads up to
+      most files varve patterns reads one by one on request (du reads up to
       100,000,000, or 5,000,000 on a read-only server), so that every
       folder too large for either to read on request has stored totals,
       and unregisters those it registered that now hold fewer than half
@@ -3042,8 +3044,11 @@ reserved:
     n: dry-run
     r: recursive
 
-# No command has an alias.
-aliases: []
+# The words that name a command beside its own name. `summary` is `patterns`,
+# under the name it had before 0.4. Only the help of `patterns` names it, and
+# no list of commands or completion does. In text output the command prints
+# one note that names `varve patterns`.
+aliases: [summary]
 
 # ── The root page ──────────────────────────────────────────────────────────
 #
@@ -3081,6 +3086,8 @@ start_here:
     summary_of: show
   - example: varve du TARGET
     help: See what a folder or bucket holds
+  - example: varve patterns TARGET
+    help: See how the files in it are named and grouped
 
 root_help: |
   Varve keeps a record of the folders and prefixes that matter: what they
@@ -3135,7 +3142,7 @@ topics:
           An absolute path on the machine called devbox.
       s3://example-archive/atlas/2026/
           A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
-          For one read of an unrecorded public Bucket, give du, summary
+          For one read of an unrecorded public Bucket, give du, patterns
           or ls the URI and --anonymous. Writes require recorded storage.
 
     After a Filesystem's slug the path is inside it and has no leading
@@ -3244,7 +3251,7 @@ topics:
     underneath it, so its parent can still have an older size, and a batch
     registration may have no size until a refresh.
 
-    Plain ls, du and summary use the selected inventory. Without one,
+    Plain ls, du and patterns use the selected inventory. Without one,
     they read a local disk or supported Bucket live if live listing is on.
     Grouped find divides the selected listing among owners. Without one,
     grouped values use stored path observations and can overlap.
@@ -3265,7 +3272,7 @@ topics:
     An inventory is a saved listing. varve inventory create STORAGE starts
     a listing, and varve inventory show INVENTORY shows its status.
     varve inventory use INVENTORY chooses the completed listing for ls,
-    du and summary. With no inventory in use, these
+    du and patterns. With no inventory in use, these
     commands read a local disk or supported Bucket live if live listing is on.
     varve show TARGET gives the registered path's stored observation,
     which can describe another date.
@@ -3315,11 +3322,11 @@ topics:
     varve du TARGET --live. For Bucket support, see
     https://varve.io/docs/guide/see-sizes#buckets-you-can-read-live
 
-    On a public Bucket, du, summary and ls accept --anonymous for a live
+    On a public Bucket, du, patterns and ls accept --anonymous for a live
     read without credentials. A provider URI can name an unrecorded Bucket.
     Each read makes new provider requests and saves nothing.
 
-    Use --max-duration to bound a live du or summary.
+    Use --max-duration to bound a live du or patterns.
     A live refresh below the root can stop at a requested limit,
     --max-entries or --max-duration. Use --require-full if a
     partial refresh or one that cannot reach a registered path should fail
@@ -3761,7 +3768,7 @@ errors:
   - code: ON_OTHER_MACHINE
     sentence: 'Identify the machine that owns the disk or the machine named by the operand. [Rules](spec/cli/errors-paths.md#the-other-machine-sentence).'
     steps:
-      - 'For a live `ls`, `du` or `summary`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
+      - 'For a live `ls`, `du` or `patterns`, explain how to read the disk’s saved listing, or with none, how to list it on its machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
       - 'For `refresh` and `inventory create`, show the command run on the disk’s machine. [Rules](spec/cli/errors-paths.md#reading-a-disk-on-another-machine).'
   - code: MACHINE_CONFLICT
     sentence: 'Identify the machine and the setting that differs. [Rules](spec/cli/errors-storage.md#the-machine-conflict-sentence).'
@@ -3784,10 +3791,10 @@ errors:
     sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
     steps:
       - 'For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
-      - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
+      - 'For `ls`, `du` or `patterns` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
-      - 'for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'for `du` or `patterns` with reason `multi_name_limit`, print no step: the listing is readable'
       - 'For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).'
       - 'With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`'
@@ -3817,17 +3824,17 @@ errors:
     steps:
       - 'With --require-full, show how to keep the part of the path that Varve could read. [Rules](spec/cli/errors.md#the-lower-bound-step).'
   - code: PATH_PATTERNS_TIME_LIMIT
-    sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
+    sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-patterns-time-limit-sentence).'
     steps:
-      - '`to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has'
-      - 'Show how to summarize one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-summary-step).'
+      - '`to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/patterns-details.md#build-the-command-for-a-folder) has'
+      - 'Show how to find the patterns of one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-patterns-step).'
   - code: PATH_PATTERNS_READ_LIMIT
-    sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
+    sentence: 'Report the entry limit and, for a live read, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-patterns-entry-limit-sentence).'
     steps:
-      - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
+      - 'for a live read, give only `to take an inventory: varve inventory create SLUG`'
       - 'With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](spec/cli/errors-inventories.md#the-large-path-steps) alone'
-      - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has'
-      - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.'
+      - 'For a read of an inventory: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/patterns-details.md#build-the-command-for-a-folder) has'
+      - 'For a read of an inventory: `to find the patterns of one folder of it: varve patterns ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.'
   - code: USAGE_READ_LIMIT
     sentence: 'Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-read-limit-sentence).'
     steps:

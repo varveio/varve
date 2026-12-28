@@ -12,14 +12,14 @@ It walks that folder each time. Use a saved listing for faster repeat reads or w
 With live listing on and no inventory in use, `du` walks the prefix on a supported Bucket.
 
 - **S3** supports live reads on general-purpose buckets and compatible endpoints. S3 directory buckets support no live reads.
-- **Google Cloud Storage** supports live `ls`, `du` and `summary`.
-- **Azure Blob Storage** supports live `du` and `summary` when the account says whether its namespace is flat or hierarchical (Data Lake Storage Gen2), or with `--azure-assume-flat`. In a hierarchical namespace, each directory counts as an object, usually of zero bytes. A one-level `ls` can work even when a walk cannot.
+- **Google Cloud Storage** supports live `ls`, `du` and `patterns`.
+- **Azure Blob Storage** supports live `du` and `patterns` when the account says whether its namespace is flat or hierarchical (Data Lake Storage Gen2), or with `--azure-assume-flat`. In a hierarchical namespace, each directory counts as an object, usually of zero bytes. A one-level `ls` can work even when a walk cannot.
 
 The provider may charge the Bucket owner for each run's LIST requests.
 
 ### The 1000 Genomes example
 
-For a one-time size check, run `varve du s3://1000genomes/phase3/ --anonymous`. Varve lists that prefix without credentials and saves nothing. Use `summary` for path patterns or `ls` for one level. Live reads also show estimated monthly costs.
+For a one-time size check, run `varve du s3://1000genomes/phase3/ --anonymous`. Varve lists that prefix without credentials and saves nothing. Use `patterns` for path patterns or `ls` for one level. Live reads also show estimated monthly costs.
 
 To follow the saved-inventory example, add the public Bucket.
 

@@ -420,7 +420,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	var summary apiv1.PathPatterns
-	output := run("summary", target, "--refresh", "-o", "json")
+	output := run("patterns", target, "--refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)
 	}

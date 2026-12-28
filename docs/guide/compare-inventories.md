@@ -94,4 +94,4 @@ true
 
 ## Next
 
-[Summary reference](../reference/cli/summary.md) describes the path patterns in one listing.
+[Patterns reference](../reference/cli/patterns.md) describes the path patterns in one listing.

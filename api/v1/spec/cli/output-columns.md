@@ -58,7 +58,7 @@ In one-item TSV output the CLI omits the notes and warnings the command prints w
 ## Choosing columns.
 
 By default, `ls`, `paths` and `storage list` print the columns of their format.
-Only these commands take the two column-selection flags described below. The `--fields` switch of `summary` has its own meaning.
+Only these commands take the two column-selection flags described below. The `--fields` switch of `patterns` has its own meaning.
 
 1. Start with the format's columns unless the caller gives `--fields NAMES`. In that case start with the named columns and no others, in the order given.
 2. Append the columns named by `--add-field NAMES` after the format's columns or those of `--fields`. The caller may repeat the flag. Skip a column already printed.

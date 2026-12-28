@@ -57,7 +57,7 @@ commands:
 
   - {$ref: commands/du.yaml}
 
-  - {$ref: commands/summary.yaml}
+  - {$ref: commands/patterns.yaml}
 
   - {$ref: commands/register.yaml}
 
@@ -171,7 +171,10 @@ hidden: {$ref: hidden.yaml}
 # twelve are.
 reserved: {$ref: reserved.yaml}
 
-# No command has an alias.
+# The words that name a command beside its own name. `summary` is `patterns`,
+# under the name it had before 0.4. Only the help of `patterns` names it, and
+# no list of commands or completion does. In text output the command prints
+# one note that names `varve patterns`.
 aliases: {$ref: aliases.yaml}
 
 # ── The root page ──────────────────────────────────────────────────────────

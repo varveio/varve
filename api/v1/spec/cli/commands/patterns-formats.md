@@ -1,11 +1,11 @@
-# Summary machine output and notes
+# Patterns machine output and notes
 
-Summary offers two machine formats. In the table report, notes explain missing measurements and newer observations.
+`patterns` offers two machine formats. In the table report, notes explain missing measurements and newer observations.
 
 ## Read the JSON answer
 
 `-o json` prints the answer of `getPathPatterns` whole ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape)).
-A Filesystem TARGET that is no folder is refused instead, with nothing on standard output and the failure on standard error ([*Refuse a TARGET that is no folder*](summary-inventory.md#refuse-a-target-that-is-no-folder)).
+A Filesystem TARGET that is no folder is refused instead, with nothing on standard output and the failure on standard error ([*Refuse a TARGET that is no folder*](patterns-inventory.md#refuse-a-target-that-is-no-folder)).
 It includes `rows` when `abstained` is true.
 It includes every field of every row with its field details, with `--fields` and without it.
 Its patterns keep their numbered placeholders, `{1}` and `{2}`.
@@ -24,14 +24,14 @@ For an `estimate`, whose `abstained` is null, print one row for each of its `row
 
 For an answer with an `estimate`, the table report prints no figure of a row.
 The source line and the notes of this page and of an incomplete listing apply to it as to any answer.
-Print a line with the target, `subtree.file_count` files and `subtree.size_bytes` as a size, each after `at least ` when the answer is a lower bound (*Print figures for a truncated listing* in [summary-inventory.md](summary-inventory.md)), and the names sampled, `largest_file_count` and `uniform_sample_size` added up, saying that no file of a pattern was counted.
+Print a line with the target, `subtree.file_count` files and `subtree.size_bytes` as a size, each after `at least ` when the answer is a lower bound (*Print figures for a truncated listing* in [patterns-inventory.md](patterns-inventory.md)), and the names sampled, `largest_file_count` and `uniform_sample_size` added up, saying that no file of a pattern was counted.
 Then a `FILES` and `PATTERN` header and, for each row, its `estimated_file_share` as `~N%`, a whole percent, or `<1%` below one half percent, and its `pattern` as the answer has it, a path as [output names](../output-names.md) print one.
 Then `Together about N% of the files`, from `covered_file_share`, or `Together under 1% of the files` below one half percent, and that whether these patterns describe the target is not decided, as no share of the bytes is estimated.
 Then, except on a read-only server and for a public Bucket, the step `To count them exactly: varve inventory analyze STORAGE --pattern-counts fresh`, STORAGE the storage's slug, with the connection flags the command was given.
 
 ## Print the report at full width
 
-`summary` has no `wide`, and so does not take `--no-truncate`.
+`patterns` has no `wide`, and so does not take `--no-truncate`.
 `--all` prints the report with no line cut.
 
 ## Report missing sizes

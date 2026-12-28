@@ -35,7 +35,7 @@ func (target *publicReadTarget) answered(options apiv1.OptionValues, recorded *s
 	}
 }
 
-func publicReadCommand(name string) bool { return name == "du" || name == "summary" || name == "ls" }
+func publicReadCommand(name string) bool { return name == "du" || name == "patterns" || name == "ls" }
 
 func (s *session) resolveBucketRead(ctx context.Context, t typedTarget, anonymous bool, region string) (resolved, error) {
 	at, err := s.resolve(ctx, t)

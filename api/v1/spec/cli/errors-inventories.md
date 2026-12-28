@@ -20,13 +20,13 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 |---|---|
 | Inventory in use: `refresh` without `--inventory`, `ls` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
 | The same, with `cause` `client_reader` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is in BUCKET, which only the client reads` |
-| Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
+| Imported one-prefix inventory in use: `ls`, `du`, `patterns` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
-| `du` or `summary`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
+| `du` or `patterns`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
 ## Steps outside the inventory prefix
 
-For `outside_prefix` on a read of the inventory in use (`ls`, `du`, `summary` or `refresh` without `--inventory`), the [local Filesystem live-read step](#the-live-read-outside-the-inventory-prefix) takes precedence.
+For `outside_prefix` on a read of the inventory in use (`ls`, `du`, `patterns` or `refresh` without `--inventory`), the [local Filesystem live-read step](#the-live-read-outside-the-inventory-prefix) takes precedence.
 Otherwise print these steps in order.
 
 1. `to see what it covers: varve ls SLUG:PREFIX`. Print `details.scope_prefix` as a TARGET.
@@ -81,35 +81,36 @@ For `no_inventory`, only `ls` prints `to list this folder live: varve ls TARGET 
 | S3 directory bucket | Never. |
 | Filesystem | Only on the server’s own machine with `live_listing` on. |
 
-## The summary entry limit sentence
+## The patterns entry limit sentence
 
-Only `summary` receives this refusal. Use the [summary read limits](commands/summary-inventory.md#report-a-read-limit).
+Only `patterns` receives this refusal. Use the [patterns read limits](commands/patterns-inventory.md#report-a-read-limit).
 
 | Source | Sentence |
 |---|---|
-| Inventory | `summary reads at most N entries: TARGET holds more`. Print N from `details.limit_entries` with commas between thousands. Print TARGET as a TARGET. |
-| Inventory, with `details.reason` | `summary does not read TARGET on request: it holds COUNT objects, more than N`. COUNT is `details.file_count` and N `details.limit_entries`, each with commas between thousands. |
-| Live read | `summary reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
+| Inventory | `finding patterns reads at most N entries: TARGET holds more`. Print N from `details.limit_entries` with commas between thousands. Print TARGET as a TARGET. |
+| Inventory, with `details.reason` | `finding the patterns of TARGET means reading COUNT objects, more than the N read on request`. COUNT is `details.file_count` and N `details.limit_entries`, each with commas between thousands. |
+| Live read | `finding patterns reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
 
-For example, `summary reads at most 1,000,000 entries: vaster: holds more`, and
-`summary does not read vaster:runs/ on request: it holds 2,345,678 objects, more than 1,000,000`.
+For example, `finding patterns reads at most 1,000,000 entries: vaster: holds more`, and
+`finding the patterns of vaster:runs/ means reading 2,345,678 objects, more than the 1,000,000 read on request`.
 
 ## The large path steps
 
-A summary refused with `details.reason` (`getPathPatterns`, *A large path*)
+A read of patterns refused with `details.reason` (`getPathPatterns`, *A large path*)
 prints these steps, in this order, and no other:
 
 | Step | When |
 |---|---|
-| `to read it anyway, within 30 seconds: varve summary TARGET --read-large`, TARGET as typed | Always. |
+| `to read it anyway, within 30 seconds: varve patterns TARGET --read-large`, TARGET as typed | Always. |
+| `to see its folders by size: varve du TARGET --depth 1`, TARGET as typed | Always. |
 | `to store its patterns: varve inventory analyze STORAGE`, STORAGE the storage slug | `not_registered` or `not_analyzed`, on a server that is not read-only |
 | `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: an analysis of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
-A `reason` the command does not know gives the first step alone.
+A `reason` the command does not know gives the first two steps alone.
 
 A typed target that names a secret prints the sentence alone, as the
-other summary limits do.
+other patterns limits do.
 
 ## The usage read limit sentence
 
@@ -171,10 +172,10 @@ When the command's own time limit ended the call, print
 `COMMAND stopped at its time limit of LIMIT`, COMMAND as typed
 from `varve` on and LIMIT as a Go duration (`1m0s`).
 
-## The summary time limit sentence
+## The patterns time limit sentence
 
-Only `summary` receives this refusal. Follow the [summary read limits](commands/summary-inventory.md#report-a-read-limit).
-Print `summary exceeded N seconds: TARGET holds at least COUNT entries`.
+Only `patterns` receives this refusal. Follow the [patterns read limits](commands/patterns-inventory.md#report-a-read-limit).
+Print `finding patterns exceeded N seconds: TARGET holds at least COUNT entries`.
 
 | Placeholder | Value |
 |---|---|
@@ -182,13 +183,13 @@ Print `summary exceeded N seconds: TARGET holds at least COUNT entries`.
 | TARGET | The target as a TARGET. |
 | COUNT | `details.entries_read`, with commas between thousands. |
 
-For example, `summary exceeded 30 seconds: vaster: holds at least 21,000,000 entries`.
+For example, `finding patterns exceeded 30 seconds: vaster: holds at least 21,000,000 entries`.
 
-## The smaller summary step
+## The smaller patterns step
 
-After a summary time limit, begin with `to summarize one folder of it: varve summary `.
-Append TARGET as typed, followed by `FOLDER/`. For example, `varve summary vaster:FOLDER/`.
-Use the same form as [the command to summarize a folder the rows say little of](commands/summary-details.md#build-the-command-for-a-folder).
+After a patterns time limit, begin with `to find the patterns of one folder of it: varve patterns `.
+Append TARGET as typed, followed by `FOLDER/`. For example, `varve patterns vaster:FOLDER/`.
+Use the same form as [the command for a folder the rows say little of](commands/patterns-details.md#build-the-command-for-a-folder).
 
 ## The single filesystem step
 
@@ -200,7 +201,7 @@ For `inventory import` refused with `INVALID_INVENTORY` whose `cause` is `not_on
 
 ## The live read outside the inventory prefix
 
-For `ls`, `du` or `summary` with reason `outside_prefix`, offer the same command with `--live` for a local Filesystem that allows live listing.
+For `ls`, `du` or `patterns` with reason `outside_prefix`, offer the same command with `--live` for a local Filesystem that allows live listing.
 See the [order of recovery steps](#steps-outside-the-inventory-prefix).
 
 ## The named inventory step

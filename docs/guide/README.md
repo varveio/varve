@@ -25,7 +25,7 @@ Two commands can show different figures for one folder. See [The source of a fig
 | To see | Run | Guide |
 | --- | --- | --- |
 | Folder sizes and estimated monthly bucket costs | `varve du` | [See sizes by folder](see-sizes.md) |
-| File-name patterns, counts, and sizes in a bucket or folder | `varve summary` | [Summarize file-name patterns](summarize-file-patterns.md) |
+| File-name patterns, counts, and sizes in a bucket or folder | `varve patterns` | [Summarize file-name patterns](summarize-file-patterns.md) |
 | What one folder holds, registered or not | `varve ls` | [Browse a folder](browse-a-folder.md) |
 | The paths you registered at or below a folder | `varve paths` | [Find registered paths](find-paths.md) |
 | Registered paths that match tags, size or age | `varve find` | [Find registered paths](find-paths.md) |

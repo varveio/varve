@@ -127,7 +127,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 			"GET /api/v1/record":                           {fixtureAnswer(t, 200, map[string]any{"server": map[string]any{"read_only": tc.readOnly, "features": []string{}}})},
 		})
 
-		got := runAgainst(t, server, "summary", "archive:proj/run-2/")
+		got := runAgainst(t, server, "patterns", "archive:proj/run-2/")
 		if got.exit != 0 || !strings.HasSuffix(got.stdout, "  No files here.\n") || got.stderr != tc.want {
 			t.Fatalf("read-only %t: %+v; want stderr\n%s", tc.readOnly, got, tc.want)
 		}
@@ -143,7 +143,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 			}
 		}
 
-		got = runAgainst(t, server, "summary", "archive:proj/run-2/", "-o", "json")
+		got = runAgainst(t, server, "patterns", "archive:proj/run-2/", "-o", "json")
 		if got.exit != 0 || got.stderr != "" {
 			t.Errorf("summary json: %+v", got)
 		}

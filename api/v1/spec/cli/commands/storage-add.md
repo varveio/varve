@@ -48,7 +48,7 @@ What a reader on the network has is in [`BucketOptions`, `endpoint_url`](../../a
 A command that sends the Bucket's credentials to the endpoint prints the same note once in a run of varve, on standard error.
 The following commands print the note under that rule, each as its own notes say.
 
-- [`ls`](ls.md) with a live listing, or [`ls`](ls.md), [`du`](du.md) and [`summary`](summary.md) with `--refresh`.
+- [`ls`](ls.md) with a live listing, or [`ls`](ls.md), [`du`](du.md) and [`patterns`](patterns.md) with `--refresh`.
 - [`refresh`](refresh.md#report-credentials-sent-over-http).
 - [`register`](register.md), [`edit`](edit.md) and [`tag`](tag.md) for a first reading that is live.
 - [`inventory create`](inventory-create.md) and [`inventory resume`](inventory-resume.md).

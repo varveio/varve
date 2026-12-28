@@ -8,11 +8,11 @@ it("quotes for a shell only the words that need it", () => {
 
 it("shows the short command everywhere, and copies it with the server named where the page comes from another machine", () => {
   for (const hostname of ["localhost", "127.0.0.1", "[::1]"]) {
-    expect(varveCommand(["summary", "work:atlas/"], { hostname, origin: `http://${hostname}:7400` })).toEqual({ shown: "varve summary work:atlas/", full: "varve summary work:atlas/", remote: false });
+    expect(varveCommand(["patterns", "work:atlas/"], { hostname, origin: `http://${hostname}:7400` })).toEqual({ shown: "varve patterns work:atlas/", full: "varve patterns work:atlas/", remote: false });
   }
-  expect(varveCommand(["summary", "work:my runs/"], { hostname: "varve.example.org", origin: "https://varve.example.org" })).toEqual({
-    shown: "varve summary 'work:my runs/'",
-    full: "varve summary 'work:my runs/' --endpoint https://varve.example.org",
+  expect(varveCommand(["patterns", "work:my runs/"], { hostname: "varve.example.org", origin: "https://varve.example.org" })).toEqual({
+    shown: "varve patterns 'work:my runs/'",
+    full: "varve patterns 'work:my runs/' --endpoint https://varve.example.org",
     remote: true,
   });
 });

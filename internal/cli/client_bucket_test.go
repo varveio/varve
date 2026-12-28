@@ -346,7 +346,7 @@ func TestRefusedServerReadGivesTheClientStep(t *testing.T) {
 	}{
 		{[]string{"ls", "archive:logs/", "--live"}, "to list it on this client: varve inventory create archive"},
 		{[]string{"du", "archive:logs/", "--live"}, "to list it on this client: varve inventory create archive"},
-		{[]string{"summary", "archive:logs/", "--live"}, "to list it on this client: varve inventory create archive"},
+		{[]string{"patterns", "archive:logs/", "--live"}, "to list it on this client: varve inventory create archive"},
 		{[]string{"ls", "archive:", "--live"}, "to list it on this client: varve inventory create archive"},
 		{[]string{"refresh", "archive:logs/", "--require-full"}, "to refresh it on this client: varve refresh --require-full archive:logs/"},
 		{[]string{"refresh", "archive:"}, "to list it on this client: varve inventory create archive"},

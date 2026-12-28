@@ -63,7 +63,7 @@ A wide list showing both figures for rows of both kinds prints no note.
 ## Lower bounds
 
 A count or size that is a lower bound because coverage is `truncated` and the answer has no `unread_entries_only` beside it never prints bare.
-The CLI marks that bound with words in a line (`at least 18`), except in live `summary` lines, which use the cell sign (`≥18`).
+The CLI marks that bound with words in a line (`at least 18`), except in live `patterns` lines, which use the cell sign (`≥18`).
 In a cell, the CLI marks that bound with `≥`.
 A value that is unknown prints `—` in a cell.
 

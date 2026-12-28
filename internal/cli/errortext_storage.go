@@ -167,7 +167,7 @@ func bucketAccessDeniedReason(anonymous bool) string {
 
 func (s *session) bucketReadCommand() bool {
 	switch commandName(s.command) {
-	case "ls", "du", "summary":
+	case "ls", "du", "patterns":
 		live, _ := s.command.Flags().GetBool("live")
 		return !(s.command.Name() == "ls" && live) && s.target != nil && s.target.storage.Kind == apiv1.StorageKindBucket
 	}
@@ -373,7 +373,7 @@ func (s *session) describeOtherMachine(ctx context.Context, details failureDetai
 	}
 	text := failureText{sentence: fmt.Sprintf("%s is a disk of the machine %s, not of the one this record is on", label, machine)}
 	switch commandName(s.command) {
-	case "ls", "du", "summary":
+	case "ls", "du", "patterns":
 		if s.target != nil && s.target.storage.InventoryID != nil {
 			text.steps = []step{{"to read it from its inventory", "leave out --live"}}
 		} else {

@@ -75,20 +75,20 @@ status 1
 empty stdout
 cmp stderr want/bucket.txt
 
-! varve summary archive:other/
+! varve patterns archive:other/
 status 1
 empty stdout
 cmp stderr want/summary-other.txt
-! varve summary archive:
+! varve patterns archive:
 status 1
 empty stdout
 cmp stderr want/summary-root.txt
 
 # summary reads at the prefix and under it, where nothing is.
-varve summary archive:lab/ -o json
+varve patterns archive:lab/ -o json
 stdin stdout
 exec jq -e '.path == "lab/" and .subtree.file_count == 1 and .subtree.size_bytes == 4'
-varve summary archive:lab/empty/ -o json
+varve patterns archive:lab/empty/ -o json
 stdin stdout
 exec jq -e '.path == "lab/empty/" and .subtree.file_count == 0 and .subtree.size_bytes == 0 and .abstained == true and .rows == []'
 

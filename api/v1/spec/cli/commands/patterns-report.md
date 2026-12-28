@@ -1,4 +1,4 @@
-# Summary report and view selection
+# Patterns report and view selection
 
 The command reports path patterns using the [CLI source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
 
@@ -56,7 +56,7 @@ The groups selected are those that hold at least 1% of `subtree.file_count` or, 
 
 ## Choose patterns or folders
 
-An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [summary-formats](summary-formats.md#print-an-estimate), whatever `--patterns`, `--folders`, `--all` and `--outside` say; what follows chooses for every other answer.
+An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [patterns-formats](patterns-formats.md#print-an-estimate), whatever `--patterns`, `--folders`, `--all` and `--outside` say; what follows chooses for every other answer.
 
 The default shows patterns when all of the following hold.
 
@@ -69,7 +69,7 @@ When a nonempty answer abstains, the report says that the default shows 0 patter
 `--patterns` shows the patterns and `--folders` the folders, whatever the answer holds.
 The full report (`--all`) shows the patterns unless `--folders` is given.
 
-When `subtree.file_count` is 0 and TARGET is not refused ([*Refuse a TARGET that is no folder*](summary-inventory.md#refuse-a-target-that-is-no-folder)), `No files here.` follows the header for full coverage.
+When `subtree.file_count` is 0 and TARGET is not refused ([*Refuse a TARGET that is no folder*](patterns-inventory.md#refuse-a-target-that-is-no-folder)), `No files here.` follows the header for full coverage.
 With truncated coverage, print `No files observed.` instead.
 With `--all`, `0 names sampled · 0 pattern groups shown` comes before it in that empty report.
 

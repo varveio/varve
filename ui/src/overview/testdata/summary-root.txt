@@ -14,4 +14,4 @@ work:lab/work  94 files · 4.6 MiB on disk
   Outside all 7 patterns: 10 files · 2.9 MiB · largest share in atlas/ (2.9 MiB)
   One file is 62% of the bytes: atlas/big.tar (2.9 MiB)
   e.g. atlas/tiles/z3/tile_001.png
-  Next: varve summary work:lab/work/atlas/
+  Next: varve patterns work:lab/work/atlas/

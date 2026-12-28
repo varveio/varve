@@ -45,7 +45,7 @@ status 1
 cmp stderr want/two-buckets.txt
 
 varve storage edit archive --no-live-listing
-! varve summary archive:atlas/ --anonymous -o json
+! varve patterns archive:atlas/ --anonymous -o json
 status 1
 stdin stderr
 exec jq -e '.error.code == "INVENTORY_REQUIRED" and .error.details.reason == "live_listing_off"'

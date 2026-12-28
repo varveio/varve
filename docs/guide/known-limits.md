@@ -40,7 +40,7 @@ through a server, keeps yours.
 
 A mount that stops answering can hold up a live disk read. On `ls --live`
 or a live refresh of a registered folder, `--max-duration` stops a wait for
-the mount to open, not a stall partway through. On live `du` and `summary`,
+the mount to open, not a stall partway through. On live `du` and `patterns`,
 it limits the listing once the walk starts.
 
 ## A mount changes while a listing starts
@@ -120,9 +120,9 @@ Use `varve find --tag KEY=VALUE` to find registered paths with a tag.
 
 ## A path summary of a disk needs sizes
 
-A listing of names alone cannot supply the sizes for `varve summary`.
-On a local disk with live listing on, use `summary --live`. For offline reads, use a listing with file measurements.
-[Summary reference](../reference/cli/summary.md).
+A listing of names alone cannot supply the sizes for `varve patterns`.
+On a local disk with live listing on, use `patterns --live`. For offline reads, use a listing with file measurements.
+[Patterns reference](../reference/cli/patterns.md).
 
 ## Bind mounts can repeat entries
 
@@ -166,7 +166,7 @@ A new whole-storage listing starts with its own files.
 
 ## A report cannot privately select another listing
 
-When reading an inventory, `ls`, `du` and `summary` use the storage's shared selection. Switching for a
+When reading an inventory, `ls`, `du` and `patterns` use the storage's shared selection. Switching for a
 comparison changes what other readers see. Agree on a time and restore
 the original selection afterwards. [Compare two inventories](compare-inventories.md).
 
@@ -251,7 +251,7 @@ For an Azure namespace refusal, see [Troubleshoot Azure listing](troubleshooting
 
 ## A live R2 total lists every folder
 
-On R2, a live `du` or `summary` lists each folder separately and fails
+On R2, a live `du` or `patterns` lists each folder separately and fails
 on a folder over about 190,000 objects.
 
 ## An R2 listing is missing keys

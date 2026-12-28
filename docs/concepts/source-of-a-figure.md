@@ -19,16 +19,16 @@ the cost line in `show` comes from the listing used for the estimate. See the
 | Commands | What they read |
 | --- | --- |
 | `paths`, `show` (except the Bucket cost), `find` without grouping, `search`, `status` | The record |
-| Plain `du`, `ls`, `summary` with an inventory in use | The selected listing |
-| Plain `du`, `ls`, `summary` without an inventory in use | A Bucket or a reachable disk of the server's machine with live listing on. Otherwise the command stops. |
+| Plain `du`, `ls`, `patterns` with an inventory in use | The selected listing |
+| Plain `du`, `ls`, `patterns` without an inventory in use | A Bucket or a reachable disk of the server's machine with live listing on. Otherwise the command stops. |
 | `find --group-by` | The inventory in use, for a Bucket through the stored totals an inventory analysis made of it, or stored path measurements for storage with no inventory in use |
 | `ls --live` | One level of a reachable local disk or Bucket with live listing on |
-| `du --live`, `summary --live` | A reachable local disk or Bucket with live listing on, even with an inventory in use |
+| `du --live`, `patterns --live` | A reachable local disk or Bucket with live listing on, even with an inventory in use |
 | Plain `refresh` of a registered path below the root | A local disk or Bucket with live listing on, otherwise the inventory in use |
 
 `Listed live at` gives the time the read ended. Live `du` walks the folder once. For a Bucket, it prices the objects read
 using the same rates as an inventory read.
-Live `summary` lists the folder into temporary files and removes them after the read.
+Live `patterns` lists the folder into temporary files and removes them after the read.
 
 An inventory read can succeed while a disk is unplugged or a bucket is
 unreachable, as long as Varve can still reach the listing. For a listing
@@ -80,7 +80,7 @@ See the [du reference](../reference/cli/du.md).
 
 ## What it does not do
 
-When Varve cannot open the inventory in use, plain `du`, `ls` and `summary` stop.
+When Varve cannot open the inventory in use, plain `du`, `ls` and `patterns` stop.
 A live `ls` shows one level without folder totals. With live listing on, use `du --live` for current totals on a local disk or [supported Bucket](../guide/see-sizes.md#buckets-you-can-read-live).
 See the [ls reference](../reference/cli/ls.md).
 

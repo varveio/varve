@@ -18,7 +18,7 @@ Refreshing a folder measures it and eligible registered paths
 underneath it, so its parent can still have an older size, and a batch
 registration may have no size until a refresh.
 
-Plain ls, du and summary use the selected inventory. Without one,
+Plain ls, du and patterns use the selected inventory. Without one,
 they read a local disk or supported Bucket live if live listing is on.
 Grouped find divides the selected listing among owners. Without one,
 grouped values use stored path observations and can overlap.

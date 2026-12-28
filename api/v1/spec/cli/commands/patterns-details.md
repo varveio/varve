@@ -1,22 +1,22 @@
-# Summary steps and field details
+# Patterns steps and field details
 
-The summary report can print a command for a folder and show the fields of a pattern.
+The patterns report can print a command for a folder and show the fields of a pattern.
 
 ## Build the command for a folder
 
-The command of `Next:` is `varve summary`, the read flags below and one target word.
-Include the connection flags typed to `summary` after `varve` as a [step](../errors.md#command-steps) has them, with no token value (`varve --endpoint URL summary archive:raw/`).
+The command of `Next:` is `varve patterns`, the read flags below and one target word.
+Include the connection flags typed to `patterns` after `varve` as a [step](../errors.md#command-steps) has them, with no token value (`varve --endpoint URL patterns archive:raw/`).
 Start the word with TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to ([local path resolution](../targets-local.md#resolve-a-local-path)).
 Then append the folder's name and a `/`.
 
 | TARGET in the folder command | Separator before the folder's name | Example |
 |---|---|---|
-| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve summary s3://example-patterns/raw/` for `s3://example-patterns` |
-| Filesystem folder where TARGET does not end in `/`, except the bare slug root below | Put a slash there. | `varve summary work:runs/raw/` for `work:runs` |
-| Root of a Filesystem typed as its slug, with nothing after the colon | Add no separator. | `varve summary work:raw/` for `work:` |
+| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve patterns s3://example-patterns/raw/` for `s3://example-patterns` |
+| Filesystem folder where TARGET does not end in `/`, except the bare slug root below | Put a slash there. | `varve patterns work:runs/raw/` for `work:runs` |
+| Root of a Filesystem typed as its slug, with nothing after the colon | Add no separator. | `varve patterns work:raw/` for `work:` |
 
 Quote the word for a POSIX shell where it needs to be, so that the command can be pasted as it is printed.
-Write a word with a control character as `varve summary "$(printf '\NNN…')"`, each of its bytes as three octal digits.
+Write a word with a control character as `varve patterns "$(printf '\NNN…')"`, each of its bytes as three octal digits.
 A word that has a NUL can be no argument of any command. In the command's place the line then has `This folder contains NUL and cannot be passed as a command-line argument.`
 
 The command of `varve du` is `varve du ` and TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to.

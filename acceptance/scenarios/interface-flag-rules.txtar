@@ -24,7 +24,7 @@ cmp stderr want/needs-flag.txt
 status 2
 empty stdout
 cmp stderr want/anonymous-refresh.txt
-! varve summary lab/a --anonymous --refresh
+! varve patterns lab/a --anonymous --refresh
 status 2
 empty stdout
 cmp stderr want/anonymous-refresh-summary.txt
@@ -92,7 +92,7 @@ error: --anonymous and --refresh cannot be used together
   see: varve ls --help
 -- want/anonymous-refresh-summary.txt --
 error: --anonymous and --refresh cannot be used together
-  see: varve summary --help
+  see: varve patterns --help
 -- want/anonymous-refresh-du.txt --
 error: --anonymous and --refresh cannot be used together
   see: varve du --help

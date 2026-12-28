@@ -1348,7 +1348,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .related-link { display: flex; align-items: center; min-width: 0; font-size: 12.5px; line-height: 18px; color: var(--link); white-space: nowrap; }
 .related-arrow { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
 
-/* What's inside: the answer `varve summary` prints, under the command that prints it. Figures
+/* What's inside: the answer `varve patterns` prints, under the command that prints it. Figures
    are in ink, a pattern is monospace with each varying part tinted, and what the table leaves
    out follows it in quiet lines. */
 .inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

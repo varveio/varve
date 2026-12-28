@@ -1,11 +1,11 @@
-# summary of a prefix prints every pattern, example and path relative to
+# patterns of a prefix prints every pattern, example and path relative to
 # it. runs/ is one pattern of 60 objects whose two ranges were seen whole,
 # and one manifest outside it. cohort/ holds eight of the fifty sample
 # numbers from 0003 to 0052: its row prints the ends and the count, not
 # a bare range; its three chromosomes print as their values; and the
 # sample, spelled twice in each name, refers to its first spelling.
 #
-# provider.py lists example-patterns: see the scenario summary.
+# provider.py lists example-patterns: see the scenario patterns.
 
 cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
@@ -23,15 +23,15 @@ stdin stdout
 exec jq -r '.items[0].result.listing_finished_at | .[0:10] + " " + .[11:16] + " UTC"'
 capture STAMP stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\r?$'
 
-varve summary kept:runs/
+varve patterns kept:runs/
 empty stderr
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs.txt STAMP AGE
-varve summary kept:runs/ --all
+varve patterns kept:runs/ --all
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/runs-full.txt STAMP AGE
 
-varve summary kept:cohort/
+varve patterns kept:cohort/
 empty stderr
 capture AGE stdout '\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?$'
 cmpvars stdout want/cohort.txt STAMP AGE

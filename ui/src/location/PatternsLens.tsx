@@ -83,7 +83,7 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
 
 /**
  * PatternsLens is the Patterns tab: the shapes the file names under a folder or key prefix repeat,
- * the answer `varve summary` prints, laid out by folder (PatternMap) under how much of the path
+ * the answer `varve patterns` prints, laid out by folder (PatternMap) under how much of the path
  * they describe. It names the command that prints the same. It reads the inventory in use, and
  * says so plainly where the inventory does not cover the path, where the path holds more files
  * than a summary reads, and where reading took too long. A folder of a Bucket that the server does
@@ -143,8 +143,8 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   const summary = answered && (!counted || answered.inventory_id === counted.inventory_id) ? answered : undefined;
   // The command that prints this answer: the folders by size where a summary reads too many files and none was stored.
   const command = varveCommand(large
-    ? ["summary", target, ...(tried ? ["--read-large"] : [])]
-    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "summary", target]);
+    ? ["patterns", target, ...(tried ? ["--read-large"] : [])]
+    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "patterns", target]);
   const failed = patterns.error && !limit && !large ? patterns.error : !summary && !counted ? usage.error : undefined;
 
   let body: ReactNode;

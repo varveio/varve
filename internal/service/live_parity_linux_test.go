@@ -106,7 +106,7 @@ func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 // TestLiveReadKeepsInspectedRoot replaces the path during the mount lookup,
 // after its directory has opened. All three readers must see the held directory.
 func TestLiveReadKeepsInspectedRoot(t *testing.T) {
-	for _, command := range []string{"du", "summary", "ls"} {
+	for _, command := range []string{"du", "patterns", "ls"} {
 		t.Run(command, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "disk")
 			if err := os.Mkdir(root, 0o700); err != nil {
@@ -142,7 +142,7 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 					t.Fatalf("live usage = %v, %v", result, err)
 				}
 				count = result.JSON200.Subtree.FileCount
-			case "summary":
+			case "patterns":
 				result, err := record.Client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Source: new(apiv1.SourceLive)})
 				if err != nil || result.JSON200 == nil {
 					t.Fatalf("live summary = %v, %v", result, err)
