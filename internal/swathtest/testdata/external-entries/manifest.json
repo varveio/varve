@@ -1,0 +1,43 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/external-entries/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 8,
+      "bytes": 1990,
+      "min_key_base64": "YQ==",
+      "max_key_base64": "c3ltYm9saWM=",
+      "sha256": "d9e16149e6b7a70fec0551a20dd8972f714ab94bfec6b473115b792d16ce47e9"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "coverage": {
+        "complete": true,
+        "exclusions": [],
+        "filters": [],
+        "stop_reason": "end_of_scope",
+        "unreadable": 0
+      },
+      "origin": {
+        "kind": "listing"
+      },
+      "published_at": "2026-11-12T09:00:05Z",
+      "scope": {
+        "kind": "whole"
+      },
+      "source": {
+        "kind": "external",
+        "uri": "https://opendata.dwd.de/"
+      },
+      "version": 1
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

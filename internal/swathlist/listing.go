@@ -9,12 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/storage"
 )
+
+// HDFSNameNodesVariable is the fallback environment variable on the reading
+// host that supplies comma-separated WebHDFS NameNode HTTP(S) origins when no
+// nameservice-specific variable (HDFSNameNodesEnvKey) is set.
+const HDFSNameNodesVariable = "VARVE_HDFS_NAMENODES"
 
 // Listing is the one document a listing child reads on its standard input:
 // the fields of swath's command.ListOptions that varve uses, or, with
@@ -55,6 +61,91 @@ func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, 
 		return Listing{}, err
 	}
 	return Listing{Source: address, Connection: &options}, nil
+}
+
+// HDFSNameNodesEnvKey returns the nameservice-specific environment variable
+// name (VARVE_HDFS_NAMENODES_<UPPER_ALNUM_NS>) read on the listing host.
+func HDFSNameNodesEnvKey(nameservice string) string {
+	var b strings.Builder
+	b.Grow(len(HDFSNameNodesVariable) + 1 + len(nameservice))
+	b.WriteString(HDFSNameNodesVariable)
+	b.WriteByte('_')
+	for i := 0; i < len(nameservice); i++ {
+		c := nameservice[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+			b.WriteByte(c - 'a' + 'A')
+		case (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
+			b.WriteByte(c)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// ResolveHDFSNameNodes reads reader-local WebHDFS NameNode URLs for
+// nameservice from lookup, checking HDFSNameNodesEnvKey(nameservice) first
+// and falling back to HDFSNameNodesVariable. It returns a helpful error when
+// neither variable is set or when any comma-separated origin is empty.
+func ResolveHDFSNameNodes(nameservice string, lookup func(string) (string, bool)) ([]string, error) {
+	specific := HDFSNameNodesEnvKey(nameservice)
+	var raw string
+	var chosen string
+	if value, ok := lookup(specific); ok && strings.TrimSpace(value) != "" {
+		raw, chosen = value, specific
+	} else if value, ok := lookup(HDFSNameNodesVariable); ok && strings.TrimSpace(value) != "" {
+		raw, chosen = value, HDFSNameNodesVariable
+	} else {
+		return nil, fmt.Errorf("HDFS NameNode URLs are not configured for %q: set %s or %s on the reading host", nameservice, specific, HDFSNameNodesVariable)
+	}
+
+	parts := strings.Split(raw, ",")
+	urls := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed == "" {
+			return nil, fmt.Errorf("%s contains an empty NameNode URL", chosen)
+		}
+		urls = append(urls, trimmed)
+	}
+	return urls, nil
+}
+
+// HDFSListing builds a Listing for the HDFS nameservice at uri ("hdfs://<ns>")
+// using reader-local NameNode HTTP(S) origins validated by Swath's hdfs
+// protocol option decoder.
+func HDFSListing(uri string, nameNodes []string) (Listing, error) {
+	if len(nameNodes) == 0 {
+		return Listing{}, errors.New("HDFS listing requires at least one NameNode URL")
+	}
+	options, err := source.DecodeOptionValues("hdfs", map[string][]string{"namenode": nameNodes})
+	if err != nil {
+		return Listing{}, fmt.Errorf("invalid HDFS NameNode configuration: %w", err)
+	}
+	return Listing{Source: uri, Connection: &options}, nil
+}
+
+// RemoteFilesystemListing builds a Listing for a listable remote Filesystem
+// binding using reader-local configuration looked up through lookup.
+func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func(string) (string, bool)) (Listing, error) {
+	protocol, known := storage.RemoteFilesystemProtocolNamed(remote.Protocol)
+	if !known || !protocol.Capabilities.List {
+		return Listing{}, fmt.Errorf("remote filesystem protocol %q is not listable", remote.Protocol)
+	}
+	if remote.Protocol == "hdfs" {
+		nameservice := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
+		nameNodes, err := ResolveHDFSNameNodes(nameservice, lookup)
+		if err != nil {
+			return Listing{}, err
+		}
+		return HDFSListing(remote.URI, nameNodes)
+	}
+	options, err := source.DecodeOptionValues(protocol.Scheme, nil)
+	if err != nil {
+		return Listing{}, err
+	}
+	return Listing{Source: remote.URI, Connection: &options}, nil
 }
 
 // ResumeListing carries on the run in the inventory's folder. anonymous is

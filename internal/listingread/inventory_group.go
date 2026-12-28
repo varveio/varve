@@ -77,12 +77,13 @@ func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.St
 		return nil, err
 	}
 	namesOnly := id.Type == extid.Filesystem && collectedTier(metadata) == namesTier
+	tree := isTreeSchema(metadata.SchemaID)
 	manifest := selection.Handle.ScopePrefix
 	if id.Type == extid.Filesystem {
 		manifest = inventorySourcePrefix(binding, selection.Handle, metadata)
 	}
 	for {
-		own, err := groupListing(ctx, id, selection, inventory, bounds, manifest, manifestRootAllocatedBytes(metadata), unreadEntries(metadata), leftOut, namesOnly, source.limits.linkedFileLimit())
+		own, err := groupListingWith(ctx, id, selection, inventory, bounds, manifest, manifestRootAllocatedBytes(metadata), unreadEntries(metadata), leftOut, namesOnly, tree, source.limits.linkedFileLimit())
 		if err != nil || bounds == nil {
 			return own, err
 		}
@@ -98,6 +99,10 @@ func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.St
 // own, and everywhere when leftOut, the inventory having left something out.
 // Its newest time is nil when an entry it counts has none.
 func groupListing(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, inventory swathsource.Inventory, bounds *usage.Bounds, manifest string, rootAllocated *int64, unread int64, leftOut, namesOnly bool, linkedFiles int) (map[string]*storage.GroupOwn, error) {
+	return groupListingWith(ctx, id, selection, inventory, bounds, manifest, rootAllocated, unread, leftOut, namesOnly, false, linkedFiles)
+}
+
+func groupListingWith(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, inventory swathsource.Inventory, bounds *usage.Bounds, manifest string, rootAllocated *int64, unread int64, leftOut, namesOnly, tree bool, linkedFiles int) (map[string]*storage.GroupOwn, error) {
 	own := make(map[string]*storage.GroupOwn, len(selection.Paths))
 	for _, path := range selection.Paths {
 		own[path] = nil
@@ -107,13 +112,13 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 		figure := &storage.GroupOwn{
 			Observed: selection.Handle.ListingFinishedAt, FromReport: selection.Handle.FromReport, Truncated: child != "", OutsideScope: scopeErr != nil,
 		}
-		if id.Type == extid.Filesystem {
+		if id.Type == extid.Filesystem && !tree {
 			figure.AllocatedBytes = new(int64)
 		}
 		own[path] = figure
 	}
 
-	if id.Type == extid.Filesystem && manifest == "" && selection.Handle.ScopePrefix != "" {
+	if id.Type == extid.Filesystem && !tree && manifest == "" && selection.Handle.ScopePrefix != "" {
 		// The folder is present even without a row for its own allocation.
 		root := listing.Entry{Key: []byte(directoryKey(selection.Handle.ScopePrefix)), Kind: listing.KindDir}
 		path, _ := markListed(id, own, root)
@@ -125,7 +130,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 	undated := map[*storage.GroupOwn]bool{}
 	measured := map[*storage.GroupOwn]int64{}
 
-	if id.Type == extid.Filesystem && selection.Handle.ScopePrefix == "" {
+	if id.Type == extid.Filesystem && !tree && selection.Handle.ScopePrefix == "" {
 		// The whole Filesystem root has no listing row. A recorded zero
 		// is measured, and nil leaves one unmeasured entry.
 		root := listing.Entry{Kind: listing.KindDir, AllocatedBytes: rootAllocated}
@@ -160,7 +165,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 					}
 				}
 			}
-			if id.Type == extid.Filesystem && !namesOnly && !usage.Identified(entry) {
+			if id.Type == extid.Filesystem && !namesOnly && !tree && !usage.Identified(entry) {
 				// As the usage report and a refresh: an entry the listing
 				// cannot identify, a symbolic link without its link count
 				// as a file, is in no figure and leaves its owner a lower
@@ -172,7 +177,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 			}
 			// An entry of several names with a device and an inode, its
 			// space on disk recorded or not, is counted once.
-			if linkedFile(entry) || (!namesOnly && entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil) {
+			if !tree && (linkedFile(entry) || (!namesOnly && entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil)) {
 				key := [2]uint64{*entry.Device, *entry.Inode}
 				prior, seen := links[key]
 				if !seen && len(links) >= linkedFiles {

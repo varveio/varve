@@ -185,6 +185,14 @@ func WalkedLiveFilesystem(walker Walker, device *uint64) Scanner {
 	return walkedObjects{walker: walker, bounds: NewBounds(nil, device), lengths: true, live: true}
 }
 
+// WalkedTree scans a remote or imported EntryTree inventory (such as HDFS or
+// an external listing). Every regular file counts by logical length without
+// POSIX link-count identity or block allocation; non-file entries (directories,
+// symlinks, hardlinks, other) contribute zero file bytes.
+func WalkedTree(walker Walker) Scanner {
+	return walkedObjects{walker: walker, lengths: true, tree: true}
+}
+
 // ErrLengthUnknown reports a Filesystem listing that records no lengths at
 // all, a listing of names alone.
 var ErrLengthUnknown = errors.New("usage: file lengths are unknown")
@@ -213,6 +221,7 @@ type walkedObjects struct {
 	lengths         bool
 	live            bool
 	partialIdentity bool
+	tree            bool
 	walker          Walker
 	bounds          *Bounds
 }
@@ -244,7 +253,7 @@ func (objects walkedObjects) ScanBatches(ctx context.Context, prefix []byte, wor
 			buffer.kept = objects.bounds.Keep(entries, buffer.kept[:0])
 			entries = buffer.kept
 		}
-		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: buffer.classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity}
+		batch := entryBatch{lengths: objects.lengths, entries: entries, classes: buffer.classes, bounds: objects.bounds, live: objects.live, partialIdentity: objects.partialIdentity, tree: objects.tree}
 		if err := batch.check(); err != nil {
 			// Record the failure before the walker can release any held counts.
 			if fail, ok := ctx.Value(walkFailureKey{}).(context.CancelCauseFunc); ok {
@@ -290,6 +299,7 @@ type entryBatch struct {
 	lengths         bool
 	live            bool
 	partialIdentity bool
+	tree            bool
 	entries         []listing.Entry
 	classes         map[string][]byte
 	bounds          *Bounds
@@ -297,7 +307,8 @@ type entryBatch struct {
 
 // check refuses an entry of no kind a usage report counts, and in an
 // inventory read for lengths an entry of a known kind without its identity
-// unless the listing can lose one entry's identity (WalkedLinksLengths). A
+// unless the listing can lose one entry's identity (WalkedLinksLengths) or
+// is an EntryTree schema without POSIX link counts (WalkedTree). A
 // Filesystem entry the listing does not identify, or with no space on disk
 // outside lengths, otherwise counts in no figure (Identity) but
 // Result.UncountedEntries, as a refresh leaves it out and truncates; an
@@ -307,7 +318,7 @@ func (batch entryBatch) check() error {
 	for i := range batch.entries {
 		entry := &batch.entries[i]
 		switch {
-		case batch.lengths && !batch.live && !batch.partialIdentity && entry.Kind != listing.KindUnknown && !identifiedEntry(entry).Counted:
+		case batch.lengths && !batch.live && !batch.partialIdentity && !batch.tree && entry.Kind != listing.KindUnknown && !identifiedEntry(entry).Counted:
 			return ErrIdentityUnknown
 		case entry.Kind == listing.KindObject:
 		case int(entry.Kind) >= len(entryKinds) || entryKinds[entry.Kind] == nil:
@@ -375,6 +386,12 @@ func (batch entryBatch) StorageClass(i int) ([]byte, bool) {
 
 func (batch entryBatch) Identity(i int) Identity {
 	entry := &batch.entries[i]
+	if batch.tree {
+		if entry.Kind == listing.KindUnknown {
+			return Identity{}
+		}
+		return Identity{Counted: true, allocation: Allocation{Missing: 1}}
+	}
 	if !batch.lengths {
 		return identityOf(entry)
 	}

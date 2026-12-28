@@ -198,9 +198,158 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 	return protocols
 }
 
+// ExternalFilesystemProtocolName is the protocol name of an import-only
+// external Filesystem whose datasets carry reader.ExternalV1.
+const ExternalFilesystemProtocolName = "external"
+
+// RemoteFilesystemProtocol describes one remote or imported Filesystem
+// protocol this binary knows: every Swath EntryTree protocol compiled in
+// (such as hdfs) plus the built-in import-only external protocol.
+type RemoteFilesystemProtocol struct {
+	Name         string
+	Label        string
+	Scheme       string
+	Address      []source.AddressPart
+	Options      []source.Option
+	Capabilities source.Capabilities
+	Credentials  string
+	SourceKind   string
+	Schema       reader.SchemaID
+}
+
+// AddressForm is a URI template of the protocol with its parts named, such as
+// "hdfs://NAMESERVICE". Empty for a protocol with no fixed scheme (external).
+func (protocol RemoteFilesystemProtocol) AddressForm() string {
+	if protocol.Scheme == "" {
+		return ""
+	}
+	parts := make([]string, len(protocol.Address))
+	for i, part := range protocol.Address {
+		parts[i] = strings.ToUpper(part.Name)
+	}
+	return protocol.Scheme + "://" + strings.Join(parts, "/")
+}
+
+// Option returns the request-settable option named name, and false when no
+// request can set one (including ClassLocal options).
+func (protocol RemoteFilesystemProtocol) Option(name string) (source.Option, bool) {
+	at := slices.IndexFunc(protocol.Options, func(option source.Option) bool { return option.Name == name })
+	if at < 0 {
+		return source.Option{}, false
+	}
+	return protocol.Options[at], true
+}
+
+// remoteFilesystemProtocols are the remote/imported Filesystem protocols
+// compiled into this binary.
+var remoteFilesystemProtocols = describeRemoteFilesystemProtocols(source.Protocols())
+
+func describeRemoteFilesystemProtocols(described []source.Protocol) []RemoteFilesystemProtocol {
+	protocols := make([]RemoteFilesystemProtocol, 0, len(described)+1)
+	for _, p := range described {
+		if !isRemoteFilesystemProtocol(p) {
+			continue
+		}
+		var options []source.Option
+		for _, option := range p.Options {
+			if requestClass(option.Class) {
+				options = append(options, option)
+			}
+		}
+		protocols = append(protocols, RemoteFilesystemProtocol{
+			Name:         p.Name,
+			Label:        p.Label,
+			Scheme:       p.Scheme,
+			Address:      slices.Clone(p.Address),
+			Options:      options,
+			Capabilities: p.Capabilities,
+			Credentials:  p.Credentials,
+			SourceKind:   p.SourceKind,
+			Schema:       p.Schema,
+		})
+	}
+	protocols = append(protocols, RemoteFilesystemProtocol{
+		Name:         ExternalFilesystemProtocolName,
+		Label:        "External listing",
+		Capabilities: source.Capabilities{List: false, Live: false, Refresh: false},
+		SourceKind:   ExternalFilesystemProtocolName,
+		Schema:       reader.ExternalV1,
+	})
+	return protocols
+}
+
+// isRemoteFilesystemProtocol reports whether p is a Swath EntryTree protocol
+// (such as HDFS or any future tree protocol).
+func isRemoteFilesystemProtocol(p source.Protocol) bool {
+	spec, ok := reader.Schema(p.Schema)
+	return ok && spec.EntryModel == reader.EntryTree
+}
+
+// RemoteFilesystemProtocols returns every remote and imported Filesystem
+// protocol this binary knows: Swath EntryTree protocols followed by external.
+func RemoteFilesystemProtocols() []RemoteFilesystemProtocol {
+	return slices.Clone(remoteFilesystemProtocols)
+}
+
+// RemoteFilesystemProtocolNamed returns the remote/imported Filesystem
+// protocol named name, and false when none has that name.
+func RemoteFilesystemProtocolNamed(name string) (RemoteFilesystemProtocol, bool) {
+	index := slices.IndexFunc(remoteFilesystemProtocols, func(protocol RemoteFilesystemProtocol) bool {
+		return protocol.Name == name
+	})
+	if index < 0 {
+		return RemoteFilesystemProtocol{}, false
+	}
+	return remoteFilesystemProtocols[index], true
+}
+
+// RemoteFilesystemProtocolOfScheme returns the Swath EntryTree protocol whose
+// URIs begin scheme://, and false when none does. The import-only external
+// protocol has no fixed scheme and is never matched here.
+func RemoteFilesystemProtocolOfScheme(scheme string) (RemoteFilesystemProtocol, bool) {
+	if scheme == "" {
+		return RemoteFilesystemProtocol{}, false
+	}
+	index := slices.IndexFunc(remoteFilesystemProtocols, func(protocol RemoteFilesystemProtocol) bool {
+		return protocol.Scheme != "" && strings.EqualFold(protocol.Scheme, scheme)
+	})
+	if index < 0 {
+		return RemoteFilesystemProtocol{}, false
+	}
+	return remoteFilesystemProtocols[index], true
+}
+
+// RemoteFilesystemNotListable is STORAGE_NOT_LISTABLE for starting a managed
+// listing of a remote/imported Filesystem whose protocol cannot be listed by
+// Varve (such as external, or an unknown protocol).
+func RemoteFilesystemNotListable(id extid.StorageID, remote RemoteFilesystemBinding) error {
+	message := fmt.Sprintf("Varve cannot list this %s Filesystem: import an inventory instead", remote.Protocol)
+	if _, known := RemoteFilesystemProtocolNamed(remote.Protocol); !known {
+		message = fmt.Sprintf("this varve does not know the protocol %q; use the varve that added it", remote.Protocol)
+	}
+	return apierr.New(apierr.CodeStorageNotListable, message, map[string]any{
+		"storage_id": id.String(),
+		"protocol":   remote.Protocol,
+	})
+}
+
+// RemoteFilesystemNotLiveListable is STORAGE_NOT_LISTABLE for a live read of
+// a remote/imported Filesystem whose protocol does not support live reads
+// (such as hdfs or external).
+func RemoteFilesystemNotLiveListable(id extid.StorageID, remote RemoteFilesystemBinding) error {
+	message := fmt.Sprintf("Varve cannot read this %s Filesystem live; read it from an inventory in use instead", remote.Protocol)
+	if _, known := RemoteFilesystemProtocolNamed(remote.Protocol); !known {
+		message = fmt.Sprintf("this varve does not know the protocol %q; use the varve that added it", remote.Protocol)
+	}
+	return apierr.New(apierr.CodeStorageNotListable, message, map[string]any{
+		"storage_id": id.String(),
+		"protocol":   remote.Protocol,
+	})
+}
+
 // isBucketProtocol reports whether p is a live-readable object-store protocol
 // that belongs to Varve's Bucket storage kind. Tree or listing-only protocols
-// (such as HDFS) are excluded until their own storage kind lands.
+// (such as HDFS) belong to RemoteFilesystemProtocols instead.
 func isBucketProtocol(p source.Protocol) bool {
 	if !p.Capabilities.Live {
 		return false

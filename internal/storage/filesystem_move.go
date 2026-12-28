@@ -33,6 +33,9 @@ import (
 // nothing to the disk.
 func (s *Service) move(ctx context.Context, current, changed Resource, target string, record RecordLookup) (Resource, error) {
 	moving := *current.Filesystem
+	if moving.IsRemote() {
+		return Resource{}, invalidBucketMember("filesystem.path", "is not taken by a remote or imported Filesystem")
+	}
 	if !moving.OnRecordMachine {
 		return Resource{}, filesystemOnOtherMachine(moving)
 	}

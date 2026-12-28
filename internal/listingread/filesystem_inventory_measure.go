@@ -129,6 +129,9 @@ func inventorySourcePrefix(source inventorySource, handle storage.InventoryHandl
 	if handle.ScopePrefix == "" {
 		return ""
 	}
+	if source.isRemoteTree() {
+		return handle.ScopePrefix
+	}
 	return source.filesystemScope(metadata).manifestPrefix()
 }
 
@@ -153,6 +156,34 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 // directory is nil when the time limit ends before they are counted. scope
 // is the key of the directory the page lists.
 func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]*directoryTotal, error) {
+	if isTreeSchema(metadata.SchemaID) {
+		summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
+		if err != nil {
+			return nil, err
+		}
+		totals := make([]*directoryTotal, len(page))
+		for index, counted := range summaries {
+			if counted == nil {
+				continue
+			}
+			leftOut := storage.LeftOut{UnsizedFiles: counted.SizeMissing}
+			var length *int64
+			if !counted.BytesOverflow && counted.KnownBytes != nil {
+				length = observation.Known(*counted.KnownBytes, counted.Entries-counted.SizeMissing, counted.SizeMissing)
+			} else if counted.Entries == 0 {
+				length = new(int64)
+			}
+			totals[index] = &directoryTotal{
+				ListingStats: storage.ListingStats{
+					Count:      counted.Entries,
+					ModifiedAt: counted.Newest,
+					LeftOut:    leftOut,
+				},
+				length: length,
+			}
+		}
+		return totals, nil
+	}
 	if collectedTier(metadata) != namesTier {
 		bounds, err := measureBounds(limited, inventory, metadata, scope, root)
 		switch {

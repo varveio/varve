@@ -124,10 +124,11 @@ func ownStorage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) 
 	}
 
 	own := storage.OwnStorage{
-		ID:          id,
-		Slug:        row.Slug,
-		Provider:    storage.BucketProvider(row.Provider.String),
-		MachineSlug: row.MachineSlug.String,
+		ID:             id,
+		Slug:           row.Slug,
+		Provider:       storage.BucketProvider(row.Provider.String),
+		RemoteProtocol: row.RemoteProtocol.String,
+		MachineSlug:    row.MachineSlug.String,
 	}
 	if row.InventoryID != nil {
 		inUse, err := inventoryIDValue(row.InventoryID)

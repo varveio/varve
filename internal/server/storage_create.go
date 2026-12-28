@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -23,6 +24,9 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
 	if stated := request.Body.Filesystem; stated != nil {
+		if stated.URI != nil {
+			return ops.addRemoteFilesystem(ctx, *request.Body, storage.ExternalFilesystemProtocolName, *stated.URI)
+		}
 		filesystem, err := newFilesystem(*request.Body)
 		if err != nil {
 			return nil, err
@@ -33,6 +37,13 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 		}
 		refresh := request.Body.Refresh
 		return ops.createFilesystem(ctx, filesystem, refresh == nil || *refresh, machineParam)
+	}
+	if request.Body.URI != nil {
+		if scheme, _, isURI := strings.Cut(*request.Body.URI, "://"); isURI {
+			if protocol, ok := storage.RemoteFilesystemProtocolOfScheme(scheme); ok {
+				return ops.addRemoteFilesystem(ctx, *request.Body, protocol.Name, *request.Body.URI)
+			}
+		}
 	}
 
 	bucket, err := newBucket(*request.Body)
@@ -52,6 +63,59 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 		Storage:               stored,
 		Created:               created,
 		LocationLookupSkipped: skipped,
+	}
+	if created {
+		return apiv1.AddStorage201JSONResponse(result), nil
+	}
+	return apiv1.AddStorage200JSONResponse(result), nil
+}
+
+// addRemoteFilesystem adds a remote or imported Filesystem (such as hdfs://
+// or an import-only external filesystem via filesystem.uri).
+func (ops *operations) addRemoteFilesystem(ctx context.Context, body apiv1.CreateStorageRequest, protocolName, uri string) (apiv1.AddStorageResponseObject, error) {
+	switch {
+	case body.Refresh != nil:
+		return nil, invalidMember("refresh", "is not taken by a remote or imported Filesystem")
+	case body.LookupLocation != nil:
+		return nil, invalidMember("lookup_location", "is not taken by a remote or imported Filesystem")
+	case body.CloudAccountID != nil:
+		return nil, invalidMember("cloud_account_id", "is not taken by a remote or imported Filesystem")
+	case body.Anonymous != nil && *body.Anonymous:
+		return nil, invalidMember("anonymous", "is not taken by a remote or imported Filesystem")
+	case body.PricingSettings != nil:
+		return nil, invalidMember("pricing_settings", "is not taken by a remote or imported Filesystem")
+	}
+
+	req := storage.NewRemoteFilesystem{
+		Protocol:           protocolName,
+		URI:                uri,
+		Slug:               body.Slug,
+		Description:        body.Description,
+		LiveListing:        body.LiveListing,
+		InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
+		Reader:             (*storage.BucketReader)(body.Reader),
+	}
+	if body.Options != nil {
+		req.Options = optionsFromWire(*body.Options)
+	}
+	if body.Tags != nil {
+		req.Tags = *body.Tags
+	}
+	if body.Attributes != nil {
+		req.Attributes = *body.Attributes
+	}
+
+	resource, created, err := ops.backend.Service.AddRemoteFilesystem(ctx, req)
+	if err != nil {
+		return nil, domainErrorWithContext(ctx, err, "")
+	}
+	stored, err := ops.backend.storageFromResource(resource)
+	if err != nil {
+		return nil, err
+	}
+	result := apiv1.CreateStorageResult{
+		Storage: stored,
+		Created: created,
 	}
 	if created {
 		return apiv1.AddStorage201JSONResponse(result), nil

@@ -120,6 +120,12 @@ func CheckStorageIdentity(current, changed Resource) error {
 	}
 
 	left, right := *current.Filesystem, *changed.Filesystem
+	if (left.Remote == nil) != (right.Remote == nil) {
+		return errors.New("update storage: a filesystem's remote binding does not change")
+	}
+	if left.Remote != nil && (left.Remote.Protocol != right.Remote.Protocol || left.Remote.URI != right.Remote.URI) {
+		return errors.New("update storage: a remote filesystem's protocol and URI do not change")
+	}
 	if left.Machine.ID != right.Machine.ID || left.OnRecordMachine != right.OnRecordMachine {
 		return errors.New("update storage: a filesystem's machine does not change")
 	}

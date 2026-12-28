@@ -1267,8 +1267,10 @@ commands:
       registers the folder and normally takes a first measurement.
 
       Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
-      vercel://STORE for a Bucket. `varve protocol list` lists
-      the forms this version takes, with the options of each.
+      vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
+      Filesystem, or --external URI for an import-only external
+      Filesystem. `varve protocol list` lists the Bucket forms this
+      version takes, with the options of each.
       With --anonymous, omit --cloud-account and any option that names a
       credential, such as --s3-profile.
       Only --lookup-location contacts the provider. With --anonymous the
@@ -1336,6 +1338,10 @@ commands:
         for: PATH
         sends: 'refresh: false; through an endpoint for the machine `VARVE_MACHINE` names, `refresh: false` on the `registerPath` of a folder below the top, and no first measurement on this machine'
         help: Register the folder without a first size reading
+      - name: external
+        for: a URI
+        sends: 'filesystem.uri'
+        help: Add an import-only external filesystem by its canonical URI (never fetched over the network)
       - name: anonymous
         for: a URI
         sends: 'anonymous: true'
@@ -1485,6 +1491,8 @@ commands:
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data
       - varve storage add vercel://store_a1B2c3D4 --slug uploads
+      - varve storage add hdfs://analytics --slug analytics
+      - varve storage add --external https://opendata.dwd.de/ --slug dwd
 
   - name: storage list
     summary: List Filesystems and Buckets in the record

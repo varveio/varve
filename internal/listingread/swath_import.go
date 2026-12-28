@@ -207,12 +207,25 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 	if metadata.Coverage != nil {
 		read.PublishedAt = recordableTime(metadata.PublishedAt)
 	}
+	if source.isRemoteTree() && read.Provenance == storage.ProvenanceExternal && read.ListingFinishedAt == nil && read.PublishedAt != nil {
+		// Undated external & fsimage imports on remote/imported Filesystems
+		// fall back to PublishedAt with stated time basis while keeping
+		// CanEstablishAbsence false.
+		read.ListingStartedAt = read.PublishedAt
+		read.ListingFinishedAt = read.PublishedAt
+		read.TimeBasis = storage.TimeBasisStated
+	}
 
 	switch filesystem := source.kind == "local"; {
 	case manifest.madeHere():
 		// A listing Varve made itself is of the Bucket as recorded,
 		// partition and endpoint included: it is not matched by name.
 		read.StorageMatch = ""
+	case source.isRemoteTree():
+		manifest.prefix = scopeKey(metadata)
+		if read.OfStorage {
+			read.ScopePrefix = source.remoteTreeScope(metadata)
+		}
 	case !filesystem:
 		manifest.prefix = scopeKey(metadata)
 		if read.OfStorage {
@@ -431,7 +444,7 @@ func listingCoverageWith(ctx context.Context, coverage reader.Coverage, figures 
 	if unread != 0 {
 		return false, &unread, nil
 	}
-	return filtered || scopedFilesystem || figures.complete, nil, nil
+	return filtered || scopedFilesystem || figures.complete || (source.isRemoteTree() && swathsource.ReadEverything(&coverage)), nil, nil
 }
 
 // versionListingCoverageWith is listingCoverageWith of metadata, a version of a

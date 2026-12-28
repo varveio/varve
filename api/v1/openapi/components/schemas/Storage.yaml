@@ -42,11 +42,13 @@ properties:
     readOnly: true
     description: >-
       Where the storage is, for showing: `file:///mnt/work`,
+      `hdfs://analytics`, `https://opendata.dwd.de/`,
       `s3://example-archive`, `gs://example-results`,
-      `az://mediastore/images`. For a Bucket it is the address it was
-      added by. It alone does not identify one: two S3 Buckets at
-      different endpoints can show the same URI. It is the empty string for a Bucket
-      whose protocol this server does not know.
+      `az://mediastore/images`. For a Bucket or remote/imported
+      Filesystem it is the address it was added by. It alone does not
+      identify a Bucket: two S3 Buckets at different endpoints can show
+      the same URI. It is the empty string for a Bucket whose protocol
+      this server does not know.
   description:
     type: string
     nullable: true
@@ -127,18 +129,19 @@ properties:
     nullable: true
     readOnly: true
     description: >-
-      The protocol a Bucket is read by, a `Protocol.name` such as `s3`,
-      `gcs` or `azure_blob`; null for a Filesystem. It is no company: an
-      `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose
-      protocol this server does not know, as a later release may have
-      recorded, is shown with it as it is stored.
+      The protocol a Bucket or remote/imported Filesystem uses, such as
+      `s3`, `gcs`, `azure_blob`, `hdfs` or `external`; null for a local
+      disk Filesystem. It is no company: an `s3` Bucket may be at any
+      S3-compatible endpoint. A Bucket whose protocol this server does
+      not know, as a later release may have recorded, is shown with it
+      as it is stored.
   filesystem:
     oneOf:
       - $ref: 'FilesystemSettings.yaml'
       - $ref: 'NullValue.yaml'
     nullable: true
     x-go-type: FilesystemSettings
-    description: Where a Filesystem is; null for a Bucket.
+    description: Where a local disk Filesystem is; null for a Bucket or a remote/imported Filesystem.
   options:
     oneOf:
       - $ref: 'BucketOptions.yaml'
@@ -147,9 +150,10 @@ properties:
     x-go-type: BucketOptions
     x-go-type-skip-optional-pointer: true
     description: >-
-      The options a Bucket was given, and those Varve filled in when it
-      was added; `{}` when there are none, and null for a Filesystem. A
-      read-only server leaves out each of class `credential_ref`.
+      The options a Bucket or remote/imported Filesystem was given, and
+      those Varve filled in when it was added; `{}` when there are none,
+      and null for a local disk Filesystem. A read-only server leaves
+      out each of class `credential_ref`.
   pricing_settings:
     oneOf:
       - $ref: 'PricingSettings.yaml'
@@ -183,10 +187,11 @@ properties:
     nullable: true
     x-go-type: BucketReader
     description: |
-      Who reads a Bucket: who makes its live reads, its listings and
-      the first measurement of a path registered in it. Null for a
-      Filesystem, which its own machine reads
-      (`FilesystemSettings.machine_id`).
+      Who reads a Bucket or listable remote Filesystem: who makes its
+      listings (and, for a Bucket, its live reads and first path
+      measurements). Null for a local disk Filesystem, which its own
+      machine reads (`FilesystemSettings.machine_id`), and for an
+      import-only external Filesystem.
 
       The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
   inventory_use:

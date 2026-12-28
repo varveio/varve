@@ -143,7 +143,12 @@ func observationRecord(result observation.Result) ObservationRecord {
 		record.Exact = &ExactRecord{Bytes: exact.Bytes, SizeBytes: &exact.Bytes, ModifiedAt: InstantPtr(exact.ModifiedAt)}
 		if result.Kind == observation.KindFile {
 			record.Exact.SizeBytes = exact.SizeBytes
-			record.Exact.AllocatedBytes = &exact.Bytes
+			if exact.NoAllocation {
+				record.Exact.AllocatedBytes = nil
+				record.Exact.Bytes = ShownBytes(exact.SizeBytes, nil)
+			} else {
+				record.Exact.AllocatedBytes = &exact.Bytes
+			}
 		}
 	}
 	if result.Stats != nil {
@@ -151,9 +156,14 @@ func observationRecord(result observation.Result) ObservationRecord {
 		record.Stats = &StatsRecord{Count: stats.Count, Bytes: stats.Bytes, ModifiedAt: InstantPtr(stats.ModifiedAt), LeftOut: LeftOut{UnsizedFiles: stats.UnsizedFiles, UnmeasuredEntries: stats.UnmeasuredEntries}}
 		record.Stats.SizeBytes = observation.Known(stats.Bytes, stats.Count-stats.UnsizedFiles, stats.UnsizedFiles)
 		if result.Kind == observation.KindDirectory {
-			// Each file a directory counts has its space on disk (du).
 			record.Stats.SizeBytes = stats.SizeBytes
-			record.Stats.AllocatedBytes = observation.Known(stats.Bytes, stats.Count, stats.UnmeasuredEntries)
+			if stats.NoAllocation {
+				record.Stats.AllocatedBytes = nil
+				record.Stats.Bytes = ShownBytes(stats.SizeBytes, nil)
+			} else {
+				// Each file a directory counts has its space on disk (du).
+				record.Stats.AllocatedBytes = observation.Known(stats.Bytes, stats.Count, stats.UnmeasuredEntries)
+			}
 		}
 	}
 

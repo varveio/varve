@@ -5,6 +5,8 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -20,6 +22,11 @@ func (ops *operations) CheckNewStorage(ctx context.Context, request apiv1.CheckN
 	}
 	if request.Body == nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
+	}
+	if scheme, _, isURI := strings.Cut(request.Body.URI, "://"); isURI {
+		if proto, ok := storage.RemoteFilesystemProtocolOfScheme(scheme); ok && !proto.Capabilities.Live {
+			return nil, apierr.New(apierr.CodeStorageNotListable, fmt.Sprintf("%s storage is not live-listable", proto.Label), map[string]any{"protocol": proto.Name, "uri": request.Body.URI})
+		}
 	}
 	bucket, err := parseBucketTarget(request.Body.URI, request.Body.Options, request.Body.CloudAccountID, request.Body.Anonymous)
 	if err != nil {
@@ -49,6 +56,9 @@ func (ops *operations) CheckStorage(ctx context.Context, request apiv1.CheckStor
 		return nil, err
 	}
 	if id.Type != extid.Bucket {
+		if record, fsErr := ops.backend.Store.GetFilesystemByID(ctx, id.Payload); fsErr == nil && record.IsRemote() {
+			return nil, storage.RemoteFilesystemNotLiveListable(id, *record.Remote)
+		}
 		return nil, invalidParameter("storage", "a Filesystem is checked with its machine (checkMachineFilesystemMarkers)")
 	}
 	bucket, check, err := ops.backend.Explore.CheckRecordedBucket(ctx, id)

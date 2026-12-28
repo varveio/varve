@@ -108,6 +108,21 @@ type OwnMachine struct {
 	Name string
 }
 
+// RemoteFilesystemBinding is the protocol binding of a remote or imported
+// Filesystem (no attached machine, no local locator, slug always required).
+type RemoteFilesystemBinding struct {
+	// Protocol is the remote filesystem protocol name: a Swath EntryTree
+	// protocol such as "hdfs", or ExternalFilesystemProtocolName ("external").
+	Protocol string
+	// URI is the canonical URI of the remote or imported filesystem, such as
+	// "hdfs://analytics" or "https://opendata.dwd.de/".
+	URI string
+	// Options holds non-secret protocol options persisted in settings JSON.
+	Options map[string]string
+	// Reader is who reads the remote filesystem ("server" or "client").
+	Reader BucketReader
+}
+
 // FilesystemRecord is the adapter-neutral persisted Filesystem state.
 type FilesystemRecord struct {
 	// VolumeID is the observed volume identity, or nil when unavailable.
@@ -115,22 +130,27 @@ type FilesystemRecord struct {
 
 	InventoryID *extid.Payload
 	ID          extid.Payload
-	// Slug is the Filesystem's alias, or nil when it has none.
+	// Slug is the Filesystem's alias, or nil when a machine Filesystem has none.
+	// A remote or imported Filesystem always has a non-nil Slug.
 	Slug            *string
 	DeclaredLocator string
 	CurrentLocator  string
 	// Machine is the parent machine, where CurrentLocator is valid.
+	// Zero for a remote or imported Filesystem (Remote != nil).
 	Machine MachineRef
 	// OnRecordMachine reports whether the parent is the record's own machine.
 	// Only those Filesystems are found by containment, refresh, or have
-	// their marker written.
+	// their marker written. Always false for a remote or imported Filesystem.
 	OnRecordMachine bool
+	// Remote is non-nil for a remote or imported Filesystem (machine_pk IS NULL,
+	// backed by remote_filesystem_bindings).
+	Remote *RemoteFilesystemBinding
 	// LiveListing records whether varve may list the tree live.
 	LiveListing bool
 	// InventoryRetention is which of its managed inventories it keeps.
 	InventoryRetention InventoryRetention
 	// MarkerExpected records whether the Filesystem expects its marker at
-	// its locator.
+	// its locator. Always false for a remote or imported Filesystem.
 	MarkerExpected bool
 	// BootVolumeGroup is where a Mac shows its boot Data volume's
 	// Filesystem, nil for every other Filesystem.
@@ -141,9 +161,28 @@ type FilesystemRecord struct {
 	UpdatedAt  time.Time
 }
 
+// IsRemote reports whether record is a remote or imported Filesystem rather
+// than a disk attached to a machine.
+func (record FilesystemRecord) IsRemote() bool {
+	return record.Remote != nil
+}
+
+// URI returns the Filesystem's URI for display: the remote binding URI for a
+// remote/imported Filesystem, or the local current locator for a machine disk.
+func (record FilesystemRecord) URI() string {
+	if record.Remote != nil {
+		return record.Remote.URI
+	}
+	return record.CurrentLocator
+}
+
 // MachinePath is the absolute path the Filesystem is recorded at, as its
-// machine spells it. It reports false for a locator with no such path.
+// machine spells it. It reports false for a remote/imported Filesystem or a
+// locator with no such path.
 func (record FilesystemRecord) MachinePath() (string, bool) {
+	if record.Remote != nil {
+		return "", false
+	}
 	return storagepath.RecordedMachinePath(record.DeclaredLocator, record.CurrentLocator, record.OnRecordMachine)
 }
 

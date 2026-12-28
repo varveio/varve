@@ -204,9 +204,12 @@ func handleSameVersion(handle storage.InventoryHandleRecord, inventory *extid.Pa
 	return sameID && manifest == handle.ManifestSHA256
 }
 
-// requireLocalFilesystem fails when record's locator is valid on another
-// machine.
+// requireLocalFilesystem fails when record is a remote/imported Filesystem
+// (not live-listable) or when its locator is valid on another machine.
 func requireLocalFilesystem(record storage.FilesystemRecord) error {
+	if record.IsRemote() {
+		return storage.RemoteFilesystemNotLiveListable(filesystemStorageID(record.ID), *record.Remote)
+	}
 	if record.OnRecordMachine {
 		return nil
 	}

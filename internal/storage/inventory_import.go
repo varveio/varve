@@ -489,7 +489,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	checked := importedListing(id, location)
 
 	check := func(listing ImportedListing) error {
-		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, imported: true, maxBytes: maxListingBytes})
+		return importer.refusal(checked, listing, listingTerms{manifestSHA256: expected, imported: true, allowExternal: binding.IsRemoteFilesystem(), maxBytes: maxListingBytes})
 	}
 	listing, err := importer.listings.ReadListing(ctx, location, binding, check)
 	if err != nil {
@@ -509,6 +509,10 @@ type listingTerms struct {
 	// own report: both come of an import, and not of a client's listing.
 	imported bool
 
+	// allowExternal admits ProvenanceExternal datasets (such as hdfs-fsimage
+	// and external listings) when imported into a remote/imported Filesystem.
+	allowExternal bool
+
 	// maxBytes is the most bytes the listing's files hold together.
 	maxBytes int64
 }
@@ -527,8 +531,10 @@ func (importer *InventoryImporter) refusal(checked checkedListing, listing Impor
 		return checked.refuse(InventoryNotAListing)
 	case !untimed && listing.ListingStartedAt.After(listing.ListingFinishedAt.Add(futureAllowance)):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" says it began after it ended", nil)
-	case provenance == ProvenanceExternal:
+	case provenance == ProvenanceExternal && (!terms.imported || !terms.allowExternal):
 		return checked.refuseWith(InventoryNotAListing, checked.name+" is an external dataset, not a listing or store report", nil)
+	case provenance == ProvenanceExternal && basis != TimeBasisStated && basis != TimeBasisReport:
+		return checked.refuse(InventoryNotAListing)
 	case provenance == ProvenanceListing && basis != TimeBasisListing:
 		return checked.refuse(InventoryNotAListing)
 	case provenance == ProvenanceStoreReport && !terms.imported:

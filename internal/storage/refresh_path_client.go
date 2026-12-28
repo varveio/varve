@@ -301,6 +301,16 @@ func (service *Refresher) CheckClientRefresh(ctx context.Context, id extid.Stora
 // bucket is the storage's record, by its kind.
 func CheckClientRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
 	if id.Type == extid.Filesystem {
+		if filesystem.Remote != nil {
+			protocol, known := RemoteFilesystemProtocolNamed(filesystem.Remote.Protocol)
+			if !known || !protocol.Capabilities.List {
+				return RemoteFilesystemNotListable(id, *filesystem.Remote)
+			}
+			if filesystem.Remote.Reader != ReaderClient {
+				return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem read by the client; the server reads this one itself (reader server)", map[string]any{"field": "storage"})
+			}
+			return nil
+		}
 		if filesystem.OnRecordMachine {
 			return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem of another machine; the server reads this one itself", map[string]any{"field": "storage"})
 		}

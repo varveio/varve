@@ -34,7 +34,7 @@ func (source *listingSource) BucketUsage(ctx context.Context, bucket storage.Buc
 // inventory.
 // A listing of names alone is refused as unsummable, and is not evicted.
 func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	inventory, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
+	inventory, err := filesystemRecordInventorySource(filesystem)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, apierr.New(apierr.CodeUnavailable, "storage usage report could not read the attached inventory", nil)
 	}
@@ -161,7 +161,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		BelowRoot:     recorded != "",
 	}
 
-	if id.Type == extid.Filesystem && len(scope) == 0 {
+	if id.Type == extid.Filesystem && len(scope) == 0 && !isTreeSchema(metadata.SchemaID) {
 		listing.run.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 	}
 	// A whole Bucket's inventory counts a summary by key prefix. A scoped
@@ -346,6 +346,9 @@ func multiNameLimit(id extid.StorageID, inventory *extid.Payload) error {
 // file without its identity means the tier records none, as stat on
 // Windows, and the read is refused (usage.WalkedLengths).
 func usageObjects(ctx context.Context, lister swathsource.Inventory, metadata reader.Metadata, lengths bool) (usage.Scanner, error) {
+	if isTreeSchema(metadata.SchemaID) {
+		return usage.WalkedTree(lister), nil
+	}
 	bounds, err := measureBounds(ctx, lister, metadata, nil, nil)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,44 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "swath/hdfs-entries/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 5,
+      "bytes": 3633,
+      "min_key_base64": "YQ==",
+      "max_key_base64": "c3ltYm9saWM=",
+      "sha256": "e872368f641196d53a7bb2bb4e40813df723d7d0527537673ec9f4d862c82078"
+    }
+  ],
+  "extensions": {
+    "swath": {
+      "coverage": {
+        "complete": true,
+        "exclusions": [],
+        "filters": [],
+        "stop_reason": "end_of_scope",
+        "unreadable": 0
+      },
+      "origin": {
+        "kind": "hdfs-fsimage"
+      },
+      "published_at": "2026-11-12T09:00:05Z",
+      "scope": {
+        "kind": "whole"
+      },
+      "source": {
+        "container": "analytics",
+        "kind": "hdfs",
+        "uri": "hdfs://analytics"
+      },
+      "version": 1
+    }
+  },
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

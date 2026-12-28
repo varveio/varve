@@ -9,8 +9,10 @@ Varve records its whole Filesystem. Below the mount point, it also
 registers the folder and normally takes a first measurement.
 
 Use s3://BUCKET, gs://BUCKET, az://ACCOUNT/CONTAINER or
-vercel://STORE for a Bucket. `varve protocol list` lists
-the forms this version takes, with the options of each.
+vercel://STORE for a Bucket, hdfs://NAMESERVICE for an HDFS
+Filesystem, or --external URI for an import-only external
+Filesystem. `varve protocol list` lists the Bucket forms this
+version takes, with the options of each.
 With --anonymous, omit --cloud-account and any option that names a
 credential, such as --s3-profile.
 Only --lookup-location contacts the provider. With --anonymous the
@@ -68,6 +70,7 @@ varve storage add PATH|URI
 | `--cloud-account CLOUD_ACCOUNT` | Link the Bucket to a cloud account. A Bucket with --endpoint-url cannot use this flag. For a `a URI` operand. |
 | `-d, --description TEXT` | Set the description. |
 | `--endpoint-url URL` | The URL of an S3-compatible store. For a `s3://` operand. |
+| `--external` | Add an import-only external filesystem by its canonical URI (never fetched over the network). For a `a URI` operand. |
 | `--gcs-billing-project PROJECT` | The project billed for the requests, which a requester-pays bucket needs. For a `gs://` operand. |
 | `--gcs-data-location REGION` | Set one of the two regions in a dual-region location. Repeatable. For a `gs://` operand. |
 | `--gcs-location LOCATION` | Set the Bucket's location (for example, us-central1). For a `gs://` operand. |
@@ -153,6 +156,8 @@ varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
 varve storage add az://mediastore/images --slug media
 varve storage add gs://example-public --anonymous --slug open-data
 varve storage add vercel://store_a1B2c3D4 --slug uploads
+varve storage add hdfs://analytics --slug analytics
+varve storage add --external https://opendata.dwd.de/ --slug dwd
 ```
 
 ## Rules

@@ -357,6 +357,14 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 		if update.InventoryRetention != nil {
 			filesystem.InventoryRetention = *update.InventoryRetention
 		}
+		if update.Reader != nil && filesystem.Remote != nil {
+			if !update.Reader.Valid() {
+				return Resource{}, invalidBucketMember("reader", "is client or server")
+			}
+			remote := *filesystem.Remote
+			remote.Reader = *update.Reader
+			filesystem.Remote = &remote
+		}
 		filesystem.Attributes = nextAttrs
 		changed.Filesystem = &filesystem
 		return changed, nil
@@ -377,6 +385,26 @@ func (update StorageUpdate) apply(current Resource, accounts CloudAccountLookup)
 // this binary does not know or with a setting it does not know.
 func (update StorageUpdate) checkMembers(current Resource) error {
 	if current.Filesystem != nil {
+		if remote := current.Filesystem.Remote; remote != nil {
+			protocol, known := RemoteFilesystemProtocolNamed(remote.Protocol)
+			switch {
+			case update.AllContainers:
+				return invalidBucketMember("all_containers", "is taken only by an Azure container")
+			case update.CloudAccount.Set:
+				return invalidBucketMember("cloud_account_id", "is not taken by a Filesystem, null included")
+			case update.Anonymous != nil && *update.Anonymous:
+				return invalidBucketMember("anonymous", "is not taken by a Filesystem")
+			case update.Reader != nil && (!known || !protocol.Capabilities.List):
+				return invalidBucketMember("reader", "is not taken by an import-only Filesystem")
+			case update.Filesystem != nil:
+				return invalidBucketMember("filesystem", "is not taken by a remote or imported Filesystem")
+			case update.Options != nil:
+				return invalidBucketMember("options", "is taken only by a Bucket")
+			case update.Pricing != nil:
+				return invalidBucketMember("pricing_settings", "is taken only by a Bucket")
+			}
+			return nil
+		}
 		switch {
 		case update.AllContainers:
 			return invalidBucketMember("all_containers", "is taken only by an Azure container")

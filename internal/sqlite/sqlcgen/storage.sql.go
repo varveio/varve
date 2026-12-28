@@ -314,11 +314,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -329,7 +333,8 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
@@ -337,23 +342,27 @@ WHERE fs.resource_kind = 'filesystem'
 `
 
 type GetFilesystemByIDRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetFilesystemByIDRow, error) {
@@ -368,6 +377,10 @@ func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetF
 		&i.MachineID,
 		&i.MachineName,
 		&i.OnRecordMachine,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
 		&i.LiveListing,
 		&i.InventoryRetention,
 		&i.MarkerExpected,
@@ -386,11 +399,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -401,35 +418,40 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
-  AND fs.current_locator = ?
+  AND fs.current_locator = CAST(?1 AS TEXT)
 `
 
 type GetFilesystemByLocatorRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
-func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator interface{}) (GetFilesystemByLocatorRow, error) {
+func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator string) (GetFilesystemByLocatorRow, error) {
 	row := q.db.QueryRowContext(ctx, getFilesystemByLocator, currentLocator)
 	var i GetFilesystemByLocatorRow
 	err := row.Scan(
@@ -441,6 +463,10 @@ func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator int
 		&i.MachineID,
 		&i.MachineName,
 		&i.OnRecordMachine,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
 		&i.LiveListing,
 		&i.InventoryRetention,
 		&i.MarkerExpected,
@@ -459,11 +485,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -474,37 +504,42 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = ?1
-  AND fs.current_locator = ?2
+  AND fs.current_locator = CAST(?2 AS TEXT)
 `
 
 type GetFilesystemByMachineLocatorParams struct {
 	MachinePk      sql.NullInt64 `db:"machine_pk"`
-	CurrentLocator interface{}   `db:"current_locator"`
+	CurrentLocator string        `db:"current_locator"`
 }
 
 type GetFilesystemByMachineLocatorRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFilesystemByMachineLocatorParams) (GetFilesystemByMachineLocatorRow, error) {
@@ -519,6 +554,10 @@ func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFile
 		&i.MachineID,
 		&i.MachineName,
 		&i.OnRecordMachine,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
 		&i.LiveListing,
 		&i.InventoryRetention,
 		&i.MarkerExpected,
@@ -537,11 +576,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -552,7 +595,8 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
@@ -560,23 +604,27 @@ WHERE fs.resource_kind = 'filesystem'
 `
 
 type GetFilesystemBySlugRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug interface{}) (GetFilesystemBySlugRow, error) {
@@ -591,6 +639,101 @@ func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug interface{}) (Ge
 		&i.MachineID,
 		&i.MachineName,
 		&i.OnRecordMachine,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
+		&i.LiveListing,
+		&i.InventoryRetention,
+		&i.MarkerExpected,
+		&i.BootVolumeGroup,
+		&i.VolumeIDKind,
+		&i.VolumeIDValue,
+		&i.Attributes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getRemoteFilesystemByIdentity = `-- name: GetRemoteFilesystemByIdentity :one
+SELECT
+  fs.storage_id,
+  in_use.inventory_id,
+  fs.slug,
+  fs.declared_locator,
+  fs.current_locator,
+  machines.machine_id,
+  machines.name AS machine_name,
+  CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
+  fs.live_listing,
+  fs.inventory_retention,
+  fs.marker_expected,
+  fs.boot_volume_group,
+  fs.volume_id_kind,
+  fs.volume_id_value,
+  fs.attributes,
+  fs.created_at,
+  fs.updated_at
+FROM storage_resources AS fs
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
+LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND rfb.protocol = CAST(?1 AS TEXT)
+  AND rfb.uri = CAST(?2 AS TEXT)
+`
+
+type GetRemoteFilesystemByIdentityParams struct {
+	Protocol string `db:"protocol"`
+	Uri      string `db:"uri"`
+}
+
+type GetRemoteFilesystemByIdentityRow struct {
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
+}
+
+func (q *Queries) GetRemoteFilesystemByIdentity(ctx context.Context, arg GetRemoteFilesystemByIdentityParams) (GetRemoteFilesystemByIdentityRow, error) {
+	row := q.db.QueryRowContext(ctx, getRemoteFilesystemByIdentity, arg.Protocol, arg.Uri)
+	var i GetRemoteFilesystemByIdentityRow
+	err := row.Scan(
+		&i.StorageID,
+		&i.InventoryID,
+		&i.Slug,
+		&i.DeclaredLocator,
+		&i.CurrentLocator,
+		&i.MachineID,
+		&i.MachineName,
+		&i.OnRecordMachine,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
 		&i.LiveListing,
 		&i.InventoryRetention,
 		&i.MarkerExpected,
@@ -841,6 +984,93 @@ func (q *Queries) InsertFilesystem(ctx context.Context, arg InsertFilesystemPara
 	)
 }
 
+const insertRemoteFilesystemBinding = `-- name: InsertRemoteFilesystemBinding :exec
+INSERT INTO remote_filesystem_bindings (
+  storage_pk,
+  protocol,
+  uri,
+  settings,
+  reader
+) VALUES (
+  ?1,
+  ?2,
+  ?3,
+  ?4,
+  ?5
+)
+`
+
+type InsertRemoteFilesystemBindingParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Protocol  string `db:"protocol"`
+	Uri       string `db:"uri"`
+	Settings  string `db:"settings"`
+	Reader    string `db:"reader"`
+}
+
+func (q *Queries) InsertRemoteFilesystemBinding(ctx context.Context, arg InsertRemoteFilesystemBindingParams) error {
+	_, err := q.db.ExecContext(ctx, insertRemoteFilesystemBinding,
+		arg.StoragePk,
+		arg.Protocol,
+		arg.Uri,
+		arg.Settings,
+		arg.Reader,
+	)
+	return err
+}
+
+const insertRemoteFilesystemResource = `-- name: InsertRemoteFilesystemResource :execresult
+INSERT INTO storage_resources (
+  storage_id,
+  slug,
+  resource_kind,
+  declared_locator,
+  current_locator,
+  machine_pk,
+  live_listing,
+  inventory_retention,
+  marker_expected,
+  attributes,
+  created_at,
+  updated_at
+) VALUES (
+  ?1,
+  ?2,
+  'filesystem',
+  NULL,
+  NULL,
+  NULL,
+  ?3,
+  ?4,
+  0,
+  ?5,
+  ?6,
+  ?7
+)
+`
+
+type InsertRemoteFilesystemResourceParams struct {
+	StorageID          []byte      `db:"storage_id"`
+	Slug               interface{} `db:"slug"`
+	LiveListing        int64       `db:"live_listing"`
+	InventoryRetention string      `db:"inventory_retention"`
+	Attributes         string      `db:"attributes"`
+	CreatedAt          string      `db:"created_at"`
+	UpdatedAt          string      `db:"updated_at"`
+}
+
+func (q *Queries) InsertRemoteFilesystemResource(ctx context.Context, arg InsertRemoteFilesystemResourceParams) (sql.Result, error) {
+	return q.db.ExecContext(ctx, insertRemoteFilesystemResource,
+		arg.StorageID,
+		arg.Slug,
+		arg.LiveListing,
+		arg.InventoryRetention,
+		arg.Attributes,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+}
+
 const insertStorageRootTag = `-- name: InsertStorageRootTag :exec
 INSERT INTO path_tags (
   path_pk,
@@ -1031,11 +1261,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -1046,7 +1280,8 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
@@ -1056,23 +1291,27 @@ ORDER BY
 `
 
 type ListFilesystemsRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, error) {
@@ -1093,6 +1332,10 @@ func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, er
 			&i.MachineID,
 			&i.MachineName,
 			&i.OnRecordMachine,
+			&i.RemoteProtocol,
+			&i.RemoteUri,
+			&i.RemoteSettings,
+			&i.RemoteReader,
 			&i.LiveListing,
 			&i.InventoryRetention,
 			&i.MarkerExpected,
@@ -1674,6 +1917,33 @@ func (q *Queries) SetFilesystemPlace(ctx context.Context, arg SetFilesystemPlace
 	return result.RowsAffected()
 }
 
+const setRemoteFilesystemBinding = `-- name: SetRemoteFilesystemBinding :execrows
+UPDATE remote_filesystem_bindings
+SET
+  settings = ?1,
+  reader = ?2
+WHERE storage_pk = (
+  SELECT storage_pk
+  FROM storage_resources
+  WHERE resource_kind = 'filesystem'
+    AND storage_id = ?3
+)
+`
+
+type SetRemoteFilesystemBindingParams struct {
+	Settings  string `db:"settings"`
+	Reader    string `db:"reader"`
+	StorageID []byte `db:"storage_id"`
+}
+
+func (q *Queries) SetRemoteFilesystemBinding(ctx context.Context, arg SetRemoteFilesystemBindingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRemoteFilesystemBinding, arg.Settings, arg.Reader, arg.StorageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setStorageAttributes = `-- name: SetStorageAttributes :exec
 UPDATE storage_resources
 SET
@@ -1818,6 +2088,23 @@ type TouchBucketParams struct {
 
 func (q *Queries) TouchBucket(ctx context.Context, arg TouchBucketParams) error {
 	_, err := q.db.ExecContext(ctx, touchBucket, arg.UpdatedAt, arg.StorageID)
+	return err
+}
+
+const touchFilesystem = `-- name: TouchFilesystem :exec
+UPDATE storage_resources
+SET updated_at = ?1
+WHERE resource_kind = 'filesystem'
+  AND storage_id = ?2
+`
+
+type TouchFilesystemParams struct {
+	UpdatedAt string `db:"updated_at"`
+	StorageID []byte `db:"storage_id"`
+}
+
+func (q *Queries) TouchFilesystem(ctx context.Context, arg TouchFilesystemParams) error {
+	_, err := q.db.ExecContext(ctx, touchFilesystem, arg.UpdatedAt, arg.StorageID)
 	return err
 }
 

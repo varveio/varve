@@ -1,13 +1,14 @@
 -- name: GetOwnStorageFacts :one
 -- What Varve writes on a storage's own folder in its record, and the
 -- inventory the storage has in use: its ID, slug and kind, a Bucket's
--- provider and a Filesystem's machine.
+-- provider and a Filesystem's machine or remote protocol.
 SELECT
   storage_resources.resource_kind,
   storage_resources.storage_id,
   CAST(coalesce(storage_resources.slug, '') AS TEXT) AS slug,
   in_use.inventory_id,
   bucket_bindings.provider,
+  remote_filesystem_bindings.protocol AS remote_protocol,
   machines.name AS machine_slug
 FROM storage_resources
 LEFT JOIN inventory_handles AS h
@@ -16,6 +17,8 @@ LEFT JOIN inventories AS in_use
   ON in_use.inventory_pk = h.inventory_pk
 LEFT JOIN bucket_bindings
   ON bucket_bindings.storage_pk = storage_resources.storage_pk
+LEFT JOIN remote_filesystem_bindings
+  ON remote_filesystem_bindings.storage_pk = storage_resources.storage_pk
 LEFT JOIN machines
   ON machines.machine_pk = storage_resources.machine_pk
 WHERE storage_resources.storage_pk = sqlc.arg(storage_pk);

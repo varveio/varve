@@ -79,12 +79,14 @@ func testdata(t *testing.T) string {
 // tier, logs/2026/01.log 1000 Archive, logs/2026/02.log 2000 Cold and z 7
 // Hot.
 const (
-	S3Objects    = "s3-objects"
-	AzureObjects = "azure-objects"
-	GCSObjects   = "gcs-objects"
-	NULKey       = "s3-nul-key"
-	LocalEntries = "local-entries"
-	LocalNames   = "local-names"
+	S3Objects       = "s3-objects"
+	AzureObjects    = "azure-objects"
+	GCSObjects      = "gcs-objects"
+	NULKey          = "s3-nul-key"
+	LocalEntries    = "local-entries"
+	LocalNames      = "local-names"
+	ExternalEntries = "external-entries"
+	HDFSEntries     = "hdfs-entries"
 )
 
 // Dataset returns the absolute directory of a committed dataset, written

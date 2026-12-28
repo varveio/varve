@@ -90,15 +90,32 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
+	if target.RemoteProtocol.Valid {
+		return remoteFilesystemRefreshBinding(target)
+	}
 	_, elsewhere, err := otherMachineID(target.OtherMachineID)
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	binding, err := storage.NewFilesystemRefreshBinding(target.CurrentLocator)
+	locator, _ := nullableString(target.CurrentLocator)
+	binding, err := storage.NewFilesystemRefreshBinding(locator)
 	if elsewhere {
 		binding = binding.OnAnotherMachine()
 	}
 	return binding, err
+}
+
+func remoteFilesystemRefreshBinding(target sqlcgen.GetFilesystemRefreshTargetRow) (storage.RefreshBinding, error) {
+	options, err := storage.DecodeRemoteFilesystemSettings([]byte(target.RemoteSettings.String))
+	if err != nil {
+		return storage.RefreshBinding{}, err
+	}
+	return storage.NewRemoteFilesystemRefreshBinding(storage.RemoteFilesystemBinding{
+		Protocol: target.RemoteProtocol.String,
+		URI:      target.RemoteUri.String,
+		Options:  options,
+		Reader:   storage.BucketReader(target.RemoteReader.String).OrServer(),
+	})
 }
 
 // otherMachineID is the ID of the machine a Filesystem is on, and false for
@@ -131,6 +148,9 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
+		if target.RemoteProtocol.Valid {
+			return remoteFilesystemRefreshBinding(target)
+		}
 		machine, elsewhere, err := otherMachineID(target.OtherMachineID)
 		if err != nil {
 			return storage.RefreshBinding{}, err
@@ -138,7 +158,8 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if elsewhere {
 			return storage.RefreshBinding{}, &storage.OtherMachineError{FilesystemID: id.Payload, MachineID: machine}
 		}
-		binding, err := storage.NewFilesystemRefreshBinding(target.CurrentLocator)
+		locator, _ := nullableString(target.CurrentLocator)
+		binding, err := storage.NewFilesystemRefreshBinding(locator)
 		return binding, err
 	case extid.Bucket:
 		target, err := queries.GetBucketRefreshTarget(ctx, id.Payload[:])

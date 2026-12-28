@@ -215,6 +215,15 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	}
 
 	filesystem := id.Type == extid.Filesystem
+	var fsRecord storage.FilesystemRecord
+	var remoteFilesystem bool
+	if filesystem && !live {
+		fsRecord, err = s.entriesFilesystem(ctx, id)
+		if err != nil {
+			return Summary{}, err
+		}
+		remoteFilesystem = fsRecord.IsRemote()
+	}
 	var bucket storage.BucketRecord
 	var cost *storageCost
 	if !filesystem {
@@ -264,11 +273,11 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	limits := s.usageLimits()
 	input.FolderLimit = limits.Folders
 	depth := query.Depth
-	input.FilesystemMeasures = filesystem
+	input.FilesystemMeasures = filesystem && !remoteFilesystem
 	input.Ranking = usage.RankByBytes
-	if filesystem {
+	if filesystem && !remoteFilesystem {
 		input.Ranking = usage.RankByAllocation
-	} else {
+	} else if !filesystem {
 		input.ClassMinimums = cost.prices.ClassMinimums()
 	}
 	request := StorageUsageRequest{ID: id, Usage: input, Handle: handle}
@@ -303,7 +312,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		result, facts, err = s.usages.LiveUsage(ctx, root, id, path, input, budget)
 		handle.ListingFinishedAt = &facts.Finished
 	} else if filesystem {
-		result, run, err = s.filesystemUsage(ctx, request)
+		result, run, err = s.usages.FilesystemUsage(ctx, fsRecord, request)
 	} else if object {
 		if s.usages == nil {
 			return Summary{}, apierr.New(apierr.CodeUnavailable, "storage usage report producer is unavailable", nil)
@@ -394,7 +403,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if summary.Issue != nil && *summary.Issue != storage.EntryIssueNestedMount {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
 	}
-	if filesystem && child == "" && !summary.Truncated && summary.NestedMountCount == nil {
+	if filesystem && !remoteFilesystem && child == "" && !summary.Truncated && summary.NestedMountCount == nil {
 		summary.NestedMountCount = new(int64)
 	}
 	scoped := result.Scoped

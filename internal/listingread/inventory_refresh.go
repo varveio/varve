@@ -93,6 +93,9 @@ func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRe
 // the one handle names (storage.ListingVolume). A failure for the index
 // limit is marked so (markIndexLimit).
 func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
+	if binding.IsRemoteFilesystem() {
+		return true, nil
+	}
 	if storage.DifferentVolumeID(rootID, handle.VolumeID) {
 		return false, nil
 	}
@@ -145,7 +148,7 @@ func (resolver *liveResolver) listingOnDevice(ctx context.Context, handle storag
 // ListingVolumeMatches compares the recorded listing identity with an opened
 // local root. Without either observation the existing checks decide.
 func (resolver *liveResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
-	if recorded == nil || !binding.OnThisMachine() {
+	if recorded == nil || !binding.OnThisMachine() || binding.IsRemoteFilesystem() {
 		return true, nil
 	}
 	source, err := bindingInventorySource(binding)
@@ -256,7 +259,7 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 		return nil, storage.ErrInventoryVersionChanged
 	}
 	metadata := lease.listing.Metadata()
-	if id.Type == extid.Filesystem {
+	if id.Type == extid.Filesystem && !isTreeSchema(metadata.SchemaID) {
 		if err := filesystemRefreshRefusal(metadata); err != nil {
 			lease.release()
 			return nil, err
@@ -266,6 +269,20 @@ func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id exti
 	if err != nil {
 		lease.release()
 		return nil, inventoryRefreshError(ctx, err)
+	}
+
+	if id.Type == extid.Filesystem && isTreeSchema(metadata.SchemaID) {
+		provenance := swathsource.ProvenanceOf(metadata)
+		return &treeInventoryObserver{
+			unreadEntriesOnly:   handle.UnreadEntriesOnly,
+			inventory:           inventory,
+			metadata:            metadata,
+			publishedAt:         handle.PublishedAt,
+			version:             resolver.version,
+			scopePrefix:         handle.ScopePrefix,
+			canEstablishAbsence: provenance.CanEstablishAbsence,
+			release:             releasing(lease.release, admitted),
+		}, nil
 	}
 
 	if id.Type == extid.Filesystem {

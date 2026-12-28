@@ -101,6 +101,11 @@ func (listing *listingProcess) listingDocument(target storage.ListingTarget, att
 	switch {
 	case attempt > 1 && listing.carriesOn:
 		return swathlist.ResumeListing(target.Anonymous), nil
+	case target.RemoteFilesystem != nil:
+		return swathlist.RemoteFilesystemListing(*target.RemoteFilesystem, func(name string) (string, bool) {
+			value := lookupVariable(environment, name)
+			return value, value != ""
+		})
 	case target.Bucket == nil:
 		return swathlist.FilesystemListing(target.Root), nil
 	}
