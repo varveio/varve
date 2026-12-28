@@ -172,7 +172,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 			}
 			// An entry of several names with a device and an inode, its
 			// space on disk recorded or not, is counted once.
-			if linkedFile(entry) || (!namesOnly && entry.Kind != listing.KindDir && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil) {
+			if linkedFile(entry) || (!namesOnly && entry.Kind != listing.KindDir && entry.Kind != listing.KindHardlink && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil) {
 				key := [2]uint64{*entry.Device, *entry.Inode}
 				prior, seen := links[key]
 				if !seen && len(links) >= linkedFiles {

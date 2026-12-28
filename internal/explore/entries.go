@@ -873,6 +873,8 @@ func filesystemEntryKind(kind string) EntryKind {
 		return EntryKindDirectory
 	case "symlink":
 		return EntryKindSymlink
+	case "hardlink", "other":
+		return EntryKindOther
 	default:
 		return EntryKindOther
 	}
