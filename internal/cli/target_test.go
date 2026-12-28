@@ -521,10 +521,9 @@ func checkTarget(t *testing.T, g grammar, word string) {
 		if word != typed.scheme+"://"+typed.rest {
 			t.Fatalf("windows=%v read(%q) = scheme %q rest %q, which do not spell the word", g.windows, word, typed.scheme, typed.rest)
 		}
-		_, isProto := storage.ProtocolOfScheme(typed.scheme)
-		_, _, isAlias := storage.ProtocolOfAlias(typed.scheme)
+		_, _, isKnown := storage.ProtocolOrAlias(typed.scheme)
 		switch {
-		case isProto || isAlias:
+		case isKnown:
 		case typed.scheme == "file":
 			checkLocal(t, g, word, typed.local)
 		default:
@@ -536,7 +535,7 @@ func checkTarget(t *testing.T, g grammar, word string) {
 		if word != typed.head+":"+typed.tail {
 			t.Fatalf("windows=%v read(%q) = head %q tail %q, which do not spell the word", g.windows, word, typed.head, typed.tail)
 		}
-		if reservedHead(typed.head) || !(idShape.MatchString(typed.head) || slugShape.MatchString(typed.head)) {
+		if storage.ReservedTargetHead(typed.head) || !(idShape.MatchString(typed.head) || slugShape.MatchString(typed.head)) {
 			t.Fatalf("windows=%v read(%q) accepted the head %q", g.windows, word, typed.head)
 		}
 	default:

@@ -33,12 +33,12 @@ func ProtocolList() apiv1.ProtocolList {
 		}
 		for _, alias := range protocol.Aliases {
 			item.Aliases = append(item.Aliases, apiv1.ProtocolAlias{
-				Scheme:     alias.Scheme,
-				Label:      alias.Label,
-				Defaults:   optionsToWire(protocol, alias.Defaults),
-				Resolution: apiv1.ProtocolAliasResolution(alias.Resolution),
-				Public:     alias.Public,
-				Help:       alias.Help,
+				Scheme:            alias.Scheme,
+				Label:             alias.Label,
+				Defaults:          optionsToWire(protocol, alias.Defaults),
+				Resolution:        apiv1.ProtocolAliasResolution(alias.Resolution),
+				SupportsAnonymous: alias.SupportsAnonymous,
+				Help:              alias.Help,
 			})
 		}
 		for _, part := range protocol.Address {

@@ -148,15 +148,7 @@ func TestStorageCheckAliasExpansionAndDiscovery(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-			t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/empty-config")
-			t.Setenv("AWS_ENDPOINT_URL", "")
-			t.Setenv("AWS_ENDPOINT_URL_S3", "")
-			t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
-			t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
+			isolateAliasDiscoveryEnv(t, tc.env)
 			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage-check": {ok(reachable)}})
 			got := runAgainst(t, server, append([]string{"storage", "check"}, tc.args...)...)
 			if got.exit != 0 || got.stdout != "s3://logs can be read\n" {

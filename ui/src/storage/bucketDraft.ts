@@ -59,8 +59,8 @@ export function typedAddress(text: string, protocols: Protocol[]): TypedAddress 
 /**
  * pastedAddressDraft turns a matched pasted address into the BucketDraft update to apply:
  * canonical schemes keep the current store when the protocol is unchanged, while alias schemes
- * select the canonical protocol, pre-fill any matching store preset and static alias defaults,
- * and record the alias so endpoint restrictions and guidance stay active.
+ * select the canonical protocol, pre-fill static alias defaults, and record the alias so
+ * endpoint restrictions, guidance, and command generation stay active.
  */
 export function pastedAddressDraft(whole: TypedAddress, current: Protocol, protocols: Protocol[]): Partial<BucketDraft> {
   if (!whole.alias) {
@@ -69,13 +69,11 @@ export function pastedAddressDraft(whole: TypedAddress, current: Protocol, proto
       : { protocol: whole.protocol, address: whole.address, preset: "", options: {}, cloudAccount: "", anonymous: false, alias: undefined };
   }
   const target = protocols.find((item) => item.name === whole.protocol) ?? current;
-  const preset = target.presets.find((item) => item.label === whole.alias?.label);
-  const options: BucketOptions = { ...(preset?.options ?? {}), ...whole.alias.defaults };
   return {
     protocol: target.name,
     address: whole.address,
-    preset: preset?.label ?? "",
-    options,
+    preset: "",
+    options: { ...whole.alias.defaults },
     cloudAccount: "",
     anonymous: false,
     alias: whole.alias.scheme,
@@ -90,9 +88,9 @@ export const aliasOf = (protocol: Protocol, draft: BucketDraft) =>
 export function aliasGuidance(alias: ProtocolAlias): string | undefined {
   if (alias.resolution === "static") return undefined;
   if (alias.resolution === "reader_lookup") {
-    return `${alias.scheme}:// still needs an endpoint or region here (${alias.help}). Replace any uppercase placeholder below, or run varve storage add with ${alias.scheme}:// in a terminal to look it up on your machine.`;
+    return `${alias.scheme}:// still needs an endpoint or region here (${alias.help}). Enter one below, or run varve storage add with ${alias.scheme}:// in a terminal to look it up on your machine.`;
   }
-  return `${alias.scheme}:// still needs an endpoint here (${alias.help}). Replace any uppercase placeholder below, or run varve storage add with ${alias.scheme}:// in a terminal to read it from your environment.`;
+  return `${alias.scheme}:// still needs an endpoint here (${alias.help}). Enter one below, or run varve storage add with ${alias.scheme}:// in a terminal to read it from your environment.`;
 }
 
 /** bucketErrors names the required fields left empty and the values their protocol's patterns refuse. */
@@ -165,7 +163,8 @@ const given = (protocol: Protocol, draft: BucketDraft) => offeredOptions(protoco
 const placeholder = (name: string) => name.toUpperCase();
 
 /** addressPlaceholder is an address of the protocol with a word in capitals for each part: `s3://BUCKET`. */
-export const addressPlaceholder = (protocol: Protocol) => `${protocol.scheme}://${protocol.address.map(({ name }) => placeholder(name)).join("/")}`;
+export const addressPlaceholder = (protocol: Protocol, scheme = protocol.scheme) =>
+  `${scheme}://${protocol.address.map(({ name }) => placeholder(name)).join("/")}`;
 
 /** commandWord is text as one word of a command, or `missing` when it is empty or the client's shell cannot be given it. */
 export function commandWord(text: string, missing: string, system: ShellSystem = clientSystem() ?? "posix") {
@@ -176,16 +175,21 @@ export function commandWord(text: string, missing: string, system: ShellSystem =
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
  * take for the draft. The address, a named store's endpoint, and with `complete` each required
  * option, has a word in capitals for a value not typed yet; a check can do without a required
- * option and suggest it.
+ * option and suggest it. When an alias has no resolved endpoint yet, its alias scheme stays in
+ * the command so it never emits a bare canonical URI without `--endpoint-url`.
  */
 export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
+  const alias = aliasOf(protocol, draft);
+  const hasEndpoint = protocol.options.some((option) => option.class === "endpoint" && Boolean(draft.options[option.name]));
+  const preserveAlias = alias !== undefined && !hasEndpoint;
+  const scheme = preserveAlias ? alias.scheme : protocol.scheme;
   const address = protocol.address.map(({ name }) => draft.address[name] || placeholder(name)).join("/");
-  const words = [commandWord(`${protocol.scheme}://${address}`, addressPlaceholder(protocol), system)];
+  const words = [commandWord(`${scheme}://${address}`, addressPlaceholder(protocol, scheme), system)];
   const endpoint = storeEndpoint(protocol, draft);
   for (const option of offeredOptions(protocol, draft)) {
     const value = draft.options[option.name] ?? "";
     if (typeof value === "boolean") words.push(`--${value ? "" : "no-"}${option.flag}`);
-    else if (value || (complete && option.required || option === endpoint)) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
+    else if (value || (!preserveAlias && complete && option.required) || option === endpoint) words.push(`--${option.flag} ${commandWord(value, placeholder(option.name), system)}`);
   }
   if (draft.cloudAccount && offersCloudAccount(protocol, draft)) words.push(`--cloud-account ${commandWord(draft.cloudAccount, "CLOUD_ACCOUNT", system)}`);
   if (isAnonymous(protocol, draft)) words.push("--anonymous");

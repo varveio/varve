@@ -23,11 +23,11 @@ import (
 // PublicBucketRead is an unsigned read resolved against the record. A missing
 // Bucket has only a provider binding. Its URI identifies the result.
 type PublicBucketRead struct {
-	service     *Service
-	bucket      storage.BucketRecord
-	recorded    bool
-	regionGiven bool
-	Path        string
+	service          *Service
+	bucket           storage.BucketRecord
+	recorded         bool
+	allowRegionRetry bool
+	Path             string
 }
 
 // StorageID returns the recorded identity, or nil for a transient read.
@@ -62,8 +62,13 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 	if err != nil {
 		return PublicBucketRead{}, err
 	}
-	read := PublicBucketRead{service: s, Path: path, regionGiven: aliased || options[storage.OptionRegion] != ""}
+	explicitRegion := options[storage.OptionRegion] != ""
 	expandedEndpoint := bucket.Options[storage.OptionEndpointURL]
+	read := PublicBucketRead{
+		service:          s,
+		Path:             path,
+		allowRegionRetry: expandedEndpoint == "" && !explicitRegion,
+	}
 	var names []string
 	for _, recorded := range buckets {
 		if storage.BucketURI(recorded) != root {
@@ -97,7 +102,7 @@ func (s *Service) ResolvePublicBucket(ctx context.Context, uri string, options m
 	if !aliased {
 		bucket.Options = maps.Clone(options)
 		if region, needed := protocol.Option(storage.OptionRegion); needed && region.Required {
-			if !read.regionGiven {
+			if !explicitRegion {
 				bucket.Options = map[string]string{storage.OptionRegion: storage.FirstRegion}
 				maps.Copy(bucket.Options, options)
 			}
@@ -132,7 +137,7 @@ func retryPublicRead[T any](r *PublicBucketRead, read func(storage.BucketRecord)
 		return result, err
 	}
 	details := failure.Details()
-	if bucket.Provider == storage.BucketProviderS3 && details["reason"] == "region_redirect" && !r.regionGiven {
+	if bucket.Provider == storage.BucketProviderS3 && details["reason"] == "region_redirect" && r.allowRegionRetry {
 		region, _ := details["region"].(string)
 		if storage.ValidAWSRegion(region) && region != bucket.Region() {
 			bucket = bucket.WithOption(storage.OptionRegion, region)
@@ -270,7 +275,7 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 	}
 
 	if placement := position.placement; placement != nil && r.bucket.Provider == storage.BucketProviderS3 {
-		if r.regionGiven && r.bucket.Region() != *placement.Region {
+		if !r.allowRegionRetry && r.bucket.Region() != *placement.Region {
 			return EntryPage{}, invalidEntryCursor()
 		}
 		r.bucket = r.bucket.WithOption(storage.OptionRegion, *placement.Region)

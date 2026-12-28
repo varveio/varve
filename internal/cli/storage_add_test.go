@@ -52,10 +52,7 @@ func TestStorageAddOperand(t *testing.T) {
 		}
 
 		rawScheme := strings.TrimSuffix(string(form), "://")
-		protocol, ok := storage.ProtocolOfScheme(rawScheme)
-		if !ok {
-			protocol, _, _ = storage.ProtocolOfAlias(rawScheme)
-		}
+		protocol, _, _ := storage.ProtocolOrAlias(rawScheme)
 		bucket, err := uriBucket(c.word, string(form), len(protocol.Address))
 		switch {
 		case c.mistake != "" && (err == nil || err.Error() != c.mistake):
@@ -523,15 +520,7 @@ func TestStorageAddAliasExpansionAndDiscovery(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-			t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "empty-config"))
-			t.Setenv("AWS_ENDPOINT_URL", "")
-			t.Setenv("AWS_ENDPOINT_URL_S3", "")
-			t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
-			t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
+			isolateAliasDiscoveryEnv(t, tc.env)
 			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage": {{http.StatusCreated, okAnswer}}})
 			got := runAgainst(t, server, append([]string{"storage", "add"}, tc.args...)...)
 			if got.exit != 0 {
@@ -553,12 +542,7 @@ func TestStorageAddAliasExpansionAndDiscovery(t *testing.T) {
 			t.Errorf("%v: exit %d, stderr %q; want exit %d", args, got.exit, got.stderr, exitUsage)
 		}
 	}
-	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "empty-config"))
-	t.Setenv("AWS_ENDPOINT_URL", "")
-	t.Setenv("AWS_ENDPOINT_URL_S3", "")
-	t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	isolateAliasDiscoveryEnv(t, nil)
 	if got := runAgainst(t, server, "storage", "add", "r2://logs"); got.exit != exitFailure {
 		t.Errorf("r2://logs without CLOUDFLARE_ACCOUNT_ID: exit %d, stderr %q; want exit %d", got.exit, got.stderr, exitFailure)
 	}

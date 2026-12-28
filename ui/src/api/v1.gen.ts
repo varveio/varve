@@ -4997,7 +4997,7 @@ export interface components {
          *         "region": "auto"
          *       },
          *       "resolution": "static",
-         *       "public": true,
+         *       "supports_anonymous": true,
          *       "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing"
          *     }
          */
@@ -5013,8 +5013,8 @@ export interface components {
              * @enum {string}
              */
             resolution: "static" | "reader_env" | "reader_lookup";
-            /** @description Whether an offline provider-owned public destination recipe exists without reader-specific credentials or account IDs. */
-            public: boolean;
+            /** @description Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery). */
+            supports_anonymous: boolean;
             /** @description What the alias expands to, in one sentence. */
             help: string;
         };

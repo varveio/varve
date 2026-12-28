@@ -359,50 +359,66 @@ func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location,
 	matchWord := typed.word
 	matchEndpoint := ""
 	requireEndpoint := false
-	if aliasProto, _, isAlias := storage.ProtocolOfAlias(typed.scheme); isAlias {
-		var opts map[string]string
-		if isPublicRead && s.command != nil {
-			if region, _ := s.command.Flags().GetString("s3-region"); region != "" {
-				opts = map[string]string{storage.OptionRegion: region}
+	var publicFallback *location
+	var publicBucketURI string
+	var publicKey string
+
+	if aliasProto, alias, known := storage.ProtocolOrAlias(typed.scheme); known && alias != nil {
+		if isPublicRead {
+			var opts map[string]string
+			if s.command != nil {
+				if region, _ := s.command.Flags().GetString("s3-region"); region != "" {
+					opts = map[string]string{storage.OptionRegion: region}
+				}
 			}
-		}
-		exp, err := source.ExpandAlias(typed.word, opts)
-		if err != nil {
-			if isPublicRead {
-				return s.publicBucketLocation(typed)
-			}
-			return location{}, aliasMistake(err, aliasProto, typed.word)
-		}
-		if exp.Pending != nil {
-			if isPublicRead {
-				// Never match an unrelated recorded Bucket and never run
-				// reader-side discovery on an --anonymous read.
-				return s.publicBucketLocation(typed)
-			}
-			resolvedAddress, resolvedOpts, err := resolvePendingAlias(ctx, aliasProto, exp.Pending, false)
+			bucket, path, _, err := storage.SplitPublicBucketURI(typed.word, opts)
 			if err != nil {
 				return location{}, err
 			}
-			matchWord = resolvedAddress
-			if endpoint, ok := resolvedOpts[storage.OptionEndpointURL].(string); ok {
-				matchEndpoint = endpoint
+			canonicalEndpoint, err := storage.CanonicalEndpoint(bucket.Options[storage.OptionEndpointURL])
+			if err != nil {
+				return location{}, err
 			}
+			root := alias.Scheme + "://" + bucket.Name
+			if bucket.Namespace != "" {
+				root = alias.Scheme + "://" + bucket.Namespace + "/" + bucket.Name
+			}
+			publicFallback = &location{
+				storage: &apiv1.Storage{URI: root, Kind: apiv1.StorageKindBucket, Anonymous: true, LiveListing: true},
+				path:    path,
+			}
+			publicBucketURI = bucket.URI()
+			publicKey = path
+			matchEndpoint = canonicalEndpoint
+			requireEndpoint = true
 		} else {
-			matchWord = exp.Address
-			matchEndpoint = exp.Options[storage.OptionEndpointURL]
-		}
-		if matchEndpoint == "" {
-			if isPublicRead {
-				return s.publicBucketLocation(typed)
+			exp, err := source.ExpandAlias(typed.word, nil)
+			if err != nil {
+				return location{}, aliasMistake(err, aliasProto, typed.word)
 			}
-			return location{}, s.noSuchBucket(typed)
+			if exp.Pending != nil {
+				resolvedAddress, resolvedOpts, err := resolvePendingAlias(ctx, aliasProto, exp.Pending, false)
+				if err != nil {
+					return location{}, err
+				}
+				matchWord = resolvedAddress
+				if endpoint, ok := resolvedOpts[storage.OptionEndpointURL].(string); ok {
+					matchEndpoint = endpoint
+				}
+			} else {
+				matchWord = exp.Address
+				matchEndpoint = exp.Options[storage.OptionEndpointURL]
+			}
+			if matchEndpoint == "" {
+				return location{}, s.noSuchBucket(typed)
+			}
+			canonicalEndpoint, err := storage.CanonicalEndpoint(matchEndpoint)
+			if err != nil {
+				return location{}, err
+			}
+			matchEndpoint = canonicalEndpoint
+			requireEndpoint = true
 		}
-		canonicalEndpoint, err := storage.CanonicalEndpoint(matchEndpoint)
-		if err != nil {
-			return location{}, err
-		}
-		matchEndpoint = canonicalEndpoint
-		requireEndpoint = true
 	}
 
 	buckets, err := s.listStorage(ctx, apiv1.StorageKindBucket)
@@ -413,9 +429,16 @@ func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location,
 	var found []apiv1.Storage
 	var key string
 	for _, bucket := range buckets {
-		rest, named := strings.CutPrefix(matchWord, bucket.URI)
-		if named && rest != "" {
-			rest, named = strings.CutPrefix(rest, "/")
+		var rest string
+		var named bool
+		if publicFallback != nil {
+			named = bucket.URI == publicBucketURI
+			rest = publicKey
+		} else {
+			rest, named = strings.CutPrefix(matchWord, bucket.URI)
+			if named && rest != "" {
+				rest, named = strings.CutPrefix(rest, "/")
+			}
 		}
 		if bucket.URI == "" || !named {
 			continue
@@ -428,6 +451,9 @@ func (s *session) bucketByURI(ctx context.Context, typed typedTarget) (location,
 
 	switch len(found) {
 	case 0:
+		if publicFallback != nil {
+			return *publicFallback, nil
+		}
 		if isPublicRead {
 			return s.publicBucketLocation(typed)
 		}
@@ -455,12 +481,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Bucket of this record"}
 
-	protocol, ok := storage.ProtocolOfScheme(typed.scheme)
-	var alias source.Alias
-	isAlias := false
-	if !ok {
-		protocol, alias, isAlias = storage.ProtocolOfAlias(typed.scheme)
-	}
+	protocol, alias, _ := storage.ProtocolOrAlias(typed.scheme)
 	parts := len(protocol.Address)
 	address := strings.SplitN(typed.rest, "/", parts+1)
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
@@ -473,12 +494,12 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
 		canAnonymous := protocol.Anonymous
-		if isAlias {
-			canAnonymous = alias.Public
+		if alias != nil {
+			canAnonymous = alias.SupportsAnonymous
 		}
 		if canAnonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
 			anon := s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)
-			if isAlias && alias.Resolution == source.AliasReaderLookup && anon != untypable {
+			if alias != nil && alias.Resolution == source.AliasReaderLookup && anon != untypable {
 				anon += " --s3-region REGION"
 			}
 			text.steps = append(text.steps, step{"to read a public Bucket once", anon})

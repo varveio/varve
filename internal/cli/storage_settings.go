@@ -32,10 +32,7 @@ func bucketRecord(shown apiv1.Storage) (record storage.BucketRecord, ok bool) {
 	if err != nil {
 		return storage.BucketRecord{}, false
 	}
-	bucket.Options = make(map[string]string, len(shown.Options))
-	for name, value := range shown.Options {
-		bucket.Options[name] = fmt.Sprint(value)
-	}
+	bucket.Options = storage.OptionValuesToText(shown.Options)
 	if record, err = bucket.Record(); err != nil {
 		return storage.BucketRecord{Provider: bucket.Provider, Name: bucket.Name}, false
 	}
@@ -278,84 +275,82 @@ func flagProvider(name string, edit bool) storage.BucketProvider {
 	return provider
 }
 
-// writeBucketAdd sets the address, options and pricing settings of a
-// request for the Bucket at word, a URI of the protocol or one of its aliases.
-// When an alias needs reader-side discovery on the CLI machine, it returns the
-// pending AliasLookup for the session to resolve before sending the request.
-func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketProtocol, rawScheme, word string, given storageAddFlags, flags *pflag.FlagSet) (*source.AliasLookup, error) {
+// preparedBucketURI is the offline-prepared canonical URI and options for a
+// Bucket operand of storage add or storage check, plus any pending alias
+// discovery that must run on the CLI machine before the API call.
+type preparedBucketURI struct {
+	protocol storage.BucketProtocol
+	uri      string
+	options  apiv1.OptionValues
+	pending  *source.AliasLookup
+}
+
+// prepareBucketURI validates word and its option flags for protocol (or its
+// alias), expanding offline alias defaults and returning any pending
+// reader-side lookup to resolve before sending the request.
+func prepareBucketURI(protocol storage.BucketProtocol, alias *storage.ProtocolAlias, word string, given apiv1.OptionValues, changed func(string) bool, requireRequired bool) (preparedBucketURI, error) {
+	rawScheme := protocol.Scheme
+	if alias != nil {
+		rawScheme = alias.Scheme
+	}
 	scheme := rawScheme + "://"
 	name, err := uriBucket(word, scheme, len(protocol.Address))
 	if err != nil {
-		return nil, err
+		return preparedBucketURI{}, err
 	}
-	changed := typedFlags(flags)
-	options := given.options.typed(changed, false)
-	if _, _, isAlias := storage.ProtocolOfAlias(rawScheme); isAlias {
-		exp, err := source.ExpandAlias(scheme+name, optionStrings(options))
+	if alias != nil {
+		exp, err := source.ExpandAlias(scheme+name, storage.OptionValuesToText(given))
 		if err != nil {
-			return nil, aliasMistake(err, protocol, word)
+			return preparedBucketURI{}, aliasMistake(err, protocol, word)
 		}
-		body.PricingSettings = given.pricing.settings(changed)
-		body.URI = new(exp.Address)
 		if exp.Pending != nil {
-			return exp.Pending, nil
+			return preparedBucketURI{protocol: protocol, uri: exp.Address, pending: exp.Pending}, nil
 		}
-		wireOpts := optionValuesFromText(protocol, exp.Options)
-		if len(wireOpts) > 0 {
-			body.Options = &wireOpts
-		}
-		return nil, nil
+		return preparedBucketURI{
+			protocol: protocol,
+			uri:      exp.Address,
+			options:  apiv1.OptionValues(protocol.OptionValuesFromText(exp.Options)),
+		}, nil
 	}
 
-	for _, option := range protocol.Options {
-		if option.Required && !changed(option.Flag) {
-			return nil, mistakef("%s needs --%s", displayWord(word), option.Flag)
+	if requireRequired {
+		for _, option := range protocol.Options {
+			if option.Required && !changed(option.Flag) {
+				return preparedBucketURI{}, mistakef("%s needs --%s", displayWord(word), option.Flag)
+			}
 		}
 	}
-	if region, _ := options[storage.OptionRegion].(string); protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
+	if region, named := given[storage.OptionRegion].(string); named && protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
 		if err := checkAWSRegion(region); err != nil {
-			return nil, err
+			return preparedBucketURI{}, err
 		}
 	}
-
-	body.URI = new(scheme + name)
-	if len(options) > 0 {
-		body.Options = &options
-	}
-	body.PricingSettings = given.pricing.settings(changed)
-	return nil, nil
+	return preparedBucketURI{protocol: protocol, uri: scheme + name, options: given}, nil
 }
 
-// optionStrings converts typed wire option values into text options for Swath.
-func optionStrings(values apiv1.OptionValues) map[string]string {
-	if len(values) == 0 {
+// resolve completes any pending reader-side alias discovery on the CLI machine
+// and updates p with the canonical URI and merged options.
+func (p *preparedBucketURI) resolve(ctx context.Context, anonymous bool) error {
+	if p.pending == nil {
 		return nil
 	}
-	text := make(map[string]string, len(values))
-	for name, value := range values {
-		if value == nil {
-			continue
-		}
-		text[name] = fmt.Sprint(value)
+	address, resolvedOptions, err := resolvePendingAlias(ctx, p.protocol, p.pending, anonymous)
+	if err != nil {
+		return err
 	}
-	return text
+	p.uri = address
+	p.options = resolvedOptions
+	p.pending = nil
+	return nil
 }
 
-// optionValuesFromText converts Swath text options back into typed wire values
-// for protocol.
-func optionValuesFromText(protocol storage.BucketProtocol, text map[string]string) apiv1.OptionValues {
-	if len(text) == 0 {
-		return nil
+// apply copies the prepared canonical URI and options onto uri and options.
+func (p preparedBucketURI) apply(uri *string, options **apiv1.OptionValues) {
+	*uri = p.uri
+	if len(p.options) > 0 {
+		copied := p.options
+		*options = &copied
 	}
-	values := make(apiv1.OptionValues, len(text))
-	for name, value := range text {
-		if option, known := protocol.Option(name); known && option.Type == source.OptionBool {
-			values[name] = value == "true"
-		} else {
-			values[name] = value
-		}
-	}
-	return values
 }
 
 // aliasMistake turns an offline ExpandAlias refusal into a command-line mistake
@@ -390,7 +385,7 @@ func resolvePendingAlias(ctx context.Context, protocol storage.BucketProtocol, p
 			return "", nil, newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "uri"}, err.Error())
 		}
 	}
-	return resolved.Address, optionValuesFromText(protocol, resolved.Options), nil
+	return resolved.Address, apiv1.OptionValues(protocol.OptionValuesFromText(resolved.Options)), nil
 }
 
 // writeStorageEdit sets the members of an updateStorage patch that only one

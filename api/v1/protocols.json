@@ -12,9 +12,9 @@
           "defaults": {},
           "help": "A Backblaze B2 bucket, using region or looking up the account's S3 endpoint",
           "label": "Backblaze B2",
-          "public": true,
           "resolution": "reader_lookup",
-          "scheme": "b2"
+          "scheme": "b2",
+          "supports_anonymous": true
         },
         {
           "defaults": {
@@ -22,9 +22,9 @@
           },
           "help": "A Cloudflare R2 bucket, using the configured R2 endpoint or CLOUDFLARE_ACCOUNT_ID",
           "label": "Cloudflare R2",
-          "public": false,
           "resolution": "reader_env",
-          "scheme": "r2"
+          "scheme": "r2",
+          "supports_anonymous": false
         },
         {
           "defaults": {
@@ -34,9 +34,9 @@
           },
           "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing",
           "label": "Tigris",
-          "public": true,
           "resolution": "static",
-          "scheme": "t3"
+          "scheme": "t3",
+          "supports_anonymous": true
         },
         {
           "defaults": {
@@ -46,9 +46,9 @@
           },
           "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing",
           "label": "Tigris",
-          "public": true,
           "resolution": "static",
-          "scheme": "tigris"
+          "scheme": "tigris",
+          "supports_anonymous": true
         }
       ],
       "anonymous": true,

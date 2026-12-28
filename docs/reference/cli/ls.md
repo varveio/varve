@@ -42,7 +42,7 @@ varve ls [TARGET]
 | `--max-duration DURATION` | Set a time limit for the listing with --live or --anonymous, at least 1s. |
 | `--refresh` | Refresh TARGET in the inventory in use, then read it. |
 | `--reverse` | Reverse the sort order. |
-| `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
+| `--s3-region REGION` | Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket. Needs `--anonymous`. |
 | `--sort FIELD` | Sort by name, kind, size, on_disk, file_size, files, modified, registered, issue or tags. One of `name`, `kind`, `size`, `on_disk`, `file_size`, `files`, `modified`, `registered`, `issue` or `tags`. |
 
 - `--anonymous` and `--refresh` cannot be used together.

@@ -5616,7 +5616,7 @@ type ProtocolAddressPart struct {
 
 // ProtocolAlias An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
 //
-// Example: {"defaults":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"help":"A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing","label":"Tigris","public":true,"resolution":"static","scheme":"t3"}
+// Example: {"defaults":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"help":"A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing","label":"Tigris","resolution":"static","scheme":"t3","supports_anonymous":true}
 type ProtocolAlias struct {
 	// Defaults Static option values implied by the alias when not given explicitly.
 	Defaults OptionValues `json:"defaults"`
@@ -5627,14 +5627,14 @@ type ProtocolAlias struct {
 	// Label The service's name for people.
 	Label string `json:"label"`
 
-	// Public Whether an offline provider-owned public destination recipe exists without reader-specific credentials or account IDs.
-	Public bool `json:"public"`
-
 	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
 	Resolution ProtocolAliasResolution `json:"resolution"`
 
 	// Scheme The alias address scheme in lower case, without `://`.
 	Scheme string `json:"scheme"`
+
+	// SupportsAnonymous Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery).
+	SupportsAnonymous bool `json:"supports_anonymous"`
 }
 
 // ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.

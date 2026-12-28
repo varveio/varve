@@ -637,7 +637,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 // mutating nothing in the record;
 // (b) non-public, pending, or tainted alias requests (r2://bkt, bare b2://bkt,
 // t3://bkt with endpoint_url=https://evil.example, and t3://bkt with
-// profile=prod) are refused with zero discovery or provider requests.
+// profile=prod) are refused with zero provider listing requests.
 func TestPublicBucketAliasSecurity(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
@@ -759,7 +759,7 @@ func TestPublicBucketAliasSecurity(t *testing.T) {
 	}
 
 	// (b) Non-public, pending, or option-tainted alias requests are refused
-	// with zero provider or discovery requests (both via API and CLI).
+	// with zero provider listing requests (both via API and CLI).
 	client, err := apiclient.Local(handler)
 	if err != nil {
 		t.Fatal(err)
@@ -786,20 +786,23 @@ func TestPublicBucketAliasSecurity(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{
-		{"du", "r2://fixture-bucket/logs/", "--anonymous"},
-		{"du", "b2://fixture-bucket/logs/", "--anonymous"},
-		{"ls", "r2://fixture-bucket/logs/", "--anonymous"},
-		{"summary", "b2://fixture-bucket/logs/", "--anonymous"},
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"du", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
+		{[]string{"du", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
+		{[]string{"ls", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
+		{[]string{"summary", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
 	} {
 		var out, stderr bytes.Buffer
 		root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})
-		if code := cli.Run(t.Context(), root, args); code == 0 {
-			t.Fatalf("CLI %v succeeded, want refusal", args)
+		if code := cli.Run(t.Context(), root, tc.args); code != 1 || !strings.Contains(stderr.String(), tc.want) {
+			t.Fatalf("CLI %v = exit %d stderr %q, want exit 1 containing %q", tc.args, code, stderr.String(), tc.want)
 		}
 	}
 	if providerRequests.Load() != requestsBeforeRefusals {
-		t.Fatalf("refused alias requests triggered %d provider requests, want 0", providerRequests.Load()-requestsBeforeRefusals)
+		t.Fatalf("refused alias requests triggered %d provider listing requests, want 0", providerRequests.Load()-requestsBeforeRefusals)
 	}
 	if !reflect.DeepEqual(before, recordBytes(t, h.Database)) {
 		t.Fatal("anonymous alias reads changed the record or journal bytes")

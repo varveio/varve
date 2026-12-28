@@ -103,34 +103,21 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 // parseBucketTarget parses the URI, options, cloud account ID and anonymous
 // flag shared by AddStorage and CheckNewStorage.
 func parseBucketTarget(uri string, options *apiv1.OptionValues, cloudAccountID *string, anonymous *bool) (storage.NewBucket, error) {
-	scheme, _, hasScheme := strings.Cut(uri, "://")
-	aliasProto, _, isAlias := storage.ProtocolOfAlias(scheme)
+	var optionText map[string]string
+	if options != nil {
+		if scheme, _, hasScheme := strings.Cut(uri, "://"); hasScheme {
+			if protocol, _, known := storage.ProtocolOrAlias(scheme); known {
+				if err := checkOptionTypes(protocol.Provider, *options); err != nil {
+					return storage.NewBucket{}, err
+				}
+			}
+		}
+		optionText = storage.OptionValuesToText(*options)
+	}
 
-	var bucket storage.NewBucket
-	var err error
-	if hasScheme && isAlias {
-		var optionText map[string]string
-		if options != nil {
-			if err := checkOptionTypes(aliasProto.Provider, *options); err != nil {
-				return storage.NewBucket{}, err
-			}
-			optionText = optionsFromWire(*options)
-		}
-		bucket, err = storage.ParseBucketTarget(uri, optionText)
-		if err != nil {
-			return storage.NewBucket{}, err
-		}
-	} else {
-		bucket, err = storage.ParseBucketURI(uri)
-		if err != nil {
-			return storage.NewBucket{}, err
-		}
-		if options != nil {
-			if err := checkOptionTypes(bucket.Provider, *options); err != nil {
-				return storage.NewBucket{}, err
-			}
-			bucket.Options = optionsFromWire(*options)
-		}
+	bucket, err := storage.ParseBucketURIWithOptions(uri, optionText)
+	if err != nil {
+		return storage.NewBucket{}, err
 	}
 
 	bucket.Anonymous = anonymous

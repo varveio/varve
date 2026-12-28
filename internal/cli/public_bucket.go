@@ -12,7 +12,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-const publicRegionHelp = "Use this AWS region for an unrecorded public S3 Bucket"
+const publicRegionHelp = "Use this region for an unrecorded public S3 Bucket, or for a public Backblaze B2 (b2://) Bucket"
 
 type publicReadTarget struct {
 	uri        string
@@ -50,16 +50,24 @@ func (s *session) resolveBucketRead(ctx context.Context, t typedTarget, anonymou
 				if err := checkAWSRegion(region); err != nil {
 					return resolved{}, err
 				}
-			} else if aliasProto, _, isAlias := storage.ProtocolOfAlias(t.scheme); !isAlias || aliasProto.Scheme != "s3" {
-				return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
+			} else if aliasProto, alias, ok := storage.ProtocolOrAlias(t.scheme); !ok || alias == nil || aliasProto.Scheme != "s3" {
+				return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket or a b2:// Bucket")
 			}
 			at.public.region = &region
 		}
 		s.target = &at
 	} else if region != "" {
-		_, alias, isAlias := storage.ProtocolOfAlias(t.scheme)
-		if !isAlias || !anonymous || alias.Resolution != source.AliasReaderLookup || optionOf(at.storage, storage.OptionRegion) != region {
-			return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
+		_, alias, ok := storage.ProtocolOrAlias(t.scheme)
+		if ok && alias != nil && anonymous && alias.Resolution == source.AliasReaderLookup {
+			recordedRegion := optionOf(at.storage, storage.OptionRegion)
+			if recordedRegion != region {
+				if recordedRegion == "" {
+					return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region", region)
+				}
+				return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region %q", region, recordedRegion)
+			}
+		} else {
+			return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket or a b2:// Bucket")
 		}
 	}
 	return at, nil
@@ -114,21 +122,6 @@ func (s *session) readEntries(ctx context.Context, at resolved, p apiv1.ListEntr
 }
 
 func (s *session) publicBucketLocation(t typedTarget) (location, error) {
-	if _, alias, isAlias := storage.ProtocolOfAlias(t.scheme); isAlias {
-		var opts map[string]string
-		if region, _ := s.command.Flags().GetString("s3-region"); region != "" {
-			opts = map[string]string{storage.OptionRegion: region}
-		}
-		bucket, path, _, err := storage.SplitPublicBucketURI(t.word, opts)
-		if err != nil {
-			return location{}, err
-		}
-		root := alias.Scheme + "://" + bucket.Name
-		if bucket.Namespace != "" {
-			root = alias.Scheme + "://" + bucket.Namespace + "/" + bucket.Name
-		}
-		return location{storage: &apiv1.Storage{URI: root, Kind: apiv1.StorageKindBucket, Anonymous: true, LiveListing: true}, path: path}, nil
-	}
 	bucket, path, err := storage.SplitBucketURI(t.word)
 	if err != nil {
 		return location{}, err

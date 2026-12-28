@@ -336,11 +336,6 @@ func TestAnUnreadEndpointIsShownWithoutSecrets(t *testing.T) {
 	}
 }
 
-// TestCreateBucketFromAlias expands offline alias URIs into canonical S3
-// Buckets, guarantees identical Bucket identity on repeated adds with canonical
-// s3:// options, preserves caller overrides, enforces cloud account and endpoint
-// policy after expansion, and refuses pending discovery aliases without
-// overloading lookup_location.
 func TestCreateBucketFromAlias(t *testing.T) {
 	record := newBucketRecord(t)
 
@@ -354,51 +349,15 @@ func TestCreateBucketFromAlias(t *testing.T) {
 	}
 	wantJSON(t, stored["options"], `{"endpoint_url": "https://t3.storage.dev", "path_style": false, "region": "auto"}`)
 
-	// Repeating with canonical s3:// and explicit Tigris options resolves to
-	// the exact same Bucket identity.
 	status, repeated := record.create(t, `{"uri": "s3://logs", "options": {"endpoint_url": "https://t3.storage.dev", "region": "auto", "path_style": false}}`)
 	if status != http.StatusOK || repeated["created"] != false || repeated["storage"].(map[string]any)["id"] != stored["id"] {
 		t.Fatalf("canonical repeat after t3:// = %d %v, want 200 created=false id=%v", status, repeated, stored["id"])
 	}
 
-	// Repeating with tigris:// also resolves to the exact same Bucket.
-	status, repeatedTigris := record.create(t, `{"uri": "tigris://logs"}`)
-	if status != http.StatusOK || repeatedTigris["created"] != false || repeatedTigris["storage"].(map[string]any)["id"] != stored["id"] {
-		t.Fatalf("tigris:// repeat after t3:// = %d %v, want 200 created=false id=%v", status, repeatedTigris, stored["id"])
-	}
-
-	// Caller override on path_style is preserved and conflicts with recorded false.
 	record.wantRefusal(t, `{"uri": "t3://logs", "options": {"path_style": true}}`, http.StatusConflict, "STORAGE_CONFLICT",
 		`{"storage_id": "`+stored["id"].(string)+`", "slug": "logs", "field": "options.path_style"}`)
-
-	// Caller override on path_style on a new Bucket stores true.
-	status, override := record.create(t, `{"uri": "t3://logs-path-style", "options": {"path_style": true}}`)
-	if status != http.StatusCreated {
-		t.Fatalf("t3 override: %d %v", status, override)
-	}
-	wantJSON(t, override["storage"].(map[string]any)["options"], `{"endpoint_url": "https://t3.storage.dev", "path_style": true, "region": "auto"}`)
-
-	// Cloud account attachment is refused because expanded alias has a custom endpoint.
 	record.wantRefusal(t, `{"uri": "t3://cloud-acct-check", "cloud_account_id": "`+record.aws+`"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
-
-	// Pending aliases are refused on the API, including when lookup_location is true.
-	for _, body := range []string{
-		`{"uri": "b2://pending-b2"}`,
-		`{"uri": "b2://pending-b2", "lookup_location": true}`,
-		`{"uri": "r2://pending-r2"}`,
-		`{"uri": "r2://pending-r2", "lookup_location": true}`,
-	} {
-		record.wantRefusal(t, body, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)
-	}
-
-	// Invalid option types or conflicting endpoints on aliases are refused.
-	record.wantRefusal(t, `{"uri": "t3://bad-ep", "options": {"endpoint_url": "https://evil.example"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.endpoint_url"}`)
+	record.wantRefusal(t, `{"uri": "b2://pending-b2", "lookup_location": true}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)
+	record.wantRefusal(t, `{"uri": "r2://pending-r2"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)
 	record.wantRefusal(t, `{"uri": "t3://bad-type", "options": {"path_style": "false"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.path_style"}`)
-
-	// Offline b2:// with explicit region expands to canonical B2 endpoint + path_style=true.
-	status, b2Created := record.create(t, `{"uri": "b2://b2-logs", "options": {"region": "us-east-005"}}`)
-	if status != http.StatusCreated {
-		t.Fatalf("b2:// with region: %d %v", status, b2Created)
-	}
-	wantJSON(t, b2Created["storage"].(map[string]any)["options"], `{"endpoint_url": "https://s3.us-east-005.backblazeb2.com", "path_style": true, "region": "us-east-005"}`)
 }

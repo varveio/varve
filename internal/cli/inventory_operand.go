@@ -21,10 +21,7 @@ func inventoryStorageOperand(h host, word string) (string, error) {
 	}
 
 	rawScheme := strings.TrimSuffix(string(form), "://")
-	protocol, ok := storage.ProtocolOfScheme(rawScheme)
-	if !ok {
-		protocol, _, _ = storage.ProtocolOfAlias(rawScheme)
-	}
+	protocol, _, _ := storage.ProtocolOrAlias(rawScheme)
 	if _, err := uriBucket(word, string(form), len(protocol.Address)); err != nil {
 		return "", mistakef("%q is not a STORAGE", displayWord(word))
 	}

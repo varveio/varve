@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -560,42 +562,38 @@ func TestPendingAliasNeverMatchesUnrelatedEndpoint(t *testing.T) {
 		r2Bkt      = `{"id":"` + r2ID + `","slug":"r2-logs","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://logs","live_listing":true,"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto","path_style":true}}`
 	)
 
-	clearEnv := func(t *testing.T) {
-		t.Helper()
-		t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-		t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "empty-config"))
-		t.Setenv("AWS_ENDPOINT_URL", "")
-		t.Setenv("AWS_ENDPOINT_URL_S3", "")
-		t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
-		t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	}
-
 	t.Run("recorded MinIO only", func(t *testing.T) {
 		for _, tc := range []struct {
-			name string
-			env  map[string]string
-			args []string
+			name     string
+			env      map[string]string
+			args     []string
+			wantCode apierr.Code
 		}{
-			{"du r2 anonymous", nil, []string{"du", "r2://logs", "--anonymous"}},
-			{"du r2 anonymous even with account id", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs", "--anonymous"}},
-			{"du bare b2 anonymous", nil, []string{"du", "b2://logs", "--anonymous"}},
-			{"du r2 without env", nil, []string{"du", "r2://logs"}},
-			{"du r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs"}},
-			{"refresh r2 without env", nil, []string{"refresh", "r2://logs"}},
-			{"refresh r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"refresh", "r2://logs"}},
-			{"du bare b2 without credentials", nil, []string{"du", "b2://logs"}},
+			{"du r2 anonymous", nil, []string{"du", "r2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du r2 anonymous even with account id", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du bare b2 anonymous", nil, []string{"du", "b2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du r2 without env", nil, []string{"du", "r2://logs"}, apierr.CodeInvalidRequest},
+			{"du r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs"}, apierr.CodeStorageNotFound},
+			{"refresh r2 without env", nil, []string{"refresh", "r2://logs"}, apierr.CodeInvalidRequest},
+			{"refresh r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"refresh", "r2://logs"}, apierr.CodeStorageNotFound},
+			{"du bare b2 without credentials", nil, []string{"du", "b2://logs"}, apierr.CodeStorageUnreachable},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				clearEnv(t)
-				for k, v := range tc.env {
-					t.Setenv(k, v)
-				}
+				isolateAliasDiscoveryEnv(t, tc.env)
 				server, requests := serveRoutes(t, map[string][]standInAnswer{
 					"GET /api/v1/storage": {ok(`{"items":[` + minioBkt + `],"next_cursor":null,"total":1}`)},
 				})
-				got := runAgainst(t, server, tc.args...)
-				if got.exit == 0 {
-					t.Fatalf("%v succeeded unexpectedly: stdout=%q", tc.args, got.stdout)
+				got := runAgainst(t, server, append(tc.args, "-o", "json")...)
+				if got.exit != exitFailure {
+					t.Fatalf("%v exit = %d, want %d; stdout=%q stderr=%q", tc.args, got.exit, exitFailure, got.stdout, got.stderr)
+				}
+				var envelope struct {
+					Error struct {
+						Code apierr.Code `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal([]byte(got.stderr), &envelope); err != nil || envelope.Error.Code != tc.wantCode {
+					t.Fatalf("%v error = %q (parse %v), want code %q", tc.args, got.stderr, err, tc.wantCode)
 				}
 				requests.mu.Lock()
 				defer requests.mu.Unlock()
@@ -609,8 +607,7 @@ func TestPendingAliasNeverMatchesUnrelatedEndpoint(t *testing.T) {
 	})
 
 	t.Run("r2 matches only the recorded R2 bucket at its verified endpoint", func(t *testing.T) {
-		clearEnv(t)
-		t.Setenv("CLOUDFLARE_ACCOUNT_ID", accountID)
+		isolateAliasDiscoveryEnv(t, map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID})
 		server, requests := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage":                   {ok(`{"items":[` + minioBkt + `,` + r2Bkt + `],"next_cursor":null,"total":2}`)},
 			"GET /api/v1/storage/" + r2ID + "/path": {ok(`{"storage_id":"` + r2ID + `","path":"logs/","registration_method":"manual","registered_at":"2026-11-24T03:10:00Z","updated_at":"2026-11-24T03:10:00Z","tags":{},"effective_tags":{},"attributes":{}}`)},
@@ -625,6 +622,18 @@ func TestPendingAliasNeverMatchesUnrelatedEndpoint(t *testing.T) {
 			if strings.Contains(sent.route, minioID) {
 				t.Fatalf("r2://logs matched unrelated MinIO bucket %s", minioID)
 			}
+		}
+	})
+
+	t.Run("recorded b2 region mismatch reports recorded region specifically", func(t *testing.T) {
+		const b2ID = "bk_d6jc2u0fctc5g3p2m7k0"
+		const b2Bkt = `{"id":"` + b2ID + `","slug":"b2-logs","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://logs","live_listing":true,"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"auto","path_style":true}}`
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage": {ok(`{"items":[` + b2Bkt + `],"next_cursor":null,"total":1}`)},
+		})
+		got := runAgainst(t, server, "du", "b2://logs", "--anonymous", "--s3-region", "us-east-005")
+		if got.exit != exitUsage || !strings.Contains(got.stderr, `--s3-region "us-east-005" does not match the recorded Bucket's region "auto"`) {
+			t.Fatalf("recorded b2 region mismatch = exit %d stderr %q", got.exit, got.stderr)
 		}
 	})
 }

@@ -34,7 +34,7 @@ type BucketProtocol struct {
 	Scheme string
 	// Aliases are other address schemes that expand to this protocol at one
 	// service, sorted by scheme.
-	Aliases []source.Alias
+	Aliases []ProtocolAlias
 	// Address are the parts of its URI after "://", joined by "/". The last
 	// names the Bucket, and those before it the namespace it is in.
 	Address []source.AddressPart
@@ -57,6 +57,10 @@ type BucketProtocol struct {
 
 	rules protocolRules
 }
+
+// ProtocolAlias describes an address scheme that expands to a BucketProtocol
+// at one service.
+type ProtocolAlias = source.Alias
 
 // A BucketOption is an option of a protocol as Swath describes it, with
 // what Varve adds.
@@ -177,7 +181,7 @@ func describeProtocols(described []source.Protocol) []BucketProtocol {
 		rules.flags = cmp.Or(rules.flags, strings.ReplaceAll(p.Name, "_", "-"))
 
 		protocol := BucketProtocol{
-			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Aliases: cloneAliases(p.Aliases), Address: p.Address,
+			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Aliases: p.Aliases, Address: p.Address,
 			Anonymous: p.Anonymous, Credentials: p.Credentials, SourceKind: p.SourceKind, Schema: p.Schema,
 			Account: rules.account, Presets: rules.presets, Pricing: rules.pricing, rules: rules,
 		}
@@ -219,31 +223,23 @@ func ProtocolOfScheme(scheme string) (BucketProtocol, bool) {
 	return protocolWhere(func(protocol BucketProtocol) bool { return protocol.Scheme == scheme })
 }
 
-// ProtocolOfAlias is the protocol and alias whose URIs begin scheme://, and
-// false for a scheme no alias this binary knows has.
-func ProtocolOfAlias(scheme string) (BucketProtocol, source.Alias, bool) {
+// ProtocolOrAlias returns the protocol whose canonical scheme or registered
+// alias matches scheme. When scheme is an alias, the returned alias is
+// non-nil; when scheme is canonical, alias is nil.
+func ProtocolOrAlias(scheme string) (BucketProtocol, *ProtocolAlias, bool) {
+	if protocol, ok := ProtocolOfScheme(scheme); ok {
+		return protocol, nil, true
+	}
 	for _, protocol := range bucketProtocols {
 		for _, alias := range protocol.Aliases {
 			if alias.Scheme == scheme {
-				return protocol, alias, true
+				matched := alias
+				matched.Defaults = maps.Clone(alias.Defaults)
+				return protocol, &matched, true
 			}
 		}
 	}
-	return BucketProtocol{}, source.Alias{}, false
-}
-
-// cloneAliases returns a deep copy of aliases so callers cannot mutate the
-// catalog's defaults maps.
-func cloneAliases(aliases []source.Alias) []source.Alias {
-	if len(aliases) == 0 {
-		return nil
-	}
-	cloned := make([]source.Alias, len(aliases))
-	for i, alias := range aliases {
-		alias.Defaults = maps.Clone(alias.Defaults)
-		cloned[i] = alias
-	}
-	return cloned
+	return BucketProtocol{}, nil, false
 }
 
 // protocolWhere is the first protocol, in the contract's order, that match

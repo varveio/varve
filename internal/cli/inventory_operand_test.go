@@ -85,16 +85,6 @@ func TestInventoryAcceptsAliasURI(t *testing.T) {
 		storageURL = "GET /api/v1/storage"
 	)
 
-	clearEnv := func(t *testing.T) {
-		t.Helper()
-		t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
-		t.Setenv("AWS_CONFIG_FILE", t.TempDir()+"/empty-config")
-		t.Setenv("AWS_ENDPOINT_URL", "")
-		t.Setenv("AWS_ENDPOINT_URL_S3", "")
-		t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
-		t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	}
-
 	for _, tc := range []struct {
 		name  string
 		env   map[string]string
@@ -125,10 +115,7 @@ func TestInventoryAcceptsAliasURI(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			clearEnv(t)
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
+			isolateAliasDiscoveryEnv(t, tc.env)
 			server, requests := serveRoutes(t, map[string][]standInAnswer{
 				storageURL:                {ok(`{"items":[` + minioBkt + `,` + tigrisBkt + `,` + r2Bkt + `],"next_cursor":null,"total":3}`)},
 				"GET /api/v1/inventories": {ok(`{"items":[],"next_cursor":null,"total":0}`)},
@@ -159,7 +146,7 @@ func TestInventoryAcceptsAliasURI(t *testing.T) {
 	})
 
 	t.Run("unresolved r2 never matches MinIO", func(t *testing.T) {
-		clearEnv(t)
+		isolateAliasDiscoveryEnv(t, nil)
 		server, requests := serveRoutes(t, map[string][]standInAnswer{
 			storageURL: {ok(`{"items":[` + minioBkt + `],"next_cursor":null,"total":1}`)},
 		})

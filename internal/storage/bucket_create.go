@@ -50,10 +50,8 @@ type NewBucket struct {
 	// LookupLocation requests a read of location settings with the server client.
 	LookupLocation bool
 
-	// publicAliasEndpoint carries the provider-owned endpoint implied by a
-	// public-safe offline alias expansion (SplitPublicBucketURI). Because it is
-	// unexported, no caller outside storage can set it to smuggle an arbitrary
-	// endpoint_url into NewPublicBucketRecord.
+	// publicAliasEndpoint is the provider-owned endpoint set by
+	// SplitPublicBucketURI for NewPublicBucketRecord.
 	publicAliasEndpoint string
 }
 

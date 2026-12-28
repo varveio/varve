@@ -25,8 +25,10 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
   const preset = presetOf(protocol, draft);
   const alias = aliasOf(protocol, draft);
   const guidance = alias ? aliasGuidance(alias) : undefined;
-  // What a named store or alias sets stands in sight, as what every Bucket needs does.
-  const shown = options.filter((option) => option.required || (preset && option.name in preset.options) || (alias && option.name in alias.defaults));
+  const shown = options.filter((option) =>
+    option.required ||
+    (preset && option.name in preset.options) ||
+    (alias && (option.name in alias.defaults || (alias.resolution !== "static" && option.class === "endpoint"))));
   const optional = options.filter((option) => !shown.includes(option) && !onlyCommandLine(option));
   const commandLine = options.filter((option) => !shown.includes(option) && onlyCommandLine(option));
   const field = (option: ProtocolOption) => <OptionField

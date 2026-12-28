@@ -15,14 +15,15 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 )
 
-// ParseBucketTarget parses a whole Bucket URI and its text options, expanding
-// any registered alias scheme offline via Swath before identity checks and
-// validation. An alias that requires reader-side discovery (Pending != nil) is
-// refused with INVALID_REQUEST naming the explicit options needed on the API.
-func ParseBucketTarget(uri string, options map[string]string) (NewBucket, error) {
+// ParseBucketURIWithOptions parses a whole Bucket URI and its text options,
+// expanding any registered alias scheme offline via Swath before identity
+// checks and validation. An alias that requires reader-side discovery
+// (Pending != nil) is refused with INVALID_REQUEST naming the explicit options
+// needed on the API.
+func ParseBucketURIWithOptions(uri string, options map[string]string) (NewBucket, error) {
 	scheme, _, ok := strings.Cut(uri, "://")
-	protocol, alias, isAlias := ProtocolOfAlias(scheme)
-	if !ok || !isAlias {
+	protocol, alias, isKnown := ProtocolOrAlias(scheme)
+	if !ok || !isKnown || alias == nil {
 		bucket, err := ParseBucketURI(uri)
 		if err != nil {
 			return NewBucket{}, err
@@ -41,7 +42,7 @@ func ParseBucketTarget(uri string, options map[string]string) (NewBucket, error)
 
 	exp, err := source.ExpandAlias(uri, options)
 	if err != nil {
-		return NewBucket{}, mapAliasExpansionError(err, alias, protocol)
+		return NewBucket{}, mapAliasExpansionError(err, *alias, protocol)
 	}
 	if exp.Pending != nil {
 		return NewBucket{}, pendingAliasError(exp.Pending)
@@ -58,14 +59,14 @@ func ParseBucketTarget(uri string, options map[string]string) (NewBucket, error)
 // SplitPublicBucketURI splits a Bucket URI and its literal key for a
 // public/anonymous read. For an alias scheme, it requires every caller option
 // to be transient (plain, zero-cost) and requires source.ExpandAlias to
-// complete offline with Pending == nil and PublicSafe == true. The returned
+// complete offline with Pending == nil and AnonymousSafe == true. The returned
 // NewBucket carries an unexported proof of the provider-owned implied endpoint
 // so NewPublicBucketRecord admits it while continuing to refuse arbitrary
 // endpoint_url values. Key bytes are preserved byte-for-byte.
 func SplitPublicBucketURI(uri string, options map[string]string) (bucket NewBucket, path string, aliased bool, err error) {
 	scheme, _, ok := strings.Cut(uri, "://")
-	protocol, alias, isAlias := ProtocolOfAlias(scheme)
-	if !ok || !isAlias {
+	protocol, alias, isKnown := ProtocolOrAlias(scheme)
+	if !ok || !isKnown || alias == nil {
 		bucket, path, err = SplitBucketURI(uri)
 		return bucket, path, false, err
 	}
@@ -82,10 +83,10 @@ func SplitPublicBucketURI(uri string, options map[string]string) (bucket NewBuck
 
 	exp, err := source.ExpandAlias(uri, options)
 	if err != nil {
-		return NewBucket{}, "", true, mapAliasExpansionError(err, alias, protocol)
+		return NewBucket{}, "", true, mapAliasExpansionError(err, *alias, protocol)
 	}
-	if exp.Pending != nil || !exp.PublicSafe {
-		return NewBucket{}, "", true, publicAliasError(alias, exp.Pending)
+	if exp.Pending != nil || !exp.AnonymousSafe {
+		return NewBucket{}, "", true, publicAliasError(*alias, exp.Pending)
 	}
 
 	bucket, path, err = SplitBucketURI(exp.Address)
@@ -99,41 +100,37 @@ func SplitPublicBucketURI(uri string, options map[string]string) (bucket NewBuck
 
 // mapAliasExpansionError translates a Swath ExpandAlias refusal into a
 // contract INVALID_REQUEST error without echoing secrets.
-func mapAliasExpansionError(err error, alias source.Alias, protocol BucketProtocol) error {
+func mapAliasExpansionError(err error, alias ProtocolAlias, protocol BucketProtocol) error {
 	var optErr *source.OptionError
 	if errors.As(err, &optErr) {
 		return invalidOption(optErr.Option, "is refused: "+optErr.Err.Error())
 	}
-	parts := make([]string, len(protocol.Address))
-	for i, part := range protocol.Address {
-		parts[i] = strings.ToUpper(part.Name)
-	}
-	return invalidBucketMember("uri", "must be "+alias.Scheme+"://"+strings.Join(parts, "/"))
+	return invalidBucketMember("uri", "must be "+protocol.addressForm(alias.Scheme))
 }
 
 // pendingAliasError refuses an alias URI on the HTTP API when completing it
 // requires reader-side environment, profile, or network discovery.
 func pendingAliasError(pending *source.AliasLookup) error {
 	var message string
-	switch pending.Resolution {
+	switch pending.Resolution() {
 	case source.AliasReaderLookup:
-		message = fmt.Sprintf(`"uri" %s:// needs an explicit options.region or options.endpoint_url on the API, or use the varve CLI to look up the endpoint on your machine`, pending.Scheme)
+		message = fmt.Sprintf(`"uri" %s:// needs an explicit options.region or options.endpoint_url on the API, or use the varve CLI to look up the endpoint on your machine`, pending.Scheme())
 	case source.AliasReaderEnv:
-		message = fmt.Sprintf(`"uri" %s:// needs an explicit options.endpoint_url on the API, or use the varve CLI to resolve it from your environment`, pending.Scheme)
+		message = fmt.Sprintf(`"uri" %s:// needs an explicit options.endpoint_url on the API, or use the varve CLI to resolve it from your environment`, pending.Scheme())
 	default:
-		message = fmt.Sprintf(`"uri" %s:// needs explicit options on the API, or use the varve CLI to resolve it on your machine`, pending.Scheme)
+		message = fmt.Sprintf(`"uri" %s:// needs explicit options on the API, or use the varve CLI to resolve it on your machine`, pending.Scheme())
 	}
 	return apierr.New(apierr.CodeInvalidRequest, message, map[string]any{"field": "uri"})
 }
 
 // publicAliasError refuses an alias URI for a stateless anonymous read when no
 // offline provider-owned public endpoint is available.
-func publicAliasError(alias source.Alias, pending *source.AliasLookup) error {
+func publicAliasError(alias ProtocolAlias, pending *source.AliasLookup) error {
 	var message string
 	switch {
-	case !alias.Public:
+	case !alias.SupportsAnonymous:
 		message = fmt.Sprintf(`"uri" %s:// cannot be read anonymously without adding it: %s has no public endpoint without account settings`, alias.Scheme, alias.Label)
-	case pending != nil && pending.Resolution == source.AliasReaderLookup:
+	case pending != nil && pending.Resolution() == source.AliasReaderLookup:
 		message = fmt.Sprintf(`"uri" %s:// needs an explicit region (options.region or --s3-region) for an anonymous read`, alias.Scheme)
 	default:
 		message = fmt.Sprintf(`"uri" %s:// cannot be read anonymously without explicit offline options`, alias.Scheme)

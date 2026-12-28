@@ -2,7 +2,7 @@ type: object
 description: >-
   An address scheme that expands to a protocol at one service, such as
   `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
-required: [scheme, label, defaults, resolution, public, help]
+required: [scheme, label, defaults, resolution, supports_anonymous, help]
 properties:
   scheme:
     type: string
@@ -26,11 +26,13 @@ properties:
       completes offline, `reader_env` may read the reader's environment or
       shared configuration, and `reader_lookup` may contact the service on
       the reading machine.
-  public:
+  supports_anonymous:
     type: boolean
     description: >-
-      Whether an offline provider-owned public destination recipe exists
-      without reader-specific credentials or account IDs.
+      Whether an offline provider-owned destination recipe exists for anonymous
+      access without reader-specific credentials or account IDs. Resolution
+      requirements still apply (for example, `b2://` still needs an explicit
+      `region` option to expand without discovery).
   help:
     type: string
     description: What the alias expands to, in one sentence.
@@ -39,5 +41,5 @@ example:
   label: Tigris
   defaults: {endpoint_url: 'https://t3.storage.dev', path_style: false, region: auto}
   resolution: static
-  public: true
+  supports_anonymous: true
   help: A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing

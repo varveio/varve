@@ -20,9 +20,9 @@ func TestBucketAliasCatalogAndReservedSlugs(t *testing.T) {
 	for _, protocol := range storage.Protocols() {
 		for _, alias := range protocol.Aliases {
 			schemes = append(schemes, alias.Scheme)
-			gotProto, gotAlias, ok := storage.ProtocolOfAlias(alias.Scheme)
-			if !ok || gotProto.Name != protocol.Name || gotAlias.Scheme != alias.Scheme {
-				t.Errorf("ProtocolOfAlias(%q) = (%q, %q, %t), want (%q, %q, true)", alias.Scheme, gotProto.Name, gotAlias.Scheme, ok, protocol.Name, alias.Scheme)
+			gotProto, gotAlias, ok := storage.ProtocolOrAlias(alias.Scheme)
+			if !ok || gotAlias == nil || gotProto.Name != protocol.Name || gotAlias.Scheme != alias.Scheme {
+				t.Errorf("ProtocolOrAlias(%q) = (%q, %v, %t), want (%q, %q, true)", alias.Scheme, gotProto.Name, gotAlias, ok, protocol.Name, alias.Scheme)
 			}
 			if !storage.ReservedSlug(alias.Scheme) {
 				t.Errorf("ReservedSlug(%q) = false, want true", alias.Scheme)
@@ -35,7 +35,7 @@ func TestBucketAliasCatalogAndReservedSlugs(t *testing.T) {
 	}
 }
 
-func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
+func TestParseBucketURIWithOptionsExpandsAliasesToCanonicalIdentity(t *testing.T) {
 	service := testService(t)
 	account, _, err := service.AddCloudAccount(t.Context(), storage.NewCloudAccount{
 		Name: "lab-aws", Provider: storage.CloudProviderAWS,
@@ -46,9 +46,9 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 
 	// t3://logs and canonical s3://logs with Tigris options must resolve to the
 	// exact same Bucket identity and pass repeated-add checks cleanly.
-	fromAlias, err := storage.ParseBucketTarget("t3://logs", nil)
+	fromAlias, err := storage.ParseBucketURIWithOptions("t3://logs", nil)
 	if err != nil {
-		t.Fatalf("ParseBucketTarget(t3://logs) = %v", err)
+		t.Fatalf("ParseBucketURIWithOptions(t3://logs) = %v", err)
 	}
 	created, added := addBucket(t, service, fromAlias)
 	if !added || created.Provider != storage.BucketProviderS3 || created.Name != "logs" ||
@@ -71,9 +71,9 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 		t.Fatalf("repeat canonical after t3:// = (%+v, %t), want same ID %v", repeated, added, created.ID)
 	}
 
-	fromTigris, err := storage.ParseBucketTarget("tigris://logs/", nil)
+	fromTigris, err := storage.ParseBucketURIWithOptions("tigris://logs/", nil)
 	if err != nil {
-		t.Fatalf("ParseBucketTarget(tigris://logs/) = %v", err)
+		t.Fatalf("ParseBucketURIWithOptions(tigris://logs/) = %v", err)
 	}
 	repeatedTigris, added := addBucket(t, service, fromTigris)
 	if added || repeatedTigris.ID != created.ID {
@@ -82,9 +82,9 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 
 	// Caller override on path_style is preserved rather than overwritten by
 	// Tigris's default "false", so it conflicts on repeated add.
-	override, err := storage.ParseBucketTarget("t3://logs", map[string]string{storage.OptionPathStyle: "true"})
+	override, err := storage.ParseBucketURIWithOptions("t3://logs", map[string]string{storage.OptionPathStyle: "true"})
 	if err != nil {
-		t.Fatalf("ParseBucketTarget(t3://logs, path_style=true) = %v", err)
+		t.Fatalf("ParseBucketURIWithOptions(t3://logs, path_style=true) = %v", err)
 	}
 	if override.Options[storage.OptionPathStyle] != "true" {
 		t.Fatalf("override path_style = %q, want true", override.Options[storage.OptionPathStyle])
@@ -92,7 +92,7 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 	refusedBucket(t, service, override, apierr.CodeStorageConflict)
 
 	// An expanded alias at a custom endpoint must never attach an AWS cloud account.
-	withAccount, err := storage.ParseBucketTarget("t3://other-logs", nil)
+	withAccount, err := storage.ParseBucketURIWithOptions("t3://other-logs", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,9 +104,9 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 	}
 
 	// b2:// with explicit region expands offline and matches canonical B2 S3 bucket.
-	b2Target, err := storage.ParseBucketTarget("b2://b2-logs", map[string]string{storage.OptionRegion: "us-east-005"})
+	b2Target, err := storage.ParseBucketURIWithOptions("b2://b2-logs", map[string]string{storage.OptionRegion: "us-east-005"})
 	if err != nil {
-		t.Fatalf("ParseBucketTarget(b2://) = %v", err)
+		t.Fatalf("ParseBucketURIWithOptions(b2://) = %v", err)
 	}
 	b2Created, added := addBucket(t, service, b2Target)
 	if !added || b2Created.Endpoint() != "https://s3.us-east-005.backblazeb2.com" ||
@@ -116,9 +116,9 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 
 	// r2:// with explicit R2 endpoint expands offline with region=auto.
 	const r2EP = "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
-	r2Target, err := storage.ParseBucketTarget("r2://r2-logs", map[string]string{storage.OptionEndpointURL: r2EP})
+	r2Target, err := storage.ParseBucketURIWithOptions("r2://r2-logs", map[string]string{storage.OptionEndpointURL: r2EP})
 	if err != nil {
-		t.Fatalf("ParseBucketTarget(r2://) = %v", err)
+		t.Fatalf("ParseBucketURIWithOptions(r2://) = %v", err)
 	}
 	r2Created, added := addBucket(t, service, r2Target)
 	if !added || r2Created.Endpoint() != r2EP || r2Created.Region() != "auto" || r2Created.Options[storage.OptionPathStyle] != "true" {
@@ -126,7 +126,7 @@ func TestParseBucketTargetExpandsAliasesToCanonicalIdentity(t *testing.T) {
 	}
 }
 
-func TestParseBucketTargetRefusesPendingAndInvalidAliases(t *testing.T) {
+func TestParseBucketURIWithOptionsRefusesPendingAndInvalidAliases(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		uri     string
@@ -136,6 +136,8 @@ func TestParseBucketTargetRefusesPendingAndInvalidAliases(t *testing.T) {
 		{"bare b2 pending", "b2://logs", nil, "uri"},
 		{"bare r2 pending", "r2://logs", nil, "uri"},
 		{"t3 with custom endpoint", "t3://logs", map[string]string{storage.OptionEndpointURL: "https://evil.example"}, "options.endpoint_url"},
+		{"t3 with fips", "t3://logs", map[string]string{"fips": "true"}, "options.fips"},
+		{"b2 with dualstack", "b2://logs", map[string]string{"dualstack": "true"}, "options.dualstack"},
 		{"b2 with non-b2 endpoint", "b2://logs", map[string]string{storage.OptionEndpointURL: "https://evil.example"}, "options.endpoint_url"},
 		{"b2 with invalid region", "b2://logs", map[string]string{storage.OptionRegion: "not-b2"}, "options.region"},
 		{"r2 with non-r2 endpoint", "r2://logs", map[string]string{storage.OptionEndpointURL: "https://evil.example"}, "options.endpoint_url"},
@@ -145,10 +147,10 @@ func TestParseBucketTargetRefusesPendingAndInvalidAliases(t *testing.T) {
 		{"t3 with userinfo secret", "t3://user:supersecret@logs", nil, "uri"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := storage.ParseBucketTarget(tc.uri, tc.options)
+			_, err := storage.ParseBucketURIWithOptions(tc.uri, tc.options)
 			var failure *apierr.Error
 			if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != tc.field {
-				t.Fatalf("ParseBucketTarget(%q, %v) = %v, want INVALID_REQUEST field %q", tc.uri, tc.options, err, tc.field)
+				t.Fatalf("ParseBucketURIWithOptions(%q, %v) = %v, want INVALID_REQUEST field %q", tc.uri, tc.options, err, tc.field)
 			}
 		})
 	}
