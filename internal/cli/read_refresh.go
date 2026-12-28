@@ -17,7 +17,6 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
-	"github.com/varveio/varve/internal/swathsource"
 )
 
 const refreshReadHelp = "Refresh TARGET in the inventory in use, then read it"
@@ -199,9 +198,6 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	}
 	if st.Kind == apiv1.StorageKindBucket && !storagepath.IsKeyPrefix(at.path) {
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(ctx, at, word))
-	}
-	if bucket, _ := bucketRecord(st); swathsource.WalkRefused(bucket) {
-		return newFailure(apierr.CodeInvalidRequest, nil, "this Bucket cannot write a refreshed prefix into its inventory", s.liveReadStep(ctx, at, word))
 	}
 
 	response, err := s.client.GetInventoryWithResponse(ctx, *st.InventoryID)

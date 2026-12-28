@@ -50,22 +50,19 @@ func TestReadRefreshRefusals(t *testing.T) {
 		return standInAnswer{http.StatusBadRequest, `{"error": {"code": "INVALID_PATH", "message": ` + strconv.Quote(message) + `, "details": ` + details + `, "request_id": null}}`}
 	}
 	listed := ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)
-	r2 := func(routes map[string][]standInAnswer) {
-		routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"server","protocol":"s3","live_listing":true,
-			"inventory_id":"` + standInInventoryID + `","uri":"s3://lake","options":{"region":"auto","endpoint_url":"https://fixture.r2.cloudflarestorage.com"}}`)}
-	}
-	// onClient is lake, read on the client, in region with the inventory inUse
-	// in use.
-	onClient := func(region, inUse, inventory string) func(map[string][]standInAnswer) {
+	const inUse = `"` + standInInventoryID + `"`
+	lakeBucket := func(reader, invID, inventory string) func(map[string][]standInAnswer) {
 		return func(routes map[string][]standInAnswer) {
-			endpoint := `"https://objects.example.com"`
-			if region == "auto" {
-				endpoint = `"https://fixture.r2.cloudflarestorage.com"`
-			}
-			routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"client","protocol":"s3","live_listing":true,
-				"inventory_id":` + inUse + `,"uri":"s3://lake","options":{"region":"` + region + `","endpoint_url":` + endpoint + `}}`)}
+			routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","reader":"` + reader + `","protocol":"s3","live_listing":true,
+				"inventory_id":` + invID + `,"uri":"s3://lake","options":{"region":"us-east-1","endpoint_url":"https://objects.example.com"}}`)}
 			routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(inventory)}
 		}
+	}
+	serverBucket := func(inventory string) func(map[string][]standInAnswer) {
+		return lakeBucket("server", inUse, inventory)
+	}
+	onClient := func(invID, inventory string) func(map[string][]standInAnswer) {
+		return lakeBucket("client", invID, inventory)
 	}
 	// readOnly has the server serve its record read-only, after edit.
 	readOnly := func(edit func(map[string][]standInAnswer)) func(map[string][]standInAnswer) {
@@ -74,7 +71,6 @@ func TestReadRefreshRefusals(t *testing.T) {
 			routes["GET /api/v1/record"] = []standInAnswer{ok(`{"own_machine":` + standInMachine + `,"server":{"read_only":true}}`)}
 		}
 	}
-	const inUse = `"` + standInInventoryID + `"`
 	const serverListed = `"origin":"server","files_kept":"in_record","refreshable":true`
 	const importedInPlace = `"origin":"imported","files_kept":"in_place","refreshable":false`
 	const clientListed = `{"origin":"client","files_kept":"in_record","refreshable":true,"status":"completed","in_use":true}`
@@ -119,30 +115,26 @@ func TestReadRefreshRefusals(t *testing.T) {
 			stderr: "error: the selected inventory is no longer in use\n  to read it live: varve du --live work:data\n"},
 		{name: "--read-large on a disk", args: []string{"summary", "work:data", "--read-large"},
 			stderr: "error: --read-large reads the inventory of a Bucket alone\n"},
-		{name: "an R2 prefix", args: []string{"du", "lake:data/"}, edit: r2,
-			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve du --live lake:data/\n"},
-		{name: "an R2 prefix, --read-large", args: []string{"summary", "lake:data/", "--read-large"}, edit: r2,
-			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve summary --live lake:data/\n"},
+		{name: "a Bucket with an imported inventory, --read-large", args: []string{"summary", "lake:data/", "--read-large"}, edit: serverBucket(bucketImported),
+			stderr: "error: the inventory in use was imported\n  to read it live: varve summary --live lake:data/\n"},
 		// The server reads no such Bucket for --live, which is refused.
-		{name: "a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: onClient("us-east-1", "null", clientListed),
+		{name: "a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: onClient("null", clientListed),
 			stderr: "error: lake has no inventory in use\n" + createLake},
-		{name: "a Bucket read on the client, --live", args: []string{"summary", "lake:data/", "--live"}, edit: onClient("us-east-1", inUse, clientListed),
+		{name: "a Bucket read on the client, --live", args: []string{"summary", "lake:data/", "--live"}, edit: onClient(inUse, clientListed),
 			stderr: "error: --refresh needs a full read without --live or --max-duration\n" + createLake},
-		{name: "a Bucket read on the client, a key", args: []string{"du", "lake:data"}, edit: onClient("us-east-1", inUse, clientListed),
+		{name: "a Bucket read on the client, a key", args: []string{"du", "lake:data"}, edit: onClient(inUse, clientListed),
 			stderr: "error: --refresh needs a Bucket prefix ending in /\n" + createLake},
-		{name: "a Bucket read on the client, an R2 prefix", args: []string{"du", "lake:data/"}, edit: onClient("auto", inUse, clientListed),
-			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n" + createLake},
-		{name: "a Bucket read on the client, an imported inventory", args: []string{"du", "lake:data/"}, edit: onClient("us-east-1", inUse, bucketImported),
+		{name: "a Bucket read on the client, an imported inventory", args: []string{"du", "lake:data/"}, edit: onClient(inUse, bucketImported),
 			stderr: "error: the inventory in use was imported\n" + createLake},
-		{name: "a Bucket read on the client, an inventory no longer in use", args: []string{"du", "lake:data/"}, edit: onClient("us-east-1", inUse, strings.Replace(clientListed, `"in_use":true`, `"in_use":false`, 1)),
+		{name: "a Bucket read on the client, an inventory no longer in use", args: []string{"du", "lake:data/"}, edit: onClient(inUse, strings.Replace(clientListed, `"in_use":true`, `"in_use":false`, 1)),
 			stderr: "error: the selected inventory is no longer in use\n" + createLake},
 		// A read-only server refuses every step a refused refresh gives.
-		{name: "read-only, a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: readOnly(onClient("us-east-1", "null", clientListed)),
+		{name: "read-only, a Bucket read on the client, no inventory", args: []string{"ls", "lake:data/"}, edit: readOnly(onClient("null", clientListed)),
 			stderr: "error: lake has no inventory in use\n"},
-		{name: "read-only, a Bucket read on the client, an imported inventory", args: []string{"summary", "lake:data/"}, edit: readOnly(onClient("us-east-1", inUse, bucketImported)),
+		{name: "read-only, a Bucket read on the client, an imported inventory", args: []string{"summary", "lake:data/"}, edit: readOnly(onClient(inUse, bucketImported)),
 			stderr: "error: the inventory in use was imported\n"},
-		{name: "read-only, a Bucket the server reads", args: []string{"du", "lake:data/"}, edit: readOnly(r2),
-			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n"},
+		{name: "read-only, a Bucket the server reads", args: []string{"du", "lake:data"}, edit: readOnly(serverBucket(bucketImported)),
+			stderr: "error: --refresh needs a Bucket prefix ending in /\n"},
 		{name: "read-only, root", args: []string{"du", "work:"}, edit: readOnly(func(map[string][]standInAnswer) {}),
 			stderr: "error: --refresh needs a folder or prefix below the storage root\n"},
 		{name: "read-only, live listing off", args: []string{"ls", "work:data"}, edit: readOnly(replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`)),

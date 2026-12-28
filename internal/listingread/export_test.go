@@ -227,11 +227,6 @@ func IsReadNotWholeErr(err error) bool {
 	return errors.Is(err, errReadNotWhole)
 }
 
-// IsWalkRefusedErr reports whether err is errWalkRefused.
-func IsWalkRefusedErr(err error) bool {
-	return errors.Is(err, errWalkRefused)
-}
-
 // TestVersionObserver exposes controlled test inspection of an armed
 // versionObserver without exporting internal types in production builds.
 type TestVersionObserver struct {
@@ -348,14 +343,6 @@ func ResolveVersionObserverForTest(ctx context.Context, resolver storage.Refresh
 	return obs, obs, &TestVersionObserver{obs: obs}, nil
 }
 
-// NewUnboundBucketResolverForTest builds a resolver with a custom live Bucket
-// opener for unit-testing Bucket walk refusal without a store.
-func NewUnboundBucketResolverForTest(open func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error)) storage.RefreshResolver {
-	r := newRefreshObserverResolver("test", nil, resolverOptions{})
-	r.openLive = open
-	return r
-}
-
 // GetBrowserHandleForTest reads the inventory handle from reads' browser.
 func GetBrowserHandleForTest(ctx context.Context, reads Reads, id extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
 	return reads.listingSource.inventories.handles.GetInventoryHandle(ctx, id)
@@ -402,26 +389,6 @@ func AcquireLocalWithCheckHookForTest(t *testing.T, ctx context.Context, store s
 		lease.release()
 	}
 	return err
-}
-
-// SetBucketWalkRefused marks a bucket version observer as refusing live walks.
-func (o *TestVersionObserver) SetBucketWalkRefused() {
-	o.obs.versionRanges.(*bucketRanges).walkRefused = true
-}
-
-// HasBucketCapture reports whether a bucket version observer has an armed capture.
-func (o *TestVersionObserver) HasBucketCapture() bool {
-	return o.obs.versionRanges.(*bucketRanges).capture != nil
-}
-
-// BindBucketWalkRefusedForTest binds a bucket observer on resolver and reports
-// whether walkRefused is set.
-func BindBucketWalkRefusedForTest(ctx context.Context, resolver storage.RefreshResolver, id extid.StorageID, cfg storage.BucketRefreshBinding) (bool, error) {
-	obs, err := resolver.(*refreshObserverResolver).bindBucket(ctx, id, cfg)
-	if err != nil {
-		return false, err
-	}
-	return obs.walkRefused, nil
 }
 
 // NewTestRefreshResolverWithOpenCount builds a test refresh resolver and also
