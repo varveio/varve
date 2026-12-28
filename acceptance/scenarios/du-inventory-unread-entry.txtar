@@ -1,5 +1,5 @@
 # du-inventory-unread-entry: an inventory that holds an entry its listing
-# could not look at still answers du, ls and summary with what it read.
+# could not look at still answers du, ls and patterns with what it read.
 # lab/data/held/busy.txt is held while lab is listed: its folder lists it,
 # and no program can open it, not even to read its attributes. hold holds
 # nothing for a user whom a folder's mode does not stop, as root on Linux

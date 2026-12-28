@@ -87,11 +87,11 @@ Only `patterns` receives this refusal. Use the [patterns read limits](commands/p
 
 | Source | Sentence |
 |---|---|
-| Inventory | `finding patterns reads at most N entries: TARGET holds more`. Print N from `details.limit_entries` with commas between thousands. Print TARGET as a TARGET. |
+| Inventory | `varve patterns reads at most N entries: TARGET holds more`. Print N from `details.limit_entries` with commas between thousands. Print TARGET as a TARGET. |
 | Inventory, with `details.reason` | `finding the patterns of TARGET means reading COUNT objects, more than the N read on request`. COUNT is `details.file_count` and N `details.limit_entries`, each with commas between thousands. |
-| Live read | `finding patterns reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
+| Live read | `varve patterns reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
 
-For example, `finding patterns reads at most 1,000,000 entries: vaster: holds more`, and
+For example, `varve patterns reads at most 1,000,000 entries: vaster: holds more`, and
 `finding the patterns of vaster:runs/ means reading 2,345,678 objects, more than the 1,000,000 read on request`.
 
 ## The large path steps
@@ -107,7 +107,7 @@ prints these steps, in this order, and no other:
 | `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: an analysis of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
-A `reason` the command does not know gives the first step and, by the same rule, the second, alone.
+A `reason` the command does not know gives only the first two steps, the second under its condition above.
 
 A typed target that names a secret prints the sentence alone, as the
 other patterns limits do.
@@ -175,7 +175,7 @@ from `varve` on and LIMIT as a Go duration (`1m0s`).
 ## The patterns time limit sentence
 
 Only `patterns` receives this refusal. Follow the [patterns read limits](commands/patterns-inventory.md#report-a-read-limit).
-Print `finding patterns exceeded N seconds: TARGET holds at least COUNT entries`.
+Print `varve patterns exceeded N seconds: TARGET holds at least COUNT entries`.
 
 | Placeholder | Value |
 |---|---|
@@ -183,7 +183,7 @@ Print `finding patterns exceeded N seconds: TARGET holds at least COUNT entries`
 | TARGET | The target as a TARGET. |
 | COUNT | `details.entries_read`, with commas between thousands. |
 
-For example, `finding patterns exceeded 30 seconds: vaster: holds at least 21,000,000 entries`.
+For example, `varve patterns exceeded 30 seconds: vaster: holds at least 21,000,000 entries`.
 
 ## The smaller patterns step
 

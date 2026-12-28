@@ -126,15 +126,15 @@ var wholeMountScenarios = map[string]string{
 	"inventory-status-record-removed":          "",
 	"inventory-unread-per-folder":              "lab/sub/locked",
 	"machine-sends-listing":                    "",
+	"patterns":                                 "",
+	"patterns-filesystem":                      "",
+	"patterns-no-inventory":                    "",
 	"refresh-unregistered-unread":              "lab/sub/locked",
 	"refresh-unregistered-unread-again":        "lab/sub/locked",
 	"refresh-unregistered-unread-paths":        "lab/sub/locked",
 	"refresh-unregistered-unread-require-full": "lab/sub/locked",
 	"refresh-unregistered-varve-home":          "",
 	"register-refresh-after-inventory":         "",
-	"patterns":                                 "",
-	"patterns-filesystem":                      "",
-	"patterns-no-inventory":                    "",
 }
 
 // TestMain runs the tests or dispatches a helper started by the harness.

@@ -1,4 +1,4 @@
-# A new Bucket answers patterns live and leaves the record without an inventory.
+# varve patterns reads a new Bucket live and leaves the record without an inventory.
 
 cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 

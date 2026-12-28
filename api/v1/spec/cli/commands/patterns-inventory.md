@@ -105,7 +105,7 @@ and in `table` the warning `the listing is not complete` is replaced by
 COUNT of TOTAL objects by name`, N `read_stopped.limit_seconds`, COUNT
 `subtree.file_count` and TOTAL `read_stopped.file_count`, each with commas
 between thousands; where TOTAL is null, `: these are the first COUNT
-objects by name`. `tsv` and JSON print the answer as for any answer.
+objects by name`. `tsv` and JSON print the answer as for any other read.
 
 ## Print figures for a truncated listing
 

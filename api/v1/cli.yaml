@@ -809,7 +809,7 @@ commands:
   - name: patterns
     group: paths
     requires_capabilities: [path-patterns]
-    summary: Find the repeating file-name and folder patterns under a folder or prefix
+    summary: Find the repeating path patterns under a folder or Bucket prefix
     usage: varve patterns TARGET
     operation: getPathPatterns
     operation_when:
@@ -820,7 +820,7 @@ commands:
       Varve shows repeating path patterns such as
       runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
       When the patterns cover too little, the report shows immediate folders
-      and the largest files. No pattern has to be given: Varve finds them.
+      and the largest files.
 
       Varve reads the inventory in use, even for an unregistered path,
       and writes nothing to the record. With no inventory in use, Varve reads storage live.
@@ -3045,7 +3045,7 @@ reserved:
     r: recursive
 
 # The words that name a command beside its own name. `summary` is `patterns`,
-# under the name it had before 0.4. Only the help of `patterns` names it, and
+# under the name it had first. Only the help of `patterns` names it, and
 # no list of commands or completion does. In text output the command prints
 # one note that names `varve patterns`.
 aliases: [summary]

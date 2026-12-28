@@ -172,7 +172,7 @@ hidden: {$ref: hidden.yaml}
 reserved: {$ref: reserved.yaml}
 
 # The words that name a command beside its own name. `summary` is `patterns`,
-# under the name it had before 0.4. Only the help of `patterns` names it, and
+# under the name it had first. Only the help of `patterns` names it, and
 # no list of commands or completion does. In text output the command prints
 # one note that names `varve patterns`.
 aliases: {$ref: aliases.yaml}

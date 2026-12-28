@@ -1,7 +1,7 @@
 # interface-unknown: a command or a flag that varve does not have is a
 # mistake of the command line: exit 2, nothing on standard output, and on
-# standard error the word and the help to read. No word is an alias of a
-# command, a plural or a longer spelling included. The mistake is found
+# standard error the word and the help to read. Only summary is an alias
+# of a command, patterns: no plural or longer spelling is one. The mistake is found
 # before anything is read, so it wins over a failure, and nothing creates
 # a record.
 

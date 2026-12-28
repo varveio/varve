@@ -143,7 +143,7 @@ func TestBucketReadOnClientUpdatesInventory(t *testing.T) {
 	}
 }
 
-// TestReadsOfABucketReadOnClient checks ls, du and summary of a Bucket read by
+// TestReadsOfABucketReadOnClient checks ls, du and patterns of a Bucket read by
 // the client: --live is refused before anything is read with an inventory
 // create step, --refresh updates the inventory in use via drop-off patch and
 // prints the updated figures, and the server never reads the Bucket.

@@ -226,7 +226,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
     {body !== null && <div className="patterns-body">{body}</div>}
     {outside === null && rootSize !== "pending" && <div className="pattern-source">
       <CommandStrip className="pattern-command" command={command}>{null}</CommandStrip>
-      {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} />{summary && !summary.estimate && summary.rows.length > 0 && <> · patterns found in {summary.sampled_file_count.toLocaleString("en-US")} names</>}</span>}
+      {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} />{summary && !summary.estimate && summary.rows.length > 0 && <> · patterns learned from {summary.sampled_file_count.toLocaleString("en-US")} names</>}</span>}
     </div>}
   </section>;
 }

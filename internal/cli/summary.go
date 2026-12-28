@@ -23,7 +23,7 @@ import (
 const (
 	patternsCommand = "patterns"
 
-	// patternsAlias is the name patterns had before 0.4. It still runs the
+	// patternsAlias is the name patterns had first. It still runs the
 	// command, which then notes the name it has now.
 	patternsAlias = "summary"
 )
@@ -35,7 +35,7 @@ const summaryWait = 35 * time.Second
 
 func (a *app) newSummary() *cobra.Command {
 	var live liveReadFlags
-	command := &cobra.Command{Use: patternsCommand + " TARGET", Aliases: []string{patternsAlias}, Short: "Find the repeating file-name and folder patterns under a folder or prefix", Args: operands([]string{"TARGET"}, 0, false)}
+	command := &cobra.Command{Use: patternsCommand + " TARGET", Aliases: []string{patternsAlias}, Short: "Find the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
 	command.Flags().Bool("fields", false, "Show the observed fields under each pattern")
 	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
 	command.Flags().Bool("patterns", false, "Show the patterns even where they sum up little")
@@ -124,7 +124,7 @@ func (a *app) newSummary() *cobra.Command {
 				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit {
 					details := failureDetails(failure.Details())
 					bytes := details.count("allocated_bytes")
-					sentence := fmt.Sprintf("finding patterns reached its %s-entry limit after counting %s files and %s on disk",
+					sentence := fmt.Sprintf("varve patterns reached its %s-entry limit after counting %s files and %s on disk",
 						FormatCount(details.count("limit_entries")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
 					return explained(failure, failureText{sentence: sentence, steps: []step{
 						{"to take an inventory", a.commandLine(programName+" inventory create", at.label())},
@@ -219,8 +219,9 @@ const (
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
 // reason: a path of a Bucket that a summary does not read on request,
-// how to read it anyway or see its folders by size and, by the reason, what stores its patterns, which
-// a read-only server does not, or how to list it. address is the target as
+// how to read it anyway and, by the reason, what stores its patterns, which
+// a read-only server does not, or how to list it. Where du can read the
+// path, a step shows its folders by size. address is the target as
 // it is printed, typed as it was typed, and storage the storage's slug.
 func summaryLargeText(h host, details failureDetails, address, typed, storage string, readOnly bool) failureText {
 	sentence := fmt.Sprintf("finding the patterns of %s means reading %s objects, more than the %s read on request", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
@@ -258,9 +259,9 @@ func summaryLargeText(h host, details failureDetails, address, typed, storage st
 // was typed, and word its Bucket address, under which the folder step
 // names FOLDER/.
 func summaryLimitText(h host, code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool, source []string) failureText {
-	sentence := fmt.Sprintf("finding patterns exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
+	sentence := fmt.Sprintf("varve patterns exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
 	if code == apierr.CodePathPatternsReadLimit {
-		sentence = fmt.Sprintf("finding patterns reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
+		sentence = fmt.Sprintf("varve patterns reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
 	}
 
 	if _, kept := redacted(typed); kept < len(typed) {

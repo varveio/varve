@@ -84,7 +84,7 @@ status 1
 empty stdout
 cmp stderr want/summary-root.txt
 
-# summary reads at the prefix and under it, where nothing is.
+# patterns reads at the prefix and under it, where nothing is.
 varve patterns archive:lab/ -o json
 stdin stdout
 exec jq -e '.path == "lab/" and .subtree.file_count == 1 and .subtree.size_bytes == 4'

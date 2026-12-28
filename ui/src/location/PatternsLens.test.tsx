@@ -80,7 +80,7 @@ it("says how much the patterns match and where most of the rest is, then each pa
   expect(inside.getByText("4.0 MiB · 22 files")).toBeTruthy();
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toBe("/s/archive/atlas/drafts/?view=patterns");
   expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/" })).toBeTruthy();
-  expect(inside.getByText(/patterns found in 320 names/)).toBeTruthy();
+  expect(inside.getByText(/patterns learned from 320 names/)).toBeTruthy();
 
   // Its folder is one the answer does not size, so it leads with what the pattern holds.
   expect(inside.getByRole("heading", { name: "2026/" })).toBeTruthy();

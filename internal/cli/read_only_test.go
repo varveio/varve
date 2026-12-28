@@ -11,7 +11,7 @@ import (
 
 // TestReadOnlyServerRefusals runs commands through a server that serves
 // its record read-only, against a storage with no inventory in use: a
-// write is refused in the server's words; ls, du and summary, with no
+// write is refused in the server's words; ls, du and patterns, with no
 // flag, name no source, so the server answers INVENTORY_REQUIRED and the
 // command says the storage has no inventory in use, with no step to read
 // it live or take an inventory, which the server refuses; and ls --live

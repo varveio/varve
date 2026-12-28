@@ -80,7 +80,7 @@ func (s *session) liveReadContext(ctx context.Context, at resolved, live bool, i
 	return ctx, progress.end
 }
 
-// refuseLiveOnClient refuses ls, du or summary with a live read of a Bucket
+// refuseLiveOnClient refuses ls, du or patterns with a live read of a Bucket
 // that this command must read itself. The server refuses to read one.
 func (s *session) refuseLiveOnClient(at resolved, word string) error {
 	if !s.readsBucketOnClient(at.storage) {
@@ -99,7 +99,7 @@ func (s *session) readingLive() bool {
 	return live || anonymous || s.target != nil && s.noInventoryLive(s.command.Context(), *s.target)
 }
 
-// noInventoryLive reports whether ls, du or summary reads at live when
+// noInventoryLive reports whether ls, du or patterns reads at live when
 // no flag names a source. It is so when its storage has no inventory in use
 // and the server, which is not read-only, reads it live. Otherwise the read is
 // sent no source and answers INVENTORY_REQUIRED, with steps that work there

@@ -32,7 +32,7 @@ func readRefreshRoutes() map[string][]standInAnswer {
 	}
 }
 
-// TestReadRefreshRefusals runs du, ls and summary with --refresh through
+// TestReadRefreshRefusals runs du, ls and patterns with --refresh through
 // an endpoint, and checks that each refusal is printed in full, with the
 // step that reads the target another way, before any figure is read and,
 // unless the refresh was sent, before anything is written. A Filesystem
@@ -472,7 +472,7 @@ func TestInventoryAgeOfABucketReadOnClient(t *testing.T) {
 	}
 }
 
-// runAged runs du, summary or ls once on the machine h with the clock at now,
+// runAged runs du, patterns or ls once on the machine h with the clock at now,
 // standard output and error on one terminal when sameTerminal, and the server
 // reached through read when it is set, else at endpoint.
 func runAged(t *testing.T, h host, read Connect, endpoint string, now time.Time, sameTerminal bool, args ...string) commandRun {

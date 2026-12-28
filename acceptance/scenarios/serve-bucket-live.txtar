@@ -1,4 +1,4 @@
-# Through varve serve, ls, du and summary read a Bucket added without a
+# Through varve serve, ls, du and patterns read a Bucket added without a
 # reader live: with --live, and without it while the Bucket has no
 # inventory. The server reads it: only the server has credentials.
 

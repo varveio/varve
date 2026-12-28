@@ -116,7 +116,7 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 	})
 
 	runAgainst(t, server, "patterns", local).check(t, commandRun{
-		stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+		stderr: "error: varve patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 			"  to see its folders by size: varve du " + local + " --depth 1\n" +
 			"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		exit: 1,
@@ -818,7 +818,7 @@ func TestSummaryRefusals(t *testing.T) {
 	}{
 		{"a time limit", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+			stderr: "error: varve patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},
@@ -838,25 +838,25 @@ func TestSummaryRefusals(t *testing.T) {
 		}},
 		{"a time limit of a live read", archive(live, timeLimit), []string{"patterns", "archive:public/", "--live"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: varve patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --live archive:public/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns --live archive:public/FOLDER/\n",
 		}},
 		{"a time limit of an unrecorded Bucket", archive(live, timeLimit), []string{"patterns", "s3://example-public/public/", "--anonymous", "--s3-region", "eu-west-1", "--max-duration", "3s"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns exceeded 30 seconds: s3://example-public/public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: varve patterns exceeded 30 seconds: s3://example-public/public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --anonymous --s3-region eu-west-1 --max-duration 3s s3://example-public/public/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns --anonymous --s3-region eu-west-1 --max-duration 3s s3://example-public/public/FOLDER/\n",
 		}},
 		{"a time limit of a Bucket read live for want of an inventory", archive(notListed, timeLimit), []string{"patterns", "archive:public/"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
+			stderr: "error: varve patterns exceeded 30 seconds: archive:public/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du --live archive:public/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns --live archive:public/FOLDER/\n",
 		}},
 		{"a read limit", archive(standInInventoried, refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 1000001, "limit_entries": 1000000}`)), []string{"patterns", "archive:lake/"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns reads at most 1,000,000 entries: archive:lake/ holds more\n" +
+			stderr: "error: varve patterns reads at most 1,000,000 entries: archive:lake/ holds more\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},
@@ -890,7 +890,7 @@ func TestSummaryRefusals(t *testing.T) {
 		}},
 		{"a large path read anyway", archive(standInInventoried, timeLimit), []string{"patterns", "archive:lake/", "--read-large"}, commandRun{
 			exit: 1,
-			stderr: "error: finding patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+			stderr: "error: varve patterns exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
 				"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
 				"  to find the patterns of one folder of it: varve patterns archive:lake/FOLDER/\n",
 		}},

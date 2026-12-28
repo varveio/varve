@@ -2,14 +2,14 @@
 
 # varve patterns
 
-Find the repeating file-name and folder patterns under a folder or prefix.
+Find the repeating path patterns under a folder or Bucket prefix.
 
 Needs a server that lists `path-patterns`.
 
 Varve shows repeating path patterns such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
 When the patterns cover too little, the report shows immediate folders
-and the largest files. No pattern has to be given: Varve finds them.
+and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
 and writes nothing to the record. With no inventory in use, Varve reads storage live.
