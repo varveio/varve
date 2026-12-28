@@ -59,7 +59,7 @@ export function pathPatternsQuery(storageID: string, path: string, inventoryID: 
 }
 
 /** largeRefusal is a summary's refusal of a path of a Bucket it does not read on request (`PATH_PATTERNS_READ_LIMIT` with a `reason`): the count, null where unknown, and why no patterns are stored. */
-function largeRefusal(error: unknown) {
+export function largeRefusal(error: unknown) {
   if (!(error instanceof APIFailure) || error.code !== "PATH_PATTERNS_READ_LIMIT" || typeof error.body.details.reason !== "string") return undefined;
   return { files: Number(error.body.details.file_count ?? 0), reason: error.body.details.reason };
 }

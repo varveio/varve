@@ -832,12 +832,11 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
       readLarge.push(url.searchParams.get("read_large") ?? "");
       return large;
     },
-    [`/api/v1/storage/${archive.id}/entries`]: { items: [], next_cursor: null, total: 0, listing: null, warnings: [] },
+    [`/api/v1/storage/${archive.id}/entries`]: { ...page([]), warnings: [], listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" } },
   } });
 
-  // Inside asks for its one line and says nothing of the refusal; the Patterns tab says it, from the same read.
-  await waitFor(() => expect(asked()).toContain("/path-patterns"));
-  fireEvent.click(await screen.findByRole("link", { name: "Patterns" }));
+  // Inside says so in its one line, which opens the Patterns tab; the tab says the rest, from the same read.
+  fireEvent.click(await screen.findByRole("link", { name: "Too many files to look for patterns on the spot" }));
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
   expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);

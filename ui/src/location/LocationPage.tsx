@@ -43,7 +43,7 @@ import { AbsentPath } from "./AbsentPath";
 import { useReplaceAddress } from "./replaceAddress";
 import { InventoryFigures } from "./InventoryFigures";
 import { unlistedCost, UnlistedCostNote } from "./PathCost";
-import { pathPatternsQuery, PatternsLens } from "./PatternsLens";
+import { largeRefusal, pathPatternsQuery, PatternsLens } from "./PatternsLens";
 import { PatternsLine } from "./PatternsLine";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
@@ -304,7 +304,7 @@ export function LocationPage({ location, now, search }: {
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
-            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} onDisk={location.kind === "filesystem"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} large={largeRefusal(patterns.error) !== undefined} onDisk={location.kind === "filesystem"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
           </>
         : paths}
     </div>

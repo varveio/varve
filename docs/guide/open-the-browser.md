@@ -16,12 +16,12 @@ Keep the terminal open while you work.
 ## 2. Open your folder
 
 Click your folder’s path in the list on the **Record** page.
-A folder's page has tabs under its title: **Inside**, **Patterns**, **Registered paths** and **Overview**. A Filesystem with no inventory in use has neither **Patterns** nor **Overview**.
+A folder's page has tabs under its title: **Inside**, **Patterns**, **Registered paths** and **Overview**. A storage with no inventory in use has no **Patterns**, and a Filesystem without one has no **Overview** either.
 Every page opens on **Inside**, a storage's root included.
 
 At a storage's root, its saved views stand above the listing: the first, where it is a list, is drawn as its first path, with that path's description, related paths and the `varve show` command that prints it; the next three are cards that open their views in **Registered paths**, and **All saved views** lists every one in place, each with its note. **Registered paths** names the saved view it shows and says its note above the list. The **Views** menu lists them on every tab, and **Save this view…** there keeps the view on screen as a new one.
 
-**Inside** lists what is directly in the folder. A line above the list says how much of the folder its file-name patterns match, and opens **Patterns**.
+**Inside** lists what is directly in the folder. A line above the list says how much of the folder its file-name patterns match, or that a large Bucket folder was not read for them, and opens **Patterns**.
 Where an inventory in use sizes the list, it is ordered by size, the largest first, as `varve du` prints it; otherwise by name. Click a heading to change the order.
 A Bucket folder of more than 100,000,000 files (5,000,000 on a read-only server), or of more than 1,000,000 entries directly in it (40,000 on a read-only server), is listed by name, a page at a time. A key prefix in it too large to sum for the list shows **not summed**; click **Sum** to sum that one prefix.
 With no inventory in use it lists the registered paths below and the folders that lead to them.

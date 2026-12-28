@@ -10,11 +10,19 @@ type Summary = components["schemas"]["PathPatterns"];
 /**
  * PatternsLine is what Inside says of the patterns of the folder it lists: one line over the list,
  * a link to the Patterns tab. One pattern that nearly every file fits is said itself; several, by how much
- * they match and where most of the rest is. A folder no pattern sums up has no line: its list
- * says more.
+ * they match and where most of the rest is. A folder of a Bucket the server does not read on request
+ * says so, since Read anyway is on that tab. A folder no pattern sums up has no line: its list says more.
  */
-export function PatternsLine({ href, onDisk, pending, summary }: { href: string; onDisk: boolean; pending: boolean; summary?: Summary }) {
+export function PatternsLine({ href, large = false, onDisk, pending, summary }: {
+  href: string;
+  /** large says the server refused the read for the folder's size (largeRefusal). */
+  large?: boolean;
+  onDisk: boolean;
+  pending: boolean;
+  summary?: Summary;
+}) {
   if (pending) return <span aria-hidden className="patterns-line-skeleton" />;
+  if (large) return <LocationLink className="patterns-line" href={href}><Shapes aria-hidden /><span>Too many files to look for <strong>patterns</strong> on the spot</span></LocationLink>;
   if (!summary) return null;
 
   if (summary.estimate) {
