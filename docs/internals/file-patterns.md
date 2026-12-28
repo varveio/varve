@@ -1,4 +1,4 @@
-# How Varve summarizes file patterns
+# How Varve finds file patterns
 
 `varve patterns` shows which file names follow a pattern and how many files
 and bytes those patterns cover. The core pattern-inference engine is also
@@ -31,7 +31,7 @@ and `lab/data/runs/raw`.
 
 Both passes read one listing. A live Filesystem request first writes a
 [temporary listing](../../internal/listingread/temporary_inventory.go) of the held folder.
-[Summary operation](../../api/v1/spec/api/getPathPatterns.md) ·
+[Patterns operation](../../api/v1/spec/api/getPathPatterns.md) ·
 [PathPatterns](../../api/v1/spec/api/schemas/PathPatterns.md) ·
 [FilesystemPatterns](../../internal/listingread/filesystem_path_summary.go) ·
 [TestFilesystemPathPatterns](../../internal/listingread/filesystem_path_summary_test.go)

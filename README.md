@@ -63,11 +63,11 @@ Creating an inventory or running live `du`/`patterns` talks to S3 (your own buck
 
 <a id="patterns"></a>
 
-## Summarize repeating file-name patterns
+## Find repeating file-name patterns
 
 ![varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
 
-*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone. Patterns describe the names that were sampled; they are not selection globs ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
+*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone. Patterns describe the names that were sampled; they are not selection globs ([Find file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
 
 ## Tag paths and group costs by owner
 
@@ -116,7 +116,7 @@ varve du ~/code -d 1
 varve patterns ~/code
 ```
 
-Adding `~/code` records its whole filesystem; live `du` and `patterns` walk only the existing folder you pass, while `inventory create` lists the whole disk and saves its names and sizes locally (which can take minutes on a full drive). See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-storage.md), and [Summarize a local folder](docs/guide/summarize-file-patterns.md#3-summarize-a-local-folder).
+Adding `~/code` records its whole filesystem; live `du` and `patterns` walk only the existing folder you pass, while `inventory create` lists the whole disk and saves its names and sizes locally (which can take minutes on a full drive). See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-storage.md), and [Find patterns in a local folder](docs/guide/summarize-file-patterns.md#3-find-patterns-in-a-local-folder).
 
 ## Beside what you already use
 

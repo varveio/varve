@@ -23,7 +23,7 @@ In both patterns and folders, the size column has the heading `ON DISK` in place
 Two refusals are a Filesystem's own, each exit 1 with nothing on standard output.
 
 A read of patterns from a selected listing of names alone fails with `NOT_IMPLEMENTED`.
-Print the operation's message, which says that a summary of the names is not supported for a listing of names alone.
+Print the operation's message, which says that a summary is not supported for a listing of names alone.
 This refusal has no step.
 
 A folder with more files with several names than a read remembers is `INVENTORY_NOT_USABLE` with the reason `multi_name_limit`.
@@ -49,7 +49,7 @@ Without `--live`, these checks apply when the inventory in use is an imported li
 See `commitInventory`, [*Refresh a path or summarize its files*](../../api/commitInventory-prefix.md#refresh-a-path-or-summarize-its-files).
 
 1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getPathPatterns`, [*The checks*](../../api/getPathPatterns.md), check 3).
-2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
+2. Read a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
 
 Outside the prefix, the failure is `INVENTORY_NOT_USABLE` with the reason `outside_prefix`, exit 1, with nothing on standard output.
 For `outside_prefix` on a Filesystem of the server's machine with live listing enabled, offer the same command with `--live` in the error text.
