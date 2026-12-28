@@ -2,7 +2,7 @@
 
 Use `varve patterns` to see what fills an S3 prefix or local folder.
 Varve discovers recurring file-name and path patterns, reporting file counts, total sizes, and outlier files with no regex needed.
-Before 0.4 this command was `varve summary`, which still works.
+`varve summary`, the earlier name of this command, still works.
 
 ## Before you begin
 

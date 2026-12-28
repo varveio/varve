@@ -80,7 +80,7 @@ it("says how much the patterns match and where most of the rest is, then each pa
   expect(inside.getByText("4.0 MiB · 22 files")).toBeTruthy();
   expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toBe("/s/archive/atlas/drafts/?view=patterns");
   expect(inside.getByRole("button", { name: "Copy command: varve patterns archive:atlas/" })).toBeTruthy();
-  expect(inside.getByText(/patterns learned from 320 names/)).toBeTruthy();
+  expect(inside.getByText(/patterns found in 320 names/)).toBeTruthy();
 
   // Its folder is one the answer does not size, so it leads with what the pattern holds.
   expect(inside.getByRole("heading", { name: "2026/" })).toBeTruthy();
@@ -183,7 +183,7 @@ it("shows no patterns of a path with more files than a summary reads, and leads 
   renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
+  expect((await inside.findByText(/more than the 1,000,000 entries Varve reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("table")).toBeNull();
 });
@@ -276,7 +276,7 @@ it("says a summary read too many entries in the limit's own figure, and offers T
   renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many entries", { limit_entries: 1000000, entries_read: 1000000 }) });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   // The folder counts 322 files: the limit is on entries read, and the sentence claims nothing of the files.
-  expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
+  expect((await inside.findByText(/entries Varve reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   cleanup();
 
@@ -286,13 +286,13 @@ it("says a summary read too many entries in the limit's own figure, and offers T
   expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-it("says a storage's root holds more files than a summary reads, and leads to its folders", async () => {
+it("says a storage's root holds more files than Varve reads to find patterns, and leads to its folders", async () => {
   const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText("varve du archive:")).toBeTruthy();
-  expect(inside.getByText(/^This storage holds more files than a summary reads\./)).toBeTruthy();
+  expect(inside.getByText(/^This storage holds more files than Varve reads to find patterns\./)).toBeTruthy();
   expect(inside.getByRole("link", { name: "See what it holds on Inside" }).getAttribute("href")).toBe("/s/archive?view=inside");
 });
 

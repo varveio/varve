@@ -197,15 +197,15 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
     body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
   } else if (relativePath === "" && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT")) {
     // A Filesystem's root over the summary's limit has no patterns to give; its folders may.
-    body = <p className="inside-lead">This storage holds more files than a summary reads. Open a folder to see its patterns. {listed}</p>;
+    body = <p className="inside-lead">This storage holds more files than Varve reads to find patterns. Open a folder to see its patterns. {listed}</p>;
   } else if (big || limit || (!offered && counted)) {
     // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
       <p className="inside-note">
         {limit?.code === "PATH_PATTERNS_TIME_LIMIT"
           ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no patterns are shown.`
-          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
-          : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
+          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns.`
+          : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns.`
           : "This server does not look for patterns."}
         {" "}{listed}
       </p>
@@ -226,7 +226,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
     {body !== null && <div className="patterns-body">{body}</div>}
     {outside === null && rootSize !== "pending" && <div className="pattern-source">
       <CommandStrip className="pattern-command" command={command}>{null}</CommandStrip>
-      {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} />{summary && !summary.estimate && summary.rows.length > 0 && <> · patterns learned from {summary.sampled_file_count.toLocaleString("en-US")} names</>}</span>}
+      {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} />{summary && !summary.estimate && summary.rows.length > 0 && <> · patterns found in {summary.sampled_file_count.toLocaleString("en-US")} names</>}</span>}
     </div>}
   </section>;
 }
