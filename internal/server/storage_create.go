@@ -80,7 +80,7 @@ func (ops *operations) addRemoteFilesystem(ctx context.Context, body apiv1.Creat
 		return nil, invalidMember("lookup_location", "is not taken by a remote or imported Filesystem")
 	case body.CloudAccountID != nil:
 		return nil, invalidMember("cloud_account_id", "is not taken by a remote or imported Filesystem")
-	case body.Anonymous != nil && *body.Anonymous:
+	case body.Anonymous != nil:
 		return nil, invalidMember("anonymous", "is not taken by a remote or imported Filesystem")
 	case body.PricingSettings != nil:
 		return nil, invalidMember("pricing_settings", "is not taken by a remote or imported Filesystem")

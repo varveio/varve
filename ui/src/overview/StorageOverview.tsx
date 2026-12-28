@@ -343,9 +343,9 @@ function folderVolumes(kind: Kind, resource: StorageResource, path: string): Fol
  * write or description from the entries, which are the Filesystem at `/`'s, and a folder where one
  * starts is never folded into Other.
  */
-function FolderRows({ filtered, hints, kind, links, measure, overview, placed, reportVolumeUnread, startOf, volumes }: { filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
+function FolderRows({ filtered, hints, kind, links, measure, measureKind = kind, overview, placed, reportVolumeUnread, startOf, volumes }: { filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; measureKind?: Kind; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
   const pinnedPaths = new Set(placed.pinned.map((volume) => volume.path));
-  const amount = (child: PathUsage["children"][number]) => child.issue ? undefined : figure(kind, child.subtree, measure, child.estimated_storage_cost) ?? undefined;
+  const amount = (child: PathUsage["children"][number]) => child.issue ? undefined : figure(measureKind, child.subtree, measure, child.estimated_storage_cost) ?? undefined;
   const listed = overview.children.filter((child) => kind === "bucket" || child.path === null || !pinnedPaths.has(child.path));
   const unlisted = placed.holders.filter((path) => !pinnedPaths.has(path) && !listed.some((child) => child.path === path));
   const starting = (child: PathUsage["children"][number]) => child.path !== null && startOf?.(child.path)?.path === child.path;
@@ -355,7 +355,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
   if (overview.inventory_id === null) throw new Error("Expected inventory usage");
   const level = useQuery(levelFoldersQuery(overview.storage_id, overview.inventory_id, overview.path)).data;
   // Bars are of the whole here, as the shares beside them are.
-  const whole = figure(kind, overview.subtree, measure, overview.estimated_storage_cost);
+  const whole = figure(measureKind, overview.subtree, measure, overview.estimated_storage_cost);
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
   const tone = measure === "objects" ? "files" as const : undefined;
   // Other of one folder is that folder, with its own estimate; the estimates of several are not added up here.
@@ -363,7 +363,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
   // A file with several hard links counts once in each folder that holds a name of it, but once in the whole.
   const counts = [overview.direct.file_count, ...listed.filter((child) => !child.issue).map((child) => child.subtree.file_count)];
   const totalCount = overview.subtree.file_count;
-  const overlap = kind === "filesystem" && totalCount !== null && counts.every((count) => count !== null)
+  const overlap = measureKind === "filesystem" && totalCount !== null && counts.every((count) => count !== null)
     && counts.reduce((total, count) => total + count, 0) > totalCount;
 
   return <>
@@ -372,7 +372,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
         <tr>
           <th scope="col">Folder</th>
           <th aria-hidden className="overview-bar-cell" />
-          <th className="overview-number" scope="col">{measure === "bytes" ? sizeHeading(kind) : MEASURE_NAMES[measure]}</th>
+          <th className="overview-number" scope="col">{measure === "bytes" ? sizeHeading(measureKind) : MEASURE_NAMES[measure]}</th>
           <th className="overview-number overview-wide" scope="col">Share</th>
           <th className="overview-number overview-wide" scope="col">{filtered ? "Modified, all files" : "Modified"}</th>
         </tr>
@@ -385,14 +385,14 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
           const path = child.path;
           const inside = kind === "filesystem" && path !== null ? volumes.inside(path) : [];
           const price = { bounded: bounded(child.estimated_storage_cost, truncated), cost: child.estimated_storage_cost };
-          const share = shareLabel(amount(child) ?? null, figure(kind, overview.subtree, measure, overview.estimated_storage_cost));
+          const share = shareLabel(amount(child) ?? null, figure(measureKind, overview.subtree, measure, overview.estimated_storage_cost));
           const entry = path === null || startOf?.(path) ? undefined : folderEntry(level, path);
           const description = entry?.description ?? (path === null ? undefined : overview.registered.find((row) => row.path === path)?.description);
           const written = entry?.subtree?.last_modified_at;
           const hint = path === null ? undefined : hints?.[path];
           const unavailable = child.issue === "nested_mount" ? "on another disk" : child.issue ? "unreadable" : undefined;
 
-          return <tr key={path ?? `raw:${child.raw_key}`} title={unavailable ? undefined : otherTitle(kind, child.subtree, measure, truncated, price)}>
+          return <tr key={path ?? `raw:${child.raw_key}`} title={unavailable ? undefined : otherTitle(measureKind, child.subtree, measure, truncated, price)}>
             <td className="overview-name">
               <div className="overview-name-line">
                 <PathText href={path === null ? undefined : links.folder(path)} text={path === null ? child.display_name : relativePath(kind, path, overview.path)} />
@@ -400,20 +400,20 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
               </div>
               {inside.length > 0 && <div className="overview-volumes"><VolumesInside canRead={volumes.canRead} className="" filesystems={inside} /></div>}
               {description && <div className="overview-description" title={description}>{description}</div>}
-              <PhoneFacts facts={unavailable ? [unavailable] : [...phoneFacts(kind, child.subtree, measure, truncated, price), share === "—" ? undefined : `${share} share`, written ? `last write${filtered ? " of all files" : ""} ${relativeTime(written)}` : undefined]} />
+              <PhoneFacts facts={unavailable ? [unavailable] : [...phoneFacts(measureKind, child.subtree, measure, truncated, price), share === "—" ? undefined : `${share} share`, written ? `last write${filtered ? " of all files" : ""} ${relativeTime(written)}` : undefined]} />
             </td>
             <td className="overview-bar-cell"><Bar tone={tone} value={amount(child) ?? null} whole={whole} /></td>
-            <td className="overview-number">{unavailable ?? <AmountText bound={truncated} kind={kind} measure={measure} part={child.subtree} price={price} />}</td>
+            <td className="overview-number">{unavailable ?? <AmountText bound={truncated} kind={measureKind} measure={measure} part={child.subtree} price={price} />}</td>
             <td className="overview-number overview-dim overview-wide">{unavailable ? null : share}</td>
             <td className="overview-number overview-wide">{!unavailable && (written ? <RelativeTime value={written} /> : <span className="overview-dim">—</span>)}</td>
           </tr>;
         })}
         {unlisted.map((path) => <UnlistedFolderRow key={`unlisted:${path}`} kind={kind} links={links} overview={overview} path={path} volumes={volumes} />)}
-        {other && <RemainderRow cost={alone?.estimated_storage_cost} kind={kind} label={otherLabel(measure, other.count)} whole={whole} measure={measure} overview={overview} part={other.subtree} unsummed={!alone} />}
-        {overview.direct.file_count !== null && overview.direct.file_count > 0 && <RemainderRow cost={overview.direct.estimated_storage_cost} kind={kind} label="Files directly here" whole={whole} measure={measure} overview={overview} part={overview.direct} />}
+        {other && <RemainderRow cost={alone?.estimated_storage_cost} kind={measureKind} label={otherLabel(measure, other.count)} whole={whole} measure={measure} overview={overview} part={other.subtree} unsummed={!alone} />}
+        {overview.direct.file_count !== null && overview.direct.file_count > 0 && <RemainderRow cost={overview.direct.estimated_storage_cost} kind={measureKind} label="Files directly here" whole={whole} measure={measure} overview={overview} part={overview.direct} />}
       </tbody>
     </table>
-    {kind === "filesystem" && (other || overlap) && <p className="overview-note">
+    {measureKind === "filesystem" && (other || overlap) && <p className="overview-note">
       {other && (measure === "bytes"
         ? "The smaller folders are added up, so they can count the same file more than once."
         : "Other adds up the folders it holds, so it can count the same file more than once.")}
@@ -534,7 +534,7 @@ function RemainderRow({ cost, kind, label, measure, overview, part, unsummed = f
 }
 
 /** WherePanel is the Folders panel, beside Tags: a note in place of the rows where the answer is `totals_only`. */
-function WherePanel({ asked, control, note, ...props }: { asked: string; control?: ReactNode; filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; note?: ReactNode; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
+function WherePanel({ asked, control, note, ...props }: { asked: string; control?: ReactNode; filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; measureKind?: Kind; note?: ReactNode; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
   const canWrite = useCanWrite();
   return <Panel control={control} id="overview-where" span={8} title="Folders">
     {note}
@@ -578,16 +578,16 @@ function ownedRows(kind: Kind, overview: PathUsage, owner: Owner | null | undefi
  * the nearest registered path above, read only when there are such files and the path has something
  * above it; while it is unknown, nothing is said of the files it would hold.
  */
-function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: Kind; links: Links; measure: MeasureKey; overview: PathUsage; storageID: string }) {
+function RegisteredRows({ kind, links, measure, measureKind = kind, overview, storageID }: { kind: Kind; links: Links; measure: MeasureKey; measureKind?: Kind; overview: PathUsage; storageID: string }) {
   const needed = overview.path !== "" && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0;
   const above = useQuery({ ...nearestPathQuery(storageID, pathAbove(kind, overview.path)), enabled: needed });
   const owner = !needed ? null : above.isSuccess && above.fetchStatus === "idle" ? above.data : undefined;
-  const registered = ownedRows(kind, overview, owner, measure);
+  const registered = ownedRows(measureKind, overview, owner, measure);
   const truncated = overview.coverage === "truncated" && overview.unread_entries_only == null;
   // Bars are of the whole here, as Share is.
-  const whole = figure(kind, overview.subtree, measure);
+  const whole = figure(measureKind, overview.subtree, measure);
   const width = (value: number) => ({ width: `${whole ? Math.min(100, (value / whole) * 100) : 0}%` });
-  const ownHeader = measure === "bytes" ? (kind === "filesystem" ? "Own on disk" : "Own size") : "Own files";
+  const ownHeader = measure === "bytes" ? (measureKind === "filesystem" ? "Own on disk" : "Own size") : "Own files";
 
   return <>
     <table className="overview-table">
@@ -603,8 +603,8 @@ function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: K
       </thead>
       <tbody>
         {registered.map((row) => {
-          const subtree = figure(kind, row.subtree, measure);
-          const own = figure(kind, row.own, measure);
+          const subtree = figure(measureKind, row.subtree, measure);
+          const own = figure(measureKind, row.own, measure);
 
           return <tr key={row.path}>
             <td className="overview-name">
@@ -612,7 +612,7 @@ function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: K
                 <PathText href={kind === "filesystem" || row.path === "" || row.path.endsWith("/") ? links.folder(row.path) : undefined} text={registeredLabel(kind, row.path, overview.path)} title={row.path} />
               </div>
               {row.description && <div className="overview-description" title={row.description}>{row.description}</div>}
-              {kind === "filesystem" && measure === "bytes" && <PhoneFacts facts={[`${apparentSizeFact(sizeLabel(row.own.size_bytes, truncated))} own`, `${sizeLabel(row.subtree.size_bytes, truncated)} with children`]} />}
+              {measureKind === "filesystem" && measure === "bytes" && <PhoneFacts facts={[`${apparentSizeFact(sizeLabel(row.own.size_bytes, truncated))} own`, `${sizeLabel(row.subtree.size_bytes, truncated)} with children`]} />}
             </td>
             <td className="overview-bar-cell">
               <span aria-hidden className="overview-track overview-stack">
@@ -620,9 +620,9 @@ function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: K
                 {own ? <span className="overview-fill" style={width(own)} /> : null}
               </span>
             </td>
-            <td className="overview-number" title={measure === "bytes" ? otherTitle(kind, row.own, measure, truncated) : undefined}><AmountText bound={truncated} kind={kind} measure={measure} part={row.own} /></td>
-            <td className="overview-number overview-dim">{shareLabel(own, figure(kind, overview.subtree, measure))}</td>
-            <td className="overview-number overview-dim" title={measure === "bytes" ? otherTitle(kind, row.subtree, measure, truncated) : undefined}><AmountText bound={truncated} kind={kind} measure={measure} part={row.subtree} /></td>
+            <td className="overview-number" title={measure === "bytes" ? otherTitle(measureKind, row.own, measure, truncated) : undefined}><AmountText bound={truncated} kind={measureKind} measure={measure} part={row.own} /></td>
+            <td className="overview-number overview-dim">{shareLabel(own, figure(measureKind, overview.subtree, measure))}</td>
+            <td className="overview-number overview-dim" title={measure === "bytes" ? otherTitle(measureKind, row.subtree, measure, truncated) : undefined}><AmountText bound={truncated} kind={measureKind} measure={measure} part={row.subtree} /></td>
             {measure === "bytes" && <td className="overview-number">{countLabel(row.own.file_count, truncated)}</td>}
           </tr>;
         })}
@@ -630,7 +630,7 @@ function RegisteredRows({ kind, links, measure, overview, storageID }: { kind: K
     </table>
     <p className="overview-note">
       {ownHeader} leaves out registered children, so rows do not count anything twice.
-      {owner === null && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0 && figure(kind, overview.unregistered, "bytes") !== null && ` ${sizeLabel(figure(kind, overview.unregistered, "bytes"), truncated)} sits under no registered path.`}
+      {owner === null && overview.unregistered.file_count !== null && overview.unregistered.file_count > 0 && figure(measureKind, overview.unregistered, "bytes") !== null && ` ${sizeLabel(figure(measureKind, overview.unregistered, "bytes"), truncated)} sits under no registered path.`}
     </p>
   </>;
 }
@@ -1082,7 +1082,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const counted = machineOverview ?? (fault ? confirmed ?? (machineRead.plain && machinePageOverview(machineRead.plain, resource.id)) : overview.data);
   const whole = applied ? big ? confirmed?.subtree : panels?.unfiltered : counted?.subtree;
   const matched = (machineOverview ?? scopedRead)?.subtree;
-  const bytes = (part: Measure) => kind === "filesystem" ? part.allocated_bytes : part.size_bytes;
+  const onDisk = kind === "filesystem" && !resource.remote;
+  const measureKind: Kind = onDisk ? "filesystem" : "bucket";
+  const bytes = (part: Measure) => onDisk ? part.allocated_bytes : part.size_bytes;
   const sized = (part: Measure) => formatBytes(bytes(part));
   const noneHere = !combined && inventoryRequired(overview.error);
   const strip = <ScopeStrip
@@ -1142,7 +1144,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
 
   if (ancestorScope && result.inventory_id === scopedRead?.inventory_id) return frame(<div className="overview">
     <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
-    <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(pageMeasure(search, result))} overview={result} panels={undefined} />
+    <TotalsStrip filtered={filtered} kind={measureKind} measure={sizedMeasure(pageMeasure(search, result))} overview={result} panels={undefined} />
     {result.children.map((child) => child.path !== null && <p key={child.path}>
       <LocationLink href={links.folder(child.path)}>{child.display_name}</LocationLink>
     </p>)}
@@ -1157,19 +1159,19 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const note = <UncountedFilesystems filesystems={resource.filesystems} uncounted={uncounted} />;
   const target = pathSelector(kind, rowAddress(resource, asked), asked, resource.id);
   const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target])} /> : undefined;
-  const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} startOf={startOf} volumes={volumes} />;
+  const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} measureKind={measureKind} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} startOf={startOf} volumes={volumes} />;
   const scope = combined && machineTags(resource, page, search);
   const tags = scope
     ? panels?.tags
-      ? <FileTags filtered={filtered} kind={kind} links={filtering} measure={measure} overview={result} paths={scope.paths({})} tags={panels.tags} />
-      : <TagsPanel kind={kind} measure={measure} path={result.path} resource={resource} scope={scope} search={search} />
-    : <PageTags filtered={filtered} filtering={filtering} kind={kind} loading={parts.isLoading} measure={measure} overview={result} path={asked} resource={resource} search={search} tags={pagePanels?.tags} />;
+      ? <FileTags filtered={filtered} kind={measureKind} links={filtering} measure={measure} overview={result} paths={scope.paths({})} tags={panels.tags} />
+      : <TagsPanel kind={measureKind} measure={measure} path={result.path} resource={resource} scope={scope} search={search} />
+    : <PageTags filtered={filtered} filtering={filtering} kind={measureKind} loading={parts.isLoading} measure={measure} overview={result} path={asked} resource={resource} search={search} tags={pagePanels?.tags} />;
   const lookScope = big && filtered ? inspectionScope.data ?? null : undefined;
   const record = <InTheRecord location={!scope} path={asked} storageIDs={scope ? scope.storageIDs : [resource.id]}
     paths={scope ? scope.paths : (state) => resourceHref(kind, linkAddress(resource, asked), asked, { inventory: search.inventory, view: "paths", ...state })}>
-    <Undescribed inspectionScope={lookScope} kind={kind} links={linksIn(filesState(search))} overview={result} panels={panels} />
+    <Undescribed inspectionScope={lookScope} kind={measureKind} links={linksIn(filesState(search))} overview={result} panels={panels} />
     <RecordPart title="Own size of registered paths">
-      <RegisteredRows kind={kind} links={links} measure={sizedMeasure(measure)} overview={result} storageID={resource.id} />
+      <RegisteredRows kind={kind} links={links} measure={sizedMeasure(measure)} measureKind={measureKind} overview={result} storageID={resource.id} />
     </RecordPart>
   </InTheRecord>;
   // With no file here, the volumes, the folders holding one, the folders listed and those left uncounted stay in the Folders panel.
@@ -1207,28 +1209,28 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const panelsBelow = <>
     {tags}
     {big ? deferred("timeline", (data, toggle, status) => <>
-      <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />
+      <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={measureKind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />
     </>)
-      : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
+      : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={measureKind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
     {big ? deferred("size_bands", (data, toggle, status) =>
-      <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
-      : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={kind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
-    {big ? deferred("types", (data, toggle, status) => <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} readTypes={toggle.load} types={data?.types} typesTotal={data?.subtree} typesStatus={status} />)
-      : <WhatPanel kind={kind} links={filtering} measure={measure} overview={result} types={panels?.types} />}
+      <SizesPanel bands={data?.size_bands} bound={bound} kind={measureKind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)
+      : panels?.size_bands && <SizesPanel bands={panels.size_bands} bound={bound} combined={combined !== undefined} kind={measureKind} links={filtering} median={panels.median_bytes} total={result.subtree} />}
+    {big ? deferred("types", (data, toggle, status) => <WhatPanel kind={measureKind} links={filtering} measure={measure} overview={result} readTypes={toggle.load} types={data?.types} typesTotal={data?.subtree} typesStatus={status} />)
+      : <WhatPanel kind={measureKind} links={filtering} measure={measure} overview={result} types={panels?.types} />}
     {record}
-    <LookPanel filtered={filtered} inspectionScope={lookScope} kind={kind} links={links} machine={combined !== undefined} overview={result} panels={panels} />
+    <LookPanel filtered={filtered} inspectionScope={lookScope} kind={measureKind} links={links} machine={combined !== undefined} overview={result} panels={panels} />
   </>;
 
   if (asks) {
     const costNotesText = costNotes(resource.slug, result).join(" ");
     // The estimate keeps its short caveat beside it, "est. at … list price"; the rest is its info control's.
     const totals = result.subtree.file_count === 0 ? undefined
-      : <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(measure)} overview={result} panels={panels} slim={{ costNotes: costNotesText }} waiting={parts.isLoading} />;
+      : <TotalsStrip filtered={filtered} kind={measureKind} measure={sizedMeasure(measure)} overview={result} panels={panels} slim={{ costNotes: costNotesText }} waiting={parts.isLoading} />;
     return frame(<div className="overview" data-asks="">
       {notes}
       {result.subtree.file_count === 0 && <Notice kind="info">{empty}</Notice>}
       {(result.subtree.file_count !== 0 || hasFolders) && where}
-      {(result.subtree.file_count !== 0 || !filtered) && <PanelFolds.Provider value={foldSummaries(kind, result, panels, pagePanels?.tags, sizedMeasure(measure), featuredTags)}>
+      {(result.subtree.file_count !== 0 || !filtered) && <PanelFolds.Provider value={foldSummaries(measureKind, result, panels, pagePanels?.tags, sizedMeasure(measure), featuredTags)}>
         <div className="overview-folds">{result.subtree.file_count === 0 ? tags : panelsBelow}</div>
       </PanelFolds.Provider>}
     </div>, true, filtered ? undefined : totals);
@@ -1242,7 +1244,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
         <div className="overview-grid">{hasFolders && where}{!filtered && tags}</div>
       </>
       : <>
-        <TotalsStrip combined={combined !== undefined} filtered={filtered} kind={kind} measure={sizedMeasure(measure)} overview={result} panels={panels} />
+        <TotalsStrip combined={combined !== undefined} filtered={filtered} kind={measureKind} measure={sizedMeasure(measure)} overview={result} panels={panels} />
         <CostNotes name={resource.slug} overview={result} />
         <div className="overview-grid">
           {where}

@@ -59,7 +59,7 @@ import { type Attributes, type Child, type ContentsOrder, type ContentsPage, con
  * server leaves to the client that runs a command. byID marks a page reached by the storage's ID,
  * whose links keep that ID.
  */
-export type StorageResource = { attributes?: Attributes; aws_profile?: string | null; byID?: boolean; clientOnly?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; provider?: BucketProvider; region?: string; slug: string | null; storage_account?: string | null };
+export type StorageResource = { attributes?: Attributes; aws_profile?: string | null; byID?: boolean; clientOnly?: boolean; cloud_account_id?: string | null; filesystems?: Filesystem[]; id: string; inventory_retention?: string; listable?: boolean; live_listing?: boolean; liveSupported?: boolean; inventory_id?: string | null; locator?: string; machine?: string | null; mountedAt?: MountedAt; protocol?: string | null; provider?: BucketProvider; region?: string; remote?: boolean; slug: string | null; storage_account?: string | null };
 
 /** locationSegments renders the one breadcrumb of a location page; `search` is the current view's state, kept while walking up. */
 export function locationSegments(kind: "filesystem" | "bucket", resource: StorageResource, relativePath: string, search: RecordSearch = {}): LocationSegment[] {
@@ -265,7 +265,7 @@ function contentsSize(child: Child, lowerBounds: boolean): ContentsFact | null {
 }
 
 /** contentsSizeCell shows the listing’s allocated bytes for Filesystems and size for Buckets. */
-function contentsSizeCell(child: Child, kind: "filesystem" | "bucket", lowerBounds: boolean): ContentsFact | null {
+function contentsSizeCell(child: Child, onDiskStorage: boolean, lowerBounds: boolean): ContentsFact | null {
   const measured = child.listing_exact ?? child.listing_stats;
   if (!measured) return null;
 
@@ -273,7 +273,7 @@ function contentsSizeCell(child: Child, kind: "filesystem" | "bucket", lowerBoun
   const size = sizeLabel(measured.bytes, bound);
   const onDisk = sizeLabel(measured.allocated_bytes ?? null, bound);
   const source = LISTED;
-  return { source, text: kind === "filesystem" ? onDisk : size, detail: sizeFacts(kind, size, onDisk) };
+  return { source, text: onDiskStorage ? onDisk : size, detail: sizeFacts(onDiskStorage ? "filesystem" : "bucket", size, onDisk) };
 }
 
 function contentsItems(child: Child, lowerBounds: boolean): ContentsFact | null {
@@ -951,7 +951,8 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   // A folder reads as one, as in Files; the accessible name stays the bare name.
   const shownName = isFolder(child) ? `${name}/` : name;
   const unavailable = child.issue === "nested_mount" ? "on another disk" : UNREAD_ISSUES.has(child.issue) ? <Unreadable /> : null;
-  const size = contentsSizeCell(child, kind, bound);
+  const onDisk = kind === "filesystem" && !resource.remote;
+  const size = contentsSizeCell(child, onDisk, bound);
   const notSummed = child.not_summed ? <NotSummed bound={bound} inert={inert} inventoryID={listedInventory ?? null} kind={kind} path={child.path} storageID={resource.id} /> : null;
   const length = apparent ? contentsSize(child, bound) : null;
   const items = contentsItems(child, bound);
@@ -964,7 +965,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const folder = isFolder(child);
   // On Inside an empty-folder placeholder is shown for what it is, and a folder of 0 B counts objects, not files.
   const placeholder = Boolean(share) && isPlaceholder(child);
-  const noData = Boolean(share) && kind === "bucket" && folder && !placeholder && rowBytes(kind, child) === 0 && child.listing_stats !== null;
+  const noData = Boolean(share) && kind === "bucket" && folder && !placeholder && rowBytes(onDisk, child) === 0 && child.listing_stats !== null;
   const objects = noData && items ? { ...items, detail: undefined, source: `${items.text} ${items.text === "1" ? "object" : "objects"} of 0 B: the listing does not say whether they are empty-folder placeholders or empty files` } : items;
   // A folder an inventory analysis registered on its own takes the outline of the mark.
   const automatic = registeredAutomatically(child);
@@ -999,7 +1000,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
       {inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="contents-note" filesystems={inside} />}
       {newer && <span className="contents-note">{newer}</span>}
     </TableCell>}
-    {share && <TableCell className="wide-only contents-share">{!unavailable && <ShareBar max={share.max} name={share.name} part={rowBytes(kind, child)} whole={share.total} />}</TableCell>}
+    {share && <TableCell className="wide-only contents-share">{!unavailable && <ShareBar max={share.max} name={share.name} part={rowBytes(onDisk, child)} whole={share.total} />}</TableCell>}
     {unavailable
       ? <TableCell className="wide-only contents-unreadable" colSpan={1 + (apparent ? 1 : 0) + (cols.files ? 1 : 0) + (priced ? 1 : 0) + (cols.when ? 1 : 0)}>{unavailable}</TableCell>
       : <>
@@ -1015,9 +1016,9 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
 
 /** warningText explains a listing warning. */
 /** rowBytes is the size a listed row is shown by: a folder's subtree, a file's own; null where unknown. */
-function rowBytes(kind: "filesystem" | "bucket", child: Child) {
+function rowBytes(onDiskStorage: boolean, child: Child) {
   const measured = child.listing_exact ?? child.listing_stats;
-  return (kind === "filesystem" ? measured?.allocated_bytes : measured?.bytes) ?? null;
+  return (onDiskStorage ? measured?.allocated_bytes : measured?.bytes) ?? null;
 }
 
 /**
@@ -1223,11 +1224,12 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   // Inside draws each folder's share of the whole size here, which the path's usage read gives.
   const usage = useQuery({ ...pageQuery(resource.id, relativePath), enabled: inside && !live });
   const measured = usage.data?.subtree ? usage.data : undefined;
-  const whole = measured ? kind === "filesystem" ? measured.subtree.allocated_bytes : measured.subtree.size_bytes : null;
+  const onDisk = kind === "filesystem" && !resource.remote;
+  const whole = measured ? onDisk ? measured.subtree.allocated_bytes : measured.subtree.size_bytes : null;
   // One scale for the page: the largest row loaded or the largest folder the usage read names, so
   // folders and files compare, and loading more rows by size never rescales the bars.
-  const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => (kind === "filesystem" ? measure.allocated_bytes : measure.size_bytes) ?? 0;
-  const largest = Math.max(0, ...(measured?.children ?? []).map((child) => size(child.subtree)), ...listedItems.map((child) => rowBytes(kind, child) ?? 0));
+  const size = (measure: { allocated_bytes?: number | null; size_bytes?: number | null }) => (onDisk ? measure.allocated_bytes : measure.size_bytes) ?? 0;
+  const largest = Math.max(0, ...(measured?.children ?? []).map((child) => size(child.subtree)), ...listedItems.map((child) => rowBytes(onDisk, child) ?? 0));
   const share = inside ? { max: live ? null : largest || null, name: relativePath ? `${finalComponent(relativePath)}/` : storageName(resource), total: live ? null : whole } : undefined;
 
   const listingID = !live && listing?.source === "inventory" && listing.coverage === "truncated"

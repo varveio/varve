@@ -75,6 +75,24 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
   }
 
   const protocol = storage.protocol;
+  if (storage.kind === "filesystem") {
+    return {
+      attributes: storage.attributes,
+      clientOnly: storage.reader === "client" && clientsRead(),
+      id: storage.id,
+      inventory_id: storage.inventory_id,
+      inventory_retention: storage.inventory_retention,
+      listable: storage.reader !== null,
+      live_listing: storage.live_listing,
+      liveSupported: false,
+      locator: storage.uri,
+      machine: null,
+      protocol,
+      remote: true,
+      slug: storage.slug,
+    };
+  }
+
   return {
     attributes: storage.attributes,
     aws_profile: storageOption(storage, "profile"),
@@ -86,6 +104,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     liveSupported: features?.includes(`live.${protocol}`),
     inventory_id: storage.inventory_id,
     locator: storage.uri,
+    protocol,
     region: storageOption(storage, "region") ?? undefined,
     provider: protocol ? legacyProviders[protocol] : undefined,
     slug: storage.slug,

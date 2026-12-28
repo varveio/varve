@@ -9,11 +9,18 @@ export type StorageKind = "filesystem" | "bucket";
 /**
  * listsFromHere reports whether this server can list the resource, and so start a listing or
  * read it live. It can list a Bucket, whatever its provider, unless only the client that runs a
- * command reads it (`clientOnly`), and a Filesystem of this machine. Any other storage can only take an
- * inventory listed elsewhere: by a command, or on the Filesystem's machine and imported.
+ * command reads it (`clientOnly`), a local Filesystem of this machine, and a listable remote
+ * Filesystem (`remote` with `listable !== false`) unless only the client reads it (`clientOnly`).
+ * Any other storage (import-only external filesystems, client-read storages, or disks on another
+ * machine) can only take an inventory listed elsewhere.
  */
-export function listsFromHere(kind: StorageKind, resource: { clientOnly?: boolean; machine?: string | null }) {
-  return kind === "bucket" ? !resource.clientOnly : !resource.machine;
+export function listsFromHere(
+  kind: StorageKind,
+  resource: { clientOnly?: boolean; listable?: boolean; machine?: string | null; remote?: boolean },
+) {
+  if (kind === "bucket") return !resource.clientOnly;
+  if (resource.remote) return resource.listable !== false && !resource.clientOnly;
+  return !resource.machine;
 }
 
 /** RefreshSource is where a refresh reads its evidence: the inventory in use, or the storage itself. */

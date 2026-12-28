@@ -21,6 +21,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathtest"
@@ -311,11 +312,18 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 		t.Fatalf("unexpected hdfs storage wire shape: %+v", st)
 	}
 
-	// ClassLocal options (namenode, ca_bundle) must be refused over HTTP!
+	// ClassLocal options (namenode, ca_bundle) and anonymous (even false!) must be refused over HTTP!
 	_, err = rec.Client.AddStorageWithResponse(ctx, apiv1.CreateStorageRequest{
 		URI:     new("hdfs://analytics2"),
 		Slug:    new(apiv1.Slug("analytics2")),
 		Options: &apiv1.OptionValues{"namenode": "http://127.0.0.1:9870"},
+	})
+	wantAPIError(t, err, apierr.CodeInvalidRequest)
+
+	_, err = rec.Client.AddStorageWithResponse(ctx, apiv1.CreateStorageRequest{
+		URI:       new("hdfs://analytics3"),
+		Slug:      new(apiv1.Slug("analytics3")),
+		Anonymous: new(false),
 	})
 	wantAPIError(t, err, apierr.CodeInvalidRequest)
 
@@ -381,14 +389,46 @@ func TestRemoteFilesystemHDFSAndWebHDFSListing(t *testing.T) {
 		t.Fatalf("missing path under live WebHDFS listing = (%+v, %v), want absent", p, err)
 	}
 
-	// 4. UpdateStorage can switch reader on hdfs.
+	// 4. UpdateStorage can switch reader on hdfs and enable live_listing,
+	// yet client live path refresh APIs (beginPathRefresh, completePathRefresh,
+	// and PublishPathRefresh) MUST STILL refuse HDFS because Capabilities.Live is false!
 	readerClient := apiv1.BucketReaderClient
 	patched, err := rec.Client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, st.ID, nil, apiv1.StoragePatch{
-		Reader: wire.Of(readerClient),
+		Reader:      wire.Of(readerClient),
+		LiveListing: wire.Of(true),
 	})
-	if err != nil || patched.JSON200 == nil || patched.JSON200.Reader == nil || *patched.JSON200.Reader != apiv1.BucketReaderClient {
-		t.Fatalf("UpdateStorage(reader=client) = (%+v, %v)", patched, err)
+	if err != nil || patched.JSON200 == nil || patched.JSON200.Reader == nil || *patched.JSON200.Reader != apiv1.BucketReaderClient || !patched.JSON200.LiveListing {
+		t.Fatalf("UpdateStorage(reader=client, live_listing=true) = (%+v, %v)", patched, err)
 	}
+	_, err = rec.Client.BeginPathRefreshWithResponse(ctx, st.ID, &apiv1.BeginPathRefreshParams{Path: "a"})
+	wantAPIError(t, err, apierr.CodeStorageNotListable)
+
+	fsStorageID, err := extid.ParseStorageID(st.ID)
+	if err != nil {
+		t.Fatalf("ParseStorageID(%q): %v", st.ID, err)
+	}
+	now := time.Now().UTC()
+	_, err = rec.backend.Refresher.CompletePathRefresh(ctx, fsStorageID, "a", storage.ClientRefresh{
+		Plan: storage.PathRefreshPlan{
+			BeganAt:    now,
+			Paths:      []string{"a"},
+			Registered: false,
+		},
+		Results: []storage.ClientPathResult{{Path: "a", Reached: true}},
+	}, nil)
+	wantAPIError(t, err, apierr.CodeStorageNotListable)
+
+	// Direct SQLite publication layer also enforces CheckClientLiveRead on ClientRead=true.
+	_, err = rec.store.PublishPathRefresh(ctx, fsStorageID, storage.PathRead{
+		StorageID:  fsStorageID,
+		Path:       "a",
+		Source:     storage.ObservationSourceLive,
+		ClientRead: true,
+		BeganAt:    now,
+		EndedAt:    now,
+		Captured:   map[string]bool{"a": true},
+	})
+	wantAPIError(t, err, apierr.CodeStorageNotListable)
 
 	// 5. End-to-end WebHDFS listing via swathlist.RemoteFilesystemListing against a mock WebHDFS server.
 	mockWebHDFS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

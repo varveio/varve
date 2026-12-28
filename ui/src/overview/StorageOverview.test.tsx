@@ -2729,3 +2729,29 @@ it("ranks Filesystem tag groups by allocation and bounds each group by its own c
     "large≥8.0 KiB", "small4.0 KiB", "unknown—",
   ]);
 });
+
+it("uses logical size_bytes instead of allocated_bytes for remote filesystems", async () => {
+  const remoteResource = { ...workResource, listable: false, machine: null, mountedAt: undefined, protocol: "external", remote: true };
+  const remoteUsage = {
+    ...workUsage,
+    subtree: measure(4, 35 * 1024, null),
+    direct: { ...measure(1, 10 * 1024, null), estimated_storage_cost: null },
+    children: [
+      { ...workUsage.children[0], path: "a", display_name: "a", subtree: measure(2, 20 * 1024, null) },
+      { ...workUsage.children[0], path: "implicit", display_name: "implicit", subtree: measure(1, 5 * 1024, null) },
+    ],
+    registered: [],
+    unregistered: measure(4, 35 * 1024, null),
+  } satisfies PathUsage;
+
+  renderOverview({
+    [`/api/v1/storage/${work.id}/usage`]: remoteUsage,
+  }, { kind: "filesystem", resource: remoteResource, address: "/s/work" });
+
+  const totals = await screen.findByRole("region", { name: "Totals" });
+  expect(totals.textContent).toContain("35 KiB");
+  expect(totals.textContent).not.toContain("on disk");
+  const folderRows = rows("Folders");
+  expect(folderRows[0]).toEqual(["a", "", "20 KiB", "57%", "—"]);
+  expect(folderRows[1]).toEqual(["implicit", "", "5.0 KiB", "14%", "—"]);
+});

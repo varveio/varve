@@ -286,13 +286,27 @@ func (service *Refresher) CheckClientRefresh(ctx context.Context, id extid.Stora
 	if path == "" {
 		return refusedMember("path", "a root is listed whole, and its listing is sent (commitInventory)")
 	}
-	if err := CheckClientRead(id, target.filesystem, target.bucket); err != nil {
+	if err := CheckClientLiveRead(id, target.filesystem, target.bucket); err != nil {
 		return err
 	}
 	if !target.liveListing {
 		return InventoryRequired(id.Owner(), ReasonLiveListingOff, "a read of the storage is a live read, which needs live_listing on")
 	}
 	return nil
+}
+
+// CheckClientLiveRead refuses a live path read (beginPathRefresh and
+// completePathRefresh) of storage id unless clients read that storage AND its
+// protocol supports live reads (Capabilities.Live). Whole-inventory listings
+// (commitInventory) check CheckClientRead (Capabilities.List) instead.
+func CheckClientLiveRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
+	if id.Type == extid.Filesystem && filesystem.Remote != nil {
+		protocol, known := RemoteFilesystemProtocolNamed(filesystem.Remote.Protocol)
+		if !known || !protocol.Capabilities.Live {
+			return RemoteFilesystemNotLiveListable(id, *filesystem.Remote)
+		}
+	}
+	return CheckClientRead(id, filesystem, bucket)
 }
 
 // CheckClientRead refuses a read of the storage id that a client made and

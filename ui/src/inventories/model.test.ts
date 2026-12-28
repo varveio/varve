@@ -113,3 +113,9 @@ it("lists every Bucket from here, an Azure container as an S3 one", () => {
 it("lists no Bucket that only the client reads", () => {
   expect(listsFromHere("bucket", { clientOnly: true })).toBe(false);
 });
+
+it("checks listability and reader for remote filesystems", () => {
+  expect(listsFromHere("filesystem", { remote: true, listable: false })).toBe(false);
+  expect(listsFromHere("filesystem", { remote: true, listable: true, clientOnly: true })).toBe(false);
+  expect(listsFromHere("filesystem", { remote: true, listable: true, clientOnly: false })).toBe(true);
+});

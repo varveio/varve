@@ -87,9 +87,13 @@ func TestValidateExternalURI(t *testing.T) {
 		"https://host/with\x00nul",
 		"https://host/with\nnewline",
 		"https://example.com/" + strings.Repeat("a", maxExternalURIBytes),
+		"https://user:supersecret@example.org/data/",
+		"https://apitoken123@example.org/data/",
 	} {
 		if _, _, err := ValidateExternalURI(bad); err == nil {
 			t.Errorf("ValidateExternalURI(%q) unexpectedly succeeded", bad)
+		} else if strings.Contains(err.Error(), "supersecret") || strings.Contains(err.Error(), "apitoken123") {
+			t.Errorf("ValidateExternalURI(%q) leaked credential in error: %v", bad, err)
 		}
 	}
 }

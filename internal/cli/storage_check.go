@@ -107,13 +107,14 @@ func (a *app) checkRecorded(command *cobra.Command, word string) error {
 		}
 		label := s.storageLabel(ctx, named.ID)
 		here := s.readsBucketOnClient(*named)
-		if here || named.Kind == apiv1.StorageKindFilesystem {
+		localDisk := named.Kind == apiv1.StorageKindFilesystem && (named.Filesystem != nil || named.Protocol == nil)
+		if here || localDisk {
 			// This command answers in place of the server, which refuses first.
 			if err := s.refuseReadOnly(ctx); err != nil {
 				return err
 			}
 		}
-		if named.Kind == apiv1.StorageKindFilesystem {
+		if localDisk {
 			return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "storage"},
 				label+" is a Filesystem; varve machine check reports on a machine's disks")
 		}

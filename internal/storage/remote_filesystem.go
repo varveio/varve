@@ -125,9 +125,19 @@ func ValidateExternalURI(raw string) (string, string, error) {
 	if !found || !externalSchemePattern.MatchString(scheme) || rest == "" {
 		return "", "", invalidBucketMember(field, "must be a URI with a scheme, such as https://example.org/data/")
 	}
+	authority := rest
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		authority = rest[:end]
+	}
+	if strings.Contains(authority, "@") {
+		return "", "", invalidBucketMember(field, "must not contain embedded user credentials")
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Scheme == "" || (parsed.Host == "" && parsed.Path == "") {
 		return "", "", invalidBucketMember(field, "is not a valid URI")
+	}
+	if parsed.User != nil {
+		return "", "", invalidBucketMember(field, "must not contain embedded user credentials")
 	}
 	candidate := parsed.Hostname()
 	if candidate == "" {

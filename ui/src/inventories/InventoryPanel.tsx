@@ -257,7 +257,9 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
       Files and Overview read the inventory in use.{offered.includes("start") && " Start lists it again; the new inventory replaces this one once it completes, if varve can put it in use."}
     </p>}
     {!listsFromHere(kind, resource) && kind === "bucket" && <p className="meta">This {resource.provider === "azblob" ? "container" : "bucket"} is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
-    {!listsFromHere(kind, resource) && kind === "filesystem" && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " Run varve inventory create on that machine to list it there."}</p>}
+    {!listsFromHere(kind, resource) && kind === "filesystem" && resource.remote && resource.listable === false && <p className="meta">This external filesystem is import-only, so Varve cannot list it from here.{canWrite && " Run varve inventory import to import a Swath listing."}</p>}
+    {!listsFromHere(kind, resource) && kind === "filesystem" && resource.remote && resource.listable !== false && <p className="meta">This filesystem is read by the client that runs a command, so Varve cannot list it from here.{canWrite && " Run varve inventory create to list it."}</p>}
+    {!listsFromHere(kind, resource) && kind === "filesystem" && !resource.remote && <p className="meta">This filesystem is on another machine, so Varve cannot list it from here.{canWrite && " Run varve inventory create on that machine to list it there."}</p>}
     {unlisted && <p className="meta inventory-facts">
       {inventory ? "In use instead: " : "In use: "}
       <LocationLink href={recordHref({ ...search, inventory: unlisted }, base)}><code className="inventory-id">{unlisted}</code></LocationLink>
