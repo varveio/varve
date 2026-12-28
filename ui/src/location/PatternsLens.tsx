@@ -1,7 +1,6 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useCanWrite } from "../app/access";
-import { ChevronRight } from "lucide-react";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import type { components } from "../api/v1.gen";
 import { vocabulary } from "../api/vocabulary.gen";
 import { APIFailure, get, route } from "../api/v1/request";
@@ -17,8 +16,9 @@ import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
 import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
-import { amount, type Amount, bucketRemainder, fieldLines, filesText, type FoldersView, type PatternGroup, type PatternsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/patternNotation";
+import { amount, type Amount, bucketRemainder, filesText, type FoldersView, share, sizeText, summaryView } from "../overview/patternNotation";
 import { savedSizeBound } from "../paths/metrics";
+import { aboutShare, Coverage, PatternMap } from "./PatternMap";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
 
@@ -31,9 +31,6 @@ const CAP_SENTENCES: Record<string, string> = {
   field_limit: vocabulary["field-limit"].sentence,
   key_length: vocabulary["key-length"].sentence,
 };
-
-/** FIRST_LINES is how many patterns the table shows before its button for the rest, the largest ones, so the folder's own list stays on the first screen. */
-const FIRST_LINES = 3;
 
 /**
  * tooLittle says which share of a folder its patterns fall short in, as the summary weighs them:
@@ -62,7 +59,7 @@ export function pathPatternsQuery(storageID: string, path: string, inventoryID: 
 }
 
 /** largeRefusal is a summary's refusal of a path of a Bucket it does not read on request (`PATH_PATTERNS_READ_LIMIT` with a `reason`): the count, null where unknown, and why no patterns are stored. */
-function largeRefusal(error: unknown) {
+export function largeRefusal(error: unknown) {
   if (!(error instanceof APIFailure) || error.code !== "PATH_PATTERNS_READ_LIMIT" || typeof error.body.details.reason !== "string") return undefined;
   return { files: Number(error.body.details.file_count ?? 0), reason: error.body.details.reason };
 }
@@ -85,17 +82,15 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
 }
 
 /**
- * WhatsInside is Varve's answer about what a folder or key prefix holds, the answer `varve summary`
- * prints, at the head of Inside: the patterns its file names repeat, with the files and bytes each
- * holds, or the sentence that no pattern sums the folder up, and its largest files. The folders
- * directly under the path and the files directly in it are the list under this card, so the card
- * leaves them out. It names the command that prints the same. It reads the inventory in use, and
- * says so plainly where there is none, where the inventory does not cover the path, where the
- * path holds more files than a summary reads, and where reading took too long. A folder of a Bucket
- * that the server does not read on request it says so of in one line, with Read anyway, which reads it
- * within the operation's time limit, once asked.
+ * PatternsLens is the Patterns tab: the shapes the file names under a folder or key prefix repeat,
+ * the answer `varve summary` prints, laid out by folder (PatternMap) under how much of the path
+ * they describe. It names the command that prints the same. It reads the inventory in use, and
+ * says so plainly where the inventory does not cover the path, where the path holds more files
+ * than a summary reads, and where reading took too long. A folder of a Bucket that the server does
+ * not read on request it says so of in one line, with Read anyway, which reads it within the
+ * operation's time limit, once asked.
  */
-export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
+export function PatternsLens({ inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
   /** inventoryID is the inventory in use, which the page's own summary read names in its key. */
   inventoryID?: string | null;
   kind: StorageKind;
@@ -124,7 +119,16 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   const target = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
 
   const folderPath = (name: string) => kind === "filesystem" ? [relativePath, name].filter(Boolean).join("/") : `${relativePath}${name}/`;
-  const folderHref = (name: string) => resourceHref(kind, linkAddress(resource, folderPath(name)), folderPath(name));
+  const at = (path: string, view: "files" | "patterns") => resourceHref(kind, linkAddress(resource, path), path, { view });
+  const listed = <LocationLink className="pattern-listed" href={at(relativePath, "files")}>See what it holds on Inside</LocationLink>;
+  const map = (summary: PathPatterns) => summary.rows.length > 0 && <PatternMap
+    fileHref={(name) => { const path = [relativePath.replace(/\/$/, ""), name].filter(Boolean).join("/"); return resourceHref(kind, linkAddress(resource, path), path); }}
+    here={at(relativePath, "files")}
+    inside={(name) => at(folderPath(name), "files")}
+    onDisk={onDisk}
+    patterns={(name) => at(folderPath(name), "patterns")}
+    summary={summary}
+  />;
 
   const outside = outsideInventoryScope(usage.error, resource.id) ?? outsideInventoryScope(patterns.error, resource.id);
   // A folder of a Bucket the server does not read on request is read only once the person asks: Read anyway.
@@ -150,6 +154,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     body = <>
       {savedSizeBound(summary) && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
       <Estimate canWrite={canWrite} resource={resource} summary={summary} />
+      {map(summary)}
     </>;
   } else if (summary) {
     // A summary of a path of any size is shown: one over the files a summary reads is the record's, or the one a person asked for.
@@ -163,21 +168,25 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
         ? `Disk usage excludes ${missing.toLocaleString("en-US")} ${missing === 1 ? "entry" : "entries"} with no recorded allocation.`
         : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
       {view.view === "empty" && <p className="inside-lead">{summary.coverage === "truncated" ? "No files observed." : "No files here."}</p>}
-      {view.view === "patterns" && <Patterns ambiguous={summary.caps.includes("ambiguous_title")} folderHref={folderHref} onDisk={onDisk} view={view} total={view.total} />}
+      {view.view === "patterns" && <Coverage branch={view.branches[0] && { ...view.branches[0], href: at(folderPath(view.branches[0].name), "patterns") }} count={view.count} covered={view.covered} onDisk={onDisk} total={view.total}>
+        {view.morePast !== undefined && <p className="inside-note">At most {view.morePast} patterns are shown. More exist, so some unmatched files have a pattern too: open a folder to see its own.</p>}
+      </Coverage>}
       {view.view === "folders" && <>
-        {/* One rule: a summary leads Inside with a headline only where its patterns sum the folder up.
-            Where they do not, that is no finding: it is said in the quiet line, and the list below leads. */}
-        <p className="inside-note"><span>{view.found === 0
+        {/* A headline says how far patterns sum the path up; where they do not, that is said first. */}
+        <p className="inside-lead">{view.found === 0
           ? "No pattern repeats here."
-          : `${view.found === 1 ? "1 pattern repeats" : `${view.found} patterns repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: ${tooLittle(view.covered, view.total)} to sum this folder up.`}</span>
-          {" "}{view.allDirect ? "Its files are listed below."
-            : view.direct && view.direct.bytes !== null && view.total.bytes !== null && view.direct.bytes > view.total.bytes - view.direct.bytes
-            ? `${sizeText(view.direct.bytes)} of its ${sizeText(view.total.bytes)} is in files directly in this folder.`
-            : "Its folders and files are listed below."}
-          {summary.outside_unnamed_count > 0 && ` ${summary.outside_unnamed_count === 1 ? "1 of its files is an empty, invalid or folder-marker name" : `${summary.outside_unnamed_count.toLocaleString("en-US")} of its files are empty, invalid or folder-marker names`}.`}</p>
+          : `${view.found === 1 ? "1 pattern repeats" : `${view.found} patterns repeat`} here, holding ${share(view.covered.files, view.total.files)} of the files and ${share(view.covered.bytes, view.total.bytes)} of the bytes: ${tooLittle(view.covered, view.total)} to sum this folder up.`}</p>
+        <p className="inside-note">{!view.allDirect && view.direct && view.direct.bytes !== null && view.total.bytes !== null && view.direct.bytes > view.total.bytes - view.direct.bytes
+            && `${sizeText(view.direct.bytes)} of its ${sizeText(view.total.bytes)} is in files directly in this folder. `}
+          {summary.outside_unnamed_count > 0 && `${summary.outside_unnamed_count === 1 ? "1 of its files is an empty, invalid or folder-marker name" : `${summary.outside_unnamed_count.toLocaleString("en-US")} of its files are empty, invalid or folder-marker names`}. `}
+          {listed}</p>
         <Folders view={view} />
       </>}
-      {view.view === "patterns" && summary.caps.some((cap) => Object.hasOwn(CAP_SENTENCES, cap)) && <div className="inside-foot">
+      {map(summary)}
+      {view.view === "patterns" && <div className="inside-foot">
+        {view.dominant && <p>One file is {share(view.dominant.bytes, view.total.bytes)} of the bytes: <LocationLink className="font-mono inside-path" href={at([relativePath.replace(/\/$/, ""), view.dominant.path].filter(Boolean).join("/"), "files")}>{view.dominant.path}</LocationLink> ({sizeText(view.dominant.bytes)})</p>}
+        {view.outsideUnnamed > 0 && <p>{view.outsideUnnamed.toLocaleString("en-US")} of the unmatched files {view.outsideUnnamed === 1 ? "has an empty, invalid or folder-marker name" : "have empty, invalid or folder-marker names"}.</p>}
+        {summary.caps.includes("ambiguous_title") && <p>{vocabulary["ambiguous-title"].sentence}</p>}
         {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
       </div>}
       {/* No ownership split here: the usage read and the summary are two reads, and a refresh
@@ -187,8 +196,8 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     // A folder of a Bucket, or its root, that the server reads only when asked.
     body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
   } else if (relativePath === "" && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT")) {
-    // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
-    body = null;
+    // A Filesystem's root over the summary's limit has no patterns to give; its folders may.
+    body = <p className="inside-lead">This storage holds more files than a summary reads. Open a folder to see its patterns. {listed}</p>;
   } else if (big || limit || (!offered && counted)) {
     // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
@@ -198,7 +207,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
           : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
           : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
           : "This server does not look for patterns."}
-        {" "}Its folders are listed below.
+        {" "}{listed}
       </p>
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
@@ -213,14 +222,12 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     body = <InsideSkeleton />;
   }
 
-  return <section aria-label="What’s inside" className="inside">
-    <div className="inside-card panel">
-      {outside === null && rootSize === "pending" && <div aria-hidden className="command-strip inside-command"><Skeleton className="inside-skeleton-command" /></div>}
-      {outside === null && rootSize !== "pending" && <CommandStrip className="inside-command" command={command}>
-        {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} /></span>}
-      </CommandStrip>}
-      {body !== null && <div className="inside-body">{body}</div>}
-    </div>
+  return <section aria-label="Patterns" className="inside patterns-lens">
+    {body !== null && <div className="patterns-body">{body}</div>}
+    {outside === null && rootSize !== "pending" && <div className="pattern-source">
+      <CommandStrip className="pattern-command" command={command}>{null}</CommandStrip>
+      {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} />{summary && !summary.estimate && summary.rows.length > 0 && <> · patterns learned from {summary.sampled_file_count.toLocaleString("en-US")} names</>}</span>}
+    </div>}
   </section>;
 }
 
@@ -276,7 +283,7 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   const gaveUp = tried && anyway.error instanceof APIFailure && anyway.error.code === "PATH_PATTERNS_TIME_LIMIT" ? anyway.error : undefined;
   if (gaveUp) {
     const read = Number(gaveUp.body.details.entries_read ?? 0).toLocaleString("en-US");
-    return <p className="inside-note">Gave up reading after {String(gaveUp.body.details.limit_seconds ?? 30)} seconds, having read {read} objects, before any pattern was found.{ready} Its folders are listed below.</p>;
+    return <p className="inside-note">Gave up reading after {String(gaveUp.body.details.limit_seconds ?? 30)} seconds, having read {read} objects, before any pattern was found.{ready}</p>;
   }
   if (tried && anyway.error) return <AppError error={anyway.error} />;
 
@@ -289,145 +296,21 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   </div>;
 }
 
-/** Title is a pattern's title in monospace, breaking after a `/`, each brace tinted. */
-function Title({ title }: { title: string }) {
-  return <>{titleParts(title).map((part, index) => part.brace
-    ? <span className="inside-brace" key={index}>{part.text}</span>
-    : <Fragment key={index}>{part.text.split("/").map((piece, at, pieces) => <Fragment key={at}>{piece}{at < pieces.length - 1 && <>/<wbr /></>}</Fragment>)}</Fragment>)}</>;
-}
-
-/** Patterns is the patterns view: the sentence of what all patterns hold, the table, the smaller patterns, and what is outside. */
-function Patterns({ ambiguous, folderHref, onDisk, total, view }: {
-  /** ambiguous says some patterns would read the same and one of them was shown, which the CLI says with `--all` alone: a footnote of the smaller patterns, once they are shown. */
-  ambiguous: boolean;
-  /** folderHref addresses a folder directly under the path. */
-  folderHref(name: string): string;
-  onDisk: boolean;
-  total: Amount;
-  view: PatternsView;
-}) {
-  const [all, setAll] = useState(false);
-  const [smaller, setSmaller] = useState(false);
-  // Collapsed, the table keeps the patterns that hold the most bytes, in the order the command prints
-  // them, which is by files: the command on the card still prints these rows, in this order, among its own.
-  const largest = [...view.shown].sort((left, right) => (right.amount.bytes ?? 0) - (left.amount.bytes ?? 0) || right.amount.files - left.amount.files).slice(0, FIRST_LINES);
-  const shown = all ? [...view.shown, ...(smaller ? view.smaller : [])] : view.shown.filter((group) => largest.includes(group));
-  const more = view.shown.length - shown.length;
-
-  return <>
-    <p className="inside-lead">
-      <Figure>{view.count === 1 ? "1 pattern holds" : `${view.count} patterns hold`} {filesText(view.covered.files)}</Figure> ({share(view.covered.files, total.files)})
-      {view.covered.bytes !== null && <> · <Figure>{sizeText(view.covered.bytes)}</Figure> ({share(view.covered.bytes, total.bytes)})</>}
-      <span className="inside-aside"> · from {view.sampled.toLocaleString("en-US")} sampled names</span>
-      {!all && more > 0 && <span className="inside-aside"> · the {FIRST_LINES} largest shown</span>}
-    </p>
-    <table aria-label="Patterns" className="inside-table">
-      <thead>
-        <tr><th className="inside-number" scope="col">Files</th><th className="inside-number" scope="col">{onDisk ? "On disk" : "Size"}</th><th className="inside-pattern-head" scope="col">Pattern</th></tr>
-      </thead>
-      <tbody>
-        {shown.map((group) => <PathPatternRow group={group} key={group.rows[0].pattern} />)}
-      </tbody>
-    </table>
-    {/* Collapsed, the card is its headline and first patterns, so the folder's own list stays on the first screen; the button opens the other patterns and what lies outside them. */}
-    {/* One control folds the card back, whatever was opened inside it. */}
-    <button aria-expanded={all} className="inside-more" onClick={() => { setAll(!all); setSmaller(false); }} type="button">{all ? "Show less" : more > 0 ? `Show ${more} more ${more === 1 ? "pattern" : "patterns"}` : "Show more"}</button>
-    {all && <div className="inside-foot">
-      {/* The example is a file of the first pattern, so it stands before what is outside every pattern. */}
-      {view.example && <p>The first pattern holds, for example, <span className="font-mono inside-path">{view.example}</span></p>}
-      {view.smaller.length > 0 && <p>
-        + {view.smaller.length} smaller {view.smaller.length === 1 ? "pattern" : "patterns"} · {filesText(view.smallerAmount.files)} · {sizeText(view.smallerAmount.bytes)}
-        {view.morePast !== undefined && ` · more past the limit of ${view.morePast}`}
-        {" · "}<button aria-expanded={smaller} className="inside-inline" onClick={() => setSmaller(!smaller)} type="button">{smaller ? "hide them" : "show them"}</button>
-      </p>}
-      <p>
-        Outside {view.count === 1 ? "the pattern" : `all ${view.count} patterns`}: {filesText(view.outside.files)} · {sizeText(view.outside.bytes)}
-        {view.outsideUnnamed > 0 && ` · ${view.outsideUnnamed.toLocaleString("en-US")} empty, invalid or folder-marker ${view.outsideUnnamed === 1 ? "name" : "names"}`}
-        {view.branches.length > 0 && <> · largest share in {view.branches.map((branch, index) => <Fragment key={branch.name}>
-          {index > 0 && ", "}<LocationLink className="inside-folder font-mono" href={folderHref(branch.name)}>{branch.name}/</LocationLink> ({sizeText(branch.bytes)})
-        </Fragment>)}</>}
-      </p>
-      {view.dominant && <p>One file is {share(view.dominant.bytes, total.bytes)} of the bytes: <span className="font-mono inside-path">{view.dominant.path}</span> ({sizeText(view.dominant.bytes)})</p>}
-      {ambiguous && smaller && <p className="inside-footnote">{vocabulary["ambiguous-title"].sentence}</p>}
-    </div>}
-  </>;
-}
-
-/** PathPatternRow is one line of the patterns table; it opens on its varying parts, as `--fields` details them, and its example files. */
-function PathPatternRow({ group }: { group: PatternGroup }) {
-  const [open, setOpen] = useState(false);
-  const detailsID = useId();
-
-  return <>
-    <tr className="inside-row" data-open={open || undefined}>
-      <td className="inside-number">{group.amount.files.toLocaleString("en-US")}</td>
-      <td className="inside-number">{sizeText(group.amount.bytes)}</td>
-      <td>
-        <button aria-controls={detailsID} aria-expanded={open} aria-label={group.title} className="inside-pattern font-mono" onClick={() => setOpen(!open)} title={open ? "Hide its values and examples" : "Show its values and examples"} type="button">
-          <ChevronRight aria-hidden /><span><Title title={group.title} /></span>
-        </button>
-        {plainWords(group.title) && <p className="inside-members inside-plain">{plainWords(group.title)}</p>}
-        {group.members.length > 0 && <p className="inside-members">{group.members.map((member, index) => <Fragment key={member.suffix}>
-          {index > 0 && " | "}<span className="font-mono">{member.suffix}</span> {filesText(member.amount.files)} · {sizeText(member.amount.bytes)}
-        </Fragment>)}</p>}
-      </td>
-    </tr>
-    {open && <tr className="inside-details" id={detailsID}>
-      <td colSpan={2} />
-      <td>
-        {group.rows.map((row, index) => {
-          const fields = fieldLines(row);
-          return <div className="inside-detail" key={row.pattern}>
-            {group.members.length > 0 && <p className="inside-detail-head">in the <span className="font-mono">{group.members[index].suffix}</span> files</p>}
-            {fields.length > 0 && <dl className="inside-fields">
-              {fields.map((field, at) => <div key={at}>
-                <dt><span className="inside-brace font-mono" title={field.detail.includes(", none missing") ? vocabulary["range-complete"].sentence : undefined}>{field.brace}</span></dt>
-                <dd>
-                  <span className="inside-kind">{field.kind}</span> {field.detail}
-                  {field.values.length > 0 && <> · commonest {field.values.map((value, n) => <Fragment key={value.value}>{n > 0 && ", "}<span className="font-mono inside-path">{value.value}</span> ({filesText(value.files)})</Fragment>)}</>}
-                </dd>
-              </div>)}
-            </dl>}
-            <ul aria-label="Example files" className="inside-examples">
-              {row.examples.map((example) => <li className="font-mono inside-path" key={example}>{example}</li>)}
-            </ul>
-          </div>;
-        })}
-      </td>
-    </tr>}
-  </>;
-}
-
 /**
- * Estimate is a stored summary whose patterns were estimated from a sample (`estimate`): each pattern
- * with its estimated share of the files and no size, never through the counted patterns view, the
- * sentence that whether they sum the folder up is not decided, and, but on a read-only server, the
- * command that counts them.
+ * Estimate is the head of a stored summary whose patterns were estimated from a sample (`estimate`):
+ * the share of the files they hold, that whether they sum the folder up is not decided, and, but
+ * on a read-only server, the command that counts them.
  */
 function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource: StorageResource; summary: PathPatterns }) {
   const estimate = summary.estimate!;
-  const about = (share: number) => share > 0 && share < 0.005 ? "<1%" : `~${Math.round(share * 100)}%`;
   const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--pattern-counts", "fresh"]);
-  return <>
-    <p className="inside-lead">
-      {summary.rows.length === 0 ? "A sample of the names shows no pattern here."
-        : <><Figure>{`${summary.rows.length === 1 ? "1 pattern holds" : `${summary.rows.length} patterns hold`} ${about(estimate.covered_file_share) === "<1%" ? "under 1%" : `about ${about(estimate.covered_file_share).replace("~", "")}`}`}</Figure> of the {filesText(summary.subtree.file_count ?? 0)}</>}
-      <span className="inside-aside"> · estimated from {(estimate.largest_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names</span>
-    </p>
-    {summary.rows.length > 0 && <table aria-label="Estimated patterns" className="inside-table">
-      <thead>
-        <tr><th className="inside-number" scope="col">Files</th><th className="inside-pattern-head" scope="col">Pattern</th></tr>
-      </thead>
-      <tbody>
-        {summary.rows.map((row) => <tr className="inside-row" key={row.pattern}>
-          <td className="inside-number">{about(row.estimated_file_share ?? 0)}</td>
-          <td className="font-mono"><Title title={row.pattern} /></td>
-        </tr>)}
-      </tbody>
-    </table>}
-    {/* A read-only server analyzes nothing: it offers no analysis. */}
-    <p className="inside-note">No file was counted and no share of the bytes is estimated, so whether these patterns sum this folder up is not decided.{canWrite && <> To count them exactly: <code className="font-mono">{count.shown}</code></>}</p>
-  </>;
+  return <div className="pattern-coverage">
+    <p className="pattern-lead">{summary.rows.length === 0 ? "A sample of the names shows no pattern here"
+      : <>{summary.rows.length === 1 ? "1 pattern matches" : `${summary.rows.length} patterns match`} an estimated <strong>{aboutShare(estimate.covered_file_share)}</strong> of the {filesText(summary.subtree.file_count ?? 0)}</>}</p>
+    <span aria-hidden className="pattern-cover"><span style={{ width: `${estimate.covered_file_share * 100}%` }} /></span>
+    <p className="inside-note">Based on {(estimate.largest_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names. How much of the size they match is not known.</p>
+    {canWrite && <details className="pattern-whole"><summary>Get exact counts</summary><CommandStrip className="pattern-command" command={count}>{null}</CommandStrip></details>}
+  </div>;
 }
 
 /** Folders is what the folders view says that the list under the card does not: that every file is directly here, and the largest files. */

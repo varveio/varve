@@ -1143,9 +1143,11 @@ function VolumeContentsRow({ apparent, canRead, cols = ALL_COLUMNS, priced, shar
  * connecting folders the listing did not return follow it as Record only rows, so the record is
  * never hidden by a listing.
  */
-function ContentsList({ canRegister, controls, here, inside = false, kind, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort: asSorted, sortTo, state, volumes, where }: {
+function ContentsList({ canRegister, controls, here, inside = false, kind, lead, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort: asSorted, sortTo, state, volumes, where }: {
   /** inside draws the level as Inside does: one list with a share bar on each row, a choice of columns, and no scope strip. */
   inside?: boolean;
+  /** lead is one line over the list, beside its choice of columns. */
+  lead?: ReactNode;
   /** The open live listing's pages; undefined while the inventory, or the record, is shown. */
   live?: UseInfiniteQueryResult<InfiniteData<ContentsPage>>;
   registered: Child[];
@@ -1376,7 +1378,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
       ? <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
       : bound && <Notice kind="warning">The listing is not complete.</Notice>}
     {ancestorScope && ancestorTotal && <p className="meta">Storage total: {filesLabel(ancestorTotal.file_count, true)} · {sizeLabel(ancestorTotal.size_bytes, true)}</p>}
-    <div className="browse-source"><p>{unreadPart && <span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span>}</p><div className="contents-source-end">{controls}{inside
+    <div className="browse-source"><p>{lead}{unreadPart && <span className="contents-unread" tabIndex={0} title={unreadPart.title}>{unreadPart.text}</span>}</p><div className="contents-source-end">{controls}{inside
       ? entries > 0 && <span className="contents-columns"><ListColumnsMenu columns={insideColumns} display={display} onChange={setDisplay} size="sm" /></span>
       : entries > 0 && kind === "filesystem" && <span className="contents-columns"><ListColumnsMenu columns={["apparentSize"]} display={display} onChange={setDisplay} /></span>}</div></div>
     {diskNote && <p className="meta">{diskNote}</p>}
@@ -1432,13 +1434,15 @@ export function FilesView(props: LocationProps & {
   inventoryView?(controls: ReactNode, noInventory: ReactNode): ReactNode;
   /** inside lists the level as Inside does (ContentsList). */
   inside?: boolean;
+  /** lead is one line over the inventory's list, beside its choice of columns. */
+  lead?: ReactNode;
   /** Where the view looks, which its scope strip names; the location by default. */
   where?: ScopeWhere;
 }) {
   return <FilesFolderView key={JSON.stringify([props.resource.id, props.relativePath, props.search.sort, Boolean(props.inventoryView)])} {...props} />;
 }
 
-function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
+function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, lead, relativePath, resource, search, where = locationWhere(kind, resource, relativePath) }: Parameters<typeof FilesView>[0]) {
   const canWrite = useCanWrite();
   const canEdit = useCanEdit();
   const canList = listsFromHere(kind, resource);
@@ -1495,7 +1499,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
   return <section aria-label="Files">
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
     {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
-    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
+    {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} lead={live ? undefined : lead} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;
 }

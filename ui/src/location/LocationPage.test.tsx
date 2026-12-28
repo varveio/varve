@@ -757,7 +757,7 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(await screen.findByRole("complementary", { name: "Not registered: report.html" })).toBeTruthy();
   expect(document.querySelector(".location-grid")?.getAttribute("data-record")).toBe("alone");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Patterns" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await waitFor(() => expect(asked()).toContain("/usage"));
   expect(asked().filter((path) => path === "/entries" || path === "/path-patterns" || path === "/paths")).toEqual([]);
@@ -832,10 +832,12 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
       readLarge.push(url.searchParams.get("read_large") ?? "");
       return large;
     },
-    [`/api/v1/storage/${archive.id}/entries`]: { items: [], next_cursor: null, total: 0, listing: null, warnings: [] },
+    [`/api/v1/storage/${archive.id}/entries`]: { ...page([]), warnings: [], listing: { source: "inventory", inventory_id: archive.inventory_id, observed_at: "2026-11-24T03:10:00Z", current_through: "2026-11-24T03:10:00Z", coverage: "full" } },
   } });
 
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  // Inside says so in its one line, which opens the Patterns tab; the tab says the rest, from the same read.
+  fireEvent.click(await screen.findByRole("link", { name: "Too many files to look for patterns on the spot" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
   expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);
   expect(readLarge).toEqual([""]);
