@@ -359,10 +359,11 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 
 func TestInventoryImportReportServerWaitedOutput(t *testing.T) {
 	const s3Bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","protocol":"s3","uri":"s3://example-archive","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
+	const gcsBucket = `{"id":"bk_d6jc2u0fctc5g3p2m7h0","slug":"lake","kind":"bucket","protocol":"gcs","uri":"gs://example-lake","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
 	const pendingInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"pending","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":null,"finished_at":null,"cancel_requested_at":null,"resumable":false,"progress":null,"result":null,"error":null,"use_error":null,"imported_from":null}`
 	const completedNotInUse = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"completed","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":"2026-11-26T09:14:02Z","finished_at":"2026-11-26T09:14:05Z","cancel_requested_at":null,"resumable":false,"progress":null,"result":{"coverage":"full","file_count":4,"size_bytes":1024,"allocated_bytes":null,"unsized_files":0,"unmeasured_entries":0,"listing_started_at":null,"listing_finished_at":null,"report":{"format":"s3-inventory","reported_at":"2026-11-20T00:00:00Z"},"current_through":"2026-11-18T00:00:00Z","manifest_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"error":null,"use_error":null,"imported_from":null}`
 	const failedInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k1","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"failed","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":"2026-11-26T09:14:02Z","finished_at":"2026-11-26T09:14:05Z","cancel_requested_at":null,"resumable":false,"progress":null,"result":null,"error":{"code":"UNAVAILABLE","message":"report conversion failed"},"use_error":null,"imported_from":null}`
-	const formatsAvail = `{"items":[{"name":"s3-inventory","label":"S3 Inventory","summary":"s3","target_protocol":"s3","schema":"v1","location":{"schemes":["s3"],"accepts_local_path":true,"local_only":false,"label":"loc","placeholder":"s3://","help":"h"},"options":[],"tool":{"name":"duckdb","requirement":"optional","note":null},"server_supported":true,"server_available":true}]}`
+	const formatsAvail = `{"items":[{"name":"s3-inventory","label":"S3 Inventory","summary":"s3","target_protocol":"s3","schema":"v1","location":{"schemes":["s3"],"accepts_local_path":true,"local_only":false,"label":"loc","placeholder":"s3://","help":"h"},"options":[],"tool":{"name":"duckdb","requirement":"optional","note":null},"server_supported":true,"server_available":true},{"name":"gcs-insights","label":"GCS Insights","summary":"gcs","target_protocol":"gcs","schema":"v1","location":{"schemes":["bq"],"accepts_local_path":false,"local_only":false,"label":"loc","placeholder":"bq://","help":"h"},"options":[],"tool":{"name":null,"requirement":"none","note":null},"server_supported":true,"server_available":true}]}`
 
 	mode := "complete"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +373,9 @@ func TestInventoryImportReportServerWaitedOutput(t *testing.T) {
 			_, _ = w.Write([]byte(formatsAvail))
 		case r.Method == http.MethodGet && (r.URL.Path == "/api/v1/storage/archive" || r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg"):
 			_, _ = w.Write([]byte(s3Bucket))
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/archive/inventories":
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/lake":
+			_, _ = w.Write([]byte(gcsBucket))
+		case r.Method == http.MethodPost && (r.URL.Path == "/api/v1/storage/archive/inventories" || r.URL.Path == "/api/v1/storage/lake/inventories"):
 			switch mode {
 			case "complete":
 				w.WriteHeader(http.StatusCreated)
@@ -436,6 +439,26 @@ func TestInventoryImportReportServerWaitedOutput(t *testing.T) {
 	}
 	if !strings.Contains(msg, "--format s3-inventory") {
 		t.Errorf("expected local report conversion guidance, got:\n%s", msg)
+	}
+
+	// 4. Non-local-path format (gcs-insights) refusal does NOT suggest LOCAL_PATH.
+	stdout.Reset()
+	stderr.Reset()
+	cmd4 := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{})
+	cmd4.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "lake", "bq://my-proj.insights_ds", "--format", "gcs-insights"})
+	err = cmd4.Execute()
+	if err == nil {
+		t.Fatal("expected location_not_allowed error for gcs-insights")
+	}
+	msg = stderr.String() + "\n" + err.Error()
+	if !strings.Contains(msg, "--allow-import-from bq://my-proj.insights_ds") {
+		t.Errorf("expected bq:// --allow-import-from guidance, got:\n%s", msg)
+	}
+	if strings.Contains(msg, "LOCAL_PATH") || strings.Contains(strings.ToLower(msg), "download the report locally") {
+		t.Errorf("gcs-insights refusal should not suggest LOCAL_PATH, got:\n%s", msg)
+	}
+	if !strings.Contains(msg, "varve swath import gcs-insights") {
+		t.Errorf("expected varve swath import guidance for gcs-insights, got:\n%s", msg)
 	}
 }
 

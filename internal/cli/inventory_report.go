@@ -286,7 +286,10 @@ func (s *session) reportAddressRefused(ctx context.Context, err error, storageNa
 	location := displayWord(args.typed)
 	localStep := step{
 		label: "to convert it on this client instead",
-		text:  "download the report locally and run " + s.app.commandLine(programName+" inventory import", storageName, "LOCAL_PATH", "--format", args.format.Name),
+		text:  "run varve swath import " + args.format.Name + " " + location + " --output DIR and then " + s.app.commandLine(programName+" inventory import", storageName, "DIR"),
+	}
+	if args.format.Location.AcceptsLocalPath {
+		localStep.text = "download the report locally and run " + s.app.commandLine(programName+" inventory import", storageName, "LOCAL_PATH", "--format", args.format.Name)
 	}
 	switch details.text("reason") {
 	case storage.ReasonLocationNotAllowed:

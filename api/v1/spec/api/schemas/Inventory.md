@@ -62,7 +62,7 @@ One read can still be impossible to write into an inventory that is `refreshable
 | `completed` | Ended with a whole result, in `result` | nothing |
 | `failed` | Ended without one; `error` says why | nothing |
 | `canceled` | Stopped because it was asked to | nothing |
-| `interrupted` | Stopped without a result, in a way another attempt can carry on from; `interruption_reason` says why | `pending`, by `resumeInventory` |
+| `interrupted` | Stopped without a result, in a way another attempt can carry on from; `interruption_reason` says why | `pending`, by `resumeInventory` (except managed report conversions, which are not resumable: `resumable: false`, `resume_reason: null`) |
 
 `createInventory` says which of the four a listing ends in. An
 inventory a client committed is `completed` from the call that
