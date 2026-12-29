@@ -32,7 +32,7 @@ func (store *Store) AddRemoteFilesystem(ctx context.Context, addition storage.Re
 	defer func() { _ = tx.Rollback() }()
 
 	queries := sqlcgen.New(tx)
-	recorded, found, err := remoteFilesystemAtIdentity(ctx, queries, *addition.Record.Remote)
+	recorded, found, err := store.remoteFilesystemAtIdentity(ctx, queries, *addition.Record.Remote)
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -53,7 +53,7 @@ func (store *Store) AddRemoteFilesystem(ctx context.Context, addition storage.Re
 	if err := insertRemoteFilesystem(ctx, queries, addition); err != nil {
 		return storage.Resource{}, false, err
 	}
-	added, found, err := remoteFilesystemAtIdentity(ctx, queries, *addition.Record.Remote)
+	added, found, err := store.remoteFilesystemAtIdentity(ctx, queries, *addition.Record.Remote)
 	if err != nil {
 		return storage.Resource{}, false, err
 	}
@@ -68,7 +68,7 @@ func (store *Store) AddRemoteFilesystem(ctx context.Context, addition storage.Re
 	return added, true, nil
 }
 
-func remoteFilesystemAtIdentity(ctx context.Context, queries *sqlcgen.Queries, binding storage.RemoteFilesystemBinding) (storage.Resource, bool, error) {
+func (store *Store) remoteFilesystemAtIdentity(ctx context.Context, queries *sqlcgen.Queries, binding storage.RemoteFilesystemBinding) (storage.Resource, bool, error) {
 	storageID, err := queries.GetRemoteFilesystemIDByIdentity(ctx, sqlcgen.GetRemoteFilesystemIDByIdentityParams{
 		Protocol: binding.Protocol,
 		Uri:      binding.URI,
@@ -90,6 +90,9 @@ func remoteFilesystemAtIdentity(ctx context.Context, queries *sqlcgen.Queries, b
 	}
 	resource := storage.Resource{Filesystem: &stored, Tags: map[string]string{}, Attributes: stored.Attributes}
 	if err := addRoot(ctx, queries, resource.ID(), &resource); err != nil {
+		return storage.Resource{}, false, err
+	}
+	if err := store.addInventoryHandle(ctx, queries, &resource); err != nil {
 		return storage.Resource{}, false, err
 	}
 

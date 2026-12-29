@@ -70,10 +70,23 @@ func TestResolveHDFSNameNodes(t *testing.T) {
 		}
 	})
 
+	t.Run("refuses duplicate JSON keys", func(t *testing.T) {
+		for _, dup := range []string{
+			`{"analytics":"http://nn1:9870","analytics":"http://nn2:9870"}`,
+			`{"other":"http://nn1:9870","other":"http://nn2:9870","analytics":"http://nn3:9870"}`,
+		} {
+			env := map[string]string{HDFSNameNodesVariable: dup}
+			if _, err := resolveHDFSNameNodes("analytics", lookup(env)); err == nil || !strings.Contains(err.Error(), "duplicate key") {
+				t.Errorf("resolveHDFSNameNodes(%q) = %v, want duplicate key error", dup, err)
+			}
+		}
+	})
+
 	t.Run("refuses malformed inputs", func(t *testing.T) {
 		for _, bad := range []string{
 			"http://nn1:9870, ",
 			"{not json",
+			`{"analytics":"http://nn1:9870"} {}`,
 			`{"analytics": ""}`,
 			`{"analytics": []}`,
 			`{"analytics": ["http://nn1:9870", ""]}`,
@@ -112,21 +125,48 @@ func TestRemoteFilesystemListing(t *testing.T) {
 		}
 	})
 
-	t.Run("forwards persisted binding options to Swath option decoder", func(t *testing.T) {
+	t.Run("refuses ClassLocal and unknown persisted options", func(t *testing.T) {
 		env := map[string]string{
 			HDFSNameNodesVariable: `{"analytics":"http://127.0.0.1:9870"}`,
 		}
-		_, err := RemoteFilesystemListing(
-			storage.RemoteFilesystemBinding{
-				Protocol: "hdfs",
-				URI:      "hdfs://analytics",
-				Options:  map[string]string{"unknown_persisted_option": "value"},
-				Reader:   storage.ReaderServer,
-			},
-			func(k string) (string, bool) { v, ok := env[k]; return v, ok },
-		)
-		if err == nil || !strings.Contains(err.Error(), "unknown_persisted_option") {
-			t.Fatalf("expected persisted option to reach decoder and fail on unknown key, got %v", err)
+		for _, key := range []string{"ca_bundle", "namenode", "unknown_persisted_option"} {
+			_, err := RemoteFilesystemListing(
+				storage.RemoteFilesystemBinding{
+					Protocol: "hdfs",
+					URI:      "hdfs://analytics",
+					Options:  map[string]string{key: "/etc/passwd"},
+					Reader:   storage.ReaderServer,
+				},
+				func(k string) (string, bool) { v, ok := env[k]; return v, ok },
+			)
+			if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "not allowed") {
+				t.Errorf("option %q = %v, want not allowed error", key, err)
+			}
+		}
+	})
+
+	t.Run("refuses mismatched or non-canonical URI for protocol", func(t *testing.T) {
+		env := map[string]string{
+			HDFSNameNodesVariable: `{"analytics":"http://127.0.0.1:9870"}`,
+		}
+		for _, badURI := range []string{
+			"s3://evil-bucket",
+			"https://opendata.dwd.de/",
+			"hdfs://analytics/subpath",
+			"hdfs://analytics/",
+			"hdfs://user@analytics",
+		} {
+			_, err := RemoteFilesystemListing(
+				storage.RemoteFilesystemBinding{
+					Protocol: "hdfs",
+					URI:      badURI,
+					Reader:   storage.ReaderServer,
+				},
+				func(k string) (string, bool) { v, ok := env[k]; return v, ok },
+			)
+			if err == nil || !strings.Contains(err.Error(), "does not match protocol") {
+				t.Errorf("URI %q = %v, want protocol mismatch error", badURI, err)
+			}
 		}
 	})
 

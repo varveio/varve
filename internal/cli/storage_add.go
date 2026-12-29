@@ -242,9 +242,8 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	default:
 		scheme := strings.TrimSuffix(string(form), "://")
 		if remoteProto, isRemote := storage.TreeProtocolForScheme(scheme); isRemote {
-			uri := word
-			body.URI = &uri
 			protocol = remoteProto.Name
+			err = writeRemoteFilesystemAdd(&body, remoteProto, word)
 		} else {
 			described, _ := storage.ProtocolOfScheme(scheme)
 			protocol = described.Name
@@ -347,6 +346,31 @@ func storageAddForm(word string) addForm {
 	}
 
 	return addPath
+}
+
+// writeRemoteFilesystemAdd checks that a remote Filesystem URI such as
+// hdfs://analytics names only the storage (no path, userinfo, query or
+// fragment) before sending addStorage.
+func writeRemoteFilesystemAdd(body *apiv1.CreateStorageRequest, protocol storage.TreeProtocol, word string) error {
+	scheme := protocol.Scheme + "://"
+	rest := strings.TrimPrefix(word, scheme)
+	parts := len(protocol.Address)
+	components := strings.SplitN(rest, "/", parts+1)
+	head := strings.Join(components[:min(parts, len(components))], "/")
+	if strings.ContainsAny(head, "@?#") {
+		return mistakef("%q is not a %s URI", displayWord(word), protocol.Label)
+	}
+	if len(components) > parts && components[parts] != "" {
+		without := scheme + head
+		_, kept := redacted(word)
+		if len(without) > kept {
+			return mistakef("%s names a path", displayWord(word))
+		}
+		return mistakef("%s names a path; the Filesystem's URI is %s", word, without)
+	}
+	uri := word
+	body.URI = &uri
+	return nil
 }
 
 // uriBucket is what follows the scheme of a bucket's URI: its first parts

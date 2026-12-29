@@ -5263,7 +5263,7 @@ export interface components {
             tags?: components["schemas"]["Tags"];
             /** @description Attributes to set on the storage container itself. Never inherited by paths, and distinct from attributes on the root path `""`. String arrays need not be sorted or deduplicated on input. */
             attributes?: components["schemas"]["InputAttributes"];
-            /** @description Whether Varve may read it directly. New storage has it on by default. */
+            /** @description Whether Varve may read it directly. New local disk Filesystems and Buckets have it on by default; non-live-capable remote and import-only external Filesystems have it off by default. */
             live_listing?: boolean;
             /** @description Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
@@ -5294,7 +5294,7 @@ export interface components {
         NewFilesystem: {
             /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
             path?: string;
-            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
+            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
             external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];

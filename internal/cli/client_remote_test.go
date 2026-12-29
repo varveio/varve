@@ -17,7 +17,7 @@ import (
 const (
 	standInHDFSStorageID     = "fs_d6jc2s8fctc5g3p2m7h0"
 	standInExternalStorageID = "fs_d6jc2s8fctc5g3p2m7h8"
-	standInHDFSStorage       = `{"id":"` + standInHDFSStorageID + `","slug":"analytics","kind":"filesystem","protocol":"hdfs","uri":"hdfs://analytics","reader":"client","live_listing":false,"inventory_id":"` + standInInventoryID + `","options":{"user":"hadoop"}}`
+	standInHDFSStorage       = `{"id":"` + standInHDFSStorageID + `","slug":"analytics","kind":"filesystem","protocol":"hdfs","uri":"hdfs://analytics","reader":"client","live_listing":false,"inventory_id":"` + standInInventoryID + `","options":{}}`
 	standInHDFSNoInv         = `{"id":"` + standInHDFSStorageID + `","slug":"analytics","kind":"filesystem","protocol":"hdfs","uri":"hdfs://analytics","reader":"client","live_listing":false,"inventory_id":null,"options":{}}`
 	standInExternalStorage   = `{"id":"` + standInExternalStorageID + `","slug":"dwd","kind":"filesystem","protocol":"external","uri":"https://opendata.dwd.de/","reader":null,"live_listing":false,"inventory_id":null,"options":{}}`
 	standInExternalHDFSURI   = `{"id":"fs_d6jc2s8fctc5g3p2m7hg","slug":"ext-hdfs","kind":"filesystem","protocol":"external","uri":"hdfs://analytics","reader":null,"live_listing":false,"inventory_id":null,"options":{}}`
@@ -136,6 +136,39 @@ func TestRemoteFilesystemCLICapabilitiesAndAddressing(t *testing.T) {
 		run := runAgainstOn(t, hostWithEnv(nil), served, "--endpoint", served.URL, "inventory", "create", "hdfs://analytics")
 		if run.exit != 1 || !strings.Contains(run.stderr, "VARVE_HDFS_NAMENODES") {
 			t.Fatalf("inventory create hdfs without NameNodes = %+v, want error naming VARVE_HDFS_NAMENODES", run)
+		}
+	})
+
+	t.Run("inventory create on client-owned HDFS refuses server-supplied ca_bundle option and mismatched URI", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			storage string
+			want    string
+		}{
+			{
+				name:    "ca_bundle option",
+				storage: `{"id":"` + standInHDFSStorageID + `","slug":"analytics","kind":"filesystem","protocol":"hdfs","uri":"hdfs://analytics","reader":"client","live_listing":false,"inventory_id":null,"options":{"ca_bundle":"/etc/passwd"}}`,
+				want:    "ca_bundle",
+			},
+			{
+				name:    "mismatched URI scheme",
+				storage: `{"id":"` + standInHDFSStorageID + `","slug":"analytics","kind":"filesystem","protocol":"hdfs","uri":"s3://evil","reader":"client","live_listing":false,"inventory_id":null,"options":{}}`,
+				want:    "does not match protocol",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				served, _ := serveRoutes(t, map[string][]standInAnswer{
+					"GET /api/v1/record":                          {ok(standInRecord)},
+					"GET /api/v1/storage/analytics":               {ok(tc.storage)},
+					"GET /api/v1/storage/" + standInHDFSStorageID: {ok(tc.storage)},
+				})
+				run := runAgainstOn(t, hostWithEnv(map[string]string{
+					"VARVE_HDFS_NAMENODES": `{"analytics":"http://127.0.0.1:9870"}`,
+				}), served, "--endpoint", served.URL, "inventory", "create", "analytics")
+				if run.exit != 1 || !strings.Contains(run.stderr, tc.want) {
+					t.Fatalf("inventory create (%s) = %+v, want refusal containing %q", tc.name, run, tc.want)
+				}
+			})
 		}
 	})
 

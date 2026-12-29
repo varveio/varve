@@ -37,6 +37,17 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 		}
 	})
 
+	t.Run("hdfs rejects URI with path before sending any HTTP request", func(t *testing.T) {
+		served, stand := serveRoutes(t, map[string][]standInAnswer{})
+		run := runAgainst(t, served, "storage", "add", "hdfs://analytics/subpath")
+		if run.exit != 2 {
+			t.Fatalf("storage add hdfs://analytics/subpath = %+v, want exit 2", run)
+		}
+		if len(stand.sent) != 0 {
+			t.Fatalf("storage add hdfs://analytics/subpath sent HTTP requests %+v, want none", stand.sent)
+		}
+	})
+
 	t.Run("hdfs rejects bucket-only flags", func(t *testing.T) {
 		a := &app{host: host{}}
 		cmd := a.newStorageAdd()

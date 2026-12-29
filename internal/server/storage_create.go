@@ -74,6 +74,8 @@ func (ops *operations) AddStorage(ctx context.Context, request apiv1.AddStorageR
 // or an import-only external filesystem via filesystem.external_uri).
 func (ops *operations) addRemoteFilesystem(ctx context.Context, body apiv1.CreateStorageRequest, protocolName, uri string) (apiv1.AddStorageResponseObject, error) {
 	switch {
+	case body.Options != nil:
+		return nil, invalidMember("options", "is not taken by a remote or imported Filesystem")
 	case body.Refresh != nil:
 		return nil, invalidMember("refresh", "is not taken by a remote or imported Filesystem")
 	case body.LookupLocation != nil:
@@ -94,9 +96,6 @@ func (ops *operations) addRemoteFilesystem(ctx context.Context, body apiv1.Creat
 		LiveListing:        body.LiveListing,
 		InventoryRetention: (*storage.InventoryRetention)(body.InventoryRetention),
 		Reader:             (*storage.BucketReader)(body.Reader),
-	}
-	if body.Options != nil {
-		req.Options = optionsFromWire(*body.Options)
 	}
 	if body.Tags != nil {
 		req.Tags = *body.Tags

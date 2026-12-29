@@ -54,7 +54,10 @@ properties:
       String arrays need not be sorted or deduplicated on input.
   live_listing:
     type: boolean
-    description: Whether Varve may read it directly. New storage has it on by default.
+    description: >-
+      Whether Varve may read it directly. New local disk Filesystems and
+      Buckets have it on by default; non-live-capable remote and
+      import-only external Filesystems have it off by default.
   inventory_retention:
     allOf:
       - $ref: 'InventoryRetention.yaml'

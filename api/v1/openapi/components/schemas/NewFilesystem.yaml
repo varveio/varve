@@ -23,10 +23,12 @@ properties:
     minLength: 1
     description: >-
       The canonical URI of an import-only external filesystem (such as
-      `https://opendata.dwd.de/`). Varve never connects to this URI;
-      inventories are imported from Swath datasets whose `source.uri`
-      matches it verbatim. Mutually exclusive with `path`, `machine_id`,
-      `mount_only`, `write_marker` and `boot_volume_group`.
+      `https://opendata.dwd.de/`). Must carry a valid scheme and must not
+      contain embedded user credentials, a query string, or a fragment.
+      Varve never connects to this URI; inventories are imported from
+      Swath datasets whose `source.uri` matches it verbatim. Mutually
+      exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
+      and `boot_volume_group`.
   machine_id:
     allOf:
       - $ref: 'MachineID.yaml'

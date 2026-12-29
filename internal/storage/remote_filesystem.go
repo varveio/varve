@@ -108,10 +108,11 @@ func ParseRemoteFilesystemURI(raw string) (RemoteFilesystemAddress, error) {
 
 // ParseExternalURI checks an import-only external filesystem URI without
 // contacting any network host. It requires valid UTF-8, bounded length, no NUL,
-// control characters or whitespace, no embedded credentials, and a valid
-// RFC 3986 scheme followed by "://" and a non-empty authority/path. It returns
-// the canonical URI and a best-effort default slug candidate (which may be
-// empty or invalid, causing SLUG_REQUIRED when no explicit slug was supplied).
+// control characters or whitespace, no embedded credentials, query strings, or
+// fragments, and a valid RFC 3986 scheme followed by "://" and a non-empty
+// authority/path. It returns the canonical URI and a best-effort default slug
+// candidate (which may be empty or invalid, causing SLUG_REQUIRED when no
+// explicit slug was supplied).
 func ParseExternalURI(raw string) (string, string, error) {
 	const field = "filesystem.external_uri"
 	if raw == "" {
@@ -130,8 +131,14 @@ func ParseExternalURI(raw string) (string, string, error) {
 	if !found || !externalSchemePattern.MatchString(scheme) || rest == "" {
 		return "", "", invalidStorageMember(field, "must be a URI with a scheme, such as https://example.org/data/")
 	}
+	if strings.Contains(rest, "?") {
+		return "", "", invalidStorageMember(field, "must not contain a query string")
+	}
+	if strings.Contains(rest, "#") {
+		return "", "", invalidStorageMember(field, "must not contain a fragment")
+	}
 	authority := rest
-	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+	if end := strings.IndexByte(rest, '/'); end >= 0 {
 		authority = rest[:end]
 	}
 	if strings.Contains(authority, "@") {
@@ -143,6 +150,12 @@ func ParseExternalURI(raw string) (string, string, error) {
 	}
 	if parsed.User != nil {
 		return "", "", invalidStorageMember(field, "must not contain embedded user credentials")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery {
+		return "", "", invalidStorageMember(field, "must not contain a query string")
+	}
+	if parsed.Fragment != "" {
+		return "", "", invalidStorageMember(field, "must not contain a fragment")
 	}
 	candidate := parsed.Hostname()
 	if candidate == "" {

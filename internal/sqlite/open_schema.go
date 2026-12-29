@@ -20,7 +20,7 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const latestSchemaVersion = 2
+const latestSchemaVersion = 1
 
 // varveUserVersion is the SQLite PRAGMA user_version written by the v0.5
 // baseline schema. Pre-v0.5 records carry application_id = VRV1 and

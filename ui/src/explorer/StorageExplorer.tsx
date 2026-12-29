@@ -1252,7 +1252,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, lead,
   const hasPrices = pages.some((page) => (page.pricing ?? null) !== null);
   const priced: Priced | undefined = hasPrices && (!inside || display.cost) ? { truncated: bound } : undefined;
   // Inside's optional columns, kept per browser like every path list's; Name and Size always show.
-  const insideColumns: ListColumn[] = ["descriptions", "files", ...(hasPrices ? ["cost" as const] : []), "listedModified", ...(kind === "filesystem" ? ["apparentSize" as const] : [])];
+  const insideColumns: ListColumn[] = ["descriptions", "files", ...(hasPrices ? ["cost" as const] : []), "listedModified", ...(sizeBasis === "allocated" ? ["apparentSize" as const] : [])];
   const cols: ShownColumns = inside ? { about: display.descriptions, files: display.files, when: display.listedModified } : ALL_COLUMNS;
   // A pinned row is the one row for its place, so a listed or registered entry there is not repeated.
   const shownPinned = ancestorScope ? [] : pinned;

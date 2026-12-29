@@ -92,7 +92,7 @@ func (s *session) markedPath(ctx context.Context, path string) (location, storag
 	if err != nil {
 		return location{}, storage.TopMarker{}, err
 	}
-	if named.Kind != apiv1.StorageKindFilesystem || named.IsRemoteFilesystem() || named.Filesystem == nil {
+	if named.Kind != apiv1.StorageKindFilesystem || named.Filesystem == nil {
 		return location{}, storage.TopMarker{}, unmappedPath(path)
 	}
 

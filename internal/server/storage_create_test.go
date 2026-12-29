@@ -307,6 +307,14 @@ func TestCreateBucketRequestBoundary(t *testing.T) {
 		{`{"uri": "s3://b"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.region"}`},
 		{`{"Name": "b", ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "Name"}`},
 		{`{"tags": {"team": 5}, ` + s3 + `}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "tags.team"}`},
+		// Remote and import-only external Filesystem creation boundary rules.
+		{`{"uri": "hdfs://analytics", "options": {}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options"}`},
+		{`{"uri": "hdfs://analytics", "options": {"ca_bundle": "/etc/passwd"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options"}`},
+		{`{"uri": "hdfs://analytics", "anonymous": false}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "anonymous"}`},
+		{`{"filesystem": {"external_uri": "https://opendata.dwd.de/?X-Amz-Signature=sig123"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.external_uri"}`},
+		{`{"filesystem": {"external_uri": "https://opendata.dwd.de/data?token=tok123"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.external_uri"}`},
+		{`{"filesystem": {"external_uri": "https://opendata.dwd.de/data#frag"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.external_uri"}`},
+		{`{"filesystem": {"external_uri": "https://user:pass@opendata.dwd.de/data/"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "filesystem.external_uri"}`},
 	} {
 		record.wantRefusal(t, test.body, test.status, test.code, test.details)
 	}

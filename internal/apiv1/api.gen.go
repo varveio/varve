@@ -2419,7 +2419,7 @@ type CreateStorageRequest struct {
 	// InventoryRetention Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
 	InventoryRetention *InventoryRetention `json:"inventory_retention,omitempty"`
 
-	// LiveListing Whether Varve may read it directly. New storage has it on by default.
+	// LiveListing Whether Varve may read it directly. New local disk Filesystems and Buckets have it on by default; non-live-capable remote and import-only external Filesystems have it off by default.
 	LiveListing *bool `json:"live_listing,omitempty"`
 
 	// LookupLocation Ask the provider for a Bucket's location when adding it.
@@ -3901,7 +3901,7 @@ type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
 
-	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
 	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.

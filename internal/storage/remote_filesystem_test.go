@@ -89,6 +89,11 @@ func TestParseExternalURI(t *testing.T) {
 		"https://example.com/" + strings.Repeat("a", maxExternalURIBytes),
 		"https://user:supersecret@example.org/data/",
 		"https://apitoken123@example.org/data/",
+		"https://example.org/data/?X-Amz-Signature=supersecret",
+		"https://example.org/data/?token=apitoken123",
+		"https://example.org/data/?",
+		"https://example.org/data/#supersecret",
+		"https://example.org/data/#",
 	} {
 		if _, _, err := ParseExternalURI(bad); err == nil {
 			t.Errorf("ParseExternalURI(%q) unexpectedly succeeded", bad)

@@ -94,10 +94,45 @@ func resolveHDFSNameNodes(nameservice string, lookup func(string) (string, bool)
 }
 
 func parseHDFSNameNodeMap(nameservice, raw string) ([]string, error) {
-	var byCluster map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(raw), &byCluster); err != nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
 		return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
 	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, fmt.Errorf("%s is not a valid JSON object", HDFSNameNodesVariable)
+	}
+
+	byCluster := make(map[string]json.RawMessage)
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s is not a valid JSON object", HDFSNameNodesVariable)
+		}
+		if _, dup := byCluster[key]; dup {
+			return nil, fmt.Errorf("%s contains duplicate key %q", HDFSNameNodesVariable, key)
+		}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
+		}
+		byCluster[key] = val
+	}
+	endTok, err := dec.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%s is not a valid JSON object: %w", HDFSNameNodesVariable, err)
+	}
+	if delim, ok := endTok.(json.Delim); !ok || delim != '}' {
+		return nil, fmt.Errorf("%s is not a valid JSON object", HDFSNameNodesVariable)
+	}
+	if trailing, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("%s has unexpected trailing content %v", HDFSNameNodesVariable, trailing)
+	}
+
 	entry, ok := byCluster[nameservice]
 	if !ok {
 		return nil, fmt.Errorf("%s has no entry for HDFS nameservice %q", HDFSNameNodesVariable, nameservice)
@@ -131,20 +166,29 @@ func parseHDFSNameNodeMap(nameservice, raw string) ([]string, error) {
 }
 
 // RemoteFilesystemListing builds a Listing for a listable remote Filesystem
-// binding, preserving its persisted protocol options and injecting any
-// reader-local configuration looked up through lookup.
+// binding, validating that its URI matches its declared protocol and that
+// persisted options stay within request-settable protocol options (never
+// ClassLocal options) before injecting reader-local configuration from lookup.
 func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func(string) (string, bool)) (Listing, error) {
 	protocol, known := storage.TreeProtocolNamed(remote.Protocol)
 	if !known || !protocol.Capabilities.List {
 		return Listing{}, fmt.Errorf("remote filesystem protocol %q is not listable", remote.Protocol)
 	}
 
+	parsed, err := storage.ParseRemoteFilesystemURI(remote.URI)
+	if err != nil || parsed.Protocol.Name != protocol.Name || parsed.URI != remote.URI {
+		return Listing{}, fmt.Errorf("remote filesystem URI %q does not match protocol %s", remote.URI, protocol.Name)
+	}
+
 	values := make(map[string][]string, len(remote.Options)+1)
 	for key, value := range remote.Options {
+		if _, allowed := protocol.Option(key); !allowed {
+			return Listing{}, fmt.Errorf("remote filesystem option %q is not allowed for %s", key, protocol.Name)
+		}
 		values[key] = []string{value}
 	}
 	if remote.Protocol == "hdfs" {
-		nameservice := strings.TrimPrefix(remote.URI, protocol.Scheme+"://")
+		nameservice := strings.TrimPrefix(parsed.URI, protocol.Scheme+"://")
 		nameNodes, err := resolveHDFSNameNodes(nameservice, lookup)
 		if err != nil {
 			return Listing{}, err
@@ -156,7 +200,7 @@ func RemoteFilesystemListing(remote storage.RemoteFilesystemBinding, lookup func
 	if err != nil {
 		return Listing{}, fmt.Errorf("invalid %s configuration: %w", protocol.Label, err)
 	}
-	return Listing{Source: remote.URI, Connection: &options}, nil
+	return Listing{Source: parsed.URI, Connection: &options}, nil
 }
 
 // ResumeListing carries on the run in the inventory's folder. anonymous is

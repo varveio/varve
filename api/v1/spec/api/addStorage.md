@@ -1,14 +1,14 @@
 # addStorage: rules
 
-An add request identifies a Filesystem by `filesystem` or a Bucket by `uri`. It gives exactly one of the two: neither, or both, is `INVALID_REQUEST`. It can add a storage or match one already in the record.
+An add request identifies a local disk or import-only external Filesystem by `filesystem`, or a Bucket or remote Filesystem (such as `hdfs://NAMESERVICE`) by `uri`. It gives exactly one of the two: neither, or both, is `INVALID_REQUEST`. It can add a storage or match one already in the record.
 
 ## What it touches
 
-Adding a Bucket writes the record and nothing else. By default, Varve contacts no provider and reads nothing.
+Adding a Bucket, a remote Filesystem, or an import-only external Filesystem writes the record and nothing else. By default, Varve contacts no provider and reads nothing.
 With `lookup_location: true`, Varve reads GCS metadata or the S3 region ([`CreateStorageRequest.lookup_location`](schemas/CreateStorageRequest.md#lookup_location)).
 For a Bucket of any other protocol with lookup requested, Varve makes no lookup, keeps the stated settings and reports `location_lookup_skipped: true`.
 
-Adding a Filesystem reads the mount table and the marker at the top of the mount.
+Adding a local disk Filesystem reads the mount table and the marker at the top of the mount.
 Varve inspects the folder and takes its first observation as [`registerPath`](registerPath.md) describes.
 It lists nothing else, and it writes to the disk only when `write_marker` asks for the marker.
 
@@ -17,12 +17,15 @@ Adding a Filesystem of another machine writes the record and nothing else ([A Fi
 ## Which storage it is
 
 Varve settles which storage it is before choosing a slug or applying a default.
-For a Filesystem, find the mount of the server's machine that holds `filesystem.path`. See [*Placing a machine's path* in `FilesystemSettings`](schemas/FilesystemSettings.md).
+For a local disk Filesystem, find the mount of the server's machine that holds `filesystem.path`. See [*Placing a machine's path* in `FilesystemSettings`](schemas/FilesystemSettings.md).
 The Filesystem is already recorded when one on that machine has the mount's top as its `path`.
 For a Filesystem of another machine, `filesystem.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
 
-The scheme of `uri` says a Bucket's protocol, and the rest of it names the Bucket by the parts [`Protocol.address`](../../openapi/components/schemas/Protocol.yaml) lists.
-A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
+For an import-only external Filesystem (`filesystem.external_uri`), Varve checks that the URI carries a valid scheme with no embedded credentials, query string, or fragment, and never connects to it. Its identity is the pair `("external", filesystem.external_uri)`.
+
+The scheme of `uri` says a Bucket's or remote Filesystem's protocol, and the rest of it names the storage by the parts its protocol's address lists.
+A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key or path is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
+A remote Filesystem (such as `hdfs://NAMESERVICE`) is identified by `(protocol, uri)`.
 
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
@@ -48,13 +51,13 @@ The inventory says so ([`commitInventory`, *A listing of an S3 bucket*](commitIn
 
 ## A new storage
 
-Without `slug` a new Bucket takes the last part of its address, such as its bucket or container name, provided that is a valid slug nobody has; otherwise the request is refused with `SLUG_REQUIRED`.
-A new Filesystem has a slug only when `slug` gives one.
-A request that adds a Filesystem may send `slug: null`; one that adds a Bucket may not.
-Without a slug or with an explicit null, Varve adds the Filesystem with a null `slug` and names it by its machine and path ([`Slug`](schemas/Slug.md)).
+Without `slug`, a new Bucket takes the last part of its address (such as its bucket or container name), a new remote Filesystem takes the last part of its address (such as its HDFS nameservice), and a new import-only external Filesystem takes its URI host or last path segment, provided that is a valid slug nobody has; otherwise the request is refused with `SLUG_REQUIRED`.
+A new local disk Filesystem has a slug only when `slug` gives one.
+Only a request that adds a local disk Filesystem may send `slug: null`; a Bucket, remote Filesystem, or import-only external Filesystem request that sends `slug: null` is refused with `INVALID_REQUEST`.
+Without a slug or with an explicit null, Varve adds a local disk Filesystem with a null `slug` and names it by its machine and path ([`Slug`](schemas/Slug.md)).
 
 Varve refuses a supplied slug that a machine, a Filesystem or a Bucket already has with `SLUG_IN_USE`.
-Varve writes `description` and `tags` on the new storage. A member left out takes its default. New storage defaults to `live_listing: true`.
+Varve writes `description` and `tags` on the new storage. A member left out takes its default. New local disk Filesystems and Buckets default to `live_listing: true`; non-live-capable remote and import-only external Filesystems default to `live_listing: false`.
 
 ## A repeat is safe
 
