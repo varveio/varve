@@ -378,7 +378,7 @@ func (s *Service) machineUsageTree(ctx context.Context, id extid.MachineID) (mac
 	var filesystems []storage.FilesystemRecord
 	var places []storagepath.MachineFilesystem
 	for _, filesystem := range all {
-		if filesystem.Machine.ID != id.Payload {
+		if filesystem.IsRemote() || filesystem.Machine.ID != id.Payload {
 			continue
 		}
 		place := storage.MachineFilesystemFromLocator(filesystem.CurrentLocator, filesystem.OnRecordMachine, filesystem.BootVolumeGroup)

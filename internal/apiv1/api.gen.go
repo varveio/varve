@@ -2122,7 +2122,7 @@ type BucketOptions = OptionValues
 // Example: {"profile":"lab-readonly","requester_pays":null}
 type BucketOptionsPatch = OptionValues
 
-// BucketReader Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+// BucketReader Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
 //
 // Example: client
 type BucketReader string
@@ -2408,12 +2408,15 @@ type CreatePathRequest struct {
 	Tags    wire.Field[map[string]*string] `json:"tags,omitzero"`
 }
 
-// CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
-// and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
-// (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
-// `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
-// and `refresh` only with `filesystem`. Any other member is refused with
-// `INVALID_REQUEST`.
+// CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
+// local disk or an import-only external filesystem (`filesystem.external_uri`),
+// and `uri`, for a Bucket or a remote Filesystem (such as
+// `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
+// protocol. `options`, `pricing_settings`, `cloud_account_id`,
+// `anonymous` and `lookup_location` are taken only with a Bucket `uri`,
+// `reader` with a Bucket or listable remote Filesystem `uri`, and
+// `refresh` only with a local disk `filesystem.path`. Any other member
+// is refused with `INVALID_REQUEST`.
 //
 // Example: {"options":{"region":"eu-west-1"},"slug":"archive","uri":"s3://example-archive"}
 type CreateStorageRequest struct {
@@ -2429,7 +2432,7 @@ type CreateStorageRequest struct {
 	// Description Free text about the storage.
 	Description *string `json:"description,omitempty"`
 
-	// Filesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+	// Filesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 	//
 	// Example: {"path":"/mnt/work/atlas"}
 	Filesystem *NewFilesystem `json:"filesystem,omitempty"`
@@ -2437,7 +2440,7 @@ type CreateStorageRequest struct {
 	// InventoryRetention Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
 	InventoryRetention *InventoryRetention `json:"inventory_retention,omitempty"`
 
-	// LiveListing Whether Varve may read it directly. New storage has it on by default.
+	// LiveListing Whether Varve may read it directly. New local disk Filesystems and Buckets have it on by default; non-live-capable remote and import-only external Filesystems have it off by default.
 	LiveListing *bool `json:"live_listing,omitempty"`
 
 	// LookupLocation Ask the provider for a Bucket's location when adding it.
@@ -2455,19 +2458,19 @@ type CreateStorageRequest struct {
 	// Example: {"location":"us","location_type":"multi-region"}
 	PricingSettings *PricingSettings `json:"pricing_settings,omitempty"`
 
-	// Reader Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`.
+	// Reader Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`.
 	Reader *BucketReader `json:"reader,omitempty"`
 
 	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
 	Refresh *bool `json:"refresh,omitempty"`
 
-	// Slug The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket and sends null is refused with `INVALID_REQUEST`.
+	// Slug The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a local disk Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket or a remote/imported Filesystem and sends null is refused with `INVALID_REQUEST`.
 	Slug *Slug `json:"slug,omitempty"`
 
 	// Tags Tags to set on the storage, which every path in it inherits.
 	Tags *Tags `json:"tags,omitempty"`
 
-	// URI The Bucket's address, such as `s3://example-archive`, `az://mediastore/images` or an alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a scheme of `Protocol.scheme` or `ProtocolAlias.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused. An alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`.
+	// URI The storage's address, such as `s3://example-archive`, `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One `/` may end it. An address that goes on to name a key or path is refused. A Bucket alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`.
 	URI *string `json:"uri,omitempty"`
 }
 
@@ -3912,12 +3915,15 @@ type NewAWSAccount struct {
 	Profile *AWSProfile `json:"profile,omitempty"`
 }
 
-// NewFilesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+// NewFilesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 //
 // Example: {"path":"/mnt/work/atlas"}
 type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
+
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.
 	MachineID *MachineID `json:"machine_id,omitempty"`
@@ -3925,8 +3931,8 @@ type NewFilesystem struct {
 	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
 	MountOnly *bool `json:"mount_only,omitempty"`
 
-	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md).
-	Path string `json:"path"`
+	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`.
+	Path string `json:"path,omitempty"`
 
 	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
 	WriteMarker *bool `json:"write_marker,omitempty"`
@@ -6134,7 +6140,7 @@ type Storage struct {
 	// Description Free text about the storage; null when there is none.
 	Description *string `json:"description"`
 
-	// Filesystem Where a Filesystem is; null for a Bucket.
+	// Filesystem Where a local disk Filesystem is; null for a Bucket or a remote/imported Filesystem.
 	Filesystem *FilesystemSettings `json:"filesystem"`
 
 	// ID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -6193,7 +6199,7 @@ type Storage struct {
 	// The full rules are in spec/api/schemas/Storage.md#live_listing, beside this file.
 	LiveListing bool `json:"live_listing"`
 
-	// Options The options a Bucket was given, and those Varve filled in when it was added; `{}` when there are none, and null for a Filesystem. A read-only server leaves out each of class `credential_ref`.
+	// Options The options a Bucket or remote/imported Filesystem was given, and those Varve filled in when it was added; `{}` when there are none, and null for a local disk Filesystem. A read-only server leaves out each of class `credential_ref`.
 	Options BucketOptions `json:"options"`
 
 	// Pricing The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from `options` or `pricing_settings`. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line.
@@ -6202,13 +6208,14 @@ type Storage struct {
 	// PricingSettings What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem.
 	PricingSettings *PricingSettings `json:"pricing_settings"`
 
-	// Protocol The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored.
+	// Protocol The protocol a Bucket or remote/imported Filesystem uses, such as `s3`, `gcs`, `azure_blob`, `hdfs` or `external`; null for a local disk Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored.
 	Protocol *string `json:"protocol"`
 
-	// Reader Who reads a Bucket: who makes its live reads, its listings and
-	// the first measurement of a path registered in it. Null for a
-	// Filesystem, which its own machine reads
-	// (`FilesystemSettings.machine_id`).
+	// Reader Who reads a Bucket or listable remote Filesystem: who makes its
+	// listings (and, for a Bucket, its live reads and first path
+	// measurements). Null for a local disk Filesystem, which its own
+	// machine reads (`FilesystemSettings.machine_id`), and for an
+	// import-only external Filesystem.
 	//
 	// The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
 	Reader *BucketReader `json:"reader"`
@@ -6222,7 +6229,7 @@ type Storage struct {
 	// UpdatedAt When its slug, description, tags, attributes or any setting last changed. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
+	// URI Where the storage is, for showing: `file:///mnt/work`, `hdfs://analytics`, `https://opendata.dwd.de/`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket or remote/imported Filesystem it is the address it was added by. It alone does not identify a Bucket: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
 	URI string `json:"uri"`
 }
 

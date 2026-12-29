@@ -7,12 +7,15 @@ import { formatBytes, ON_DISK, onDiskText, sizeFacts } from "../paths/metrics";
 export type StorageKind = "filesystem" | "bucket";
 
 /**
- * listsFromHere reports whether this server can list the resource, and so start a listing or
- * read it live. It can list a Bucket, whatever its provider, unless only the client that runs a
- * command reads it (`clientOnly`), and a Filesystem of this machine. Any other storage can only take an
- * inventory listed elsewhere: by a command, or on the Filesystem's machine and imported.
+ * listsFromHere reports whether this server can start a managed listing for the resource.
+ * Resources built through `toStorageResource` supply `canCreateInventory` explicitly; minimal
+ * fixtures fall back to Bucket `clientOnly` or local Filesystem `machine`.
  */
-export function listsFromHere(kind: StorageKind, resource: { clientOnly?: boolean; machine?: string | null }) {
+export function listsFromHere(
+  kind: StorageKind,
+  resource: { canCreateInventory?: boolean; clientOnly?: boolean; machine?: string | null },
+) {
+  if (resource.canCreateInventory !== undefined) return resource.canCreateInventory;
   return kind === "bucket" ? !resource.clientOnly : !resource.machine;
 }
 

@@ -175,6 +175,9 @@ func (receiver *InventoryReceiver) takes(ctx context.Context, id extid.StorageID
 	if binding.Kind() == RefreshBindingFilesystem {
 		return CheckListingOrigin(id, origin, FilesystemRecord{OnRecordMachine: binding.OnThisMachine()}, BucketRecord{})
 	}
+	if remote, ok := binding.RemoteFilesystem(); ok {
+		return CheckListingOrigin(id, origin, FilesystemRecord{Remote: &remote}, BucketRecord{})
+	}
 	bucket, err := receiver.store.GetBucketByID(ctx, id.Payload)
 	if errors.Is(err, ErrBucketNotFound) {
 		return MapStorageNotFound(id, ErrStorageNotFound)

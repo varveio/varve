@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { vocabulary } from "../api/vocabulary.gen";
 import type { Measure, PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, formatBytes, savedSizeBound } from "../paths/metrics";
+import { APPARENT_SIZE, formatBytes, savedSizeBound, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
 import { SIZE_BAND_TERMS, valueTerms } from "../record/query";
 import { Bar, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
 import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
@@ -113,10 +113,10 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
  * every row and the whole have one, else of the length. Under a truncated listing (`bound`) each
  * count and size is a lower bound.
  */
-function RollupRows({ bound, emptyLabel, field, kind, links, rollup, total }: { bound: boolean; emptyLabel: string; field: string; kind?: StorageKind; links: FilterLinks; rollup: UsageRollup; total: Measure }) {
+function RollupRows({ bound, emptyLabel, field, links, rollup, sizeBasis: storageBasis, total }: { bound: boolean; emptyLabel: string; field: string; links: FilterLinks; rollup: UsageRollup; sizeBasis: StorageSizeBasis; total: Measure }) {
   const rows = rollup.top.slice(0, 6);
   const whole = wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other]);
-  const basis = sizeBasis(kind, [...rows.map((group) => group.subtree), whole]);
+  const basis = sizeBasis(storageBasis, [...rows.map((group) => group.subtree), whole]);
   const largest = Math.max(...rows.map((group) => bytesOf(group.subtree, basis)).filter((size) => size !== null), 1);
 
   return <table className="overview-table">
@@ -124,7 +124,7 @@ function RollupRows({ bound, emptyLabel, field, kind, links, rollup, total }: { 
       {rows.map((group) => {
         const text = group.label === "" ? emptyLabel : group.label;
 
-        return <tr key={group.label} title={measureText(group.subtree, kind, bound)}>
+        return <tr key={group.label} title={measureText(group.subtree, storageBasis, bound)}>
           <td className="overview-name">
             <LocationLink className="overview-path font-mono" href={links.filter(field, valueTerms(field, group.label))} title={text}>{text}</LocationLink>
           </td>
@@ -146,7 +146,7 @@ type WhatTab = "types" | "classes";
  * has no such panel. Its tab labels are short so the tabs stay on one line in a third of the page
  * from 1024 px; with the storage classes alone the panel spans the page.
  */
-export function WhatPanel({ kind, links, measure, overview, readTypes, types, typesStatus, typesTotal }: { kind?: StorageKind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; readTypes?(): void; types: UsageRollup | undefined; typesStatus?: ReactNode; typesTotal?: Measure }) {
+export function WhatPanel({ kind, links, measure, overview, readTypes, sizeBasis: givenBasis, types, typesStatus, typesTotal }: { kind?: StorageKind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; readTypes?(): void; sizeBasis?: StorageSizeBasis; types: UsageRollup | undefined; typesStatus?: ReactNode; typesTotal?: Measure }) {
   const [chosen, setTab] = useState<WhatTab | undefined>(readTypes ? undefined : "types");
   const tabs: [WhatTab, string][] = [];
   if (types || readTypes) tabs.push(["types", "Types"]);
@@ -167,11 +167,12 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
   const heading = tabs.length === 1 && tabs[0][0] === "classes" ? "Storage classes" : "What the files are";
   const rollup = tab === "types" ? types : undefined;
   const total = typesTotal ?? overview.subtree;
-  const lengthOnly = kind === "filesystem" && rollup !== undefined && sizeBasis(kind, [...rollup.top.slice(0, 6).map((group) => group.subtree), wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other])]) === "length";
+  const storageBasis = givenBasis ?? sizeBasisFor(kind ?? "bucket");
+  const lengthOnly = storageBasis === "allocated" && rollup !== undefined && sizeBasis(storageBasis, [...rollup.top.slice(0, 6).map((group) => group.subtree), wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other])]) === "length";
 
   return <Panel control={<Tabs<WhatTab> label={heading} names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title={heading}>
     {tab === "types" && readTypes && !types && typesStatus}
-    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" kind={kind} links={links} rollup={types} total={total} />}
+    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" links={links} rollup={types} sizeBasis={storageBasis} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}
     {rollup && <p className="overview-note">
       {tab === "types" && vocabulary["types"].sentence}
@@ -187,13 +188,14 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, types, ty
  * its space on disk where every band has one, else the length, as the legend names them. Under a
  * truncated listing (`bound`) the figures behind the shares are lower bounds.
  */
-export function SizesPanel({ bands, bound = false, combined, kind, links, median, status, toggle, total }: { combined?: boolean; bands: UsageGroup[] | undefined; bound?: boolean; kind?: StorageKind; links: FilterLinks; median: number | null | undefined; status?: ReactNode; toggle?: PanelToggle; total: Measure }) {
+export function SizesPanel({ bands, bound = false, combined, kind, links, median, sizeBasis: givenBasis, status, toggle, total }: { combined?: boolean; bands: UsageGroup[] | undefined; bound?: boolean; kind?: StorageKind; links: FilterLinks; median: number | null | undefined; sizeBasis?: StorageSizeBasis; status?: ReactNode; toggle?: PanelToggle; total: Measure }) {
   if (!bands) return <Panel id="overview-size" title="File size" toggle={toggle}>{status}</Panel>;
 
+  const storageBasis = givenBasis ?? sizeBasisFor(kind ?? "bucket");
   const shown = bands.filter((band) => band.subtree.file_count !== 0);
   const whole = wholeOf(total, bands.map((band) => band.subtree));
-  const basis = sizeBasis(kind, [...shown.map((band) => band.subtree), whole]);
-  const bytes = basis === "allocated" ? "on disk" : kind === "filesystem" ? APPARENT_SIZE.toLowerCase() : "bytes";
+  const basis = sizeBasis(storageBasis, [...shown.map((band) => band.subtree), whole]);
+  const bytes = basis === "allocated" ? "on disk" : storageBasis === "allocated" ? APPARENT_SIZE.toLowerCase() : "bytes";
 
   return <Panel control={<span className="overview-legend"><span aria-hidden className="overview-key" data-tone="files" />files <span aria-hidden className="overview-key" />{bytes}</span>} id="overview-size" title="File size" toggle={toggle}>
     {median != null && <p className="overview-takeaway">Typical file {combined ? "about " : "≈"}{formatBytes(median)}</p>}
@@ -203,6 +205,7 @@ export function SizesPanel({ bands, bound = false, combined, kind, links, median
       bound={bound}
       kind={kind}
       label="Files and bytes by size"
+      sizeBasis={storageBasis}
       total={whole}
     />
   </Panel>;

@@ -286,6 +286,25 @@ func pricingSettings(pricing storage.BucketPricing) *apiv1.PricingSettings {
 
 func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource) error {
 	if record := resource.Filesystem; record != nil {
+		if record.Remote != nil {
+			protocolName := record.Remote.Protocol
+			result.Kind = apiv1.StorageKindFilesystem
+			result.URI = record.Remote.URI
+			result.LiveListing = record.LiveListing
+			result.InventoryID = inventoryID(record.InventoryID)
+			result.Protocol = &protocolName
+			result.Filesystem = nil
+			result.Options = apiv1.OptionValues{}
+			for k, v := range record.Remote.Options {
+				result.Options[k] = v
+			}
+			if proto, known := storage.TreeProtocolNamed(record.Remote.Protocol); known && proto.Capabilities.List {
+				reader := apiv1.BucketReader(record.Remote.Reader)
+				result.Reader = &reader
+			}
+			return nil
+		}
+
 		path, ok := record.MachinePath()
 		if !ok {
 			return apierr.New(apierr.CodeInternal, fmt.Sprintf("the record holds %s at a place it cannot show", result.ID), nil)

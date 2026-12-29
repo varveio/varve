@@ -105,7 +105,7 @@ func mapAliasExpansionError(err error, alias ProtocolAlias, protocol BucketProto
 	if errors.As(err, &optErr) {
 		return invalidOption(optErr.Option, "is refused: "+optErr.Err.Error())
 	}
-	return invalidBucketMember("uri", "must be "+protocol.addressForm(alias.Scheme))
+	return invalidStorageMember("uri", "must be "+protocol.addressForm(alias.Scheme))
 }
 
 // pendingAliasError refuses an alias URI on the HTTP API when completing it

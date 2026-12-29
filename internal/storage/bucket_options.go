@@ -144,7 +144,7 @@ func (bucket NewBucket) address() (BucketRecord, error) {
 
 	for _, member := range record.Pricing.members(BucketPricing{}) {
 		if member.stated && !slices.Contains(protocol.Pricing, member.name) {
-			return BucketRecord{}, invalidBucketMember("pricing_settings."+member.name, "is not taken by "+protocol.rules.noun)
+			return BucketRecord{}, invalidStorageMember("pricing_settings."+member.name, "is not taken by "+protocol.rules.noun)
 		}
 	}
 	if protocol.rules.check != nil {
@@ -163,16 +163,16 @@ func (protocol BucketProtocol) checkAddress(record BucketRecord) error {
 		parts = append(strings.Split(record.Namespace, "/"), record.Name)
 	}
 	if len(parts) != len(protocol.Address) {
-		return invalidBucketMember("uri", "must be "+protocol.addressForm(""))
+		return invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	for i, part := range protocol.Address {
 		// A name with a character no name has can hold a credential, as
 		// user:password@bucket does, so the refusal does not repeat it.
 		if validateBucketName(parts[i]) != nil {
-			return invalidBucketMember("uri", "must be "+protocol.addressForm(""))
+			return invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 		}
 		if part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
-			return invalidBucketMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(""), parts[i], strings.ToLower(part.Label)))
+			return invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(""), parts[i], strings.ToLower(part.Label)))
 		}
 	}
 	return nil
@@ -270,7 +270,7 @@ func (protocol BucketProtocol) decode(options map[string]string) (source.Options
 }
 
 func invalidOption(name, problem string) error {
-	return invalidBucketMember("options."+name, problem)
+	return invalidStorageMember("options."+name, problem)
 }
 
 // credentialed reports whether options name a credential.
@@ -335,28 +335,28 @@ func checkGCS(record *BucketRecord) error {
 	pricing := record.Pricing
 	switch {
 	case pricing.Location != nil && pricing.LocationType == nil:
-		return invalidBucketMember("pricing_settings.location_type", `is needed with "pricing_settings.location": region, dual-region or multi-region`)
+		return invalidStorageMember("pricing_settings.location_type", `is needed with "pricing_settings.location": region, dual-region or multi-region`)
 	case pricing.Location == nil && pricing.LocationType != nil:
-		return invalidBucketMember("pricing_settings.location_type", `needs "pricing_settings.location"`)
+		return invalidStorageMember("pricing_settings.location_type", `needs "pricing_settings.location"`)
 	case pricing.Location == nil && pricing.DataLocations != nil:
-		return invalidBucketMember("pricing_settings.data_locations", "is given only with a dual-region location")
+		return invalidStorageMember("pricing_settings.data_locations", "is given only with a dual-region location")
 	case pricing.Location == nil:
 		return nil
 	}
 
 	if validateBucketRegion(*pricing.Location) != nil {
-		return invalidBucketMember("pricing_settings.location", "is not a location: letters, digits and '-'")
+		return invalidStorageMember("pricing_settings.location", "is not a location: letters, digits and '-'")
 	}
 	switch strings.ToLower(*pricing.LocationType) {
 	case objprice.GCSLocationRegion, objprice.GCSLocationDualRegion, objprice.GCSLocationMultiRegion:
 	default:
-		return invalidBucketMember("pricing_settings.location_type", "is not region, dual-region or multi-region")
+		return invalidStorageMember("pricing_settings.location_type", "is not region, dual-region or multi-region")
 	}
 	location, err := NormalizeGCSLocation(pricing.location())
 	if err != nil {
 		// The location and its type are valid, so what is refused is the
 		// regions it names.
-		return invalidBucketMember("pricing_settings.data_locations", "does not fit the location: "+err.Error())
+		return invalidStorageMember("pricing_settings.data_locations", "does not fit the location: "+err.Error())
 	}
 	record.Pricing = pricing.PriceAt(location)
 	return nil
@@ -364,7 +364,7 @@ func checkGCS(record *BucketRecord) error {
 
 func checkAzure(record *BucketRecord) error {
 	if !validAzureContainerName(record.Name) {
-		return invalidBucketMember("uri", "must be az://ACCOUNT/CONTAINER, and "+fmt.Sprintf("%q is not a valid container", record.Name))
+		return invalidStorageMember("uri", "must be az://ACCOUNT/CONTAINER, and "+fmt.Sprintf("%q is not a valid container", record.Name))
 	}
 
 	pricing := record.Pricing
@@ -373,17 +373,17 @@ func checkAzure(record *BucketRecord) error {
 	}
 	for _, member := range pricing.members(BucketPricing{})[3:] {
 		if !member.stated {
-			return invalidBucketMember("pricing_settings."+member.name, "is given with the region, account kind and redundancy, all three together")
+			return invalidStorageMember("pricing_settings."+member.name, "is given with the region, account kind and redundancy, all three together")
 		}
 	}
 	if validateBucketRegion(*pricing.Region) != nil {
-		return invalidBucketMember("pricing_settings.region", "is not a region: letters, digits and '-'")
+		return invalidStorageMember("pricing_settings.region", "is not a region: letters, digits and '-'")
 	}
 	if *pricing.AccountKind != objprice.AzureStorageV2 && *pricing.AccountKind != objprice.AzureBlobStorage {
-		return invalidBucketMember("pricing_settings.account_kind", "is not StorageV2 or BlobStorage")
+		return invalidStorageMember("pricing_settings.account_kind", "is not StorageV2 or BlobStorage")
 	}
 	if !slices.Contains(azureRedundancies, *pricing.Redundancy) {
-		return invalidBucketMember("pricing_settings.redundancy", "is not LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
+		return invalidStorageMember("pricing_settings.redundancy", "is not LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
 	}
 	record.Pricing.Region = new(strings.ToLower(*pricing.Region))
 	return nil

@@ -123,6 +123,9 @@ func (s *session) markerHere(ctx context.Context, at location) (*location, error
 		return nil, err
 	}
 	settings := byMarker.storage.Filesystem
+	if settings == nil {
+		return nil, nil
+	}
 	if settings.MachineID == at.machine.ID {
 		return &byMarker, nil
 	}

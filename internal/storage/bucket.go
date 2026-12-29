@@ -297,11 +297,11 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 	scheme, rest, ok := strings.Cut(uri, "://")
 	protocol, known := ProtocolOfScheme(scheme)
 	if !ok || !known {
-		return NewBucket{}, "", invalidBucketMember("uri", "must begin with "+schemeList())
+		return NewBucket{}, "", invalidStorageMember("uri", "must begin with "+schemeList())
 	}
 	parts := strings.SplitN(rest, "/", len(protocol.Address)+1)
 	if len(parts) < len(protocol.Address) {
-		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm(""))
+		return NewBucket{}, "", invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	if len(parts) > len(protocol.Address) {
 		path = parts[len(protocol.Address)]
@@ -309,7 +309,7 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 	}
 	// A user, a query or a fragment is no part of an address, and can hold a secret.
 	if strings.ContainsAny(strings.Join(parts, "/"), "@?#") {
-		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm(""))
+		return NewBucket{}, "", invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	bucket = NewBucket{Provider: protocol.Provider, Name: parts[len(parts)-1], Namespace: strings.Join(parts[:len(parts)-1], "/")}
 	return bucket, path, nil
@@ -319,7 +319,7 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 func ParseBucketURI(uri string) (NewBucket, error) {
 	bucket, path, err := SplitBucketURI(uri)
 	if err == nil && path != "" {
-		err = invalidBucketMember("uri", "names a path inside a Bucket; give the Bucket's own address")
+		err = invalidStorageMember("uri", "names a path inside a Bucket; give the Bucket's own address")
 	}
 	return bucket, err
 }

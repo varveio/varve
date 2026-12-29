@@ -4785,7 +4785,7 @@ export interface components {
          */
         InventoryRetention: "latest" | "two" | "all";
         /**
-         * @description Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+         * @description Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
          * @example client
          * @enum {string}
          */
@@ -4830,7 +4830,7 @@ export interface components {
             /** @description The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`). */
             slug: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
             kind: components["schemas"]["StorageKind"];
-            /** @description Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
+            /** @description Where the storage is, for showing: `file:///mnt/work`, `hdfs://analytics`, `https://opendata.dwd.de/`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket or remote/imported Filesystem it is the address it was added by. It alone does not identify a Bucket: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
             readonly uri: string;
             /** @description Free text about the storage; null when there is none. */
             description: string | null;
@@ -4888,11 +4888,11 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** @description When its slug, description, tags, attributes or any setting last changed. A refresh does not move it. */
             updated_at: components["schemas"]["Timestamp"];
-            /** @description The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored. */
+            /** @description The protocol a Bucket or remote/imported Filesystem uses, such as `s3`, `gcs`, `azure_blob`, `hdfs` or `external`; null for a local disk Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored. */
             readonly protocol: string | null;
-            /** @description Where a Filesystem is; null for a Bucket. */
+            /** @description Where a local disk Filesystem is; null for a Bucket or a remote/imported Filesystem. */
             filesystem: (components["schemas"]["FilesystemSettings"] | components["schemas"]["NullValue"]) | null;
-            /** @description The options a Bucket was given, and those Varve filled in when it was added; `{}` when there are none, and null for a Filesystem. A read-only server leaves out each of class `credential_ref`. */
+            /** @description The options a Bucket or remote/imported Filesystem was given, and those Varve filled in when it was added; `{}` when there are none, and null for a local disk Filesystem. A read-only server leaves out each of class `credential_ref`. */
             options: (components["schemas"]["BucketOptions"] | components["schemas"]["NullValue"]) | null;
             /** @description What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem. */
             pricing_settings: (components["schemas"]["PricingSettings"] | components["schemas"]["NullValue"]) | null;
@@ -4912,10 +4912,11 @@ export interface components {
              */
             anonymous: boolean;
             /**
-             * @description Who reads a Bucket: who makes its live reads, its listings and
-             *     the first measurement of a path registered in it. Null for a
-             *     Filesystem, which its own machine reads
-             *     (`FilesystemSettings.machine_id`).
+             * @description Who reads a Bucket or listable remote Filesystem: who makes its
+             *     listings (and, for a Bucket, its live reads and first path
+             *     measurements). Null for a local disk Filesystem, which its own
+             *     machine reads (`FilesystemSettings.machine_id`), and for an
+             *     import-only external Filesystem.
              *
              *     The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
              */
@@ -5266,12 +5267,15 @@ export interface components {
             next_cursor: string | null;
         };
         /**
-         * @description A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
-         *     and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
-         *     (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
-         *     `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
-         *     and `refresh` only with `filesystem`. Any other member is refused with
-         *     `INVALID_REQUEST`.
+         * @description A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
+         *     local disk or an import-only external filesystem (`filesystem.external_uri`),
+         *     and `uri`, for a Bucket or a remote Filesystem (such as
+         *     `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
+         *     protocol. `options`, `pricing_settings`, `cloud_account_id`,
+         *     `anonymous` and `lookup_location` are taken only with a Bucket `uri`,
+         *     `reader` with a Bucket or listable remote Filesystem `uri`, and
+         *     `refresh` only with a local disk `filesystem.path`. Any other member
+         *     is refused with `INVALID_REQUEST`.
          * @example {
          *       "slug": "archive",
          *       "uri": "s3://example-archive",
@@ -5281,12 +5285,12 @@ export interface components {
          *     }
          */
         CreateStorageRequest: {
-            /** @description The Bucket's address, such as `s3://example-archive`, `az://mediastore/images` or an alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a scheme of `Protocol.scheme` or `ProtocolAlias.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused. An alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`. */
+            /** @description The storage's address, such as `s3://example-archive`, `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One `/` may end it. An address that goes on to name a key or path is refused. A Bucket alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`. */
             uri?: string;
             filesystem?: components["schemas"]["NewFilesystem"];
             options?: components["schemas"]["BucketOptions"];
             pricing_settings?: components["schemas"]["PricingSettings"];
-            /** @description The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket and sends null is refused with `INVALID_REQUEST`. */
+            /** @description The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a local disk Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket or a remote/imported Filesystem and sends null is refused with `INVALID_REQUEST`. */
             slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
             /** @description Free text about the storage. */
             description?: string;
@@ -5294,7 +5298,7 @@ export interface components {
             tags?: components["schemas"]["Tags"];
             /** @description Attributes to set on the storage container itself. Never inherited by paths, and distinct from attributes on the root path `""`. String arrays need not be sorted or deduplicated on input. */
             attributes?: components["schemas"]["InputAttributes"];
-            /** @description Whether Varve may read it directly. New storage has it on by default. */
+            /** @description Whether Varve may read it directly. New local disk Filesystems and Buckets have it on by default; non-live-capable remote and import-only external Filesystems have it off by default. */
             live_listing?: boolean;
             /** @description Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
@@ -5302,7 +5306,7 @@ export interface components {
             cloud_account_id?: components["schemas"]["CloudAccountID"];
             /** @description Whether the Bucket is public and read without credentials; `Storage.anonymous` says what it does and when it is refused. Absent, a new Bucket has it false. */
             anonymous?: boolean;
-            /** @description Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`. */
+            /** @description Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`. */
             reader?: components["schemas"]["BucketReader"];
             /**
              * @description Ask the provider for a Bucket's location when adding it.
@@ -5317,14 +5321,16 @@ export interface components {
             refresh?: boolean;
         };
         /**
-         * @description A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+         * @description A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
          * @example {
          *       "path": "/mnt/work/atlas"
          *     }
          */
         NewFilesystem: {
-            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). */
-            path: string;
+            /** @description An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`. */
+            path?: string;
+            /** @description The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`. */
+            external_uri?: string;
             /** @description The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`. */
             machine_id?: components["schemas"]["MachineID"];
             /**

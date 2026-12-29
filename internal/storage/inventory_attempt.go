@@ -13,12 +13,14 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
-// ListingTarget is what one attempt lists: the folder Root of a
-// Filesystem, or the Bucket, listed without credentials when Anonymous.
+// ListingTarget is what one attempt lists: the folder Root of a local
+// Filesystem, a RemoteFilesystem, or a Bucket, listed without credentials when
+// Anonymous.
 type ListingTarget struct {
-	Root      string
-	Bucket    *BucketRefreshBinding
-	Anonymous bool
+	Root             string
+	Bucket           *BucketRefreshBinding
+	RemoteFilesystem *RemoteFilesystemBinding
+	Anonymous        bool
 }
 
 // ListingAttemptState is what the process that carries an attempt reads
@@ -288,11 +290,23 @@ func (lister *InventoryLister) readPlace(ctx context.Context, id extid.StorageID
 }
 
 // filesystemPlace is the folder the Filesystem id is at on this machine
-// (check 4), with the record it was read from.
+// (check 4), or the remote binding of a listable remote Filesystem, with the
+// record it was read from.
 func (lister *InventoryLister) filesystemPlace(ctx context.Context, id extid.StorageID) (listingPlace, error) {
 	record, err := lister.store.GetFilesystemByID(ctx, id.Payload)
 	if err != nil {
 		return listingPlace{}, err
+	}
+	if record.Remote != nil {
+		protocol, known := TreeProtocolNamed(record.Remote.Protocol)
+		if !known || !protocol.Capabilities.List {
+			return listingPlace{}, RemoteFilesystemNotListable(id, *record.Remote)
+		}
+		if err := lister.support.Placement().CheckServerReadRemote(id, *record.Remote); err != nil {
+			return listingPlace{}, err
+		}
+		remote := *record.Remote
+		return listingPlace{target: ListingTarget{RemoteFilesystem: &remote}}, nil
 	}
 	if !record.OnRecordMachine {
 		return listingPlace{}, filesystemOnOtherMachine(record)

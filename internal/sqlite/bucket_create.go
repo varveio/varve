@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
@@ -140,29 +141,30 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		return classify(err)
 	}
 
-	return insertBucketRoot(ctx, queries, storagePK, addition)
+	return insertStorageRoot(ctx, queries, storagePK, addition.Description, addition.Tags, record.CreatedAt, record.UpdatedAt)
 }
 
-// insertBucketRoot writes a new Bucket's root with its description and tags.
-func insertBucketRoot(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, addition storage.BucketAddition) error {
-	var description any
-	if addition.Description != nil {
-		description = *addition.Description
+// insertStorageRoot writes a new Bucket's or remote Filesystem's root with its
+// description and tags.
+func insertStorageRoot(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, description *string, tags map[string]string, createdAt, updatedAt time.Time) error {
+	var desc any
+	if description != nil {
+		desc = *description
 	}
 	if err := queries.InsertEmptyRegisteredPath(ctx, sqlcgen.InsertEmptyRegisteredPathParams{
 		StoragePk:    storagePK,
-		Description:  description,
-		RegisteredAt: formatTime(addition.Record.CreatedAt),
-		UpdatedAt:    formatTime(addition.Record.UpdatedAt),
+		Description:  desc,
+		RegisteredAt: formatTime(createdAt),
+		UpdatedAt:    formatTime(updatedAt),
 	}); err != nil {
 		return classify(err)
 	}
 
-	for _, key := range slices.Sorted(maps.Keys(addition.Tags)) {
+	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		if err := queries.InsertStorageRootTag(ctx, sqlcgen.InsertStorageRootTagParams{
 			StoragePk: storagePK,
 			Key:       key,
-			Value:     addition.Tags[key],
+			Value:     tags[key],
 		}); err != nil {
 			return classify(err)
 		}

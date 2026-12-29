@@ -115,10 +115,11 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	present := map[string][]string{
-		"storage_resources": {"attributes", "registration_generation"},
-		"bucket_bindings":   {"reader"},
-		"inventories":       {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
-		"inventory_handles": {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
+		"storage_resources":          {"attributes", "registration_generation"},
+		"bucket_bindings":            {"reader"},
+		"remote_filesystem_bindings": {"storage_pk", "protocol", "uri", "settings", "reader"},
+		"inventories":                {"inventory_id", "origin", "commit_key", "committed_manifest_sha256", "imported_from", "report_format", "hierarchical_namespace", "unsized_files", "unmeasured_entries"},
+		"inventory_handles":          {"inventory_pk", "figures_manifest_sha256", "figures_registration_generation", "profiles_manifest_sha256", "observation_lineage_sha256"},
 		"paths": {
 			"path_pk",
 			"observed_kind",
@@ -154,6 +155,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	}
 
 	objects := map[string]string{
+		"remote_filesystem_bindings":     "table",
 		"paths":                          "table",
 		"path_tags":                      "table",
 		"path_attributes":                "table",
@@ -234,8 +236,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 13 {
-		t.Errorf("found %d tables, want 13", tables)
+	if tables != 14 {
+		t.Errorf("found %d tables, want 14", tables)
 	}
 
 	writes := []struct {
@@ -1051,4 +1053,99 @@ func TestAttributeScalarSetExclusionAcrossMutations(t *testing.T) {
 	apply("clear key", storage.RegisterPathInput{
 		RemoveAttributes: []string{"k"},
 	}, map[string]storage.AttributeValue{})
+}
+
+// TestRemoteFilesystemConstraintsAndRepeatInventoryHandle verifies the baseline
+// schema's CHECK constraints for remote Filesystems, remote_filesystem_bindings
+// invariants, and that repeating AddRemoteFilesystem returns InventoryHandle
+// when an inventory is in use.
+func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	now := "2026-12-28T12:00:00.000000000Z"
+
+	badID := extid.Payload{3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1}
+	for _, tc := range []struct {
+		name string
+		sql  string
+	}{
+		{"missing slug", `INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (?, NULL, 'filesystem', ?, ?)`},
+		{"non-null locator", `INSERT INTO storage_resources (storage_id, slug, resource_kind, declared_locator, current_locator, created_at, updated_at) VALUES (?, 'bad-loc', 'filesystem', 'file:///a', 'file:///a', ?, ?)`},
+		{"marker_expected=1", `INSERT INTO storage_resources (storage_id, slug, resource_kind, marker_expected, created_at, updated_at) VALUES (?, 'bad-mark', 'filesystem', 1, ?, ?)`},
+		{"volume_id set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, volume_id_kind, volume_id_value, created_at, updated_at) VALUES (?, 'bad-vol', 'filesystem', 'uuid', '123', ?, ?)`},
+		{"boot_volume_group set", `INSERT INTO storage_resources (storage_id, slug, resource_kind, boot_volume_group, created_at, updated_at) VALUES (?, 'bad-bvg', 'filesystem', '{}', ?, ?)`},
+	} {
+		if _, err := store.db.ExecContext(ctx, tc.sql, badID[:], now, now); err == nil {
+			t.Errorf("CHECK constraint failed to reject remote filesystem with %s", tc.name)
+		}
+	}
+
+	hdfsID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1}
+	slugAnalytics := "analytics"
+	t1 := time.Date(2026, 12, 28, 12, 1, 0, 0, time.UTC)
+	added, created, err := store.AddRemoteFilesystem(ctx, storage.RemoteFilesystemAddition{
+		Record: storage.FilesystemRecord{
+			ID:                 hdfsID,
+			Slug:               &slugAnalytics,
+			LiveListing:        false,
+			InventoryRetention: storage.RetentionTwo,
+			Remote: &storage.RemoteFilesystemBinding{
+				Protocol: "hdfs",
+				URI:      "hdfs://analytics",
+				Reader:   storage.ReaderServer,
+			},
+			CreatedAt: t1,
+			UpdatedAt: t1,
+		},
+	})
+	if err != nil || !created || added.Filesystem == nil || !added.Filesystem.IsRemote() {
+		t.Fatalf("AddRemoteFilesystem = (%+v, %v, %v)", added, created, err)
+	}
+
+	// Attach an inventory handle to the remote filesystem.
+	invID := extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 5}
+	manifest := strings.Repeat("b", 64)
+	var storagePK int64
+	if err := store.db.QueryRowContext(ctx, `SELECT storage_pk FROM storage_resources WHERE storage_id = ?`, hdfsID[:]).Scan(&storagePK); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, imported_at, ownership, location, manifest_sha256, coverage, observed_from, observed_through, origin) VALUES (1, ?, ?, 'completed', ?, 'external', 'file:///tmp/hdfs-inv', ?, 'full', ?, ?, 'imported')`,
+		invID[:], storagePK, now, manifest, now, now,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at) VALUES (?, 1, 'file:///tmp/hdfs-inv', ?, ?, ?)`,
+		storagePK, now, manifest, now,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Repeating AddRemoteFilesystem must return both InventoryID and InventoryHandle.
+	t2 := time.Date(2026, 12, 28, 12, 2, 0, 0, time.UTC)
+	again, createdAgain, err := store.AddRemoteFilesystem(ctx, storage.RemoteFilesystemAddition{
+		Record: storage.FilesystemRecord{
+			ID:                 extid.Payload{2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 9},
+			Slug:               &slugAnalytics,
+			LiveListing:        false,
+			InventoryRetention: storage.RetentionTwo,
+			Remote: &storage.RemoteFilesystemBinding{
+				Protocol: "hdfs",
+				URI:      "hdfs://analytics",
+				Reader:   storage.ReaderServer,
+			},
+			CreatedAt: t2,
+			UpdatedAt: t2,
+		},
+	})
+	if err != nil || createdAgain {
+		t.Fatalf("repeat AddRemoteFilesystem = (%+v, %v, %v)", again, createdAgain, err)
+	}
+	if again.Filesystem == nil || again.Filesystem.InventoryID == nil || *again.Filesystem.InventoryID != invID {
+		t.Fatalf("repeat Filesystem.InventoryID = %v, want %v", again.Filesystem, invID)
+	}
+	if again.InventoryHandle == nil || again.InventoryHandle.InventoryID == nil || *again.InventoryHandle.InventoryID != invID || again.InventoryHandle.ManifestSHA256 != manifest {
+		t.Fatalf("repeat InventoryHandle = %+v, want inventory %v with manifest %s", again.InventoryHandle, invID, manifest)
+	}
 }

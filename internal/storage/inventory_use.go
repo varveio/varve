@@ -335,7 +335,7 @@ func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *Invent
 // A Filesystem that expects no marker skips the marker check. An imported
 // scope still has to be placed through the Filesystem's root.
 func (service *Refresher) checkVolume(ctx context.Context, id extid.StorageID, inventory extid.Payload, binding RefreshBinding, handle InventoryHandleRecord) error {
-	if id.Type != extid.Filesystem {
+	if id.Type != extid.Filesystem || binding.IsRemoteFilesystem() {
 		return nil
 	}
 	if handle.VolumeID != nil {

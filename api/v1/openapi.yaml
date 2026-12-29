@@ -8421,9 +8421,10 @@ components:
     BucketReader:
       type: string
       description: >-
-        Who reads a Bucket. `client`: the client that runs a command reads
-        the Bucket, with its own credentials, and sends the server what it
-        read; the server refuses to read it. `server`: only the server reads it.
+        Who reads a Bucket or listable remote Filesystem. `client`: the client
+        that runs a command reads the storage, with its own credentials or
+        host configuration, and sends the server what it read; the server
+        refuses to read it. `server`: only the server reads it.
         `Storage.reader` says what each value reads and refuses.
       enum: [client, server]
       example: client
@@ -8472,11 +8473,13 @@ components:
           readOnly: true
           description: >-
             Where the storage is, for showing: `file:///mnt/work`,
+            `hdfs://analytics`, `https://opendata.dwd.de/`,
             `s3://example-archive`, `gs://example-results`,
-            `az://mediastore/images`. For a Bucket it is the address it was
-            added by. It alone does not identify one: two S3 Buckets at
-            different endpoints can show the same URI. It is the empty string for a Bucket
-            whose protocol this server does not know.
+            `az://mediastore/images`. For a Bucket or remote/imported
+            Filesystem it is the address it was added by. It alone does not
+            identify a Bucket: two S3 Buckets at different endpoints can show
+            the same URI. It is the empty string for a Bucket whose protocol
+            this server does not know.
         description:
           type: string
           nullable: true
@@ -8557,18 +8560,19 @@ components:
           nullable: true
           readOnly: true
           description: >-
-            The protocol a Bucket is read by, a `Protocol.name` such as `s3`,
-            `gcs` or `azure_blob`; null for a Filesystem. It is no company: an
-            `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose
-            protocol this server does not know, as a later release may have
-            recorded, is shown with it as it is stored.
+            The protocol a Bucket or remote/imported Filesystem uses, such as
+            `s3`, `gcs`, `azure_blob`, `hdfs` or `external`; null for a local
+            disk Filesystem. It is no company: an `s3` Bucket may be at any
+            S3-compatible endpoint. A Bucket whose protocol this server does
+            not know, as a later release may have recorded, is shown with it
+            as it is stored.
         filesystem:
           oneOf:
             - $ref: '#/components/schemas/FilesystemSettings'
             - $ref: '#/components/schemas/NullValue'
           nullable: true
           x-go-type: FilesystemSettings
-          description: Where a Filesystem is; null for a Bucket.
+          description: Where a local disk Filesystem is; null for a Bucket or a remote/imported Filesystem.
         options:
           oneOf:
             - $ref: '#/components/schemas/BucketOptions'
@@ -8577,9 +8581,10 @@ components:
           x-go-type: BucketOptions
           x-go-type-skip-optional-pointer: true
           description: >-
-            The options a Bucket was given, and those Varve filled in when it
-            was added; `{}` when there are none, and null for a Filesystem. A
-            read-only server leaves out each of class `credential_ref`.
+            The options a Bucket or remote/imported Filesystem was given, and
+            those Varve filled in when it was added; `{}` when there are none,
+            and null for a local disk Filesystem. A read-only server leaves
+            out each of class `credential_ref`.
         pricing_settings:
           oneOf:
             - $ref: '#/components/schemas/PricingSettings'
@@ -8613,10 +8618,11 @@ components:
           nullable: true
           x-go-type: BucketReader
           description: |
-            Who reads a Bucket: who makes its live reads, its listings and
-            the first measurement of a path registered in it. Null for a
-            Filesystem, which its own machine reads
-            (`FilesystemSettings.machine_id`).
+            Who reads a Bucket or listable remote Filesystem: who makes its
+            listings (and, for a Bucket, its live reads and first path
+            measurements). Null for a local disk Filesystem, which its own
+            machine reads (`FilesystemSettings.machine_id`), and for an
+            import-only external Filesystem.
 
             The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
         inventory_use:
@@ -9271,30 +9277,32 @@ components:
     CreateStorageRequest:
       type: object
       description: |
-        A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
-        and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
-        (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
-        `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
-        and `refresh` only with `filesystem`. Any other member is refused with
-        `INVALID_REQUEST`.
+        A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
+        local disk or an import-only external filesystem (`filesystem.external_uri`),
+        and `uri`, for a Bucket or a remote Filesystem (such as
+        `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
+        protocol. `options`, `pricing_settings`, `cloud_account_id`,
+        `anonymous` and `lookup_location` are taken only with a Bucket `uri`,
+        `reader` with a Bucket or listable remote Filesystem `uri`, and
+        `refresh` only with a local disk `filesystem.path`. Any other member
+        is refused with `INVALID_REQUEST`.
       additionalProperties: false
       properties:
         uri:
           type: string
           minLength: 1
           description: >-
-            The Bucket's address, such as `s3://example-archive`,
-            `az://mediastore/images` or an alias listed in `Protocol.aliases`
-            (such as `t3://example-tigris`, `tigris://example-tigris`,
-            `b2://example-b2` or `r2://example-r2`): a scheme of
-            `Protocol.scheme` or `ProtocolAlias.scheme` and the parts
-            `Protocol.address` lists. One `/` may end it. An address that goes on
-            to name a key is refused. An alias expands offline to its canonical
-            protocol URI and implied defaults (preserving explicit `options`)
-            before identity, repeat, cloud-account and endpoint checks. An alias
-            that still requires reader-side environment or network discovery on
-            the API is refused with `INVALID_REQUEST` without overloading
-            `lookup_location`.
+            The storage's address, such as `s3://example-archive`,
+            `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed
+            in `Protocol.aliases` (such as `t3://example-tigris`,
+            `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a
+            protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One
+            `/` may end it. An address that goes on to name a key or path is
+            refused. A Bucket alias expands offline to its canonical protocol URI
+            and implied defaults (preserving explicit `options`) before identity,
+            repeat, cloud-account and endpoint checks. An alias that still
+            requires reader-side environment or network discovery on the API is
+            refused with `INVALID_REQUEST` without overloading `lookup_location`.
         filesystem:
           $ref: '#/components/schemas/NewFilesystem'
         options:
@@ -9309,9 +9317,10 @@ components:
           x-go-type: Slug
           description: >-
             The handle to give it. Without one, `addStorage` says what it
-            takes. Null is taken only in a request that adds a Filesystem,
-            where it is the same as leaving `slug` out; a request that adds
-            a Bucket and sends null is refused with `INVALID_REQUEST`.
+            takes. Null is taken only in a request that adds a local disk
+            Filesystem, where it is the same as leaving `slug` out; a request
+            that adds a Bucket or a remote/imported Filesystem and sends null
+            is refused with `INVALID_REQUEST`.
         description:
           type: string
           minLength: 1
@@ -9329,7 +9338,10 @@ components:
             String arrays need not be sorted or deduplicated on input.
         live_listing:
           type: boolean
-          description: Whether Varve may read it directly. New storage has it on by default.
+          description: >-
+            Whether Varve may read it directly. New local disk Filesystems and
+            Buckets have it on by default; non-live-capable remote and
+            import-only external Filesystems have it off by default.
         inventory_retention:
           allOf:
             - $ref: '#/components/schemas/InventoryRetention'
@@ -9354,11 +9366,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/BucketReader'
           description: >-
-            Who reads the Bucket (`Storage.reader`). Absent, a new
-            Bucket takes the server's default
-            (`Server.default_bucket_reader`), which is `server` unless the
-            server was started with another. Refused for a Filesystem with
-            `INVALID_REQUEST`.
+            Who reads the Bucket or listable remote Filesystem (`Storage.reader`).
+            Absent, a new Bucket or listable remote Filesystem takes the server's
+            default (`Server.default_bucket_reader`), which is `server` unless the
+            server was started with another. Refused for a local disk or
+            import-only external Filesystem with `INVALID_REQUEST`.
         lookup_location:
           type: boolean
           description: |
@@ -9385,22 +9397,35 @@ components:
     NewFilesystem:
       type: object
       description: >-
-        A folder on the server's machine whose Filesystem is to be added; or,
-        with `machine_id` naming another machine, the top of a mount on that
-        machine, which the server does not read.
+        A folder on the server's machine whose Filesystem is to be added; with
+        `machine_id` naming another machine, the top of a mount on that
+        machine, which the server does not read; or, with `external_uri`, an
+        import-only external filesystem identified by its canonical URI.
+        Exactly one of `path` and `external_uri` is required.
       additionalProperties: false
-      required: [path]
       properties:
         path:
           type: string
           minLength: 1
+          x-go-type-skip-optional-pointer: true
           description: >-
             An absolute path of an existing folder on the machine the
             server runs on. Never a symbolic link, and never reached
             through one. For a Filesystem of another machine, the top of a
             mount on that machine, spelled as `FilesystemSettings.path`
             requires (*A Filesystem of another machine* in
-            spec/api/addStorage.md).
+            spec/api/addStorage.md). Mutually exclusive with `external_uri`.
+        external_uri:
+          type: string
+          minLength: 1
+          description: >-
+            The canonical URI of an import-only external filesystem (such as
+            `https://opendata.dwd.de/`). Must carry a valid scheme and must not
+            contain embedded user credentials, a query string, or a fragment.
+            Varve never connects to this URI; inventories are imported from
+            Swath datasets whose `source.uri` matches it verbatim. Mutually
+            exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
+            and `boot_volume_group`.
         machine_id:
           allOf:
             - $ref: '#/components/schemas/MachineID'

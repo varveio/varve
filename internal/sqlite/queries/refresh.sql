@@ -1,13 +1,19 @@
 -- name: GetFilesystemRefreshTarget :one
 SELECT
   s.storage_pk,
-  CAST(s.current_locator AS TEXT) AS current_locator,
+  s.current_locator,
   CASE
+    WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.machine_id, X'')
-  END AS other_machine_id
+  END AS other_machine_id,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader
 FROM storage_resources AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = s.storage_pk
 WHERE s.resource_kind = 'filesystem'
   AND s.storage_id = ?;
 

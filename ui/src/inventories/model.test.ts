@@ -113,3 +113,8 @@ it("lists every Bucket from here, an Azure container as an S3 one", () => {
 it("lists no Bucket that only the client reads", () => {
   expect(listsFromHere("bucket", { clientOnly: true })).toBe(false);
 });
+
+it("uses explicit canCreateInventory for remote and external filesystems", () => {
+  expect(listsFromHere("filesystem", { canCreateInventory: false })).toBe(false);
+  expect(listsFromHere("filesystem", { canCreateInventory: true })).toBe(true);
+});

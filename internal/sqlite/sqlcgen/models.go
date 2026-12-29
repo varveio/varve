@@ -193,6 +193,14 @@ type RecordMachine struct {
 	MachinePk int64 `db:"machine_pk"`
 }
 
+type RemoteFilesystemBinding struct {
+	StoragePk int64  `db:"storage_pk"`
+	Protocol  string `db:"protocol"`
+	Uri       string `db:"uri"`
+	Settings  string `db:"settings"`
+	Reader    string `db:"reader"`
+}
+
 type SqliteSchema struct {
 	Type     string         `db:"type"`
 	Name     string         `db:"name"`

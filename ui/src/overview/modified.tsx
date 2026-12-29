@@ -7,7 +7,7 @@ import { LocationLink } from "../components/LocationLink";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { RESOLUTIONS, type Resolution } from "../navigation";
-import { formatBytes } from "../paths/metrics";
+import { formatBytes, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
 import { type Band, basisName, bytesOf, Columns, type MeasureKey, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, wholeOf } from "./charts";
 import { filesLabel, sizeLabel } from "./cost";
 import { type FilterLinks, instantLabel, navigateTo, periodLabel, timeValue } from "./filters";
@@ -29,7 +29,7 @@ export type RecentBasis = "allocated" | "length" | "files";
  * never its length, which beside its on-disk total would read as on disk; with no space on disk
  * in the ages it is the files. It is undefined where the analysis gives no ages.
  */
-export function recentWrites(ages: PathUsage["ages"], subtree: Measure, measure: MeasureKey, kind: StorageKind = "bucket") {
+export function recentWrites(ages: PathUsage["ages"], subtree: Measure, measure: MeasureKey, target: StorageSizeBasis | StorageKind = "logical") {
   if (ages === undefined) return undefined;
 
   const recent = ages.slice(0, 2);
@@ -38,8 +38,9 @@ export function recentWrites(ages: PathUsage["ages"], subtree: Measure, measure:
 
   const files = counts.reduce((sum, count) => sum + count, 0);
   const total = wholeOf(subtree, ages.map((band) => band.subtree));
-  const bytes = sizeBasis(kind, [...recent.map((band) => band.subtree), total]);
-  const basis: RecentBasis = measure === "objects" || (kind === "filesystem" && bytes === "length") ? "files" : bytes;
+  const allocated = target === "allocated" || target === "filesystem";
+  const bytes = sizeBasis(target, [...recent.map((band) => band.subtree), total]);
+  const basis: RecentBasis = measure === "objects" || (allocated && bytes === "length") ? "files" : bytes;
   const sizes = recent.map((band) => bytesOf(band.subtree, bytes));
   const amount = basis === "files" ? files : sizes.every((size) => size !== null) ? sizes.reduce((sum, size) => sum + size, 0) : null;
   const whole = basis === "files" ? subtree.file_count : bytesOf(total, bytes);
@@ -92,9 +93,10 @@ function ResolutionControl({ chosen, links, used }: { chosen: Resolution | undef
  * listing ended (`listingEnd`), and a file dated after that end is in no bar but in the undated
  * count, so the last link ends at the listing's end, inclusive, and counts the files its bar does.
  */
-export function ModifiedPanel({ ages, bound = false, chosen, kind, links, listingEnd, measure, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; bound?: boolean; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; listingEnd?: string; measure: MeasureKey; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
+export function ModifiedPanel({ ages, bound = false, chosen, kind, links, listingEnd, measure, sizeBasis: givenBasis, status, subtree, timeline, toggle }: { ages: PathUsage["ages"]; bound?: boolean; chosen: Resolution | undefined; kind?: StorageKind; links: FilterLinks; listingEnd?: string; measure: MeasureKey; sizeBasis?: StorageSizeBasis; status?: ReactNode; subtree: Measure; timeline: PathUsage["timeline"]; toggle?: PanelToggle }) {
   if (!timeline) return <Panel id="overview-modified" title="Last modified" toggle={toggle}>{status}</Panel>;
 
+  const storageBasis = givenBasis ?? sizeBasisFor(kind ?? "bucket");
   const { bins, older, resolution } = timeline;
   const bands: Band[] = bins.map((bin, index) => ({
     href: links.range("modified", [
@@ -105,15 +107,15 @@ export function ModifiedPanel({ ages, bound = false, chosen, kind, links, listin
     label: periodLabel(bin.start, bin.end),
     subtree: bin.subtree,
   }));
-  const recent = recentWrites(ages, subtree, measure, kind);
-  const basis = sizeBasis(kind, [...bins.map((bin) => bin.subtree), older]);
+  const recent = recentWrites(ages, subtree, measure, storageBasis);
+  const basis = sizeBasis(storageBasis, [...bins.map((bin) => bin.subtree), older]);
 
   return <Panel control={<ResolutionControl chosen={chosen} links={links} used={resolution} />} id="overview-modified" title="Last modified" toggle={toggle}>
     {recent && subtree.file_count !== null && subtree.file_count > 0 && <p className="overview-takeaway">{recent.unknown ? "No known recent changes" : recent.files === 0 ? "Nothing modified in the past 30 days" : `${recent.text} (${recent.share}) last modified in the past 30 days`}</p>}
     {bands.length > 0 && <>
-      <Columns axis={[bands[0].label, bands[bands.length - 1].label]} bands={bands} basis={basis} bound={bound} kind={kind} label={`Files by ${resolution} of last modification`} measure={measure} />
+      <Columns axis={[bands[0].label, bands[bands.length - 1].label]} bands={bands} basis={basis} bound={bound} kind={kind} label={`Files by ${resolution} of last modification`} measure={measure} sizeBasis={storageBasis} />
       <p className="overview-note">
-        {measure === "bytes" ? basisName(kind, basis) : "Files"} by {resolution}{chosen === undefined && " (auto)"}, in UTC. Click a bar to zoom into it.
+        {measure === "bytes" ? basisName(storageBasis, basis) : "Files"} by {resolution}{chosen === undefined && " (auto)"}, in UTC. Click a bar to zoom into it.
       </p>
     </>}
     {older.file_count !== null && older.file_count > 0 && bins.length > 0 && <LocationLink className="overview-more" href={links.range("modified", [`modified:<${timeValue(bins[0].start)}`])}>
