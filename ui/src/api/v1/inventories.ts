@@ -15,9 +15,6 @@ export type CreateInventoryResult = components["schemas"]["CreateInventoryResult
 /** CreateInventoryRequest starts a live listing or a server-side provider report conversion. */
 export type CreateInventoryRequest = components["schemas"]["CreateInventoryRequest"];
 
-/** CreateInventoryReportRequest describes a remote provider report to convert on the server. */
-export type CreateInventoryReportRequest = components["schemas"]["CreateInventoryReportRequest"];
-
 type InventoryChangeResult = components["schemas"]["InventoryChangeResult"];
 
 /** ACTIVE_STATUSES are the statuses of an inventory whose listing has not ended. */

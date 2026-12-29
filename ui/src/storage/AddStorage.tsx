@@ -10,8 +10,8 @@ import { APIFailure } from "../api/v1/request";
 import { protocolsQuery, type Protocol } from "../api/v1/protocols";
 import { addStorage, checkNewStorage, type NewStorage, storageKeys, storageListQuery } from "../api/v1/storage";
 import { invalidateAfterUse } from "../inventories/InventoryPanel";
-import { ReportImportError, ReportImportFields } from "../inventories/ReportImport";
-import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportRequest, type ReportTarget, selectedReportFormat } from "../inventories/reportDraft";
+import { ReportFormatsUnavailable, ReportImportError, ReportImportFields } from "../inventories/ReportImport";
+import { emptyReportDraft, formatsForStorage, type ReportDraft, type ReportErrors, reportExecutionMode, reportImportCommand, reportRequest, type ReportTarget, selectedReportFormat, serverEligibility } from "../inventories/reportDraft";
 import { AppError, isUnreachable, Unreachable, useOffline } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { LocationLink } from "../components/LocationLink";
@@ -79,7 +79,7 @@ async function readFilesystems(queryClient: QueryClient) {
  * inside it that was registered ("" for none), and the second step it then tried, kept so that
  * step can be tried again.
  */
-type Added = { address: StorageAddress; folder: string; id: string; kind: Kind; name: string; ref: string; then: Contents };
+type Added = { address: StorageAddress; folder: string; id: string; kind: Kind; name: string; openInventories?: boolean; ref: string; then: Contents };
 
 /**
  * AddStoragePage is `/add-storage`: it adds a Filesystem or a Bucket and optionally starts a listing
@@ -136,7 +136,7 @@ function AddStorageForm() {
   const [markerTick, setMarkerTick] = useState<boolean>();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [added, setAdded] = useState<Added>();
-  const [reportForceCli, setReportForceCli] = useState(false);
+  const [forceCli, setForceCli] = useState(false);
   const queryClient = useQueryClient();
   const router = useRouter();
   const offline = useOffline();
@@ -155,17 +155,16 @@ function AddStorageForm() {
   const compatibleReports = bucket && protocol ? formatsForStorage(reportFormats.data, { kind: "bucket", protocol: protocol.name }) : [];
   const hasReports = compatibleReports.length > 0;
   const selectedReport = selectedReportFormat(compatibleReports, draft.report);
-  const lastAddressPart = protocol ? draft.bucket.address[protocol.address.at(-1)?.name ?? ""] ?? "" : "";
-  const reportStorageRef = draft.slug || (isSlug(lastAddressPart) ? lastAddressPart : "");
   const reportTarget: ReportTarget = {
     kind: "bucket",
     protocol: protocol?.name ?? null,
     reader: serverReads ? "server" : "client",
     canCreateInventory: serverReads,
     canWrite: true,
-    storageRef: reportStorageRef,
+    storageRef: "",
   };
-  const reportMode = selectedReport ? reportExecutionMode(selectedReport, reportTarget, draft.report, reportForceCli) : undefined;
+  const reportBase = selectedReport ? serverEligibility(selectedReport, reportTarget) : undefined;
+  const reportMode = selectedReport ? reportExecutionMode(selectedReport, reportTarget, draft.report, forceCli) : undefined;
   const contents = (draft.contents === "list" && !lists) || (draft.contents === "report" && !hasReports) ? "none" : draft.contents;
   const canMark = !bucket;
   // Generation 0 is this page's own read of the proposal, which no setup list shares.
@@ -208,8 +207,9 @@ function AddStorageForm() {
           name = storageName(named);
         }
       }
-      const then: Contents = contents === "report" && !reportReq ? "none" : contents;
-      const storage: Added = { address, folder, id: created.id, kind, name, ref, then };
+      const openInventories = contents === "report" && !reportReq;
+      const then: Contents = openInventories ? "none" : contents;
+      const storage: Added = { address, folder, id: created.id, kind, name, openInventories, ref, then };
       // The storage exists from here on; a failure below leaves it added.
       setAdded(storage);
 
@@ -222,7 +222,11 @@ function AddStorageForm() {
       }
       return storage;
     },
-    onSuccess: (storage) => router.navigate({ href: resourceHref(storage.kind, storage.address, storage.folder) }),
+    onSuccess: (storage) => router.navigate({
+      href: storage.openInventories
+        ? inventoriesHref(storage.ref)
+        : resourceHref(storage.kind, storage.address, storage.folder),
+    }),
   });
 
   // The page says once that the server cannot be reached; the form stays, so Add can try again.
@@ -243,14 +247,17 @@ function AddStorageForm() {
   function updateBucket(change: Partial<BucketDraft>) {
     const nextBucket = { ...draft.bucket, ...change };
     const protocolChanged = Boolean(change.protocol && protocol && change.protocol !== protocol.name);
-    update(protocolChanged ? { bucket: nextBucket, report: emptyReportDraft() } : { bucket: nextBucket });
-    if (protocolChanged) setReportForceCli(false);
+    const targetChanged = protocolChanged
+      || (change.preset !== undefined && change.preset !== draft.bucket.preset)
+      || ("alias" in change && change.alias !== draft.bucket.alias);
+    update(targetChanged ? { bucket: nextBucket, report: emptyReportDraft() } : { bucket: nextBucket });
+    if (targetChanged) setForceCli(false);
     // A shown error follows the field it is about; those of another store no longer apply.
-    if (errors.bucket || protocolChanged) {
+    if (errors.bucket || targetChanged) {
       setErrors({
         ...errors,
         bucket: protocol && !protocolChanged ? bucketErrors(protocol, nextBucket) : undefined,
-        ...(protocolChanged ? { report: undefined } : {}),
+        ...(targetChanged ? { report: undefined } : {}),
       });
     }
   }
@@ -328,21 +335,26 @@ function AddStorageForm() {
         <ContentsChoice checked={contents === "existing"} label="Use an existing inventory" note={`A Swath listing of this ${noun} that already exists.`} onChoose={() => update({ contents: "existing" })} />
         <ContentsChoice checked={contents === "none"} label="Nothing yet" note={lists ? `Add the ${noun} now and list it later.` : `Add the ${noun} now. The client that runs a command reads it: run varve inventory create to list it.`} onChoose={() => update({ contents: "none" })} />
       </div>
-      {contents === "report" && hasReports && (
+      {bucket && reportFormats.isError && !unreachable && !isUnreachable(reportFormats.error) && (
+        <ReportFormatsUnavailable onRetry={() => void reportFormats.refetch()} />
+      )}
+      {contents === "report" && hasReports && selectedReport && reportMode && reportBase && (
         <ReportImportFields
+          baseEligible={reportBase.eligible}
+          deferCliCommand={!cliSetup}
           disabled={add.isPending}
           draft={draft.report}
           errors={errors.report}
-          forceCli={reportForceCli}
+          format={selectedReport}
           formats={compatibleReports}
           hideCliCommand={cliSetup}
-          missingStorage="SLUG"
+          mode={reportMode}
           onChange={(report) => {
             update({ report });
             if (errors.report) setErrors({ ...errors, report: undefined });
           }}
           onForceCliChange={(next) => {
-            setReportForceCli(next);
+            setForceCli(next);
             if (errors.report) setErrors({ ...errors, report: undefined });
           }}
           target={reportTarget}
@@ -364,15 +376,12 @@ function AddStorageForm() {
             added={added}
             error={add.error}
             onSlug={(slug) => update({ slug })}
-            reportCommand={selectedReport ? reportImportCommand(selectedReport, added?.ref ?? reportStorageRef, draft.report, undefined, "SLUG") : undefined}
+            reportCommand={added && selectedReport ? reportImportCommand(selectedReport, added.ref, draft.report) : undefined}
             reportFormat={selectedReport}
           />
         )}
         <div className="add-storage-actions">
           <Button disabled={add.isPending || (bucket && !protocol)} type="submit">{add.isPending ? "Adding…" : added ? "Try again" : "Add"}</Button>
-          {contents === "report" && reportMode?.mode === "cli" && (
-            <p className="meta">Add saves the bucket in this record; run the command above in a terminal to import the report.</p>
-          )}
         </div>
       </>}
   </form>;

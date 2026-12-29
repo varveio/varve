@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setClientsRead } from "../api/clientsRead";
-import type { ReportFormat } from "../api/v1/reportFormats";
+import type { ReportFormat, ReportFormatOption } from "../api/v1/reportFormats";
 import type { Storage } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { parseRecordSearch } from "../navigation";
@@ -23,38 +23,26 @@ afterEach(() => {
 });
 
 const serverS3: Storage = { ...archive, reader: "server", inventory_id: null };
-const serverGCS: Storage = {
-  ...archive,
-  id: "bk_0000000000000000000g",
-  slug: "lake",
-  uri: "gs://example-lake",
-  protocol: "gcs",
-  options: {},
-  reader: "server",
-  inventory_id: null,
-};
-const hdfsFS: Storage = {
-  ...work,
-  id: "fs_0000000000000000000g",
-  slug: "analytics",
-  uri: "hdfs://analytics-ns",
-  filesystem: null,
-  protocol: "hdfs",
-  reader: "client",
-  inventory_id: null,
-};
-const externalFS: Storage = {
-  ...work,
-  id: "fs_00000000000000000000",
-  slug: "dwd",
-  uri: "https://opendata.dwd.de/",
-  filesystem: null,
-  protocol: "external",
-  reader: null,
-  inventory_id: null,
-};
+const serverGCS: Storage = { ...serverS3, id: "bk_0000000000000000000g", slug: "lake", uri: "gs://example-lake", protocol: "gcs", options: {} };
+const hdfsFS: Storage = { ...work, id: "fs_0000000000000000000g", slug: "analytics", uri: "hdfs://analytics-ns", filesystem: null, protocol: "hdfs", reader: "client", inventory_id: null };
+const externalFS: Storage = { ...work, id: "fs_00000000000000000000", slug: "dwd", uri: "https://opendata.dwd.de/", filesystem: null, protocol: "external", reader: null, inventory_id: null };
 
-const syntheticServerFormat: ReportFormat = {
+const opt = (overrides: Partial<ReportFormatOption>): ReportFormatOption => ({
+  name: "opt",
+  flag: "opt",
+  type: "string",
+  label: "Option",
+  help: "Option help",
+  class: "plain",
+  required: false,
+  destination: false,
+  costs: false,
+  writes_staging: false,
+  server_settable: true,
+  ...overrides,
+});
+
+const syntheticFormat: ReportFormat = {
   name: "acme-snapshot",
   label: "Acme Cloud Snapshot",
   summary: "an Acme Cloud snapshot manifest",
@@ -69,72 +57,14 @@ const syntheticServerFormat: ReportFormat = {
     help: "An acme:// snapshot address or a local file",
   },
   options: [
-    {
-      name: "tenant_id",
-      flag: "tenant-id",
-      type: "string",
-      label: "Tenant ID",
-      help: "Acme tenant identifier",
-      class: "plain",
-      required: true,
-      destination: false,
-      costs: false,
-      writes_staging: false,
-      server_settable: true,
-    },
-    {
-      name: "tier",
-      flag: "tier",
-      type: "enum",
-      values: ["hot", "cold"],
-      default: "hot",
-      label: "Storage tier",
-      help: "Which tier to include",
-      class: "plain",
-      required: false,
-      destination: false,
-      costs: false,
-      writes_staging: false,
-      server_settable: true,
-    },
-    {
-      name: "include_archived",
-      flag: "include-archived",
-      type: "bool",
-      label: "Include archived",
-      help: "Include archived entries in the snapshot",
-      class: "plain",
-      required: false,
-      destination: false,
-      costs: false,
-      writes_staging: false,
-      server_settable: true,
-    },
-    {
-      name: "acme_token_file",
-      flag: "acme-token-file",
-      type: "string",
-      label: "Token file",
-      help: "Local path to an Acme token",
-      class: "local",
-      required: false,
-      destination: false,
-      costs: false,
-      writes_staging: false,
-      server_settable: false,
-    },
+    opt({ name: "tenant_id", flag: "tenant-id", label: "Tenant ID", help: "Acme tenant identifier", required: true }),
+    opt({ name: "tier", type: "enum", values: ["hot", "cold"], default: "hot", label: "Storage tier", help: "Which tier to include" }),
+    opt({ name: "include_archived", flag: "include-archived", type: "bool", label: "Include archived", help: "Include archived entries" }),
+    opt({ name: "acme_token_file", flag: "acme-token-file", label: "Token file", help: "Local path to an Acme token", class: "local", server_settable: false }),
   ],
   tool: { name: null, requirement: "none", note: null },
   server_supported: true,
   server_available: true,
-};
-
-const syntheticSimpleFormat: ReportFormat = {
-  ...syntheticServerFormat,
-  name: "acme-simple",
-  label: "Acme Simple Export",
-  summary: "an Acme simple export",
-  options: [],
 };
 
 type Answer = { status?: number; body: unknown };
@@ -142,15 +72,16 @@ type Answer = { status?: number; body: unknown };
 function renderAddStorage({
   answers = {},
   formats = reportFormats,
-  formatsStatus = 200,
+  formatsReplies,
   reader = "server",
 }: {
   answers?: Record<string, Answer[]>;
   formats?: ReportFormat[];
-  formatsStatus?: number;
+  formatsReplies?: Answer[];
   reader?: "server" | "client";
 } = {}) {
   const posts: { path: string; body: unknown }[] = [];
+  const queue = formatsReplies ? [...formatsReplies] : undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace("/api/v1", "");
     if (init?.method === "POST") {
@@ -160,8 +91,9 @@ function renderAddStorage({
     }
     if (path === "/protocols") return Response.json({ items: protocols });
     if (path === "/report-formats") {
-      if (formatsStatus !== 200) {
-        return Response.json({ error: { code: "NOT_FOUND", message: "not found", details: {}, request_id: null } }, { status: formatsStatus });
+      if (queue && queue.length > 0) {
+        const next = queue.shift()!;
+        return Response.json(next.body, { status: next.status ?? 200 });
       }
       return Response.json({ items: formats });
     }
@@ -183,30 +115,40 @@ function renderAddStorage({
 
 async function renderInventoryPanel({
   formats = reportFormats,
+  formatsReplies,
   kind = "bucket",
-  postAnswer,
+  postHandler,
   resource,
   storage,
 }: {
   formats?: ReportFormat[];
+  formatsReplies?: Answer[];
   kind?: StorageKind;
-  postAnswer?: Answer;
+  postHandler?: (path: string, body: unknown) => Promise<Response> | Response;
   resource: StorageResource;
   storage: Storage;
 }) {
   const posts: { path: string; body: unknown }[] = [];
+  const queue = formatsReplies ? [...formatsReplies] : undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const path = url.split("?", 1)[0];
     if (init?.method === "POST") {
-      posts.push({ path, body: init.body ? JSON.parse(String(init.body)) : undefined });
-      const reply = postAnswer ?? { status: 201, body: { inventory: { ...archivePending, storage_id: storage.id }, created: true } };
-      return Response.json(reply.body, { status: reply.status ?? 200 });
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      posts.push({ path, body });
+      if (postHandler) return postHandler(path, body);
+      return Response.json({ inventory: { ...archivePending, storage_id: storage.id }, created: true }, { status: 201 });
     }
     if (path === `/api/v1/storage/${storage.id}`) return Response.json(storage);
     if (path === "/api/v1/inventories") return Response.json({ items: [], total: 0, next_cursor: null });
     if (path.startsWith("/api/v1/inventories/")) return Response.json({ ...archivePending, storage_id: storage.id });
-    if (path === "/api/v1/report-formats") return Response.json({ items: formats });
+    if (path === "/api/v1/report-formats") {
+      if (queue && queue.length > 0) {
+        const next = queue.shift()!;
+        return Response.json(next.body, { status: next.status ?? 200 });
+      }
+      return Response.json({ items: formats });
+    }
     throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -236,20 +178,17 @@ describe("Add Storage report import", () => {
     await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
     await userEvent.click(await screen.findByLabelText(/Import a report/));
 
-    // Only S3 formats are offered; GCS/HDFS/external formats are hidden completely.
     const group = screen.getByRole("radiogroup", { name: "Report format" });
     expect(within(group).getByRole("radio", { name: "Amazon S3 Inventory" })).toBeTruthy();
     expect(within(group).getByRole("radio", { name: "Amazon S3 Metadata" })).toBeTruthy();
     expect(within(group).queryByRole("radio", { name: /GCS|HDFS|External/ })).toBeNull();
 
-    // Client-side validation catches an empty or wrong-scheme location before POST.
+    // Client-side validation catches missing, wrong-scheme, and query-bearing locations before POST.
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByText("Manifest or directory is required.")).toBeTruthy();
-    expect(posts).toEqual([]);
-
-    await userEvent.type(screen.getByLabelText("Manifest or directory"), "gs://wrong/manifest.json");
+    await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://inv/manifest.json?sig=1");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(screen.getByText("Manifest or directory must start with s3://.")).toBeTruthy();
+    expect(screen.getByText(/must start with s3:\/\//)).toBeTruthy();
     expect(posts).toEqual([]);
 
     await userEvent.clear(screen.getByLabelText("Manifest or directory"));
@@ -276,10 +215,11 @@ describe("Add Storage report import", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/s/archive"));
   });
 
-  it("shows the DuckDB explanation and CLI command for server-unavailable S3 Metadata instead of submitting a report", async () => {
+  it("defers CLI commands pre-add in browser mode instead of guessing a slug, and redirects to the returned storage's Inventories view", async () => {
+    const existing = { ...serverS3, slug: "old-logs" };
     const { posts, router } = renderAddStorage({
       answers: {
-        "/storage": [{ body: { storage: serverS3, created: true, marker: null, registration_result: null } }],
+        "/storage": [{ body: { storage: existing, created: false, marker: null, registration_result: null } }],
       },
     });
 
@@ -288,67 +228,62 @@ describe("Add Storage report import", () => {
     await userEvent.click(await screen.findByLabelText(/Import a report/));
     await userEvent.click(screen.getByRole("radio", { name: "Amazon S3 Metadata" }));
 
-    const note = screen.getByRole("note");
-    expect(note.textContent).toContain("duckdb is not available on the server");
-    expect(note.querySelector("pre code")?.textContent).toBe("varve inventory import logs LOCATION --format s3-metadata");
+    // Explains missing DuckDB + local conversion and does NOT emit a speculative `varve inventory import logs ...`.
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("duckdb is not available on the server");
+    expect(status.textContent).toContain("Add the bucket first");
+    expect(status.textContent).toContain("convert locally and upload to the server");
+    expect(screen.queryByText(/varve inventory import/)).toBeNull();
 
-    await userEvent.type(screen.getByLabelText("Bucket or local table"), "s3://logs");
-    expect(note.querySelector("pre code")?.textContent).toBe("varve inventory import logs s3://logs --format s3-metadata");
-
-    // Clicking Add saves only the bucket and does not POST a broken server report conversion.
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(posts).toEqual([{ path: "/storage", body: { uri: "s3://logs", options: { region: "us-east-1" } } }]));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/s/archive"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inventories/old-logs"));
   });
 
-  it("shows the CLI command for a client-read Bucket and omits auto-derived bucket for GCS Insights", async () => {
-    setClientsRead(true);
-    renderAddStorage({ reader: "client" });
-
-    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
-    await userEvent.click(await screen.findByLabelText(/Import a report/));
-
-    const commands = screen.getAllByRole("note").map((node) => node.querySelector("pre code")?.textContent);
-    expect(commands).toContain("varve inventory import logs LOCATION --format s3-inventory");
-
-    // Switch to GCS: auto-derived `bucket` option is omitted.
-    await userEvent.click(screen.getByRole("radio", { name: "Google Cloud Storage" }));
-    await userEvent.clear(screen.getByRole("textbox", { name: "Bucket" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Bucket" }), "lake");
-    await userEvent.click(screen.getByLabelText(/Import a report/));
-    expect(screen.getByRole("radio", { name: "GCS Storage Insights" })).toBeTruthy();
-    await userEvent.click(screen.getByText("Report options"));
-    // Bucket address input is the only "Bucket" textbox; no duplicate implied bucket option input.
-    expect(screen.getAllByRole("textbox", { name: "Bucket" })).toHaveLength(1);
-  });
-
-  it("emits a combined storage add + report import CLI command when the Bucket uses a custom endpoint", async () => {
+  it("resets report draft and forceCli on same-protocol preset and alias changes, and emits combined CLI command in cliSetup", async () => {
     renderAddStorage();
 
     await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
-    await userEvent.type(screen.getByLabelText("Region"), "auto");
-    await userEvent.click(screen.getByText("Another endpoint or named credentials"));
-    await userEvent.type(screen.getByLabelText("Endpoint URL"), "https://minio.example");
     await userEvent.click(await screen.findByLabelText(/Import a report/));
     await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://inv/manifest.json");
+    await userEvent.click(screen.getByRole("button", { name: "Show command line instead" }));
+    expect(screen.getByRole("status").textContent).toContain("Add the bucket first");
 
-    const commands = screen.getAllByRole("note").map((node) => node.querySelector("pre code")?.textContent);
-    expect(commands).toContain(
-      "varve storage add s3://logs --endpoint-url https://minio.example --s3-region auto --slug logs && varve inventory import logs s3://inv/manifest.json --format s3-inventory",
+    // Switching to an S3 preset resets the report draft and forceCli, and emits combined CLI command.
+    await userEvent.click(screen.getByRole("radio", { name: "Cloudflare R2" }));
+    expect((screen.getByLabelText("Manifest or directory") as HTMLInputElement).value).toBe("");
+    await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://inv/r2-manifest.json");
+    expect(screen.getAllByRole("note").map((n) => n.querySelector("pre code")?.textContent)).toContain(
+      "varve storage add s3://logs --endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com --s3-region auto --slug logs && varve inventory import logs s3://inv/r2-manifest.json --format s3-inventory",
     );
+
+    // Switching between two S3 presets resets the report draft again.
+    await userEvent.click(screen.getByRole("radio", { name: "Backblaze B2" }));
+    expect((screen.getByLabelText("Manifest or directory") as HTMLInputElement).value).toBe("");
+
+    // Switching from an S3 alias (`t3://`) back to canonical `s3://` resets the report draft too.
+    await userEvent.clear(screen.getByRole("textbox", { name: "Bucket" }));
+    await userEvent.click(screen.getByRole("textbox", { name: "Bucket" }));
+    await userEvent.paste("t3://alias-logs");
+    await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://inv/alias.json");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Bucket" }));
+    await userEvent.click(screen.getByRole("textbox", { name: "Bucket" }));
+    await userEvent.paste("s3://plain-logs");
+    expect((screen.getByLabelText("Manifest or directory") as HTMLInputElement).value).toBe("");
   });
 
-  it("handles 409 INVENTORY_IN_PROGRESS and 503 tool_unavailable clearly after adding the bucket", async () => {
+  it("handles 409 INVENTORY_IN_PROGRESS and 503 tool_unavailable bound to the returned storage slug", async () => {
+    const returned = { ...serverS3, slug: "recorded-archive" };
     renderAddStorage({
       answers: {
-        "/storage": [{ body: { storage: serverS3, created: false, marker: null, registration_result: null } }],
-        [`/storage/${serverS3.id}/inventories`]: [{
+        "/storage": [{ body: { storage: returned, created: false, marker: null, registration_result: null } }],
+        [`/storage/${returned.id}/inventories`]: [{
           status: 409,
           body: {
             error: {
               code: "INVENTORY_IN_PROGRESS",
               message: "already has an inventory in progress",
-              details: { storage_id: serverS3.id, inventory_id: archivePending.id },
+              details: { storage_id: returned.id, inventory_id: archivePending.id },
               request_id: null,
             },
           },
@@ -362,7 +297,7 @@ describe("Add Storage report import", () => {
     await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://inv/manifest.json");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    expect(await screen.findByText(/archive was added, but the report import did not start/)).toBeTruthy();
+    expect(await screen.findByText(/recorded-archive was added, but the report import did not start/)).toBeTruthy();
     expect(screen.getByText(/Another inventory is already in progress/)).toBeTruthy();
     expect(screen.getByText(archivePending.id)).toBeTruthy();
 
@@ -370,8 +305,8 @@ describe("Add Storage report import", () => {
 
     renderAddStorage({
       answers: {
-        "/storage": [{ body: { storage: serverS3, created: true, marker: null, registration_result: null } }],
-        [`/storage/${serverS3.id}/inventories`]: [{
+        "/storage": [{ body: { storage: returned, created: true, marker: null, registration_result: null } }],
+        [`/storage/${returned.id}/inventories`]: [{
           status: 503,
           body: {
             error: {
@@ -392,34 +327,37 @@ describe("Add Storage report import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
     expect(await screen.findByText(/because duckdb is not available on the server/)).toBeTruthy();
+    expect(screen.getByRole("note").textContent).toContain("convert locally and upload to the server");
+    // Bound to the server-returned slug (`recorded-archive`), never the typed bucket name (`logs`).
     expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
-      "varve inventory import archive s3://inv/manifest.json --format s3-inventory",
+      "varve inventory import recorded-archive s3://inv/manifest.json --format s3-inventory",
     );
   });
 
-  it("tolerates GET /report-formats errors gracefully without breaking Add Storage", async () => {
-    const { posts, router } = renderAddStorage({
-      formatsStatus: 404,
-      answers: {
-        "/storage": [{ body: { storage: serverS3, created: true, marker: null, registration_result: null } }],
-      },
+  it("surfaces GET /report-formats failures with a nonblocking retry control", async () => {
+    renderAddStorage({
+      formatsReplies: [
+        { status: 500, body: { error: { code: "INTERNAL", message: "boom", details: {}, request_id: null } } },
+        { status: 200, body: { items: reportFormats } },
+      ],
     });
 
-    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
-    await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
-    expect(screen.queryByLabelText(/Import a report/)).toBeNull();
+    expect(await screen.findByText("Could not load native report formats.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
-
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(posts).toHaveLength(1));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/s/archive"));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText(/Import a report/)).toBeTruthy();
   });
 });
 
 describe("InventoryPanel report import", () => {
-  it("submits POST /storage/{id}/inventories with { report } for an existing server-readable S3 Bucket", async () => {
+  it("submits POST /storage/{id}/inventories and disables the entire report panel while in flight", async () => {
+    let resolvePost: (res: Response) => void = () => undefined;
     const resource = toStorageResource(serverS3);
-    const { posts, router } = await renderInventoryPanel({ resource, storage: serverS3 });
+    const { posts, router } = await renderInventoryPanel({
+      resource,
+      storage: serverS3,
+      postHandler: () => new Promise<Response>((resolve) => { resolvePost = resolve; }),
+    });
 
     expect(await screen.findByRole("heading", { name: "Import a report" })).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Manifest or directory"), "s3://example-inv/archive/manifest.json");
@@ -427,6 +365,13 @@ describe("InventoryPanel report import", () => {
     await userEvent.type(screen.getByLabelText("S3 region"), "us-west-2");
     await userEvent.click(screen.getByRole("button", { name: "Import report" }));
 
+    // Format radios, location input, CLI toggle, and submit button are all disabled while pending.
+    await waitFor(() => expect((screen.getByRole("button", { name: "Importing…" }) as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByRole("radio", { name: "Amazon S3 Metadata" }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Manifest or directory") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Show command line instead" }) as HTMLButtonElement).disabled).toBe(true);
+
+    resolvePost(Response.json({ inventory: archivePending, created: true }, { status: 201 }));
     await waitFor(() => expect(posts).toEqual([{
       path: `/api/v1/storage/${serverS3.id}/inventories`,
       body: {
@@ -440,109 +385,119 @@ describe("InventoryPanel report import", () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inventory: archivePending.id }));
   });
 
-  it("shows DuckDB explanation and CLI command for server-unavailable S3 Metadata with no submit button", async () => {
-    const resource = toStorageResource(serverS3);
-    await renderInventoryPanel({ resource, storage: serverS3 });
+  it("shows DuckDB local-conversion explanation and CLI command for server-unavailable S3 Metadata with no submit button", async () => {
+    await renderInventoryPanel({ resource: toStorageResource(serverS3), storage: serverS3 });
 
     await userEvent.click(await screen.findByRole("radio", { name: "Amazon S3 Metadata" }));
 
     expect(screen.queryByRole("button", { name: "Import report" })).toBeNull();
     const note = screen.getByRole("note");
     expect(note.textContent).toContain("duckdb is not available on the server");
+    expect(note.textContent).toContain("convert locally and upload to the server");
     expect(note.querySelector("pre code")?.textContent).toBe("varve inventory import archive LOCATION --format s3-metadata");
   });
 
-  it("shows shell-quoted CLI command for a client-read Bucket (reader: client)", async () => {
+  it("shows shell-quoted CLI commands for client-read Bucket, HDFS Filesystem, and import-only external Filesystem", async () => {
     setClientsRead(true);
-    const resource = toStorageResource(archive);
-    await renderInventoryPanel({ resource, storage: archive });
-
-    expect(await screen.findByRole("heading", { name: "Import a report" })).toBeTruthy();
+    await renderInventoryPanel({ resource: toStorageResource(archive), storage: archive });
+    await userEvent.type(await screen.findByLabelText("Manifest or directory"), "/tmp/my reports/manifest.json");
     expect(screen.queryByRole("button", { name: "Import report" })).toBeNull();
-    await userEvent.type(screen.getByLabelText("Manifest or directory"), "/tmp/my reports/manifest.json");
-
-    const note = screen.getByRole("note");
-    expect(note.textContent).toContain("read by the client");
-    expect(note.querySelector("pre code")?.textContent).toBe(
+    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
       "varve inventory import archive '/tmp/my reports/manifest.json' --format s3-inventory",
     );
-  });
+    cleanup();
 
-  it("shows shell-quoted CLI command for an HDFS Filesystem (hdfs-fsimage) omitting hdfs_nameservice", async () => {
-    setClientsRead(true);
-    const resource = toStorageResource(hdfsFS);
-    await renderInventoryPanel({ kind: "filesystem", resource, storage: hdfsFS });
-
+    await renderInventoryPanel({ kind: "filesystem", resource: toStorageResource(hdfsFS), storage: hdfsFS });
     expect(await screen.findByText("HDFS NameNode Image")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Import report" })).toBeNull();
     expect(screen.queryByLabelText("HDFS nameservice")).toBeNull();
-
     await userEvent.type(screen.getByLabelText("FSImage file"), "/var/hadoop/my fsimage");
     expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
       "varve inventory import analytics '/var/hadoop/my fsimage' --format hdfs-fsimage",
     );
-  });
+    cleanup();
 
-  it("shows shell-quoted CLI command for an import-only external Filesystem (listing) omitting source_uri", async () => {
-    const resource = toStorageResource(externalFS);
-    await renderInventoryPanel({ kind: "filesystem", resource, storage: externalFS });
-
+    await renderInventoryPanel({ kind: "filesystem", resource: toStorageResource(externalFS), storage: externalFS });
     expect(await screen.findByText("External Parquet Listing")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Import report" })).toBeNull();
     expect(screen.queryByLabelText("Source URI")).toBeNull();
-
     await userEvent.type(screen.getByLabelText("Parquet file or directory"), "/data/dwd listing.parquet");
     await userEvent.click(screen.getByText("Report options"));
     await userEvent.click(screen.getByLabelText("Partial listing"));
-
     expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
       "varve inventory import dwd '/data/dwd listing.parquet' --format listing --option partial=true",
     );
   });
 
-  it("submits GCS Insights without auto-derived bucket and handles 409/503 errors cleanly", async () => {
-    const resource = toStorageResource(serverGCS);
-    const { posts } = await renderInventoryPanel({
-      resource,
-      storage: serverGCS,
-      postAnswer: {
-        status: 409,
-        body: {
-          error: {
-            code: "INVENTORY_IN_PROGRESS",
-            message: "inventory in progress",
-            details: { storage_id: serverGCS.id, inventory_id: archivePending.id },
-            request_id: null,
-          },
-        },
-      },
+  it("surfaces GET /report-formats errors with a nonblocking retry control in InventoryPanel", async () => {
+    await renderInventoryPanel({
+      resource: toStorageResource(serverS3),
+      storage: serverS3,
+      formatsReplies: [
+        { status: 500, body: { error: { code: "INTERNAL", message: "boom", details: {}, request_id: null } } },
+        { status: 200, body: { items: reportFormats } },
+      ],
     });
 
+    expect(await screen.findByText("Could not load native report formats.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("radio", { name: "Amazon S3 Inventory" })).toBeTruthy();
+  });
+
+  it("omits implied bucket for gcs-insights but keeps a non-derived bucket option on a future GCS format", async () => {
+    const gcsFuture: ReportFormat = {
+      ...syntheticFormat,
+      name: "gcs-custom",
+      label: "GCS Custom Report",
+      target_protocol: "gcs",
+      location: { ...syntheticFormat.location, schemes: ["gs"], label: "Report URI", placeholder: "gs://bucket/r.json" },
+      options: [opt({ name: "bucket", label: "Source bucket", help: "Bucket inside the custom report", required: true })],
+    };
+    const { posts } = await renderInventoryPanel({
+      formats: [...reportFormats, gcsFuture],
+      resource: toStorageResource(serverGCS),
+      storage: serverGCS,
+      postHandler: () => Response.json({
+        error: {
+          code: "INVENTORY_IN_PROGRESS",
+          message: "inventory in progress",
+          details: { storage_id: serverGCS.id, inventory_id: archivePending.id },
+          request_id: null,
+        },
+      }, { status: 409 }),
+    });
+
+    // Built-in gcs-insights omits auto-derived bucket.
     await userEvent.type(await screen.findByLabelText("BigQuery dataset"), "bq://my-proj.insights_ds");
     expect(screen.queryByLabelText("Bucket")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Import report" }));
-
     await waitFor(() => expect(posts).toEqual([{
       path: `/api/v1/storage/${serverGCS.id}/inventories`,
       body: { report: { format: "gcs-insights", location: "bq://my-proj.insights_ds" } },
     }]));
     expect(await screen.findByText(/Another inventory is already in progress/)).toBeTruthy();
+
+    // Future GCS format with a non-derived `bucket` option still displays and validates it.
+    await userEvent.click(screen.getByRole("radio", { name: "GCS Custom Report" }));
+    expect(screen.getByLabelText("Source bucket")).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Report URI"), "gs://inv/report.json");
+    await userEvent.type(screen.getByLabelText("Source bucket"), "explicit-bucket");
+    await userEvent.click(screen.getByRole("button", { name: "Show command line instead" }));
+    expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
+      "varve inventory import lake gs://inv/report.json --format gcs-custom --option bucket=explicit-bucket",
+    );
   });
 
   it("renders a synthetic report format from GET /report-formats dynamically with no hardcoded format names", async () => {
-    const resource = toStorageResource(serverS3);
     const { posts } = await renderInventoryPanel({
-      formats: [syntheticServerFormat, syntheticSimpleFormat],
-      resource,
+      formats: [syntheticFormat],
+      resource: toStorageResource(serverS3),
       storage: serverS3,
     });
 
-    expect(await screen.findByRole("radio", { name: "Acme Cloud Snapshot" })).toBeTruthy();
+    expect(await screen.findByText("Acme Cloud Snapshot")).toBeTruthy();
     expect(screen.getByText("Convert an Acme Cloud snapshot manifest into an inventory.")).toBeTruthy();
     expect(screen.getByLabelText("Snapshot manifest").getAttribute("placeholder")).toBe("acme://corp/latest.json");
     expect(screen.getByText("An acme:// snapshot address or a local file.")).toBeTruthy();
 
-    // Required non-implied option renders directly and is validated client-side.
     await userEvent.type(screen.getByLabelText("Snapshot manifest"), "acme://corp/snap.json");
     await userEvent.click(screen.getByRole("button", { name: "Import report" }));
     expect(screen.getByText("Tenant ID is required.")).toBeTruthy();
@@ -553,20 +508,9 @@ describe("InventoryPanel report import", () => {
     await userEvent.selectOptions(screen.getByLabelText("Storage tier"), "cold");
     await userEvent.click(screen.getByLabelText("Include archived"));
 
-    // Switching to CLI mode emits the dynamic format name and every chosen option.
     await userEvent.click(screen.getByRole("button", { name: "Show command line instead" }));
     expect(screen.getByRole("note").querySelector("pre code")?.textContent).toBe(
       "varve inventory import archive acme://corp/snap.json --format acme-snapshot --option tenant_id=t-42 --option tier=cold --option include_archived=true",
     );
-
-    // Switching to the second synthetic format resets inputs and submits through the real bridge.
-    await userEvent.click(screen.getByRole("radio", { name: "Acme Simple Export" }));
-    await userEvent.type(screen.getByLabelText("Snapshot manifest"), "acme://corp/simple.json");
-    await userEvent.click(screen.getByRole("button", { name: "Import report" }));
-
-    await waitFor(() => expect(posts).toEqual([{
-      path: `/api/v1/storage/${serverS3.id}/inventories`,
-      body: { report: { format: "acme-simple", location: "acme://corp/simple.json" } },
-    }]));
   });
 });

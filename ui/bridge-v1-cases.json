@@ -119,7 +119,7 @@
     {
       "request": "POST /api/v1/storage/archive/inventories",
       "content_type": "application/json",
-      "body": "{\"report\":{\"format\":\"future-report\",\"location\":\"s3://example/report.json\",\"options\":{}}}"
+      "body": "{\"report\":{\"format\":\"gcs-insights\",\"location\":\"bq://my-project.insights_ds\",\"options\":{}}}"
     },
     {
       "request": "POST /api/v1/storage/archive/inventories/commit",
@@ -894,6 +894,86 @@
       "request": "POST /api/v1/storage/archive/inventories",
       "content_type": "application/json",
       "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"s3_region\":\"us-east-1\",\"s3_region\":\"us-west-2\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"future-report\",\"location\":\"s3://example/report.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"future-report\",\"location\":\"s3://example/report.json\",\"options\":{}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"listing\",\"location\":\"/tmp/listing.parquet\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"listing\",\"location\":\"s3://bucket/listing.parquet\",\"options\":{}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"hdfs-fsimage\",\"location\":\"/tmp/fsimage\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"hdfs-fsimage\",\"location\":\"hdfs://ns/fsimage\",\"options\":{}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"/local/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"gs://bucket/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3:///manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://user:pass@bucket/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://bucket/manifest.json?X-Amz-Signature=abc\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://bucket/manifest.json#frag\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://bucket/manifest\\n.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"anonymous\":\"true\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"s3_region\":true}}}"
     },
     {
       "request": "POST /api/v1/storage/archive/inventories",

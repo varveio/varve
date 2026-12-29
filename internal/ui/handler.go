@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/klauspost/compress/gzhttp"
@@ -829,29 +830,56 @@ func reportCreateAdmitted(raw json.RawMessage) bool {
 	if !ok || !membersAmong(report, "format", "location", "options") {
 		return false
 	}
-	var formatName string
-	if !isJSONString(report["format"]) || json.Unmarshal(report["format"], &formatName) != nil || !isJSONString(report["location"]) {
+	var formatName, location string
+	if !isJSONString(report["format"]) || json.Unmarshal(report["format"], &formatName) != nil {
+		return false
+	}
+	if !isJSONString(report["location"]) || json.Unmarshal(report["location"], &location) != nil {
+		return false
+	}
+	format, known := storage.LookupReportFormat(formatName)
+	if !known || !format.ServerSupported || !reportLocationAdmitted(format, location) {
 		return false
 	}
 	options, present := report["options"]
-	return !present || reportOptionsAdmitted(formatName, options)
+	return !present || reportOptionsAdmitted(format, options)
 }
 
-func reportOptionsAdmitted(formatName string, raw json.RawMessage) bool {
+func reportLocationAdmitted(format storage.ReportFormat, location string) bool {
+	scheme, rest, found := strings.Cut(location, "://")
+	if !found || !slices.Contains(format.Location.Schemes, scheme) {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	if authority == "" || strings.Contains(authority, "@") {
+		return false
+	}
+	if strings.ContainsAny(location, "?#") {
+		return false
+	}
+	for _, r := range location {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func reportOptionsAdmitted(format storage.ReportFormat, raw json.RawMessage) bool {
 	options, ok := jsonObject(raw)
 	if !ok {
 		return false
 	}
-	if len(options) == 0 {
-		return true
-	}
-	format, known := storage.LookupReportFormat(formatName)
-	if !known {
-		return false
-	}
 	for name, value := range options {
 		option, exists := format.Option(name)
-		if !exists || !option.ServerSettable || (!isJSONString(value) && !isJSONBoolean(value)) {
+		if !exists || !option.ServerSettable {
+			return false
+		}
+		if option.Type == source.OptionBool {
+			if !isJSONBoolean(value) {
+				return false
+			}
+		} else if !isJSONString(value) {
 			return false
 		}
 	}

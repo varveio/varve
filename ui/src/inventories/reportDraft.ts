@@ -1,10 +1,10 @@
-import { clientsRead } from "../api/clientsRead";
 import type { CreateInventoryRequest } from "../api/v1/inventories";
 import type { ReportFormat, ReportFormatOption } from "../api/v1/reportFormats";
 import type { Storage } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { commandWord } from "../storage/bucketDraft";
 import { clientSystem, shellWord, type ShellSystem } from "../storage/marker";
+import { resourceCapabilities } from "../storage/resources";
 import type { StorageKind } from "./model";
 
 /** ReportOptionValues holds option values typed into a report import form, keyed by option name. */
@@ -58,15 +58,17 @@ export type ReportMode =
   | { mode: "cli"; reason: ReportCliReason };
 
 /**
- * Storage-implied option names that Varve derives automatically from the target storage on both
- * server and CLI (`ResolveImpliedReportOptions` in internal/storage/report_formats.go). Keyed by
- * `target_protocol` (`""` for null/external) so format rendering stays format-agnostic.
+ * Legacy fallback for storage-implied options before servers populate `option.derived_from_storage`.
+ * Keyed by exact `(format.name, option.name)` pair so future formats on the same protocol with a
+ * non-derived option of the same name are never hidden.
  */
-const IMPLIED_OPTIONS_BY_PROTOCOL: Record<string, ReadonlySet<string>> = {
-  gcs: new Set(["bucket"]),
-  hdfs: new Set(["hdfs_nameservice"]),
-  "": new Set(["source_uri"]),
+const LEGACY_IMPLIED_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "gcs-insights": new Set(["bucket"]),
+  "hdfs-fsimage": new Set(["hdfs_nameservice"]),
+  listing: new Set(["source_uri"]),
 };
+
+const VALID_OPTION_NAME = /^[a-z0-9_]+$/;
 
 /** emptyReportDraft returns a clean report draft. */
 export function emptyReportDraft(format = ""): ReportDraft {
@@ -74,8 +76,8 @@ export function emptyReportDraft(format = ""): ReportDraft {
 }
 
 /**
- * reportTargetFromResource derives a ReportTarget from a StorageResource and its loaded Storage
- * record (when available). Minimal fixtures without `protocol` fall back to legacy `provider`.
+ * reportTargetFromResource builds a ReportTarget using the single capability derivation in
+ * `storage/resources.ts`.
  */
 export function reportTargetFromResource(
   kind: StorageKind,
@@ -83,27 +85,9 @@ export function reportTargetFromResource(
   storage: Pick<Storage, "protocol" | "reader" | "filesystem"> | undefined,
   canWrite: boolean,
 ): ReportTarget {
-  const protocol = storage?.protocol
-    ?? resource.protocol
-    ?? (resource.provider === "azblob" ? "azure_blob" : resource.provider ?? null);
-  const isImportOnly = resource.inventorySource === "import_only"
-    || (kind === "filesystem" && storage?.filesystem === null && storage?.reader === null);
-  const isClientOnly = resource.clientOnly === true
-    || resource.inventorySource === "client"
-    || (storage?.reader === "client" && clientsRead());
-  const isLocalDisk = kind === "filesystem" && protocol === null;
-  const reader: ReportTarget["reader"] = isImportOnly || isLocalDisk
-    ? null
-    : isClientOnly
-    ? "client"
-    : "server";
-  const canCreateInventory = resource.canCreateInventory ?? (!isImportOnly && !isClientOnly && !isLocalDisk);
-
   return {
     kind,
-    protocol,
-    reader,
-    canCreateInventory,
+    ...resourceCapabilities(kind, resource, storage),
     canWrite,
     storageRef: resource.slug ?? resource.id,
   };
@@ -131,9 +115,17 @@ export function selectedReportFormat(formats: readonly ReportFormat[], draft: Pi
   return formats.find((format) => format.name === draft.format) ?? formats[0];
 }
 
-/** isAutoDerivedOption reports whether Varve derives `option` from the target storage automatically. */
+/**
+ * isAutoDerivedOption reports whether Varve derives `option` from the target storage automatically.
+ * Prefers the server-advertised `derived_from_storage` boolean when present and falls back only to
+ * the exact legacy `(format.name, option.name)` pairs.
+ */
 export function isAutoDerivedOption(format: ReportFormat, option: ReportFormatOption): boolean {
-  return IMPLIED_OPTIONS_BY_PROTOCOL[format.target_protocol ?? ""]?.has(option.name) ?? false;
+  const withDerived = option as ReportFormatOption & { derived_from_storage?: boolean };
+  if (typeof withDerived.derived_from_storage === "boolean") {
+    return withDerived.derived_from_storage;
+  }
+  return LEGACY_IMPLIED_OPTIONS[format.name]?.has(option.name) ?? false;
 }
 
 /**
@@ -167,9 +159,22 @@ export function isLocalLocation(location: string): boolean {
   return /^(\/|\.\.?\/|~\/|\\\\|[A-Za-z]:[\\/])/.test(location);
 }
 
-/** hasAllowedRemoteScheme reports whether `location` starts with one of `format.location.schemes` followed by `://` and a non-empty target. */
+/**
+ * hasAllowedRemoteScheme reports whether `location` has a permitted remote scheme, a non-empty
+ * authority without userinfo (`@`), and no query (`?`), fragment (`#`), or control characters —
+ * matching the browser bridge's admission rules.
+ */
 export function hasAllowedRemoteScheme(format: ReportFormat, location: string): boolean {
-  return format.location.schemes.some((scheme) => location.startsWith(`${scheme}://`) && location.length > scheme.length + 3);
+  const separator = location.indexOf("://");
+  if (separator < 0) return false;
+  const scheme = location.slice(0, separator);
+  if (!format.location.schemes.includes(scheme)) return false;
+  const rest = location.slice(separator + 3);
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  if (authority === "" || authority.includes("@")) return false;
+  if (location.includes("?") || location.includes("#") || /\p{Cc}/u.test(location)) return false;
+  return true;
 }
 
 /**
@@ -219,7 +224,7 @@ export function reportErrors(format: ReportFormat, draft: Pick<ReportDraft, "loc
   } else if (!hasAllowedRemoteScheme(format, draft.location)) {
     const schemes = format.location.schemes.map((scheme) => `${scheme}://`).join(" or ");
     errors.location = schemes
-      ? `${format.location.label} must start with ${schemes}.`
+      ? `${format.location.label} must start with ${schemes} without credentials, query parameters or fragments.`
       : `${format.location.label} cannot be read from the server.`;
   }
 
@@ -270,8 +275,8 @@ export function reportRequest(
 
 /**
  * reportImportCommand builds a safely shell-quoted `varve inventory import` command for `format`,
- * omitting storage-implied options that Varve derives automatically and stripping empty/default
- * options.
+ * omitting storage-implied options that Varve derives automatically, stripping empty/default
+ * options, rejecting invalid option names, and quoting every pair through `shellWord`.
  */
 export function reportImportCommand(
   format: ReportFormat,
@@ -290,53 +295,77 @@ export function reportImportCommand(
 
   for (const option of format.options) {
     if (isAutoDerivedOption(format, option)) continue;
+    if (!VALID_OPTION_NAME.test(option.name)) continue;
+
+    const placeholderPair = shellWord(`${option.name}=${option.name.toUpperCase()}`, system);
     const value = draft.options[option.name];
     if (isDefaultOptionValue(option, value)) {
-      if (option.required) {
-        words.push("--option", `${option.name}=${option.name.toUpperCase()}`);
+      if (option.required && placeholderPair) {
+        words.push("--option", placeholderPair);
       }
       continue;
     }
     const serialized = typeof value === "boolean" ? (value ? "true" : "false") : String(value);
-    const pair = `${option.name}=${serialized}`;
-    const quoted = shellWord(pair, system) ?? `${option.name}=${option.name.toUpperCase()}`;
-    words.push("--option", quoted);
+    const quoted = shellWord(`${option.name}=${serialized}`, system) ?? placeholderPair;
+    if (quoted) {
+      words.push("--option", quoted);
+    }
   }
 
   return words.join(" ");
 }
 
-/** reportCliExplanation returns a clear, human-readable sentence explaining why the report runs on the CLI. */
-export function reportCliExplanation(format: ReportFormat, reason: ReportCliReason, kind: StorageKind): string {
+/**
+ * reportCliExplanation returns a clear, human-readable sentence explaining why the report runs on
+ * the CLI. Pass `deferred: true` when the storage is not yet saved (so no command is shown yet).
+ */
+export function reportCliExplanation(
+  format: ReportFormat,
+  reason: ReportCliReason,
+  kind: StorageKind,
+  { deferred = false }: { deferred?: boolean } = {},
+): string {
+  const deferTail = "Add the bucket first, then import the report from its Inventories page using its recorded slug.";
   switch (reason) {
     case "tool_unavailable":
       if (format.tool.name) {
         const note = format.tool.note ? ` ${format.tool.note}` : "";
-        return `This server cannot convert ${format.label} reports because ${format.tool.name} is not available on the server.${note} Run this from a terminal with ${format.tool.name} installed:`;
+        return deferred
+          ? `This server cannot convert ${format.label} reports because ${format.tool.name} is not available on the server.${note} Add the bucket first, then run the command from its Inventories page on a machine with ${format.tool.name} installed to convert locally and upload to the server.`
+          : `This server cannot convert ${format.label} reports because ${format.tool.name} is not available on the server.${note} Run this on a machine with ${format.tool.name} installed to convert locally and upload to the server:`;
       }
-      return `This server cannot convert ${format.label} reports right now. Run this in a terminal:`;
+      return deferred
+        ? `This server cannot convert ${format.label} reports right now. ${deferTail}`
+        : `This server cannot convert ${format.label} reports right now. Run this in a terminal:`;
     case "not_server_supported":
-      return format.location.local_only
+      return deferred
+        ? `${format.label} reports are converted from the command line. ${deferTail}`
+        : format.location.local_only
         ? `${format.label} reads a local file, so Varve converts it from the command line. Run this in a terminal:`
         : `${format.label} reports are converted from the command line. Run this in a terminal:`;
     case "client_reader":
-      return `This ${kind === "bucket" ? "bucket" : "filesystem"} is read by the client that runs a command, so Varve cannot convert reports on the server. Run this in a terminal:`;
+      return deferred
+        ? `This ${kind === "bucket" ? "bucket" : "filesystem"} is read by the client that runs a command, so Varve cannot convert reports on the server. ${deferTail}`
+        : `This ${kind === "bucket" ? "bucket" : "filesystem"} is read by the client that runs a command, so Varve cannot convert reports on the server. Run this in a terminal:`;
     case "import_only":
-      return "This storage is import-only, so Varve converts reports from the command line. Run this in a terminal:";
+      return deferred
+        ? `This storage is import-only, so Varve converts reports from the command line. ${deferTail}`
+        : "This storage is import-only, so Varve converts reports from the command line. Run this in a terminal:";
     case "local_location":
-      return "The server cannot read a local path. Run this in a terminal on the machine that holds the report:";
+      return deferred
+        ? `The server cannot read a local path. ${deferTail}`
+        : "The server cannot read a local path. Run this in a terminal on the machine that holds the report:";
     case "client_only_option":
-      return "A browser session cannot send local paths, endpoints, staging prefixes or named credentials. Run this in a terminal:";
+      return deferred
+        ? `A browser session cannot send local paths, endpoints, staging prefixes or named credentials. ${deferTail}`
+        : "A browser session cannot send local paths, endpoints, staging prefixes or named credentials. Run this in a terminal:";
     case "read_only":
-      return "This server is read-only. Run this in a terminal against a writable record:";
+      return deferred
+        ? `This server is read-only. ${deferTail}`
+        : "This server is read-only. Run this in a terminal against a writable record:";
     case "user_cli_mode":
-      return "Run this in a terminal that uses the same Varve record:";
+      return deferred
+        ? deferTail
+        : "Run this in a terminal that uses the same Varve record:";
   }
-}
-
-/** sentence ensures help text ends with a period without doubling an existing one. */
-export function sentence(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }

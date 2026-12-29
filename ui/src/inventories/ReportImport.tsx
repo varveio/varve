@@ -4,7 +4,7 @@ import { createInventory, type CreateInventoryRequest, type Inventory, inventory
 import { type ReportFormat, type ReportFormatOption, reportFormatsQuery } from "../api/v1/reportFormats";
 import { APIFailure } from "../api/v1/request";
 import type { Storage } from "../api/v1/storage";
-import { AppError } from "../app/App";
+import { AppError, isUnreachable } from "../app/App";
 import { CommandLineOnly } from "../components/CommandLineOnly";
 import { Button } from "../components/ui/button";
 import { LabeledInput } from "../components/ui/field";
@@ -20,25 +20,45 @@ import {
   type ReportErrors,
   reportExecutionMode,
   reportImportCommand,
+  type ReportMode,
   reportRequest,
   type ReportTarget,
   reportTargetFromResource,
   selectedReportFormat,
-  sentence,
   serverEligibility,
   splitReportOptions,
 } from "./reportDraft";
 
+/** sentence ensures help text ends with a period without doubling an existing one. */
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/** ReportFormatsUnavailable shows a concise nonblocking retry prompt when GET /report-formats fails. */
+export function ReportFormatsUnavailable({ onRetry }: { onRetry(): void }) {
+  return <p className="meta flex flex-wrap items-center gap-2" role="status">
+    <span>Could not load native report formats.</span>
+    <Button onClick={onRetry} size="xs" type="button" variant="outline">Try again</Button>
+  </p>;
+}
+
 type ReportImportFieldsProps = {
+  /** Whether the selected format and target support server conversion before user input overrides. */
+  baseEligible: boolean;
+  /** Precomputed CLI command for `mode.mode === "cli"`, omitted when `deferCliCommand` or `hideCliCommand` is set. */
+  cliCommand?: string;
+  /** When true, explain that the CLI command appears after saving the storage rather than guessing its slug. */
+  deferCliCommand?: boolean;
   disabled?: boolean;
   draft: ReportDraft;
   errors?: ReportErrors;
-  forceCli: boolean;
+  format: ReportFormat;
   formats: readonly ReportFormat[];
   /** Suppress the inline CLI command block when an enclosing form already emits a combined command. */
   hideCliCommand?: boolean;
-  /** Placeholder word used in CLI commands when `target.storageRef` is empty. */
-  missingStorage?: string;
+  mode: ReportMode;
   onChange(next: ReportDraft): void;
   onForceCliChange(forceCli: boolean): void;
   target: ReportTarget;
@@ -51,26 +71,23 @@ type ReportImportFieldsProps = {
  * `ReportFormat` catalog from `GET /api/v1/report-formats`.
  */
 export function ReportImportFields({
+  baseEligible,
+  cliCommand = "",
+  deferCliCommand = false,
   disabled = false,
   draft,
   errors,
-  forceCli,
+  format,
   formats,
   hideCliCommand = false,
-  missingStorage,
+  mode,
   onChange,
   onForceCliChange,
   target,
 }: ReportImportFieldsProps) {
   const radioName = useId();
   const locationID = useId();
-  const format = selectedReportFormat(formats, draft);
-  if (!format) return null;
-
-  const base = serverEligibility(format, target);
-  const mode = reportExecutionMode(format, target, draft, forceCli);
   const { serverRequired, serverOptional, clientOnly } = splitReportOptions(format);
-  const cliCommand = reportImportCommand(format, target.storageRef, draft, undefined, missingStorage);
 
   const updateOption = (name: string, value: string | boolean) =>
     onChange({ ...draft, format: format.name, options: { ...draft.options, [name]: value } });
@@ -93,6 +110,7 @@ export function ReportImportFields({
           {formats.map((item) => (
             <Choice
               checked={item.name === format.name}
+              disabled={disabled}
               key={item.name}
               label={item.label}
               name={`${radioName}-format`}
@@ -109,49 +127,59 @@ export function ReportImportFields({
       <p className="meta">Convert {format.summary} into an inventory.</p>
     </div>
 
-    <div className="flex flex-col gap-1">
-      <LabeledInput
-        aria-describedby={`${locationID}-help`}
-        autoComplete="off"
-        className="font-mono"
-        disabled={disabled}
-        error={mode.mode === "server" ? errors?.location : undefined}
-        label={format.location.label}
-        onChange={(event) => onChange({ ...draft, format: format.name, location: event.target.value })}
-        placeholder={format.location.placeholder}
-        spellCheck={false}
-        value={draft.location}
-      />
-      <p className="meta" id={`${locationID}-help`}>{sentence(format.location.help)}</p>
-    </div>
-
-    {serverRequired.map(renderOption)}
-
-    {serverOptional.length > 0 && (
-      <details className="text-sm" key={`${format.name}-options`}>
-        <summary>Report options</summary>
-        <div className="add-storage-options">{serverOptional.map(renderOption)}</div>
-      </details>
-    )}
-
-    {clientOnly.length > 0 && (
-      <details className="text-sm" key={`${format.name}-cli-options`}>
-        <summary>Command-line options</summary>
-        <div className="add-storage-options">
-          <p className="meta">These options run from the command line. Enter a value to include it in the command.</p>
-          {clientOnly.map(renderOption)}
+    {!(deferCliCommand && mode.mode === "cli" && !hideCliCommand) && (
+      <>
+        <div className="flex flex-col gap-1">
+          <LabeledInput
+            aria-describedby={`${locationID}-help`}
+            autoComplete="off"
+            className="font-mono"
+            disabled={disabled}
+            error={mode.mode === "server" ? errors?.location : undefined}
+            label={format.location.label}
+            onChange={(event) => onChange({ ...draft, format: format.name, location: event.target.value })}
+            placeholder={format.location.placeholder}
+            spellCheck={false}
+            value={draft.location}
+          />
+          <p className="meta" id={`${locationID}-help`}>{sentence(format.location.help)}</p>
         </div>
-      </details>
+
+        {serverRequired.map(renderOption)}
+
+        {serverOptional.length > 0 && (
+          <details className="text-sm" key={`${format.name}-options`}>
+            <summary>Report options</summary>
+            <div className="add-storage-options">{serverOptional.map(renderOption)}</div>
+          </details>
+        )}
+
+        {clientOnly.length > 0 && (
+          <details className="text-sm" key={`${format.name}-cli-options`}>
+            <summary>Command-line options</summary>
+            <div className="add-storage-options">
+              <p className="meta">These options run from the command line. Enter a value to include it in the command.</p>
+              {clientOnly.map(renderOption)}
+            </div>
+          </details>
+        )}
+      </>
     )}
 
     {!hideCliCommand && mode.mode === "cli" && (
       <div className="flex flex-col gap-1">
-        <CommandLineOnly command={cliCommand}>
-          {reportCliExplanation(format, mode.reason, target.kind)}
-        </CommandLineOnly>
+        {deferCliCommand ? (
+          <Notice kind="info">
+            {reportCliExplanation(format, mode.reason, target.kind, { deferred: true })}
+          </Notice>
+        ) : (
+          <CommandLineOnly command={cliCommand}>
+            {reportCliExplanation(format, mode.reason, target.kind)}
+          </CommandLineOnly>
+        )}
         {mode.reason === "user_cli_mode" && (
           <div>
-            <Button className="header-link" onClick={() => onForceCliChange(false)} type="button" variant="link">
+            <Button className="header-link" disabled={disabled} onClick={() => onForceCliChange(false)} type="button" variant="link">
               Import from this browser instead
             </Button>
           </div>
@@ -159,9 +187,9 @@ export function ReportImportFields({
       </div>
     )}
 
-    {!hideCliCommand && mode.mode === "server" && base.eligible && (
+    {!hideCliCommand && mode.mode === "server" && baseEligible && (
       <div>
-        <Button className="header-link" onClick={() => onForceCliChange(true)} type="button" variant="link">
+        <Button className="header-link" disabled={disabled} onClick={() => onForceCliChange(true)} type="button" variant="link">
           Show command line instead
         </Button>
       </div>
@@ -266,7 +294,7 @@ export function ReportImportError({ command, error, format }: { command: string;
         </span>
       </Notice>
       <CommandLineOnly command={command}>
-        Run this from a terminal with {tool} installed:
+        Run this on a machine with {tool} installed to convert locally and upload to the server:
       </CommandLineOnly>
     </div>;
   }
@@ -285,7 +313,7 @@ type ReportImportPanelProps = {
 /**
  * ReportImportPanel renders the "Import a report" section in a storage's Inventories view,
  * reusing ReportImportFields and hiding itself cleanly when the storage has no compatible report
- * formats or the server does not advertise any.
+ * formats. When GET /report-formats fails, it surfaces a concise nonblocking retry prompt.
  */
 export function ReportImportPanel({ canWrite, kind, onStarted, resource, storage }: ReportImportPanelProps) {
   const target = reportTargetFromResource(kind, resource, storage, canWrite);
@@ -309,10 +337,18 @@ export function ReportImportPanel({ canWrite, kind, onStarted, resource, storage
     },
   });
 
-  if (!canWrite || compatible.length === 0) return null;
+  if (!canWrite) return null;
+  if (queryEnabled && formatsQuery.isError && !isUnreachable(formatsQuery.error)) {
+    return <section aria-labelledby="inventory-report-import-title" className="inventory-import">
+      <h3 className="facts-label" id="inventory-report-import-title">Import a report</h3>
+      <ReportFormatsUnavailable onRetry={() => void formatsQuery.refetch()} />
+    </section>;
+  }
+  if (compatible.length === 0) return null;
   const format = selectedReportFormat(compatible, draft);
   if (!format) return null;
 
+  const base = serverEligibility(format, target);
   const mode = reportExecutionMode(format, target, draft, forceCli);
   const cliCommand = reportImportCommand(format, target.storageRef, draft);
 
@@ -336,11 +372,14 @@ export function ReportImportPanel({ canWrite, kind, onStarted, resource, storage
 
   const fields = (
     <ReportImportFields
+      baseEligible={base.eligible}
+      cliCommand={cliCommand}
       disabled={convert.isPending}
       draft={draft}
       errors={errors}
-      forceCli={forceCli}
+      format={format}
       formats={compatible}
+      mode={mode}
       onChange={updateDraft}
       onForceCliChange={(next) => {
         setForceCli(next);
@@ -360,12 +399,14 @@ export function ReportImportPanel({ canWrite, kind, onStarted, resource, storage
 
   return <form aria-labelledby="inventory-report-import-title" className="inventory-import" noValidate onSubmit={submit}>
     <h3 className="facts-label" id="inventory-report-import-title">Import a report</h3>
-    {fields}
-    {convert.error && <ReportImportError command={cliCommand} error={convert.error} format={format} />}
-    <div className="add-storage-actions">
-      <Button disabled={convert.isPending} type="submit" variant="outline">
-        {convert.isPending ? "Importing…" : "Import report"}
-      </Button>
-    </div>
+    <fieldset className="add-storage-section" disabled={convert.isPending}>
+      {fields}
+      {convert.error && <ReportImportError command={cliCommand} error={convert.error} format={format} />}
+      <div className="add-storage-actions">
+        <Button disabled={convert.isPending} type="submit" variant="outline">
+          {convert.isPending ? "Importing…" : "Import report"}
+        </Button>
+      </div>
+    </fieldset>
   </form>;
 }

@@ -413,16 +413,34 @@ function isReportCreateBody(report) {
   if (!isObject(report) || !hasOnly(report, ["format", "location", "options"]) || !isString(report.format) || !isString(report.location)) {
     return false;
   }
-  return !Object.hasOwn(report, "options") || areReportOptionsAdmitted(report.format, report.options);
+  const format = reportFormats.items.find(({ name }) => name === report.format);
+  if (!format || !format.server_supported || !isReportLocationAdmitted(format, report.location)) {
+    return false;
+  }
+  return !Object.hasOwn(report, "options") || areReportOptionsAdmitted(format, report.options);
 }
 
-function areReportOptionsAdmitted(formatName, options) {
+function isReportLocationAdmitted(format, location) {
+  const separator = location.indexOf("://");
+  if (separator < 0) return false;
+  const scheme = location.slice(0, separator);
+  if (!format.location.schemes.includes(scheme)) return false;
+  const rest = location.slice(separator + 3);
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  if (authority === "" || authority.includes("@")) return false;
+  if (location.includes("?") || location.includes("#")) return false;
+  if (/\p{Cc}/u.test(location)) return false;
+  return true;
+}
+
+function areReportOptionsAdmitted(format, options) {
   if (!isObject(options)) return false;
-  const entries = Object.entries(options);
-  if (entries.length === 0) return true;
-  const format = reportFormats.items.find(({ name }) => name === formatName);
-  return entries.every(([name, value]) =>
-    format?.options.some((option) => option.name === name && option.server_settable) && (isString(value) || isBoolean(value)));
+  return Object.entries(options).every(([name, value]) => {
+    const option = format.options.find((item) => item.name === name);
+    if (!option || !option.server_settable) return false;
+    return option.type === "bool" ? isBoolean(value) : isString(value);
+  });
 }
 
 /**
