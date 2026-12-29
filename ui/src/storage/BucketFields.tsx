@@ -62,7 +62,7 @@ export function BucketFields({ draft, errors, onChange, protocol, protocols }: P
           const { value } = event.target;
           const whole = typedAddress(value, protocols);
           if (!whole) return onChange({ address: { ...draft.address, [part.name]: value } });
-          onChange(pastedAddressDraft(whole, protocol, protocols));
+          onChange(pastedAddressDraft(whole, protocol, draft, protocols));
         }}
         spellCheck={false}
         value={draft.address[part.name] ?? ""}

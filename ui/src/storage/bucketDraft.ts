@@ -58,13 +58,14 @@ export function typedAddress(text: string, protocols: Protocol[]): TypedAddress 
 
 /**
  * pastedAddressDraft turns a matched pasted address into the BucketDraft update to apply:
- * canonical schemes keep the current store when the protocol is unchanged, while alias schemes
- * select the canonical protocol, pre-fill static alias defaults, and record the alias so
- * endpoint restrictions, guidance, and command generation stay active.
+ * canonical schemes keep the current store when the protocol is unchanged and no alias was active,
+ * while leaving an alias or switching protocols clears prior options. Alias schemes select the
+ * canonical protocol, pre-fill static alias defaults, and record the alias so endpoint
+ * restrictions, guidance, and command generation stay active.
  */
-export function pastedAddressDraft(whole: TypedAddress, current: Protocol, protocols: Protocol[]): Partial<BucketDraft> {
+export function pastedAddressDraft(whole: TypedAddress, current: Protocol, draft: BucketDraft, protocols: Protocol[]): Partial<BucketDraft> {
   if (!whole.alias) {
-    return whole.protocol === current.name
+    return whole.protocol === current.name && !draft.alias
       ? { protocol: whole.protocol, address: whole.address, alias: undefined }
       : { protocol: whole.protocol, address: whole.address, preset: "", options: {}, cloudAccount: "", anonymous: false, alias: undefined };
   }
@@ -175,13 +176,13 @@ export function commandWord(text: string, missing: string, system: ShellSystem =
  * bucketWords are the address and the flags that `varve storage add` and `varve storage check`
  * take for the draft. The address, a named store's endpoint, and with `complete` each required
  * option, has a word in capitals for a value not typed yet; a check can do without a required
- * option and suggest it. When an alias has no resolved endpoint yet, its alias scheme stays in
- * the command so it never emits a bare canonical URI without `--endpoint-url`.
+ * option and suggest it. Non-static aliases and any alias without an endpoint keep their alias
+ * scheme in the command so provider-specific validation and region derivation remain intact.
  */
 export function bucketWords(protocol: Protocol, draft: BucketDraft, complete: boolean, system?: ShellSystem) {
   const alias = aliasOf(protocol, draft);
   const hasEndpoint = protocol.options.some((option) => option.class === "endpoint" && Boolean(draft.options[option.name]));
-  const preserveAlias = alias !== undefined && !hasEndpoint;
+  const preserveAlias = alias !== undefined && (alias.resolution !== "static" || !hasEndpoint);
   const scheme = preserveAlias ? alias.scheme : protocol.scheme;
   const address = protocol.address.map(({ name }) => draft.address[name] || placeholder(name)).join("/");
   const words = [commandWord(`${scheme}://${address}`, addressPlaceholder(protocol, scheme), system)];
