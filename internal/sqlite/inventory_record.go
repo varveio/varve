@@ -105,7 +105,9 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 
 		CommittedManifestSHA256: row.CommittedManifestSha256.String,
 
-		StorageMatch: storage.InventoryStorageMatch(row.StorageMatch.String),
+		StorageMatch:     storage.InventoryStorageMatch(row.StorageMatch.String),
+		ReportFormat:     row.ReportFormat.String,
+		ReportRequestKey: row.ReportRequestKey.String,
 	}
 	copy(record.ID[:], row.InventoryID)
 

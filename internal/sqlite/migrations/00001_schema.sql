@@ -229,11 +229,11 @@ CREATE TABLE inventories (
   ownership TEXT NOT NULL CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
-  -- How an imported listing was found to be of its storage, when that was
-  -- by less than its whole identity; null for every other inventory.
+  -- How an imported listing or managed report was found to be of its storage,
+  -- when that was by less than its whole identity; null for every other inventory.
   storage_match TEXT CHECK (
     storage_match IS NULL
-    OR (storage_match = 'name_only' AND ownership IN ('external', 'received'))
+    OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
   attempt_started_at TEXT,
   settled_at TEXT,
@@ -294,7 +294,17 @@ CREATE TABLE inventories (
   -- Kind of store report converted by swath import; null for a listing.
   report_format TEXT CHECK (
     report_format IS NULL
-    OR (length(report_format) > 0 AND origin = 'imported' AND observed_from IS observed_through)
+    OR (
+      length(report_format) > 0
+      AND origin IN ('server', 'imported')
+      AND (observed_through IS NULL OR observed_from IS observed_through)
+    )
+  ),
+  -- Canonical SHA-256 key of a pinned managed report conversion request
+  -- while active; null for live listings, unpinned reports, and settled rows.
+  report_request_key TEXT CHECK (
+    report_request_key IS NULL
+    OR (length(report_request_key) = 64 AND report_format IS NOT NULL AND origin = 'server')
   ),
   -- Whether an Azure storage account has a hierarchical namespace; 1/0 or null.
   hierarchical_namespace INTEGER CHECK (

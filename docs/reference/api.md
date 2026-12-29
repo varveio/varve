@@ -472,6 +472,15 @@ Body: `CheckStorageRequest`
 | 200 | `ProtocolList` |
 | default | `Error` |
 
+### listReportFormats
+
+[`GET /report-formats`](../../api/v1/openapi/paths/report-formats.yaml): List the native provider report formats Varve can convert
+
+| Status | Answer |
+|---|---|
+| 200 | `ReportFormatPage` |
+| default | `Error` |
+
 ### writeStorageMarker
 
 [`POST /storage/{storage}/marker`](../../api/v1/openapi/paths/storage-by-storage-marker.yaml): Write a Filesystem marker on disk
@@ -879,6 +888,7 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `CLOUD_ACCOUNT_CONFLICT` | 409 |
 | `CLOUD_ACCOUNT_IN_USE` | 409 |
 | `INVENTORY_ACTIVE` | 409 |
+| `INVENTORY_IN_PROGRESS` | 409 |
 | `INVENTORY_IN_USE` | 409 |
 | `INVENTORY_NOT_USABLE` | 409 |
 | `INVENTORY_NOT_RESUMABLE` | 409 |

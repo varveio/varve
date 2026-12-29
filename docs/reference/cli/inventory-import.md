@@ -38,7 +38,10 @@ varve inventory import STORAGE LOCATION
 | Flag | What it does |
 |---|---|
 | `--expected-digest DIGEST` | Require the manifest to match DIGEST (sha256:…). |
+| `--format FORMAT` | Convert a provider report of this format and import it. |
 | `--no-use` | Keep the current inventory selection. |
+| `--no-wait` | Do not wait for a server-side report conversion; needs --format and --endpoint. Needs `--format`. |
+| `--option KEY=VALUE` | Pass a format-specific option with --format. Repeatable. Needs `--format`. |
 
 ## Global flags
 
@@ -57,6 +60,8 @@ varve inventory import STORAGE LOCATION
 
 - for a folder: [`reserveDropOff`](../api.md#reservedropoff), then [`uploadDropOffFile`](../api.md#uploaddropofffile) for each file when the files travel in requests, then [`commitInventory`](../api.md#commitinventory) (*The calls, in order* in spec/cli/sending-a-listing.md)
 - for an address in an object store: [`commitInventory`](../api.md#commitinventory) alone
+- with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion: [`createInventory`](../api.md#createinventory) with `report`, then [`getInventory`](../api.md#getinventory) until it ends unless `--no-wait`
+- with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off
 
 - `LOCATION`: `location` for an address in an object store. For a folder, the files, and its path as `imported_from`.
 - `--expected-digest`: manifest_digest for an address. For a folder the command compares it itself.

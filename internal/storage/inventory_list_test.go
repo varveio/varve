@@ -247,7 +247,7 @@ func TestAnInventoryIsRecordedOnlyOnceItsFilesAreHeld(t *testing.T) {
 	defer func() { _ = lister.Close(context.Background()) }()
 
 	storageID := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}}
-	_, created, err := lister.start(context.Background(), storageID, ListingTarget{})
+	_, created, err := lister.start(context.Background(), storageID, ListingTarget{}, nil)
 	if err != nil || created {
 		t.Fatalf("start = %t, %v", created, err)
 	}

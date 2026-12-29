@@ -1,0 +1,17 @@
+get:
+  operationId: listReportFormats
+  tags: [inventories]
+  summary: List the native provider report formats Varve can convert
+  description: >-
+    Answers the provider report formats supported by this build, their
+    source location rules, options, external tool requirements, and
+    whether this server can run conversions of each format.
+  responses:
+    '200':
+      description: The report formats, in deterministic order.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/ReportFormatPage.yaml'
+    default:
+      $ref: '../components/responses.yaml#/Error'

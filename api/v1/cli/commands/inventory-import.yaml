@@ -5,6 +5,8 @@
     operation_when:
       - 'for a folder: `reserveDropOff`, then `uploadDropOffFile` for each file when the files travel in requests, then `commitInventory` (*The calls, in order* in spec/cli/sending-a-listing.md)'
       - 'for an address in an object store: `commitInventory` alone'
+      - 'with `--format` on a remote server when the format, location, storage reader and options allow server-side conversion: `createInventory` with `report`, then `getInventory` until it ends unless `--no-wait`'
+      - 'with `--format` otherwise: converts on the client into a temporary folder, then sends and commits the listing via drop-off'
     formats: [table, tsv, json]
     columns:
       row: 'the row of `inventory list` for the inventory the operation answered'
@@ -38,6 +40,17 @@
         value: DIGEST
         sends: 'manifest_digest for an address. For a folder the command compares it itself. [Rules](spec/cli/commands/inventory-import.md#the-expected-digest).'
         help: 'Require the manifest to match DIGEST (sha256:…)'
+      - name: format
+        value: FORMAT
+        help: Convert a provider report of this format and import it
+      - name: option
+        value: KEY=VALUE
+        repeatable: true
+        needs: format
+        help: Pass a format-specific option with --format
+      - name: no-wait
+        needs: format
+        help: Do not wait for a server-side report conversion; needs --format and --endpoint
     prints:
       - 'The inventory line uses the format of `inventory create` and names the folder or key prefix when the import covers one prefix. [Rules](spec/cli/commands/inventory-import.md#the-inventory-line).'
       - 'The imported inventory’s details follow the receipt and precede any error putting the listing in use. [Rules](spec/cli/commands/inventory-import.md#the-inventory-details).'

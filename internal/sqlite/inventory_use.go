@@ -230,8 +230,10 @@ func clearUseNotFinished(ctx context.Context, queries *sqlcgen.Queries, inventor
 
 // importKeepsInUse reports whether the automatic use of candidate leaves the
 // selected inventory, nil for none, as it is (storage.ImportKeepsInUse).
+// Both imported inventories and managed report conversions respect freshness
+// so a lagged provider report never displaces a fresher live inventory.
 func importKeepsInUse(ctx context.Context, queries *sqlcgen.Queries, candidate storage.InventoryRecord, selected *extid.Payload) (bool, error) {
-	if candidate.Origin != storage.OriginImported || selected == nil {
+	if (candidate.Origin != storage.OriginImported && !candidate.IsReport()) || selected == nil {
 		return false, nil
 	}
 	inUse, err := usableInventory(ctx, queries, *selected)

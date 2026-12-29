@@ -208,7 +208,12 @@ func (lister *InventoryLister) settleAttempt(ctx context.Context, record Invento
 			settlement.InterruptionReason = stop.interruptionReason()
 		}
 		if result := settlement.Result; result != nil {
-			result.ListingStartedAt = earliest(result.ListingStartedAt, state.RetainedStart)
+			if !result.FromReport() {
+				result.ListingStartedAt = earliest(result.ListingStartedAt, state.RetainedStart)
+			}
+			if stop.listing != nil {
+				settlement.StorageMatch = stop.listing.StorageMatch
+			}
 		}
 		if use == nil {
 			if use, err = lister.prepareUse(ctx, record, settlement); err != nil {
@@ -386,7 +391,7 @@ func (stop listingStop) interruptionReason() InterruptionReason {
 func listingEnd(record InventoryRecord, stop listingStop) (InventoryStatus, *InventoryResult, *InventoryError) {
 	listing, outcome := stop.listing, stop.outcome
 	switch {
-	case listing != nil && listing.OfStorage && listing.Whole && listing.ListingFinishedAt != nil && stop.reachedEnd:
+	case listing != nil && !listing.Versions && listing.OfStorage && listing.Whole && listing.ListingFinishedAt != nil && stop.reachedEnd:
 		return InventoryCompleted, listingResult(*listing), nil
 	case record.CancelRequestedAt != nil:
 		return InventoryCanceled, nil, nil
@@ -426,6 +431,16 @@ func listingResult(listing ImportedListing) *InventoryResult {
 	}
 	fileCount := listing.FileCount
 
+	var reportFormat string
+	if provenance, ok := listing.resolveProvenance(); ok && provenance.Kind == ProvenanceStoreReport {
+		reportFormat = provenance.ReportFormat
+	}
+	started := InstantPtr(listing.ListingStartedAt)
+	finished := Instant(*listing.ListingFinishedAt)
+	if reportFormat != "" {
+		started = &finished
+	}
+
 	return &InventoryResult{
 		Coverage:              coverage,
 		UnreadEntriesOnly:     listing.UnreadEntriesOnly,
@@ -433,8 +448,9 @@ func listingResult(listing ImportedListing) *InventoryResult {
 		SizeBytes:             listing.SizeBytes,
 		AllocatedBytes:        listing.AllocatedBytes,
 		LeftOut:               listing.LeftOut,
-		ListingStartedAt:      InstantPtr(listing.ListingStartedAt),
-		ListingFinishedAt:     Instant(*listing.ListingFinishedAt),
+		ListingStartedAt:      started,
+		ListingFinishedAt:     finished,
+		ReportFormat:          reportFormat,
 		HierarchicalNamespace: listing.HierarchicalNamespace,
 		ManifestSHA256:        listing.ManifestSHA256,
 		VolumeID:              listing.VolumeID,

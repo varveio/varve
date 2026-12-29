@@ -20,6 +20,7 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/report"
 	swathlocal "github.com/varveio/swath/source/local"
 
 	"github.com/varveio/varve/internal/localfs"
@@ -369,6 +370,21 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 		end := endLineOf(result, err)
 		end.ByCommandLine = true
 		writer.write(childLine{End: end})
+		return result.ExitCode
+	}
+
+	if listing.Conversion != nil {
+		result, err := swath.Import(ctx, swath.ImportOptions{
+			Format:  listing.Conversion.Format,
+			Source:  listing.Conversion.Source,
+			Output:  listing.Output,
+			Report:  listing.Report,
+			Options: listing.Conversion.Options,
+			Policy:  report.ValidationPolicy{},
+			Stdout:  log,
+			Stderr:  log,
+		})
+		writer.write(childLine{End: importEndLineOf(result, err)})
 		return result.ExitCode
 	}
 

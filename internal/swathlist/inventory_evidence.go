@@ -83,8 +83,10 @@ func decodeProgress(content []byte, err error) (*swathrun.Sample, error) {
 	}, nil
 }
 
-// reportFile is the members of a swath run report (--report) varve reads.
+// reportFile is the members of a swath run report (--report) or import
+// envelope (importer.Envelope) varve reads.
 type reportFile struct {
+	Kind    string `json:"kind"`
 	Outcome struct {
 		Class     string `json:"class"`
 		Cause     string `json:"cause"`
@@ -120,10 +122,14 @@ func decodeReport(content []byte, err error) (*swathrun.Outcome, error) {
 	if outcome.Class == "" {
 		return nil, nil
 	}
+	resumable := outcome.Resumable
+	if report.Kind != "" {
+		resumable = false
+	}
 	return &swathrun.Outcome{
 		Class:       outcome.Class,
 		Cause:       outcome.Cause,
-		Resumable:   outcome.Resumable,
+		Resumable:   resumable,
 		OutputOwned: reportOutputOwned(outcome.Class, outcome.Cause, outcome.Error),
 		Message:     outcome.Error,
 	}, nil
@@ -226,6 +232,13 @@ type manifestSwath struct {
 		Kind   string          `json:"kind"`
 		Prefix json.RawMessage `json:"prefix"`
 	} `json:"scope"`
+	Origin *struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
+	SourceTime *struct {
+		Basis string     `json:"basis"`
+		At    *time.Time `json:"at"`
+	} `json:"source_time"`
 	Coverage *struct {
 		Complete            *bool            `json:"complete"`
 		StopReason          *string          `json:"stop_reason"`
@@ -400,6 +413,13 @@ func decodeManifest(content []byte, err error, source ListedSource, folder strin
 	if coverage.ListingFinishedAt != nil && swathrun.RecordableTime(*coverage.ListingFinishedAt) {
 		facts.ListingFinishedAt = coverage.ListingFinishedAt.UTC()
 		facts.ReachedEnd = stated && facts.Unreadable >= 0 && *coverage.StopReason == "end_of_scope"
+		facts.Complete = facts.ReachedEnd && *coverage.Complete
+	} else if swath.Origin != nil && swath.SourceTime != nil && swath.SourceTime.At != nil && swathrun.RecordableTime(*swath.SourceTime.At) {
+		at := swath.SourceTime.At.UTC()
+		facts.ListingStartedAt = &at
+		facts.ListingFinishedAt = at
+		reportStated := coverage.Complete != nil && coverage.StopReason != nil && coverage.Unreadable != nil
+		facts.ReachedEnd = reportStated && facts.Unreadable >= 0 && *coverage.StopReason == "end_of_scope"
 		facts.Complete = facts.ReachedEnd && *coverage.Complete
 	}
 

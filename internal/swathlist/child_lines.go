@@ -85,6 +85,19 @@ type endLine struct {
 	ByCommandLine bool                 `json:"by_command_line,omitempty"`
 }
 
+// importEndLineOf is the end line of a report conversion swath.Import ended
+// with result and err. Report conversions are never resumable.
+func importEndLineOf(result swath.ImportResult, err error) *endLine {
+	return endLineOf(swath.ListResult{
+		Status:    result.Status,
+		Class:     result.Class,
+		Cause:     result.Cause,
+		ExitCode:  result.ExitCode,
+		Resumable: false,
+		Complete:  result.Complete,
+	}, err)
+}
+
 // endLineOf is the end line of a listing swath.List ended with result and
 // err, its message cut to maxEndMessage bytes (capMessage).
 func endLineOf(result swath.ListResult, err error) *endLine {

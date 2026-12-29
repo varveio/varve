@@ -203,6 +203,10 @@ type Config struct {
 	// FilesystemAdded, when non-nil, is called with the composed
 	// *storage.Service to build server.Backend.FilesystemAdded.
 	FilesystemAdded func(*storage.Service) func(context.Context, extid.StorageID)
+
+	// ToolAvailable probes whether an external CLI tool (such as duckdb) is
+	// installed on the server host for report conversions and listReportFormats.
+	ToolAvailable func(name string) bool
 }
 
 // Composition holds the composed Varve domain services over one store.
@@ -217,6 +221,7 @@ type Composition struct {
 	Features         []string
 	Mounts           func(context.Context) ([]mounts.Entry, error)
 	FilesystemAdded  func(context.Context, extid.StorageID)
+	ToolAvailable    func(name string) bool
 	Reads            listingread.Reads
 	Runner           listingrun.Runner
 	Service          *storage.Service
@@ -367,20 +372,21 @@ func Build(cfg Config) (*Composition, error) {
 	}
 
 	comp := &Composition{
-		Store:       cfg.Store,
-		RecordHome:  cfg.RecordHome,
-		NoHome:      cfg.NoHome,
-		ListingHome: cfg.ListingHome,
-		Name:        cfg.Name,
-		Features:    slices.Clone(cfg.Features),
-		Mounts:      cfg.Mounts,
-		Reads:       reads,
-		Runner:      runner,
-		Service:     svc,
-		Explore:     explorer,
-		Resolver:    resolver,
-		Refresher:   refresher,
-		Observer:    observer,
+		Store:         cfg.Store,
+		RecordHome:    cfg.RecordHome,
+		NoHome:        cfg.NoHome,
+		ListingHome:   cfg.ListingHome,
+		Name:          cfg.Name,
+		Features:      slices.Clone(cfg.Features),
+		Mounts:        cfg.Mounts,
+		ToolAvailable: cfg.ToolAvailable,
+		Reads:         reads,
+		Runner:        runner,
+		Service:       svc,
+		Explore:       explorer,
+		Resolver:      resolver,
+		Refresher:     refresher,
+		Observer:      observer,
 	}
 	if cfg.FilesystemAdded != nil {
 		comp.FilesystemAdded = cfg.FilesystemAdded(svc)
@@ -402,6 +408,9 @@ func Build(cfg Config) (*Composition, error) {
 		}
 		if cfg.ListerLogger != nil {
 			lister = lister.LoggingTo(cfg.ListerLogger)
+		}
+		if cfg.ToolAvailable != nil {
+			lister = lister.CheckingTools(cfg.ToolAvailable)
 		}
 
 		importer := storage.NewInventoryImporter(cfg.Store, reads.Importer(), refresher, cfg.Now, cfg.Random)
@@ -467,6 +476,7 @@ func (c *Composition) Backend() server.Backend {
 		FilesystemAdded:  c.FilesystemAdded,
 		Receiver:         c.Receiver,
 		DropOffs:         c.DropOffs,
+		ToolAvailable:    c.ToolAvailable,
 		Lister:           c.Lister,
 		InventoryDeleter: c.InventoryDeleter,
 	}
@@ -488,6 +498,7 @@ func (c *Composition) ReadOnlyBackend(build server.BuildStamp, recordVersion fun
 		Name:          c.Name,
 		Features:      slices.Clone(c.Features),
 		ListingHome:   c.ListingHome,
+		ToolAvailable: c.ToolAvailable,
 	}
 }
 

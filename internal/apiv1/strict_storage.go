@@ -139,27 +139,31 @@ type OptionValues map[string]any
 // booleans, naming the option at fault. Whether the Bucket's protocol has the
 // option, and of which type, is for the operation.
 func checkOptionValues(members map[string]json.RawMessage, patch bool) error {
+	return checkOptionValuesAt(members, "options", patch)
+}
+
+func checkOptionValuesAt(members map[string]json.RawMessage, field string, patch bool) error {
 	raw, present := members["options"]
 	if !present {
 		return nil
 	}
-	options, err := readMembers(raw, "options")
+	options, err := readMembers(raw, field)
 	if err != nil {
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(options)) {
 		var value any
 		if err := json.Unmarshal(options[name], &value); err != nil {
-			return memberError(memberPath("options", name), "is not a string or a boolean")
+			return memberError(memberPath(field, name), "is not a string or a boolean")
 		}
 		switch value.(type) {
 		case string, bool:
 		case nil:
 			if !patch {
-				return memberError(memberPath("options", name), "cannot be null")
+				return memberError(memberPath(field, name), "cannot be null")
 			}
 		default:
-			return memberError(memberPath("options", name), "is not a string or a boolean")
+			return memberError(memberPath(field, name), "is not a string or a boolean")
 		}
 	}
 	return nil

@@ -91,10 +91,12 @@ type InventoryListStore interface {
 
 // PendingInventory is a managed inventory as createInventory records it.
 type PendingInventory struct {
-	ID          extid.Payload
-	StorageID   extid.StorageID
-	RequestedAt time.Time
-	Anonymous   bool
+	ID               extid.Payload
+	StorageID        extid.StorageID
+	RequestedAt      time.Time
+	Anonymous        bool
+	ReportFormat     string
+	ReportRequestKey string
 }
 
 // ListingSettlement is how one attempt of a managed inventory ended: the
@@ -113,6 +115,7 @@ type ListingSettlement struct {
 	InterruptionReason InterruptionReason
 	Status             InventoryStatus
 	FinishedAt         time.Time
+	StorageMatch       InventoryStorageMatch
 	Result             *InventoryResult
 	ListingError       *InventoryError
 
@@ -279,6 +282,10 @@ type InventoryLister struct {
 	// nothing (CheckingSource).
 	source ListingSource
 
+	// toolAvailable probes whether an external CLI tool (such as duckdb) is
+	// available on the server host; nil treats required tools as unavailable.
+	toolAvailable func(string) bool
+
 	// logger records why what a retention deleted was not all removed;
 	// nil records nothing (LoggingTo).
 	logger *slog.Logger
@@ -348,6 +355,14 @@ type ListingSource interface {
 // and returns it.
 func (lister *InventoryLister) CheckingSource(source ListingSource) *InventoryLister {
 	lister.source = source
+	return lister
+}
+
+// CheckingTools configures the probe used to check whether a required external
+// CLI tool (such as duckdb) is available before starting a server-side report
+// conversion.
+func (lister *InventoryLister) CheckingTools(probe func(string) bool) *InventoryLister {
+	lister.toolAvailable = probe
 	return lister
 }
 

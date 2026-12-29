@@ -1,0 +1,22 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { components } from "../v1.gen";
+import { get, route } from "./request";
+
+/** ReportFormat is one native provider report format that Varve can convert into an inventory. */
+export type ReportFormat = components["schemas"]["ReportFormat"];
+
+/** ReportFormatLocation describes the source location forms a report format accepts. */
+export type ReportFormatLocation = components["schemas"]["ReportFormatLocation"];
+
+/** ReportFormatOption is one format-specific option of a report format. */
+export type ReportFormatOption = components["schemas"]["ReportFormatOption"];
+
+/** ReportFormatTool describes the external command-line tool a report format may or must invoke. */
+export type ReportFormatTool = components["schemas"]["ReportFormatTool"];
+
+/** reportFormatsQuery lists the provider report formats supported by this server. */
+export const reportFormatsQuery = queryOptions({
+  queryKey: ["v1", "report-formats"] as const,
+  queryFn: async ({ signal }) => (await get<components["schemas"]["ReportFormatPage"]>(route`/report-formats`, undefined, signal)).items,
+  staleTime: Infinity,
+});

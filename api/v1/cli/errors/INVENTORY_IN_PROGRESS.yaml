@@ -1,0 +1,4 @@
+  - code: INVENTORY_IN_PROGRESS
+    sentence: '`SLUG already has an inventory in progress (INVENTORY_ID)`'
+    steps:
+      - '`to stop that inventory: varve inventory cancel INVENTORY_ID`'

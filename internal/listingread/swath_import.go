@@ -220,7 +220,12 @@ func (listing *swathListing) importManifest(ctx context.Context, source inventor
 	case manifest.madeHere():
 		// A listing Varve made itself is of the Bucket as recorded,
 		// partition and endpoint included: it is not matched by name.
-		read.StorageMatch = ""
+		// A store report converted on the server keeps the storage match
+		// its report metadata established rather than upgrading name_only
+		// to exact.
+		if read.Provenance != storage.ProvenanceStoreReport {
+			read.StorageMatch = ""
+		}
 	case storage.IsTreeSchema(source.schema):
 		manifest.prefix = scopeKey(metadata)
 		if read.OfStorage {

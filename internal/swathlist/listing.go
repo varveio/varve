@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 
 	swath "github.com/varveio/swath/command"
@@ -23,10 +24,19 @@ import (
 // one URL string or an array of URL strings.
 const HDFSNameNodesVariable = "VARVE_HDFS_NAMENODES"
 
+// ReportConversion describes a server-side provider report conversion run by
+// the listing child via swath.Import.
+type ReportConversion struct {
+	Format  string            `json:"format"`
+	Source  string            `json:"source"`
+	Options map[string]string `json:"options,omitempty"`
+}
+
 // Listing is the one document a listing child reads on its standard input:
-// the fields of swath's command.ListOptions that varve uses, or, with
-// Resume, the run in Output to carry on. Output and Report are names in the
-// folder the child is anchored to; Workspace.StartInventory sets both.
+// the fields of swath's command.ListOptions that varve uses, a Resume of the
+// run in Output, or a Conversion run through swath.Import. Output and Report
+// are names in the folder the child is anchored to; Workspace.StartInventory
+// sets both.
 type Listing struct {
 	Source         string `json:"source,omitempty"`
 	Output         string `json:"output"`
@@ -36,12 +46,28 @@ type Listing struct {
 	OneFileSystem  bool   `json:"one_file_system,omitempty"`
 
 	// Connection is how a Bucket's or remote Filesystem's listing reaches its
-	// store, as source.Open takes it. It is nil for a local Filesystem and a
-	// resume.
+	// store, as source.Open takes it. It is nil for a local Filesystem, a
+	// resume, and a report conversion.
 	Connection *source.Options `json:"connection,omitempty"`
+
+	// Conversion, when non-nil, converts a remote provider report into Output
+	// via swath.Import under fail-closed policy instead of running swath.List.
+	Conversion *ReportConversion `json:"conversion,omitempty"`
 
 	// ResumeAnonymous resumes the run without credentials.
 	ResumeAnonymous bool `json:"resume_anonymous,omitempty"`
+}
+
+// ReportConversionListing builds a Listing document that converts a remote
+// provider report into the inventory's output folder.
+func ReportConversionListing(format, sourceURI string, options map[string]string) Listing {
+	return Listing{
+		Conversion: &ReportConversion{
+			Format:  format,
+			Source:  sourceURI,
+			Options: maps.Clone(options),
+		},
+	}
 }
 
 // FilesystemListing lists the whole local tree at root. The listing stays
@@ -229,11 +255,23 @@ func ReadListing(input io.Reader) (Listing, error) {
 		return Listing{}, errors.New("read the listing document: more than one document")
 	}
 
+	modes := 0
+	if listing.Resume {
+		modes++
+	}
+	if listing.Source != "" {
+		modes++
+	}
+	if listing.Conversion != nil {
+		modes++
+	}
 	switch {
 	case listing.Output == "" || listing.Report == "":
 		return Listing{}, errors.New("the listing document names no output or no report")
-	case listing.Resume == (listing.Source != ""):
-		return Listing{}, errors.New("the listing document names a source or a resume, not both or neither")
+	case modes != 1:
+		return Listing{}, errors.New("the listing document names a source, a resume, or a conversion, not more than one or none")
+	case listing.Conversion != nil && (listing.Conversion.Format == "" || listing.Conversion.Source == ""):
+		return Listing{}, errors.New("the listing document conversion names no format or no source")
 	}
 	return listing, nil
 }

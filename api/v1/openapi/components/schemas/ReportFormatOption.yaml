@@ -1,0 +1,61 @@
+type: object
+description: One format-specific option of a native report format.
+required: [name, flag, type, label, help, class, required, destination, costs, writes_staging, server_settable]
+properties:
+  name:
+    type: string
+    description: Stable snake_case option name.
+  flag:
+    type: string
+    description: The `swath import` CLI flag name without leading dashes.
+  type:
+    type: string
+    enum: [string, bool, enum]
+    description: An `enum` is a string among `values`.
+  values:
+    type: array
+    description: The accepted values of an `enum`; absent for another type.
+    items:
+      type: string
+  default:
+    type: string
+    description: The option's default value as typed; absent when there is none.
+  label:
+    type: string
+    description: Its name for people.
+  help:
+    type: string
+    description: What it does, in one sentence.
+  class:
+    type: string
+    description: >-
+      What its value is: `plain`, `local`, `endpoint`, or `credential_ref`.
+  required:
+    type: boolean
+    description: Whether every conversion of this format requires it.
+  destination:
+    type: boolean
+    description: Whether setting it can change the remote host or destination contacted.
+  costs:
+    type: boolean
+    description: Whether setting it can direct or cap cloud query or request charges.
+  writes_staging:
+    type: boolean
+    description: Whether setting it writes temporary files to a remote staging prefix.
+  server_settable:
+    type: boolean
+    description: >-
+      Whether a server-side conversion (`createInventory` with `report`)
+      accepts this option under the fail-closed server policy.
+example:
+  name: s3_region
+  flag: s3-region
+  type: string
+  label: S3 region
+  help: The region of an s3:// source bucket
+  class: plain
+  required: false
+  destination: true
+  costs: false
+  writes_staging: false
+  server_settable: true
