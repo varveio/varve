@@ -34,18 +34,19 @@ func ReportFormatPage(toolAvailable func(string) bool) apiv1.ReportFormatPage {
 		options := make([]apiv1.ReportFormatOption, 0, len(format.Options))
 		for _, opt := range format.Options {
 			item := apiv1.ReportFormatOption{
-				Name:           opt.Name,
-				Flag:           opt.Flag,
-				Type:           apiv1.ReportFormatOptionType(opt.Type),
-				Default:        stated(opt.Default),
-				Label:          opt.Label,
-				Help:           opt.Help,
-				Class:          string(opt.Class),
-				Required:       opt.Required,
-				Destination:    opt.Destination,
-				Costs:          opt.Costs,
-				WritesStaging:  opt.WritesStaging,
-				ServerSettable: opt.ServerSettable,
+				Name:               opt.Name,
+				Flag:               opt.Flag,
+				Type:               apiv1.ReportFormatOptionType(opt.Type),
+				Default:            stated(opt.Default),
+				Label:              opt.Label,
+				Help:               opt.Help,
+				Class:              string(opt.Class),
+				Required:           opt.Required,
+				Destination:        opt.Destination,
+				Costs:              opt.Costs,
+				WritesStaging:      opt.WritesStaging,
+				ServerSettable:     opt.ServerSettable,
+				DerivedFromStorage: opt.DerivedFromStorage,
 			}
 			if len(opt.Values) > 0 {
 				values := append([]string{}, opt.Values...)

@@ -225,7 +225,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 	command.Flags().BoolVar(&noUse, "no-use", false, "Record it without putting it in use")
 	stringFlag(command, &digest, "expected-digest", "", "DIGEST", "Refuse a listing whose manifest is not sha256:…")
 	stringFlag(command, &reportFormat, "format", "", "FORMAT", "Convert a provider report of this format and import it")
-	command.Flags().StringArrayVar(&options, "option", nil, "Pass a format-specific option with --format")
+	arrayFlag(command, &options, "option", "", formKeyValue, "Pass a format-specific option with --format")
 	command.Flags().BoolVar(&noWait, "no-wait", false, "Do not wait for a server-side report conversion; needs --format and --endpoint")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
@@ -266,7 +266,7 @@ func (a *app) newInventoryImport() *cobra.Command {
 			})
 		}
 
-		if digest != "" {
+		if command.Flags().Changed("expected-digest") {
 			return mistake("--expected-digest cannot be used with --format")
 		}
 		if noWait && a.endpointValue(command) == "" {

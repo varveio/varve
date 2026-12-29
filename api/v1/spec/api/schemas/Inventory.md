@@ -85,23 +85,24 @@ one of the two but `stored_bytes`, and a managed inventory's
 folder is also a registered path (`updateStorage`, [*Varve's
 folders for inventories*](../updateStorage.md)), measured as any path is.
 
-Only a listing of an S3 bucket that a client committed and that was
-matched to its Bucket by name has `storage_match`.
+Only a listing of an S3 bucket that a client committed, or a managed
+report conversion of an S3 bucket, that was matched to its Bucket by
+name has `storage_match`.
 
 ## storage_match
 
-`name_only`: the listing records no S3 partition or
+`name_only`: the listing or converted report records no S3 partition or
 endpoint, and was matched to the Bucket by name
 (`commitInventory`, *A listing of an S3 bucket* in
 spec/api/commitInventory.md). It is
-recorded when the listing is committed and never changes.
+recorded when the listing is committed or settled and never changes.
 The member is left out of every other inventory, and is
-never null. Those are a managed inventory, which Varve
+never null. Those are a direct managed listing, which Varve
 listed from the storage itself; one a client committed,
 of a Filesystem, of a GCS bucket or of an Azure
 container, whose listing settles the whole identity or is
-refused; and one a client committed of an S3 Bucket
-whose listing records a partition or an endpoint, which is
+refused; and one of an S3 Bucket
+whose listing or report records a partition or an endpoint, which is
 then the Bucket's.
 
 ## stage

@@ -96,9 +96,25 @@ func (placement Placement) checkNamed(location string) error {
 	})
 }
 
+// isWholeBucketLocation reports whether canonical (from ListingLocation) names
+// a whole bucket with no key prefix (s3://BUCKET/ or gs://BUCKET/).
+func isWholeBucketLocation(canonical string) bool {
+	scheme, rest, found := strings.Cut(canonical, "://")
+	if !found || (scheme != "s3" && scheme != "gs") {
+		return false
+	}
+	bucket, prefix, found := strings.Cut(rest, "/")
+	return found && bucket != "" && prefix == ""
+}
+
 // checkReportLocation refuses a remote report location when the server's
 // clients may not name it under Placement.ImportFrom.
-func (placement Placement) checkReportLocation(location string) error {
+//
+// Manifest-based formats (s3-inventory, gcs-inventory) reference data-file
+// shards across the report bucket, so --allow-import-from must authorize the
+// whole report bucket (s3://BUCKET or gs://BUCKET) rather than a sub-bucket
+// prefix.
+func (placement Placement) checkReportLocation(formatName, location string) error {
 	if placement.itsOwnClient() {
 		return nil
 	}
@@ -108,8 +124,25 @@ func (placement Placement) checkReportLocation(location string) error {
 		if locOK && locDataset != "" && fromOK && locProject == fromProject && (fromDataset == "" || locDataset == fromDataset) {
 			return nil
 		}
-	} else if canonical, err := ListingLocation(location); err == nil {
-		if from, err := ListingLocation(placement.ImportFrom); err == nil && strings.HasPrefix(canonical, from) {
+		return apierr.New(apierr.CodeInvalidRequest, `"report.location" is not one that this server lets a client name`, map[string]any{
+			"field":  "report.location",
+			"reason": ReasonLocationNotAllowed,
+		})
+	}
+	canonical, locErr := ListingLocation(location)
+	from, fromErr := ListingLocation(placement.ImportFrom)
+	if locErr == nil && fromErr == nil {
+		if formatName == "s3-inventory" || formatName == "gcs-inventory" {
+			if isWholeBucketLocation(from) && strings.HasPrefix(canonical, from) {
+				return nil
+			}
+			if strings.HasPrefix(canonical, from) && !isWholeBucketLocation(from) {
+				return apierr.New(apierr.CodeInvalidRequest, `"report.location" cannot be authorized by a sub-bucket --allow-import-from prefix because inventory manifests reference data files across the report bucket; authorize the whole report bucket instead`, map[string]any{
+					"field":  "report.location",
+					"reason": ReasonLocationNotAllowed,
+				})
+			}
+		} else if strings.HasPrefix(canonical, from) {
 			return nil
 		}
 	}

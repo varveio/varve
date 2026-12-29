@@ -3244,10 +3244,10 @@ type Inventory struct {
 	// Result What the listing holds, once it is `completed`; null in every other status.
 	Result *InventoryResult `json:"result"`
 
-	// Resumable True when `resumeInventory` would be accepted for this inventory itself: it is `interrupted`, and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md).
+	// Resumable True when `resumeInventory` would be accepted for this inventory itself: it is an `interrupted` direct listing (never a managed report conversion), and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md).
 	Resumable bool `json:"resumable"`
 
-	// ResumeReason For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null.
+	// ResumeReason For an `interrupted` direct listing (omitted for managed report conversions, which cannot be resumed), what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null.
 	ResumeReason *InventoryResumeReason `json:"resume_reason,omitempty"`
 
 	// ScopePrefix For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at the commit. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`commitInventory`, *A listing of one prefix, imported* in spec/api/commitInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other.
@@ -6141,7 +6141,7 @@ type ReportFormatLocation struct {
 
 // ReportFormatOption One format-specific option of a native report format.
 //
-// Example: {"class":"plain","costs":false,"destination":true,"flag":"s3-region","help":"The region of an s3:// source bucket","label":"S3 region","name":"s3_region","required":false,"server_settable":true,"type":"string","writes_staging":false}
+// Example: {"class":"plain","costs":false,"derived_from_storage":false,"destination":true,"flag":"s3-region","help":"The region of an s3:// source bucket","label":"S3 region","name":"s3_region","required":false,"server_settable":true,"type":"string","writes_staging":false}
 type ReportFormatOption struct {
 	// Class What its value is: `plain`, `local`, `endpoint`, or `credential_ref`.
 	Class string `json:"class"`
@@ -6151,6 +6151,9 @@ type ReportFormatOption struct {
 
 	// Default The option's default value as typed; absent when there is none.
 	Default *string `json:"default,omitempty"`
+
+	// DerivedFromStorage Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`).
+	DerivedFromStorage bool `json:"derived_from_storage"`
 
 	// Destination Whether setting it can change the remote host or destination contacted.
 	Destination bool `json:"destination"`

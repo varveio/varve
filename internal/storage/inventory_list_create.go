@@ -26,9 +26,9 @@ type InventoryCreateRequest struct {
 
 // preparedReport holds the validated metadata of a server-side report
 // conversion request for pending-row insertion and concurrency matching.
+// requestKey is non-empty if and only if the request is pinned.
 type preparedReport struct {
 	format     string
-	pinned     bool
 	requestKey string
 }
 
@@ -108,7 +108,7 @@ func joinOrConflict(active InventoryRecord, incoming *preparedReport) (Inventory
 	if !active.IsReport() {
 		return InventoryRecord{}, false, InventoryInProgress(active)
 	}
-	if incoming.pinned && active.ReportRequestKey != "" && active.ReportRequestKey == incoming.requestKey {
+	if incoming.requestKey != "" && active.ReportRequestKey != "" && active.ReportRequestKey == incoming.requestKey {
 		return active, false, nil
 	}
 	return InventoryRecord{}, false, InventoryInProgress(active)
@@ -146,7 +146,7 @@ func (lister *InventoryLister) readReportPlace(ctx context.Context, id extid.Sto
 		return listingPlace{}, nil, err
 	}
 
-	if err := lister.support.Placement().checkReportLocation(validated.Source); err != nil {
+	if err := lister.support.Placement().checkReportLocation(format.Name, validated.Source); err != nil {
 		return listingPlace{}, nil, err
 	}
 	if strings.HasPrefix(validated.Source, "s3://") || strings.HasPrefix(validated.Source, "gs://") {
@@ -172,9 +172,8 @@ func (lister *InventoryLister) readReportPlace(ctx context.Context, id extid.Sto
 		)
 	}
 
-	pinned := validated.IsPinned()
 	var requestKey string
-	if pinned {
+	if validated.IsPinned() {
 		requestKey = ReportRequestKey(format.Name, validated.Source, validated.Options)
 	}
 	target := ListingTarget{
@@ -186,35 +185,34 @@ func (lister *InventoryLister) readReportPlace(ctx context.Context, id extid.Sto
 	}
 	return listingPlace{target: target}, &preparedReport{
 		format:     format.Name,
-		pinned:     pinned,
 		requestKey: requestKey,
 	}, nil
 }
 
 // readReportTarget loads the storage id and enforces server-side reader
 // permission before converting a report for it.
-func (lister *InventoryLister) readReportTarget(ctx context.Context, id extid.StorageID) (ReportTargetInfo, error) {
+func (lister *InventoryLister) readReportTarget(ctx context.Context, id extid.StorageID) (ReportTarget, error) {
 	if id.Type == extid.Filesystem {
 		record, err := lister.store.GetFilesystemByID(ctx, id.Payload)
 		if err != nil {
-			return ReportTargetInfo{}, err
+			return ReportTarget{}, err
 		}
 		if record.Remote != nil {
 			if err := lister.support.Placement().CheckServerReadRemote(id, *record.Remote); err != nil {
-				return ReportTargetInfo{}, err
+				return ReportTarget{}, err
 			}
 		}
 		return ReportTargetForFilesystem(record), nil
 	}
 	record, err := lister.store.GetBucketByID(ctx, id.Payload)
 	if errors.Is(err, ErrBucketNotFound) {
-		return ReportTargetInfo{}, ErrStorageNotFound
+		return ReportTarget{}, ErrStorageNotFound
 	}
 	if err != nil {
-		return ReportTargetInfo{}, err
+		return ReportTarget{}, err
 	}
 	if err := lister.support.Placement().CheckServerRead(record); err != nil {
-		return ReportTargetInfo{}, err
+		return ReportTarget{}, err
 	}
 	return ReportTargetForBucket(record), nil
 }

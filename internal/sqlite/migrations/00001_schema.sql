@@ -304,7 +304,13 @@ CREATE TABLE inventories (
   -- while active; null for live listings, unpinned reports, and settled rows.
   report_request_key TEXT CHECK (
     report_request_key IS NULL
-    OR (length(report_request_key) = 64 AND report_format IS NOT NULL AND origin = 'server')
+    OR (
+      length(report_request_key) = 64
+      AND report_request_key NOT GLOB '*[^0-9a-f]*'
+      AND report_format IS NOT NULL
+      AND origin = 'server'
+      AND status IN ('pending', 'running', 'canceling')
+    )
   ),
   -- Whether an Azure storage account has a hierarchical namespace; 1/0 or null.
   hierarchical_namespace INTEGER CHECK (

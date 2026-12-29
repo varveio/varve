@@ -8,6 +8,8 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,9 +32,10 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 		{"no-wait without format", []string{"inventory", "import", "archive", "/tmp/x", "--no-wait"}, "--no-wait needs --format"},
 		{"no-wait without endpoint", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--no-wait"}, "--no-wait needs a server"},
 		{"expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest", "sha256:" + strings.Repeat("a", 64)}, "--expected-digest cannot be used with --format"},
+		{"empty expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest="}, "--expected-digest needs DIGEST"},
 		{"unknown format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "bogus"}, "unknown report format"},
-		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "--option needs KEY=VALUE"},
-		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "--option key cannot be empty"},
+		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "KEY=VALUE"},
+		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "KEY=VALUE"},
 		{"duplicate option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region=us-east-1", "--option", "s3_region=us-west-2"}, "more than once"},
 		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, "unknown option"},
 		{"all_versions option hidden", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "all_versions=true"}, "unknown option"},
@@ -56,12 +59,15 @@ func TestInventoryImportReportServerRouting(t *testing.T) {
 	const s3Bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","protocol":"s3","uri":"s3://example-archive","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
 	const gcsBucket = `{"id":"bk_d6jc2u0fctc5g3p2m7h0","slug":"lake","kind":"bucket","protocol":"gcs","uri":"gs://example-lake","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
 	const pendingInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"pending","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":null,"finished_at":null,"cancel_requested_at":null,"resumable":false,"progress":null,"result":null,"error":null,"use_error":null,"imported_from":null}`
+	const formatsAvail = `{"items":[{"name":"s3-inventory","label":"S3 Inventory","summary":"s3","target_protocol":"s3","schema":"v1","location":{"schemes":["s3"],"accepts_local_path":true,"local_only":false,"label":"loc","placeholder":"s3://","help":"h"},"options":[],"tool":{"name":"duckdb","requirement":"optional","note":null},"server_supported":true,"server_available":true},{"name":"gcs-insights","label":"GCS Insights","summary":"gcs","target_protocol":"gcs","schema":"v1","location":{"schemes":["bq"],"accepts_local_path":false,"local_only":false,"label":"loc","placeholder":"bq://","help":"h"},"options":[],"tool":{"name":null,"requirement":"none","note":null},"server_supported":true,"server_available":true}]}`
 
 	var gotBody []byte
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/report-formats":
+			_, _ = w.Write([]byte(formatsAvail))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/archive":
 			_, _ = w.Write([]byte(s3Bucket))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/lake":
@@ -259,4 +265,272 @@ func TestInventoryImportReportClientConversionUploadsWithoutLeakingTempDir(t *te
 func jsonNumber(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
+	const gcsBucket = `{"id":"bk_d6jc2u0fctc5g3p2m7h0","slug":"lake","kind":"bucket","protocol":"gcs","uri":"gs://example-lake","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
+	const recordResp = `{"record_id":"rec_1","home_path":"/varve","own_machine":null,"default_machine_slug":null,"server":{"name":"varve","version":"0.5.0","commit":"dev","build_date":"2026-11-20","read_only":false,"features":["inventory.create"],"drop_offs":[{"kind":"upload","max_bytes":1073741824}]}}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/lake":
+			_, _ = w.Write([]byte(gcsBucket))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/record":
+			_, _ = w.Write([]byte(recordResp))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"not found","details":{},"request_id":null}}`))
+		}
+	}))
+	defer srv.Close()
+
+	const credCanary = "/secret/canary/sa-key.json"
+	const envCanary = "/secret/canary/env-adc.json"
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", envCanary)
+
+	failingRunner := Runners{
+		ImportReport: func(_ context.Context, opts swath.ImportOptions) (swath.ImportResult, error) {
+			if opts.Stderr != nil {
+				_, _ = fmt.Fprintf(opts.Stderr, "loading credentials from %s and fallback %s\n", credCanary, envCanary)
+			}
+			return swath.ImportResult{}, fmt.Errorf("%w: open %s: permission denied (env %s)", swath.ErrSourceDenied, credCanary, envCanary)
+		},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		extraArgs []string
+	}{
+		{"human error", nil},
+		{"json error", []string{"-o", "json"}},
+		{"verbose stderr", []string{"--verbose"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, failingRunner)
+			args := append([]string{
+				"--endpoint", srv.URL,
+				"inventory", "import", "lake", "gs://inv-bucket/manifest.json",
+				"--format", "gcs-inventory",
+				"--option", "gcs_credentials_file=" + credCanary,
+			}, tc.extraArgs...)
+			cmd.SetArgs(args)
+			err := cmd.Execute()
+			if err == nil {
+				t.Fatal("expected conversion failure")
+			}
+			combined := stdout.String() + "\n" + stderr.String() + "\n" + err.Error()
+			for _, canary := range []string{credCanary, envCanary} {
+				if strings.Contains(combined, canary) {
+					t.Errorf("credential path canary %q leaked in output:\nstdout=%s\nstderr=%s\nerr=%v", canary, stdout.String(), stderr.String(), err)
+				}
+			}
+			if tc.name == "verbose stderr" && !strings.Contains(stderr.String(), "[redacted]") {
+				t.Errorf("expected [redacted] marker in --verbose stderr, got: %s", stderr.String())
+			}
+		})
+	}
+
+	// Also verify generic unmapped errors never echo raw err.Error().
+	t.Run("unmapped error does not leak raw string", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
+			ImportReport: func(_ context.Context, _ swath.ImportOptions) (swath.ImportResult, error) {
+				return swath.ImportResult{}, errors.New("raw internal failure mentioning " + credCanary)
+			},
+		})
+		cmd.SetArgs([]string{
+			"--endpoint", srv.URL,
+			"inventory", "import", "lake", "gs://inv-bucket/manifest.json",
+			"--format", "gcs-inventory",
+			"--option", "gcs_credentials_file=" + credCanary,
+		})
+		err := cmd.Execute()
+		if err == nil {
+			t.Fatal("expected failure")
+		}
+		combined := stdout.String() + "\n" + stderr.String() + "\n" + err.Error()
+		if strings.Contains(combined, credCanary) {
+			t.Errorf("credential path canary leaked: %s", combined)
+		}
+	})
+}
+
+func TestInventoryImportReportServerWaitedOutput(t *testing.T) {
+	const s3Bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","protocol":"s3","uri":"s3://example-archive","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
+	const pendingInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"pending","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":null,"finished_at":null,"cancel_requested_at":null,"resumable":false,"progress":null,"result":null,"error":null,"use_error":null,"imported_from":null}`
+	const completedNotInUse = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"completed","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":"2026-11-26T09:14:02Z","finished_at":"2026-11-26T09:14:05Z","cancel_requested_at":null,"resumable":false,"progress":null,"result":{"coverage":"full","file_count":4,"size_bytes":1024,"allocated_bytes":null,"unsized_files":0,"unmeasured_entries":0,"listing_started_at":null,"listing_finished_at":null,"report":{"format":"s3-inventory","reported_at":"2026-11-20T00:00:00Z"},"current_through":"2026-11-18T00:00:00Z","manifest_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"error":null,"use_error":null,"imported_from":null}`
+	const failedInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k1","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"server","files_kept":"in_record","refreshable":false,"status":"failed","in_use":false,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":1,"attempt_started_at":"2026-11-26T09:14:02Z","finished_at":"2026-11-26T09:14:05Z","cancel_requested_at":null,"resumable":false,"progress":null,"result":null,"error":{"code":"UNAVAILABLE","message":"report conversion failed"},"use_error":null,"imported_from":null}`
+	const formatsAvail = `{"items":[{"name":"s3-inventory","label":"S3 Inventory","summary":"s3","target_protocol":"s3","schema":"v1","location":{"schemes":["s3"],"accepts_local_path":true,"local_only":false,"label":"loc","placeholder":"s3://","help":"h"},"options":[],"tool":{"name":"duckdb","requirement":"optional","note":null},"server_supported":true,"server_available":true}]}`
+
+	mode := "complete"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/report-formats":
+			_, _ = w.Write([]byte(formatsAvail))
+		case r.Method == http.MethodGet && (r.URL.Path == "/api/v1/storage/archive" || r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg"):
+			_, _ = w.Write([]byte(s3Bucket))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/archive/inventories":
+			switch mode {
+			case "complete":
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"created":true,"inventory":` + pendingInv + `}`))
+			case "fail":
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"created":true,"inventory":` + failedInv + `}`))
+			case "refuse":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"code":"INVALID_REQUEST","message":"not allowed","details":{"field":"report.location","reason":"location_not_allowed"},"request_id":null}}`))
+			}
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0":
+			_, _ = w.Write([]byte(completedNotInUse))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"not found","details":{},"request_id":null}}`))
+		}
+	}))
+	defer srv.Close()
+
+	// 1. Waited completed conversion renders recorded inventory details + freshness-protection note.
+	var stdout, stderr bytes.Buffer
+	cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{})
+	cmd.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "archive", "s3://inv-bucket/2026/manifest.json", "--format", "s3-inventory"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("waited server report import failed: %v (stderr=%s)", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "s3-inventory") || !strings.Contains(stdout.String(), "4") {
+		t.Errorf("expected recorded inventory details in stdout, got:\n%s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "was not put in use: archive has a newer listing in use") {
+		t.Errorf("expected freshness-protection note in stderr, got:\n%s", stderr.String())
+	}
+
+	// 2. Waited failed conversion returns an error.
+	mode = "fail"
+	stdout.Reset()
+	stderr.Reset()
+	cmd2 := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{})
+	cmd2.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "archive", "s3://inv-bucket/2026/manifest.json", "--format", "s3-inventory"})
+	if err := cmd2.Execute(); err == nil {
+		t.Fatal("expected failed server report conversion to return an error")
+	}
+
+	// 3. Location refusal suggests whole-bucket --allow-import-from and local report conversion (not "download the listing").
+	mode = "refuse"
+	stdout.Reset()
+	stderr.Reset()
+	cmd3 := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{})
+	cmd3.SetArgs([]string{"--endpoint", srv.URL, "inventory", "import", "archive", "s3://inv-bucket/2026/manifest.json", "--format", "s3-inventory"})
+	err := cmd3.Execute()
+	if err == nil {
+		t.Fatal("expected location_not_allowed error")
+	}
+	msg := stderr.String() + "\n" + err.Error()
+	if !strings.Contains(msg, "--allow-import-from s3://inv-bucket") {
+		t.Errorf("expected whole-bucket --allow-import-from guidance, got:\n%s", msg)
+	}
+	if strings.Contains(strings.ToLower(msg), "download the listing") {
+		t.Errorf("should not suggest 'download the listing' for --format reports, got:\n%s", msg)
+	}
+	if !strings.Contains(msg, "--format s3-inventory") {
+		t.Errorf("expected local report conversion guidance, got:\n%s", msg)
+	}
+}
+
+func TestInventoryImportReportFallsBackWhenServerUnavailable(t *testing.T) {
+	const s3Bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","protocol":"s3","uri":"s3://example-archive","reader":"server","live_listing":true,"inventory_retention":"two","tags":{},"attributes":{},"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-20T00:00:00Z"}`
+	const recordResp = `{"record_id":"rec_1","home_path":"/varve","own_machine":null,"default_machine_slug":null,"server":{"name":"varve","version":"0.5.0","commit":"dev","build_date":"2026-11-20","read_only":false,"features":["inventory.create"],"drop_offs":[{"kind":"upload","max_bytes":1073741824}]}}`
+	const formatsNoDuckDB = `{"items":[{"name":"s3-metadata","label":"S3 Metadata","summary":"s3m","target_protocol":"s3","schema":"v1","location":{"schemes":["s3"],"accepts_local_path":false,"local_only":false,"label":"loc","placeholder":"s3://","help":"h"},"options":[],"tool":{"name":"duckdb","requirement":"required","note":"Needs DuckDB"},"server_supported":true,"server_available":false}]}`
+	const committedInv = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","origin":"imported","files_kept":"in_record","refreshable":false,"status":"completed","in_use":true,"location":"/varve/inv","anonymous":false,"created_at":"2026-11-26T09:14:02Z","attempt":null,"attempt_started_at":null,"finished_at":"2026-11-26T09:14:02Z","cancel_requested_at":null,"resumable":false,"progress":null,"result":{"coverage":"full","file_count":2,"size_bytes":350,"allocated_bytes":null,"unsized_files":0,"unmeasured_entries":0,"listing_started_at":null,"listing_finished_at":null,"report":{"format":"s3-inventory","reported_at":"2026-11-20T00:00:00Z"},"current_through":"2026-11-18T00:00:00Z","manifest_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"error":null,"use_error":null,"imported_from":null}`
+
+	// Build a real local S3 Inventory report so the stubbed ImportReport can
+	// emit a valid Swath listing into opts.Output without needing live S3/DuckDB.
+	reportDir := t.TempDir()
+	csvRel := "data/part1.csv.gz"
+	if err := os.MkdirAll(filepath.Join(reportDir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var gzBuf bytes.Buffer
+	gz := gzip.NewWriter(&gzBuf)
+	_, _ = gz.Write([]byte("\"example-archive\",\"a/one.txt\",\"100\",\"2026-11-19T10:00:00.000Z\"\n"))
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(reportDir, csvRel), gzBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(reportDir, "manifest.json")
+	manifest := `{"sourceBucket":"example-archive","destinationBucket":"arn:aws:s3:::inv-dest","version":"2016-11-30","creationTimestamp":"1795089600000","fileFormat":"CSV","fileSchema":"Bucket, Key, Size, LastModifiedDate","files":[{"key":"` + csvRel + `","size":` + jsonNumber(len(gzBuf.Bytes())) + `}]}`
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	serverCreateCalled := false
+	clientCommitCalled := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/report-formats":
+			_, _ = w.Write([]byte(formatsNoDuckDB))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/storage/archive":
+			_, _ = w.Write([]byte(s3Bucket))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/record":
+			_, _ = w.Write([]byte(recordResp))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/archive/inventories":
+			serverCreateCalled = true
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"UNAVAILABLE","message":"duckdb missing","details":{},"request_id":null}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"handle":"h_test","kind":"upload","origin":"imported","max_bytes":1073741824,"expires_at":"2026-12-30T00:00:00Z"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs/files":
+			var buf bytes.Buffer
+			_, _ = buf.ReadFrom(r.Body)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"name":"` + r.URL.Query().Get("name") + `","bytes":` + jsonNumber(buf.Len()) + `}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/inventories/commit":
+			clientCommitCalled = true
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"created":true,"inventory":` + committedInv + `}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"not found","details":{},"request_id":null}}`))
+		}
+	}))
+	defer srv.Close()
+
+	clientImportCalled := false
+	var stdout, stderr bytes.Buffer
+	cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
+		ImportReport: func(ctx context.Context, opts swath.ImportOptions) (swath.ImportResult, error) {
+			clientImportCalled = true
+			if opts.Format != "s3-metadata" || opts.Source != "s3://inv-bucket" {
+				t.Errorf("unexpected client import opts: format=%q source=%q", opts.Format, opts.Source)
+			}
+			// Produce a valid listing in opts.Output using the local fixture.
+			return swath.Import(ctx, swath.ImportOptions{
+				Format: "s3-inventory",
+				Source: manifestPath,
+				Output: opts.Output,
+				Policy: clientReportPolicy,
+			})
+		},
+	})
+	cmd.SetArgs([]string{
+		"--endpoint", srv.URL,
+		"inventory", "import", "archive", "s3://inv-bucket",
+		"--format", "s3-metadata",
+		"-o", "json",
+	})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("fallback client import failed: %v (stderr=%s)", err, stderr.String())
+	}
+	if serverCreateCalled {
+		t.Errorf("server POST /inventories was called despite server_available=false")
+	}
+	if !clientImportCalled || !clientCommitCalled {
+		t.Errorf("expected client import (%v) and drop-off commit (%v)", clientImportCalled, clientCommitCalled)
+	}
 }

@@ -4,18 +4,22 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/swath/report"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -107,9 +111,40 @@ func (s *session) importReport(ctx context.Context, command *cobra.Command, name
 
 	endpoint := s.app.endpointValue(command)
 	if canConvertOnServer(endpoint, *named, args.format, args.remote, effectiveOptions) {
-		return s.importReportOnServer(ctx, command, name, args, effectiveOptions)
+		available, err := s.serverReportFormatAvailable(ctx, args.format.Name)
+		if err != nil {
+			return err
+		}
+		if available {
+			return s.importReportOnServer(ctx, command, name, args, effectiveOptions)
+		}
 	}
 	return s.importReportOnClient(ctx, command, *named, args, effectiveOptions)
+}
+
+// serverReportFormatAvailable queries GET /api/v1/report-formats on the remote
+// server to verify formatName is currently server_available (for example,
+// required external tools like duckdb are installed). When the server reports
+// server_available=false (or does not expose the format), the caller falls back
+// to client-side conversion.
+func (s *session) serverReportFormatAvailable(ctx context.Context, formatName string) (bool, error) {
+	response, err := s.client.ListReportFormatsWithResponse(ctx)
+	if err != nil {
+		if failure, ok := errors.AsType[*apierr.Error](err); ok && failure.Code() == apierr.CodeNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	page, err := answered(response.JSON200, response.Status())
+	if err != nil {
+		return false, err
+	}
+	for _, item := range page.Items {
+		if item.Name == formatName {
+			return item.ServerAvailable, nil
+		}
+	}
+	return false, nil
 }
 
 func canConvertOnServer(endpoint string, st apiv1.Storage, format storage.ReportFormat, remote bool, options map[string]string) bool {
@@ -128,9 +163,9 @@ func canConvertOnServer(endpoint string, st apiv1.Storage, format storage.Report
 	return true
 }
 
-func storageTargetInfo(st apiv1.Storage) storage.ReportTargetInfo {
+func storageTargetInfo(st apiv1.Storage) storage.ReportTarget {
 	if st.Kind == apiv1.StorageKindBucket {
-		info := storage.ReportTargetInfo{Kind: extid.Bucket}
+		info := storage.ReportTarget{Kind: extid.Bucket}
 		if st.Protocol != nil {
 			if protocol, ok := storage.ProtocolNamed(*st.Protocol); ok {
 				info.BucketProvider = protocol.Provider
@@ -141,7 +176,7 @@ func storageTargetInfo(st apiv1.Storage) storage.ReportTargetInfo {
 		}
 		return info
 	}
-	info := storage.ReportTargetInfo{Kind: extid.Filesystem}
+	info := storage.ReportTarget{Kind: extid.Filesystem}
 	if st.Protocol != nil {
 		info.RemoteProtocol = *st.Protocol
 		info.RemoteURI = st.URI
@@ -170,7 +205,7 @@ func (s *session) importReportOnServer(ctx context.Context, command *cobra.Comma
 
 	response, err := s.client.CreateInventoryWithResponse(ctx, name, request)
 	if err != nil {
-		return s.addressRefused(ctx, err, listingImport{typed: args.typed, location: args.loc})
+		return s.reportAddressRefused(ctx, err, name, args)
 	}
 	started := response.JSON201
 	if started == nil {
@@ -188,11 +223,104 @@ func (s *session) importReportOnServer(ctx context.Context, command *cobra.Comma
 		}
 		return s.writeListingReceipt(writer, response.Body, started.Inventory)
 	}
-	if err := s.waitListingReceipt(ctx, writer, response.Body, started.Inventory, ""); err != nil {
+	return s.waitServerReportConversion(ctx, command, response.Body, started.Inventory)
+}
+
+// waitServerReportConversion waits for a server-side report conversion to end.
+// On completion it renders with writeRecordedInventory so users see import
+// details and the freshness-protection note when a newer listing stays in use;
+// non-completed endings keep the standard waitListingReceipt error & exit code.
+func (s *session) waitServerReportConversion(ctx context.Context, command *cobra.Command, body []byte, inventory apiv1.Inventory) error {
+	slug := s.storageLabel(ctx, inventory.StorageID)
+	ended, endedBody, err := s.waitListing(ctx, inventory, slug)
+	if err != nil {
 		return err
 	}
-	s.noteInventoryRetention(ctx, started.Inventory)
+
+	if s.app.format == formatJSON && endedBody != nil {
+		if body, err = withMembers(body, map[string]json.RawMessage{"inventory": endedBody}); err != nil {
+			return err
+		}
+	}
+
+	if ended.Status != apiv1.InventoryStatusCompleted {
+		writer := command.OutOrStdout()
+		switch s.app.format {
+		case formatJSON:
+			if err := writeJSON(writer, body); err != nil {
+				return err
+			}
+			return listingEnd(ended)
+		case formatTSV:
+			if err := s.writeInventoryListRow(ctx, writer, ended); err != nil {
+				return err
+			}
+			return listingEnd(ended)
+		default:
+			if err := s.writeListingReceipt(writer, nil, ended); err != nil {
+				return err
+			}
+			return s.reportListingEnd(ctx, ended, slug)
+		}
+	}
+
+	if err := s.writeRecordedInventory(ctx, command, body, ended, true); err != nil {
+		return err
+	}
+	if putInUse(ended) {
+		s.noteFiguresToCount(ended, slug)
+		s.noteInventoryRetention(ctx, ended)
+	}
 	return nil
+}
+
+// reportAddressRefused tailors server-side report location refusals with
+// report-appropriate guidance (whole-bucket --allow-import-from for manifest
+// formats and local report conversion rather than "download the listing").
+func (s *session) reportAddressRefused(ctx context.Context, err error, storageName string, args reportImportArgs) error {
+	var failure *apierr.Error
+	if !errors.As(err, &failure) {
+		return err
+	}
+	details := failureDetails(failure.Details())
+	location := displayWord(args.typed)
+	localStep := step{
+		label: "to convert it on this client instead",
+		text:  "download the report locally and run " + s.app.commandLine(programName+" inventory import", storageName, "LOCAL_PATH", "--format", args.format.Name),
+	}
+	switch details.text("reason") {
+	case storage.ReasonLocationNotAllowed:
+		allowTarget := location
+		if args.format.Name == "s3-inventory" || args.format.Name == "gcs-inventory" {
+			if bucketRoot := reportBucketRoot(args.loc); bucketRoot != "" {
+				allowTarget = displayWord(bucketRoot)
+			}
+		}
+		serve := s.app.commandLine(programName+" serve", "--allow-import-from", allowTarget)
+		return explained(failure, failureText{
+			sentence: "this server does not read reports at " + location,
+			steps:    []step{{"to let it read there", "start the server with " + serve}, localStep},
+		})
+	case storage.ReasonClientReader:
+		return explained(failure, failureText{
+			sentence: location + " is in " + s.storageLabel(ctx, details.text("storage_id")) + ", which only the client reads",
+			steps:    []step{localStep},
+		})
+	}
+	return err
+}
+
+// reportBucketRoot returns "scheme://bucket" for an s3:// or gs:// URI, or "".
+func reportBucketRoot(raw string) string {
+	scheme, rest, found := strings.Cut(raw, "://")
+	if !found || (scheme != "s3" && scheme != "gs") {
+		return ""
+	}
+	bucket, _, _ := strings.Cut(rest, "/")
+	if bucket == "" {
+		return ""
+	}
+	return scheme + "://" + bucket
 }
 
 func (s *session) importReportOnClient(ctx context.Context, command *cobra.Command, named apiv1.Storage, args reportImportArgs, effectiveOptions map[string]string) error {
@@ -213,18 +341,19 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		return fmt.Errorf("create temporary conversion folder: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
-	if err := os.Chmod(tmpDir, 0o700); err != nil {
-		return fmt.Errorf("secure temporary conversion folder: %w", err)
-	}
 
 	outDir := filepath.Join(tmpDir, "dataset")
 	importFn := s.app.importReport
 	if importFn == nil {
 		importFn = swath.Import
 	}
-	var logOut io.Writer = io.Discard
+	var (
+		logOut   io.Writer = io.Discard
+		redactor *redactingWriter
+	)
 	if s.app.flags.verbose {
-		logOut = command.ErrOrStderr()
+		redactor = newRedactingWriter(command.ErrOrStderr(), sensitiveReportValues(args.format, validated.Options))
+		logOut = redactor
 	}
 	_, err = importFn(ctx, swath.ImportOptions{
 		Format:  args.format.Name,
@@ -234,15 +363,11 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		Policy:  clientReportPolicy,
 		Stderr:  logOut,
 	})
+	if redactor != nil {
+		_ = redactor.Flush()
+	}
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return ctx.Err()
-		}
-		return newFailure(apierr.CodeInvalidInventory, map[string]any{
-			"storage_id": string(named.ID),
-			"location":   nil,
-			"reason":     string(storage.InventoryNotAListing),
-		}, printable("failed to convert "+args.format.Name+" report: "+err.Error()))
+		return classifyClientImportError(ctx, named, args.format.Name, err)
 	}
 
 	folder, err := localfs.OpenUnlinkedFolder(ctx, outDir)
@@ -266,4 +391,119 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		return err
 	}
 	return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !args.noUse)
+}
+
+// classifyClientImportError translates swath.Import failures into clean,
+// redacted diagnostics without echoing raw errors that may contain
+// credential-file paths or signed URIs.
+func classifyClientImportError(ctx context.Context, named apiv1.Storage, formatName string, err error) error {
+	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		return cmp.Or(ctx.Err(), err)
+	}
+	if optErr, ok := errors.AsType[*report.OptionError](err); ok {
+		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "option"}, printable("invalid "+formatName+" option: "+optErr.Error()))
+	}
+	details := map[string]any{
+		"storage_id": string(named.ID),
+		"location":   nil,
+		"reason":     string(storage.InventoryNotAListing),
+	}
+	switch {
+	case errors.Is(err, swath.ErrSourceNotFound):
+		details["reason"] = string(storage.InventoryLocationUnreadable)
+		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: report source could not be found"))
+	case errors.Is(err, swath.ErrSourceDenied):
+		details["reason"] = string(storage.InventoryLocationUnreadable)
+		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: access to the report source was denied or credentials were unavailable"))
+	case errors.Is(err, swath.ErrUsage):
+		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "format"}, printable("failed to convert "+formatName+" report: invalid report conversion options or source"))
+	case errors.Is(err, swath.ErrOutputInUse):
+		return newFailure(apierr.CodeUnavailable, nil, printable("failed to convert "+formatName+" report: conversion output folder is in use"))
+	default:
+		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report (run with --verbose for redacted conversion logs)"))
+	}
+}
+
+// sensitiveReportValues collects local-path, credential-reference, and
+// environment credential-file paths so verbose conversion logs never disclose
+// credential-file paths.
+func sensitiveReportValues(format storage.ReportFormat, options map[string]string) []string {
+	var secrets []string
+	addSecret := func(val string) {
+		if val == "" {
+			return
+		}
+		secrets = append(secrets, val)
+		if cleaned := filepath.Clean(val); cleaned != val && cleaned != "" {
+			secrets = append(secrets, cleaned)
+		}
+	}
+	for key, val := range options {
+		opt, ok := format.Option(key)
+		if !ok {
+			continue
+		}
+		if opt.Class == source.ClassLocal || opt.Class == source.ClassCredentialRef || opt.Class == source.ClassEndpoint {
+			addSecret(val)
+		}
+	}
+	for _, envName := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE"} {
+		addSecret(os.Getenv(envName))
+	}
+	// Replace longer strings first so a substring never partially masks a full path.
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+	return slices.Compact(secrets)
+}
+
+type redactingWriter struct {
+	dst     io.Writer
+	secrets []string
+	buf     bytes.Buffer
+}
+
+func newRedactingWriter(dst io.Writer, secrets []string) *redactingWriter {
+	return &redactingWriter{dst: dst, secrets: secrets}
+}
+
+func (w *redactingWriter) Write(p []byte) (int, error) {
+	w.buf.Write(p)
+	for {
+		data := w.buf.Bytes()
+		nl := bytes.IndexByte(data, '\n')
+		if nl < 0 {
+			break
+		}
+		line := string(data[:nl+1])
+		w.buf.Next(nl + 1)
+		if _, err := io.WriteString(w.dst, w.scrub(line)); err != nil {
+			return len(p), err
+		}
+	}
+	return len(p), nil
+}
+
+func (w *redactingWriter) Flush() error {
+	if w.buf.Len() == 0 {
+		return nil
+	}
+	line := w.buf.String()
+	w.buf.Reset()
+	_, err := io.WriteString(w.dst, w.scrub(line))
+	return err
+}
+
+func (w *redactingWriter) scrub(text string) string {
+	for _, secret := range w.secrets {
+		text = strings.ReplaceAll(text, secret, "[redacted]")
+	}
+	// Scrub any URI tokens containing userinfo credentials.
+	if strings.Contains(text, "://") {
+		for _, field := range strings.Fields(text) {
+			trimmed := strings.Trim(field, `"'(),;[]`)
+			if shown, kept := redacted(trimmed); kept != len(trimmed) {
+				text = strings.ReplaceAll(text, trimmed, shown)
+			}
+		}
+	}
+	return text
 }

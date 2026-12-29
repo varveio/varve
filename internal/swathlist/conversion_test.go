@@ -99,4 +99,38 @@ func TestDecodeReportEnvelopeAndReportManifest(t *testing.T) {
 	if !facts.ListingFinishedAt.Equal(reportAt) || facts.ListingStartedAt == nil || !facts.ListingStartedAt.Equal(reportAt) {
 		t.Fatalf("report manifest times = (%v, %v), want %v", facts.ListingStartedAt, facts.ListingFinishedAt, reportAt)
 	}
+
+	// Unrecognized origin kind or non-report time basis must NOT mark ReachedEnd.
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		basis string
+	}{
+		{"unrecognized origin kind", "custom-report", "report"},
+		{"external listing origin", "listing", "report"},
+		{"stated time basis", "s3-inventory", "stated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			badJSON := `{
+				"parts": [{"path": "data/part-00000.parquet", "rows": 5, "bytes": 120}],
+				"extensions": {
+					"swath": {
+						"version": 1,
+						"source": {"kind": "s3", "container": "archive", "uri": "s3://archive"},
+						"scope": {"kind": "whole"},
+						"origin": {"kind": "` + tc.kind + `"},
+						"source_time": {"basis": "` + tc.basis + `", "at": "` + reportAt.Format(time.RFC3339) + `"},
+						"coverage": {"complete": true, "stop_reason": "end_of_scope", "unreadable": 0, "exclusions": [], "filters": null}
+					}
+				}
+			}`
+			badFacts, _, err := decodeManifest([]byte(badJSON), nil, ListedSource{Kind: "s3", Container: "archive"}, "")
+			if err != nil || badFacts == nil {
+				t.Fatalf("decodeManifest = (%+v, %v)", badFacts, err)
+			}
+			if badFacts.ReachedEnd || badFacts.Complete {
+				t.Fatalf("expected ReachedEnd=false for %s, got %+v", tc.name, badFacts)
+			}
+		})
+	}
 }

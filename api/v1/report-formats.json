@@ -17,6 +17,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "anonymous",
           "help": "Read an s3:// source unsigned (a public bucket)",
@@ -31,6 +32,7 @@
           "class": "local",
           "costs": false,
           "default": "duckdb",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "duckdb",
           "help": "The duckdb command line (1.5 or later) for range sorting and ORC reports",
@@ -44,6 +46,7 @@
         {
           "class": "endpoint",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "endpoint-url",
           "help": "An S3-compatible endpoint URL for an s3:// source (path-style)",
@@ -58,6 +61,7 @@
           "class": "plain",
           "costs": false,
           "default": "auto",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "mode",
           "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
@@ -76,6 +80,7 @@
         {
           "class": "credential_ref",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "s3-profile",
           "help": "A profile in the AWS shared configuration for credentials and region",
@@ -89,6 +94,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "s3-region",
           "help": "The region of an s3:// source bucket",
@@ -102,6 +108,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "seed-from",
           "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
@@ -142,6 +149,7 @@
           "class": "local",
           "costs": false,
           "default": "duckdb",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "duckdb",
           "help": "The duckdb command line that reads the Iceberg table and sorts by range",
@@ -155,6 +163,7 @@
         {
           "class": "credential_ref",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "s3-profile",
           "help": "A profile in the AWS shared configuration for credentials and region",
@@ -168,6 +177,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "s3-region",
           "help": "The region of an s3:// source bucket",
@@ -181,6 +191,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "seed-from",
           "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
@@ -194,6 +205,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "snapshot",
           "help": "Decimal Iceberg snapshot ID to pin the read to (default: current snapshot)",
@@ -233,6 +245,7 @@
         {
           "class": "plain",
           "costs": true,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "billing-project",
           "help": "Google Cloud project that runs and pays for BigQuery jobs (default: source project)",
@@ -246,6 +259,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": true,
           "destination": false,
           "flag": "bucket",
           "help": "GCS bucket name to import from the Storage Insights dataset (without gs://)",
@@ -260,6 +274,7 @@
           "class": "local",
           "costs": false,
           "default": "duckdb",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "duckdb",
           "help": "The duckdb command line for sorting staging exports that cannot be merged",
@@ -273,6 +288,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "endpoint-url",
           "help": "BigQuery API base URL in place of Google's; receives the credentials' bearer token",
@@ -286,6 +302,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "gcs-credentials-file",
           "help": "Service-account or authorized-user JSON file (default: Application Default Credentials)",
@@ -299,6 +316,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "location",
           "help": "BigQuery dataset location such as US or europe-west1 (default: auto-detected)",
@@ -313,6 +331,7 @@
           "class": "plain",
           "costs": true,
           "default": "20GiB",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "max-bytes-billed",
           "help": "Upper bound on BigQuery bytes billed across the import's queries",
@@ -326,6 +345,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": true,
           "flag": "staging",
           "help": "GCS prefix (gs://BUCKET/PREFIX) where BigQuery exports temporary Parquet files",
@@ -366,6 +386,7 @@
           "class": "local",
           "costs": false,
           "default": "duckdb",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "duckdb",
           "help": "The duckdb command line (1.5 or later) that sorts by range",
@@ -379,6 +400,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "gcs-credentials-file",
           "help": "Service-account or authorized-user JSON file for a gs:// manifest (default: ADC)",
@@ -393,6 +415,7 @@
           "class": "plain",
           "costs": false,
           "default": "auto",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "mode",
           "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
@@ -411,6 +434,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "seed-from",
           "help": "Local directory of a prior dataset of the bucket whose key distribution guides range sorting",
@@ -448,6 +472,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": true,
           "destination": false,
           "flag": "hdfs-nameservice",
           "help": "Namespace label recorded as hdfs://NAME in the dataset manifest",
@@ -461,6 +486,7 @@
         {
           "class": "local",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "hdfs-version-file",
           "help": "Local VERSION file beside the fsimage whose cluster and block pool IDs are verified and recorded",
@@ -499,6 +525,7 @@
           "class": "local",
           "costs": false,
           "default": "duckdb",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "duckdb",
           "help": "The duckdb command line (1.5 or later) that sorts by range",
@@ -512,6 +539,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "listed-at",
           "help": "When the source was listed, in RFC 3339 (default: not recorded)",
@@ -526,6 +554,7 @@
           "class": "plain",
           "costs": false,
           "default": "auto",
+          "derived_from_storage": false,
           "destination": false,
           "flag": "mode",
           "help": "How rows are put in key order: auto streams and falls back to range sort with duckdb",
@@ -544,6 +573,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": false,
           "destination": false,
           "flag": "partial",
           "help": "Record that the listing is known to lack entries of the source",
@@ -557,6 +587,7 @@
         {
           "class": "plain",
           "costs": false,
+          "derived_from_storage": true,
           "destination": false,
           "flag": "source-uri",
           "help": "URI with scheme describing what was listed, recorded in the dataset manifest",

@@ -1,6 +1,6 @@
 type: object
 description: One format-specific option of a native report format.
-required: [name, flag, type, label, help, class, required, destination, costs, writes_staging, server_settable]
+required: [name, flag, type, label, help, class, required, destination, costs, writes_staging, server_settable, derived_from_storage]
 properties:
   name:
     type: string
@@ -47,6 +47,12 @@ properties:
     description: >-
       Whether a server-side conversion (`createInventory` with `report`)
       accepts this option under the fail-closed server policy.
+  derived_from_storage:
+    type: boolean
+    description: >-
+      Whether Varve automatically derives this option from the target storage
+      (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for
+      `hdfs-fsimage`, and `source_uri` for `listing`).
 example:
   name: s3_region
   flag: s3-region
@@ -59,3 +65,4 @@ example:
   costs: false
   writes_staging: false
   server_settable: true
+  derived_from_storage: false

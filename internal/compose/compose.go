@@ -402,7 +402,8 @@ func Build(cfg Config) (*Composition, error) {
 			listingRunner = cfg.WrapRunner(runner)
 		}
 		lister := storage.NewInventoryLister(listStore, svc, runner.Files(), listingRunner, cfg.OwnHome, cfg.OwnHomeValid).
-			PuttingInUse(refresher, cfg.ListingHome)
+			PuttingInUse(refresher, cfg.ListingHome).
+			WithClock(cfg.Now)
 		if cfg.ListingSource != nil {
 			lister = lister.CheckingSource(cfg.ListingSource)
 		}

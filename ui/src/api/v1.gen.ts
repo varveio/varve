@@ -6514,7 +6514,7 @@ export interface components {
             finished_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** @description When `cancelInventory` first asked the listing to stop; null when it never did. */
             cancel_requested_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
-            /** @description True when `resumeInventory` would be accepted for this inventory itself: it is `interrupted`, and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md). */
+            /** @description True when `resumeInventory` would be accepted for this inventory itself: it is an `interrupted` direct listing (never a managed report conversion), and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md). */
             resumable: boolean;
             /** @description How far the current attempt has got, while the inventory is `running` or `canceling`; null before its first report and in every other status. */
             progress: (components["schemas"]["InventoryProgress"] | components["schemas"]["NullValue"]) | null;
@@ -6533,7 +6533,7 @@ export interface components {
             stage?: (components["schemas"]["InventoryStage"] | components["schemas"]["NullValue"]) | null;
             /** @description While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null. */
             supervised?: boolean | null;
-            /** @description For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. */
+            /** @description For an `interrupted` direct listing (omitted for managed report conversions, which cannot be resumed), what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null. */
             resume_reason?: (components["schemas"]["InventoryResumeReason"] | components["schemas"]["NullValue"]) | null;
             /** @description For an `interrupted` inventory, why its listing stopped: one word of a closed list (`InventoryInterruptionReason`), never a message. It is recorded with the status when the attempt is settled (`createInventory`, *How it ends* in spec/api/createInventory.md), and is that of the latest attempt. The member is left out in every other status, so from the moment `resumeInventory` makes the inventory `pending` again: the server never sends it null. A `failed` inventory says why in `error`, and has no such member. */
             interruption_reason?: (components["schemas"]["InventoryInterruptionReason"] | components["schemas"]["NullValue"]) | null;
@@ -6813,7 +6813,8 @@ export interface components {
          *       "destination": true,
          *       "costs": false,
          *       "writes_staging": false,
-         *       "server_settable": true
+         *       "server_settable": true,
+         *       "derived_from_storage": false
          *     }
          */
         ReportFormatOption: {
@@ -6846,6 +6847,8 @@ export interface components {
             writes_staging: boolean;
             /** @description Whether a server-side conversion (`createInventory` with `report`) accepts this option under the fail-closed server policy. */
             server_settable: boolean;
+            /** @description Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`). */
+            derived_from_storage: boolean;
         };
         /**
          * @description External command-line tool that a report format may or must invoke during conversion.

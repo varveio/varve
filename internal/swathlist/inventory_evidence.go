@@ -18,6 +18,7 @@ import (
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathrun"
 	"github.com/varveio/varve/internal/swathsource"
 )
@@ -414,7 +415,9 @@ func decodeManifest(content []byte, err error, source ListedSource, folder strin
 		facts.ListingFinishedAt = coverage.ListingFinishedAt.UTC()
 		facts.ReachedEnd = stated && facts.Unreadable >= 0 && *coverage.StopReason == "end_of_scope"
 		facts.Complete = facts.ReachedEnd && *coverage.Complete
-	} else if swath.Origin != nil && swath.SourceTime != nil && swath.SourceTime.At != nil && swathrun.RecordableTime(*swath.SourceTime.At) {
+	} else if swath.Origin != nil && storage.IsStoreReportFormat(swath.Origin.Kind) &&
+		swath.SourceTime != nil && swath.SourceTime.Basis == "report" && swath.SourceTime.At != nil &&
+		swathrun.RecordableTime(*swath.SourceTime.At) {
 		at := swath.SourceTime.At.UTC()
 		facts.ListingStartedAt = &at
 		facts.ListingFinishedAt = at

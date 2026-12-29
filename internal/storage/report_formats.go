@@ -46,19 +46,20 @@ type ReportFormatLocation struct {
 
 // ReportFormatOption describes one format-specific option exposed by Varve.
 type ReportFormatOption struct {
-	Name           string
-	Flag           string
-	Type           source.OptionType
-	Values         []string
-	Default        string
-	Label          string
-	Help           string
-	Class          source.OptionClass
-	Required       bool
-	Destination    bool
-	Costs          bool
-	WritesStaging  bool
-	ServerSettable bool
+	Name               string
+	Flag               string
+	Type               source.OptionType
+	Values             []string
+	Default            string
+	Label              string
+	Help               string
+	Class              source.OptionClass
+	Required           bool
+	Destination        bool
+	Costs              bool
+	WritesStaging      bool
+	ServerSettable     bool
+	DerivedFromStorage bool
 }
 
 // ReportFormatTool describes an external command-line tool a format may need.
@@ -76,8 +77,8 @@ type ReportCreateRequest struct {
 	Options  map[string]string
 }
 
-// ReportTargetInfo describes the target storage a report conversion imports into.
-type ReportTargetInfo struct {
+// ReportTarget describes the target storage a report conversion imports into.
+type ReportTarget struct {
 	Kind           extid.Type
 	BucketProvider BucketProvider
 	BucketName     string
@@ -86,8 +87,8 @@ type ReportTargetInfo struct {
 }
 
 // ReportTargetForBucket returns the report compatibility metadata for bucket.
-func ReportTargetForBucket(bucket BucketRecord) ReportTargetInfo {
-	return ReportTargetInfo{
+func ReportTargetForBucket(bucket BucketRecord) ReportTarget {
+	return ReportTarget{
 		Kind:           extid.Bucket,
 		BucketProvider: bucket.Provider,
 		BucketName:     bucket.Name,
@@ -95,8 +96,8 @@ func ReportTargetForBucket(bucket BucketRecord) ReportTargetInfo {
 }
 
 // ReportTargetForFilesystem returns the report compatibility metadata for fs.
-func ReportTargetForFilesystem(fs FilesystemRecord) ReportTargetInfo {
-	info := ReportTargetInfo{Kind: extid.Filesystem}
+func ReportTargetForFilesystem(fs FilesystemRecord) ReportTarget {
+	info := ReportTarget{Kind: extid.Filesystem}
 	if fs.Remote != nil {
 		info.RemoteProtocol = fs.Remote.Protocol
 		info.RemoteURI = fs.Remote.URI
@@ -132,19 +133,20 @@ func convertReportFormat(f report.Format) ReportFormat {
 			continue
 		}
 		options = append(options, ReportFormatOption{
-			Name:           opt.Name,
-			Flag:           opt.Flag(),
-			Type:           opt.Type,
-			Values:         slices.Clone(opt.Values),
-			Default:        opt.Default,
-			Label:          opt.Label,
-			Help:           opt.Help,
-			Class:          opt.Class,
-			Required:       opt.Required,
-			Destination:    opt.Destination,
-			Costs:          opt.Costs,
-			WritesStaging:  opt.WritesStaging,
-			ServerSettable: opt.Class == source.ClassPlain && !opt.WritesStaging && !opt.EnablesVersions,
+			Name:               opt.Name,
+			Flag:               opt.Flag(),
+			Type:               opt.Type,
+			Values:             slices.Clone(opt.Values),
+			Default:            opt.Default,
+			Label:              opt.Label,
+			Help:               opt.Help,
+			Class:              opt.Class,
+			Required:           opt.Required,
+			Destination:        opt.Destination,
+			Costs:              opt.Costs,
+			WritesStaging:      opt.WritesStaging,
+			ServerSettable:     opt.Class == source.ClassPlain && !opt.WritesStaging,
+			DerivedFromStorage: isDerivedFromStorageOption(f.Name, opt.Name),
 		})
 	}
 	schemes := slices.Clone(f.Location.Schemes)
@@ -200,7 +202,7 @@ func (f ReportFormat) ServerAvailable(toolAvailable func(string) bool) bool {
 
 // CheckReportTarget verifies that target storage is compatible with format.
 // field names the error field reported in INVALID_REQUEST details.
-func CheckReportTarget(format ReportFormat, target ReportTargetInfo, field string) error {
+func CheckReportTarget(format ReportFormat, target ReportTarget, field string) error {
 	switch format.TargetProtocol {
 	case "s3":
 		if target.Kind == extid.Bucket && target.BucketProvider == BucketProviderS3 {
@@ -227,10 +229,25 @@ func CheckReportTarget(format ReportFormat, target ReportTargetInfo, field strin
 	}
 }
 
+// isDerivedFromStorageOption reports whether Varve automatically derives the
+// named option of formatName from the target storage.
+func isDerivedFromStorageOption(formatName, optionName string) bool {
+	switch formatName {
+	case "gcs-insights":
+		return optionName == "bucket"
+	case "hdfs-fsimage":
+		return optionName == "hdfs_nameservice"
+	case "listing":
+		return optionName == "source_uri"
+	default:
+		return false
+	}
+}
+
 // ResolveImpliedReportOptions returns a copy of options populated with any
 // storage-implied option for format, rejecting conflicting caller values with
 // INVALID_REQUEST.
-func ResolveImpliedReportOptions(format ReportFormat, target ReportTargetInfo, options map[string]string, optionField func(name string) string) (map[string]string, error) {
+func ResolveImpliedReportOptions(format ReportFormat, target ReportTarget, options map[string]string, optionField func(name string) string) (map[string]string, error) {
 	effective := make(map[string]string, len(options)+1)
 	maps.Copy(effective, options)
 

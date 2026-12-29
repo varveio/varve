@@ -202,8 +202,9 @@ func (lister *InventoryLister) settleAttempt(ctx context.Context, record Invento
 			record.CancelRequestedAt = &requested
 		}
 
-		settlement := ListingSettlement{ID: record.ID, StorageID: record.StorageID, Attempt: attempt, CancelSeen: state.CancelRequested, FinishedAt: Instant(lister.now()), By: by}
-		settlement.Status, settlement.Result, settlement.ListingError = listingEnd(record, stop)
+		now := Instant(lister.now())
+		settlement := ListingSettlement{ID: record.ID, StorageID: record.StorageID, Attempt: attempt, CancelSeen: state.CancelRequested, FinishedAt: now, By: by}
+		settlement.Status, settlement.Result, settlement.ListingError = listingEnd(record, stop, now)
 		if settlement.Status == InventoryInterrupted {
 			settlement.InterruptionReason = stop.interruptionReason()
 		}
@@ -388,10 +389,10 @@ func (stop listingStop) interruptionReason() InterruptionReason {
 // process that ended with no report, interrupts it; a listing that ran to
 // its end without covering the storage fails it, as incomplete; anything
 // else interrupts it.
-func listingEnd(record InventoryRecord, stop listingStop) (InventoryStatus, *InventoryResult, *InventoryError) {
+func listingEnd(record InventoryRecord, stop listingStop, now time.Time) (InventoryStatus, *InventoryResult, *InventoryError) {
 	listing, outcome := stop.listing, stop.outcome
 	switch {
-	case listing != nil && !listing.Versions && listing.OfStorage && listing.Whole && listing.ListingFinishedAt != nil && stop.reachedEnd:
+	case listing != nil && stop.reachedEnd && listingValidForRecord(record, *listing, now):
 		return InventoryCompleted, listingResult(*listing), nil
 	case record.CancelRequestedAt != nil:
 		return InventoryCanceled, nil, nil
@@ -405,6 +406,37 @@ func listingEnd(record InventoryRecord, stop listingStop) (InventoryStatus, *Inv
 		return InventoryFailed, nil, &InventoryError{Code: listingFailed, Details: map[string]any{"reason": "incomplete"}}
 	}
 	return InventoryInterrupted, nil, nil
+}
+
+// listingValidForRecord checks that a completed managed listing or report
+// conversion covers the whole target storage, carries valid provenance
+// matching record (store report with matching format vs direct listing), and
+// for report conversions does not carry timestamps beyond futureAllowance.
+func listingValidForRecord(record InventoryRecord, listing ImportedListing, now time.Time) bool {
+	if listing.Versions || !listing.OfStorage || !listing.Whole || listing.ListingFinishedAt == nil {
+		return false
+	}
+	provenance, ok := listing.resolveProvenance()
+	if !ok {
+		return false
+	}
+	if record.ReportFormat != "" {
+		if provenance.Kind != ProvenanceStoreReport || provenance.TimeBasis != TimeBasisReport || provenance.ReportFormat != record.ReportFormat {
+			return false
+		}
+		latest := Instant(now).Add(futureAllowance)
+		if listing.ListingFinishedAt.After(latest) {
+			return false
+		}
+		if listing.ListingStartedAt != nil && listing.ListingStartedAt.After(latest) {
+			return false
+		}
+		if listing.PublishedAt != nil && listing.PublishedAt.After(latest) {
+			return false
+		}
+		return true
+	}
+	return provenance.Kind == ProvenanceListing
 }
 
 // listingFailure is LISTING_FAILED for a failed outcome: its reason, and

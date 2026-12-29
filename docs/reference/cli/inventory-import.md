@@ -11,6 +11,18 @@ the server where it is, and has to stay there: a server started
 with varve serve reads only under its --allow-import-from. Reads of
 a remote listing can incur charges for the account that hosts it.
 
+With --format, Varve converts a native provider report and imports
+the resulting inventory in one step. Pass format-specific options
+with repeatable --option KEY=VALUE. When connected to a remote
+--endpoint for a server-readable storage, a remote location, a
+server-supported format, and only server-settable options, the
+server converts the report via createInventory (pass --no-wait to
+return before conversion ends; --no-use is not supported on
+server-side conversions). Otherwise Varve converts the report on
+the client into a temporary folder and commits it via drop-off
+(where --no-wait is refused). --expected-digest cannot be used
+with --format.
+
 The server keeps at most 8 copies of imported listings of a storage
 that are not in use, and deletes the older ones. The listing you
 name stays as it is.

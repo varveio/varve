@@ -49,7 +49,7 @@ func TestListingEndTakesTheFirstRuleThatHolds(t *testing.T) {
 		{"a lister that can carry on", InventoryRecord{}, listingStop{false, nil, false, stopped}, InventoryInterrupted, "", ""},
 		{"a process that ended with no report", InventoryRecord{}, listingStop{false, nil, false, nil}, InventoryInterrupted, "", ""},
 	} {
-		status, result, failure := listingEnd(test.record, test.stop)
+		status, result, failure := listingEnd(test.record, test.stop, finished)
 		if status != test.status || (result != nil) != (status == InventoryCompleted) || (failure != nil) != (status == InventoryFailed) {
 			t.Errorf("%s: (%s, %+v, %+v)", test.name, status, result, failure)
 			continue

@@ -366,6 +366,15 @@ func (lister *InventoryLister) CheckingTools(probe func(string) bool) *Inventory
 	return lister
 }
 
+// WithClock overrides the clock used for timestamps and report freshness
+// checks; a nil clock keeps time.Now.
+func (lister *InventoryLister) WithClock(now func() time.Time) *InventoryLister {
+	if now != nil {
+		lister.now = now
+	}
+	return lister
+}
+
 // errListingsKeepEnding is a create whose every insert lost to a listing of
 // the storage that had ended before it could be joined.
 var errListingsKeepEnding = apierr.New(apierr.CodeUnavailable, "listings of this storage keep ending as they are recorded; ask again", nil)
