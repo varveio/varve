@@ -48,14 +48,26 @@ it("reads every active inventory, one status at a time, following each list's cu
   ]);
 });
 
-it("starts a listing with an empty body, or asks for no credentials by name", async () => {
+it("starts a listing with an empty body, asks for no credentials by name, or sends a report conversion request", async () => {
   const fetcher = stub(() => ({ inventory: archivePending, created: true }));
 
   await expect(createInventory("archive", false)).resolves.toEqual({ inventory: archivePending, created: true });
   await createInventory("archive", true);
+  await createInventory("archive", {
+    report: {
+      format: "s3-inventory",
+      location: "s3://example-inventories/archive/manifest.json",
+      options: { s3_region: "us-east-1", anonymous: true },
+    },
+  });
   expect(fetcher.mock.calls.map((call) => [call[0], call[1]?.method, call[1]?.body])).toEqual([
     ["/api/v1/storage/archive/inventories", "POST", "{}"],
     ["/api/v1/storage/archive/inventories", "POST", "{\"anonymous\":true}"],
+    [
+      "/api/v1/storage/archive/inventories",
+      "POST",
+      "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://example-inventories/archive/manifest.json\",\"options\":{\"s3_region\":\"us-east-1\",\"anonymous\":true}}}",
+    ],
   ]);
   expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ "content-type": "application/json" });
 });

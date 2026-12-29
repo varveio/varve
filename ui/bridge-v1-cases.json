@@ -107,6 +107,21 @@
       "body": " { \"anonymous\" : false } "
     },
     {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://example-inventories/archive/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://example-inventories/archive/manifest.json\",\"options\":{\"s3_region\":\"us-east-1\",\"anonymous\":true,\"mode\":\"stream\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"future-report\",\"location\":\"s3://example/report.json\",\"options\":{}}}"
+    },
+    {
       "request": "POST /api/v1/storage/archive/inventories/commit",
       "content_type": "application/json",
       "body": "{\"location\":\"s3://example-inventories/archive/2026-11-20/\"}"
@@ -824,6 +839,61 @@
       "request": "POST /api/v1/storage/archive/inventories",
       "content_type": "application/json",
       "body": "{\"access\":{\"auth_mode\":\"anonymous\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"anonymous\":true,\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"location\":\"s3://inv/manifest.json\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"extra\":true}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"s3_profile\":\"prod\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"endpoint_url\":\"https://s3.example\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"duckdb\":\"/bin/sh\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"gcs-insights\",\"location\":\"bq://proj.ds\",\"options\":{\"staging\":\"gs://bucket/prefix\"}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"all_versions\":true}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"s3_region\":123}}}"
+    },
+    {
+      "request": "POST /api/v1/storage/archive/inventories",
+      "content_type": "application/json",
+      "body": "{\"report\":{\"format\":\"s3-inventory\",\"location\":\"s3://inv/manifest.json\",\"options\":{\"s3_region\":\"us-east-1\",\"s3_region\":\"us-west-2\"}}}"
     },
     {
       "request": "POST /api/v1/storage/archive/inventories",

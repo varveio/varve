@@ -1,5 +1,7 @@
 import protocolList from "../../../api/v1/protocols.json";
+import reportFormatList from "../../../api/v1/report-formats.json";
 import type { Protocol } from "../api/v1/protocols";
+import type { ReportFormat } from "../api/v1/reportFormats";
 import type { QueryClient } from "@tanstack/react-query";
 import { vi } from "vitest";
 import type { CloudAccount } from "../api/v1/cloudAccounts";
@@ -322,3 +324,6 @@ export function legacyWire(old: Fetch): Fetch {
 
 /** protocols are those this build's server reads Buckets by, as GET /protocols lists them. */
 export const protocols = protocolList.items as Protocol[];
+
+/** reportFormats are the native provider report formats this build exposes, as GET /report-formats lists them. */
+export const reportFormats = reportFormatList.items as ReportFormat[];

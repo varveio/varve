@@ -12,6 +12,12 @@ export type InventoryPage = components["schemas"]["InventoryPage"];
 /** CreateInventoryResult is an inventory, and whether the call that answered it recorded it. */
 export type CreateInventoryResult = components["schemas"]["CreateInventoryResult"];
 
+/** CreateInventoryRequest starts a live listing or a server-side provider report conversion. */
+export type CreateInventoryRequest = components["schemas"]["CreateInventoryRequest"];
+
+/** CreateInventoryReportRequest describes a remote provider report to convert on the server. */
+export type CreateInventoryReportRequest = components["schemas"]["CreateInventoryReportRequest"];
+
 type InventoryChangeResult = components["schemas"]["InventoryChangeResult"];
 
 /** ACTIVE_STATUSES are the statuses of an inventory whose listing has not ended. */
@@ -51,11 +57,13 @@ export async function getInventory(inventoryID: string, signal?: AbortSignal) {
 }
 
 /**
- * createInventory starts a listing of a whole storage, or joins the one on its way. Only a Bucket
- * is listed without credentials; the body names `anonymous` only when it is asked for.
+ * createInventory starts a listing of a whole storage (live or converting a remote provider
+ * report), or joins a compatible active one. Only a Bucket is listed without credentials;
+ * `anonymous` and `report` are mutually exclusive.
  */
-export async function createInventory(storage: string, anonymous: boolean) {
-  return post<CreateInventoryResult>(route`/storage/${storage}/inventories`, anonymous ? { anonymous: true } : {});
+export async function createInventory(storage: string, request: boolean | CreateInventoryRequest) {
+  const body = typeof request === "boolean" ? (request ? { anonymous: true } : {}) : request;
+  return post<CreateInventoryResult>(route`/storage/${storage}/inventories`, body);
 }
 
 /**

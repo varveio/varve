@@ -14,9 +14,14 @@ export type ReportFormatOption = components["schemas"]["ReportFormatOption"];
 /** ReportFormatTool describes the external command-line tool a report format may or must invoke. */
 export type ReportFormatTool = components["schemas"]["ReportFormatTool"];
 
+/** listReportFormats reads the provider report formats supported by this server. */
+export async function listReportFormats(signal?: AbortSignal) {
+  return (await get<components["schemas"]["ReportFormatPage"]>(route`/report-formats`, undefined, signal)).items;
+}
+
 /** reportFormatsQuery lists the provider report formats supported by this server. */
 export const reportFormatsQuery = queryOptions({
   queryKey: ["v1", "report-formats"] as const,
-  queryFn: async ({ signal }) => (await get<components["schemas"]["ReportFormatPage"]>(route`/report-formats`, undefined, signal)).items,
+  queryFn: ({ signal }) => listReportFormats(signal),
   staleTime: Infinity,
 });

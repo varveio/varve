@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { activeInventoriesQuery, cancelInventory, createInventory, importListing, type Inventory, inventoryKeys, inventoryQuery, newestInventoriesQuery, resumeInventory } from "../api/v1/inventories";
 import { usageKeys } from "../api/v1/usage";
 import { pathKeys } from "../api/v1/paths";
-import { storageKeys, storageQuery, updateStorage } from "../api/v1/storage";
+import { type Storage, storageKeys, storageQuery, updateStorage } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { useCanWrite } from "../app/access";
 import { LocationLink } from "../components/LocationLink";
@@ -22,6 +22,7 @@ import { apparentSizeFact, formatBytes, savedSizeBound, sizeFacts } from "../pat
 import { RelativeTime } from "../paths/RelativeTime";
 import { recordKeys } from "../record/reads";
 import { defaultInventoryID, inventoryState, isActive, listsFromHere, type InventoryAction, type InventoryState, type StorageKind } from "./model";
+import { ReportImportPanel } from "./ReportImport";
 
 /** POLL_INTERVAL is how often the panel reads an active inventory again. */
 export const POLL_INTERVAL = 2_000;
@@ -94,7 +95,7 @@ export function InventoryPanel({ base, browseHref, kind, resource, search }: Pan
         <LocationLink href={recordHref({ ...search, inventory: undefined }, base)}>Show the latest inventory</LocationLink>
       </>
       // Each inventory owns its action feedback; switching to another starts clean.
-      : <InventoryBody base={base} browseHref={browseHref} inUse={inUse} inventory={shown ?? null} key={selectedID ?? ""} kind={kind} recent={newest.data ?? []} resource={resource} search={search} />}
+      : <InventoryBody base={base} browseHref={browseHref} inUse={inUse} inventory={shown ?? null} key={selectedID ?? ""} kind={kind} recent={newest.data ?? []} resource={resource} search={search} storage={storage.data} />}
   </section>;
 }
 
@@ -220,7 +221,7 @@ function InventoryHeading({ state }: { state: InventoryState | null }) {
   </div>;
 }
 
-function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent: recentReads, resource, search }: PanelProps & { inUse: string | null; inventory: Inventory | null; recent: Inventory[] }) {
+function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent: recentReads, resource, search, storage }: PanelProps & { inUse: string | null; inventory: Inventory | null; recent: Inventory[]; storage: Storage | undefined }) {
   const inventory = read && asInUse(read, inUse);
   const recent = recentReads.map((item) => asInUse(item, inUse));
   // The inventory in use when none of the listed inventories accounts for it: one older than
@@ -272,6 +273,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     {state.stopNote && offered.includes("stop") && <p className="meta" id="inventory-stop-note">Stop {state.stopNote}</p>}
     {inventory && <InventoryFacts inventory={inventory} location={canWrite} />}
     {actions.error && <AppError error={actions.error} />}
+    {canWrite && <ReportImportPanel canWrite={canWrite} kind={kind} onStarted={select} resource={resource} storage={storage} />}
     {canWrite && <ImportForm onImported={select} storageID={resource.id} />}
     {others.length > 0 && <RecentInventories base={base} items={recent} search={search} selectedID={inventory?.id} />}
   </>;

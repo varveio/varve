@@ -328,7 +328,8 @@ const (
 	// v1NoBody admits no query and no body.
 	v1NoBody
 	// v1InventoryCreateBody admits no query, the media type of v1Body and
-	// exactly the JSON body {} or {"anonymous": boolean}.
+	// exactly the JSON body {}, {"anonymous": boolean}, or {"report": ...}
+	// with only server-settable report options.
 	v1InventoryCreateBody
 	// v1InventoryCommitBody admits no query, the media type of v1Body and
 	// exactly the JSON body {"location": string}. The other members, for a
@@ -740,7 +741,7 @@ func bodyAdmitted(body []byte, shape requestShape) bool {
 	case v1Body:
 		return true
 	case v1InventoryCreateBody:
-		return len(object) == 0 || len(object) == 1 && isJSONBoolean(object["anonymous"])
+		return inventoryCreateAdmitted(object)
 	case v1PathPatchBody:
 		return membersAmong(object, "description", "tags", "attributes")
 	case v1RefreshBody:
@@ -798,11 +799,63 @@ func isNullableNonemptyString(raw json.RawMessage) bool {
 // member: each body the browser writes since the path writes.
 func checksRepeats(shape requestShape) bool {
 	switch shape {
-	case v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
+	case v1InventoryCreateBody, v1InventoryCommitBody, v1PathCreateBody, v1PathPatchBody, v1RefreshBody, v1StorageCreateBody, v1StorageCheckBody, v1StoragePatchBody, v1MachinePatchBody, v1NamedMachinePatchBody:
 		return true
 	default:
 		return false
 	}
+}
+
+// inventoryCreateAdmitted reports whether object starts a live listing ({} or
+// {"anonymous": boolean}) or a server-side provider report conversion
+// ({"report": {format, location, options?}}), refusing non-server-settable or
+// unknown report options at the bridge.
+func inventoryCreateAdmitted(object map[string]json.RawMessage) bool {
+	if len(object) == 0 {
+		return true
+	}
+	if len(object) != 1 {
+		return false
+	}
+	if raw, ok := object["anonymous"]; ok {
+		return isJSONBoolean(raw)
+	}
+	raw, ok := object["report"]
+	return ok && reportCreateAdmitted(raw)
+}
+
+func reportCreateAdmitted(raw json.RawMessage) bool {
+	report, ok := jsonObject(raw)
+	if !ok || !membersAmong(report, "format", "location", "options") {
+		return false
+	}
+	var formatName string
+	if !isJSONString(report["format"]) || json.Unmarshal(report["format"], &formatName) != nil || !isJSONString(report["location"]) {
+		return false
+	}
+	options, present := report["options"]
+	return !present || reportOptionsAdmitted(formatName, options)
+}
+
+func reportOptionsAdmitted(formatName string, raw json.RawMessage) bool {
+	options, ok := jsonObject(raw)
+	if !ok {
+		return false
+	}
+	if len(options) == 0 {
+		return true
+	}
+	format, known := storage.LookupReportFormat(formatName)
+	if !known {
+		return false
+	}
+	for name, value := range options {
+		option, exists := format.Option(name)
+		if !exists || !option.ServerSettable || (!isJSONString(value) && !isJSONBoolean(value)) {
+			return false
+		}
+	}
+	return true
 }
 
 // filesystemMembers are the members the browser's form sends of a Filesystem
