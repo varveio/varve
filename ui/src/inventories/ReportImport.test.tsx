@@ -240,6 +240,52 @@ describe("Add Storage report import", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/inventories/old-logs"));
   });
 
+  it("keeps location and option inputs editable when a local path or client-only option triggers deferred CLI mode in Add Storage", async () => {
+    const { posts, router } = renderAddStorage({
+      answers: {
+        "/storage": [{ body: { storage: serverS3, created: true, marker: null, registration_result: null } }],
+        [`/storage/${serverS3.id}/inventories`]: [{ status: 201, body: { inventory: archivePending, created: true } }],
+      },
+    });
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Bucket" }), "logs");
+    await userEvent.type(screen.getByLabelText("Region"), "us-east-1");
+    await userEvent.click(await screen.findByLabelText(/Import a report/));
+
+    // Typing a local path shows the deferred CLI explanation without hiding the location input.
+    const location = screen.getByLabelText("Manifest or directory");
+    await userEvent.type(location, "./manifest.json");
+    expect(screen.getByRole("status").textContent).toContain("The server cannot read a local path");
+    expect(screen.getByLabelText("Manifest or directory")).toBeTruthy();
+
+    // Clearing and entering a remote s3:// URI returns cleanly to server mode.
+    await userEvent.clear(location);
+    await userEvent.type(location, "s3://example-inv/2026/manifest.json");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    // Entering a client-only option shows the deferred CLI explanation without hiding the option input.
+    const contents = screen.getByRole("group", { name: "Its contents" });
+    await userEvent.click(within(contents).getByText("Command-line options"));
+    const profile = within(contents).getByLabelText("AWS profile");
+    await userEvent.type(profile, "prod");
+    expect(screen.getByRole("status").textContent).toContain("A browser session cannot send");
+    expect(within(contents).getByLabelText("AWS profile")).toBeTruthy();
+
+    // Clearing the client-only option returns to server mode and submits the report conversion.
+    await userEvent.clear(profile);
+    expect(screen.queryByRole("status")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(posts).toEqual([
+      { path: "/storage", body: { uri: "s3://logs", options: { region: "us-east-1" } } },
+      {
+        path: `/storage/${serverS3.id}/inventories`,
+        body: { report: { format: "s3-inventory", location: "s3://example-inv/2026/manifest.json" } },
+      },
+    ]));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/s/archive"));
+  });
+
   it("resets report draft and forceCli on same-protocol preset and alias changes, and emits combined CLI command in cliSetup", async () => {
     renderAddStorage();
 

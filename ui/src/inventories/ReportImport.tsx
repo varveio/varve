@@ -103,6 +103,12 @@ export function ReportImportFields({
     />
   );
 
+  const hideInputsForDeferredCli = deferCliCommand
+    && !hideCliCommand
+    && mode.mode === "cli"
+    && mode.reason !== "local_location"
+    && mode.reason !== "client_only_option";
+
   return <div className="flex flex-col gap-3">
     <div className="flex flex-col gap-1">
       {formats.length > 1 ? (
@@ -127,7 +133,7 @@ export function ReportImportFields({
       <p className="meta">Convert {format.summary} into an inventory.</p>
     </div>
 
-    {!(deferCliCommand && mode.mode === "cli" && !hideCliCommand) && (
+    {!hideInputsForDeferredCli && (
       <>
         <div className="flex flex-col gap-1">
           <LabeledInput
