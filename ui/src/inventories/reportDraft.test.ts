@@ -42,7 +42,7 @@ const target = (overrides: Partial<ReportTarget> = {}): ReportTarget => ({
   ...overrides,
 });
 
-const option = (overrides: Partial<ReportFormatOption> & { derived_from_storage?: boolean }): ReportFormatOption & { derived_from_storage?: boolean } => ({
+const option = (overrides: Partial<ReportFormatOption>): ReportFormatOption => ({
   name: "opt",
   flag: "opt",
   type: "string",
@@ -54,6 +54,7 @@ const option = (overrides: Partial<ReportFormatOption> & { derived_from_storage?
   costs: false,
   writes_staging: false,
   server_settable: true,
+  derived_from_storage: false,
   ...overrides,
 });
 

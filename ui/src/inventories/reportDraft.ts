@@ -57,17 +57,6 @@ export type ReportMode =
   | { mode: "server" }
   | { mode: "cli"; reason: ReportCliReason };
 
-/**
- * Legacy fallback for storage-implied options before servers populate `option.derived_from_storage`.
- * Keyed by exact `(format.name, option.name)` pair so future formats on the same protocol with a
- * non-derived option of the same name are never hidden.
- */
-const LEGACY_IMPLIED_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  "gcs-insights": new Set(["bucket"]),
-  "hdfs-fsimage": new Set(["hdfs_nameservice"]),
-  listing: new Set(["source_uri"]),
-};
-
 const VALID_OPTION_NAME = /^[a-z0-9_]+$/;
 
 /** emptyReportDraft returns a clean report draft. */
@@ -115,17 +104,9 @@ export function selectedReportFormat(formats: readonly ReportFormat[], draft: Pi
   return formats.find((format) => format.name === draft.format) ?? formats[0];
 }
 
-/**
- * isAutoDerivedOption reports whether Varve derives `option` from the target storage automatically.
- * Prefers the server-advertised `derived_from_storage` boolean when present and falls back only to
- * the exact legacy `(format.name, option.name)` pairs.
- */
-export function isAutoDerivedOption(format: ReportFormat, option: ReportFormatOption): boolean {
-  const withDerived = option as ReportFormatOption & { derived_from_storage?: boolean };
-  if (typeof withDerived.derived_from_storage === "boolean") {
-    return withDerived.derived_from_storage;
-  }
-  return LEGACY_IMPLIED_OPTIONS[format.name]?.has(option.name) ?? false;
+/** isAutoDerivedOption reports whether Varve derives `option` from the target storage automatically. */
+export function isAutoDerivedOption(_format: ReportFormat, option: ReportFormatOption): boolean {
+  return option.derived_from_storage;
 }
 
 /**

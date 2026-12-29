@@ -39,6 +39,7 @@ const opt = (overrides: Partial<ReportFormatOption>): ReportFormatOption => ({
   costs: false,
   writes_staging: false,
   server_settable: true,
+  derived_from_storage: false,
   ...overrides,
 });
 
