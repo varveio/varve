@@ -127,7 +127,7 @@ func (g grammar) readOperand(word string, writing bool) (typedTarget, error) {
 	switch {
 	case tail == "" && len(head) == 1 && fileuri.IsDriveLetter(head[0]):
 		return typedTarget{}, mistakef("no storage can be called %q: single letters are reserved for Windows drives", head)
-	case storage.ReservedSlug(head), otherIDShape.MatchString(head):
+	case storage.ReservedTargetHead(head), otherIDShape.MatchString(head):
 		return typedTarget{}, notATarget
 	case !idShape.MatchString(head) && !slugShape.MatchString(head):
 		return typedTarget{}, notATarget
@@ -164,7 +164,7 @@ func (g grammar) scheme(word string) (string, error) {
 		return "", nil
 	}
 
-	if _, bucket := storage.ProtocolOfScheme(scheme); bucket || scheme == "" || scheme == "file" {
+	if _, _, bucket := storage.ProtocolOrAlias(scheme); bucket || scheme == "" || scheme == "file" {
 		return scheme, nil
 	}
 

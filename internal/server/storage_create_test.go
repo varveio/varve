@@ -335,3 +335,29 @@ func TestAnUnreadEndpointIsShownWithoutSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateBucketFromAlias(t *testing.T) {
+	record := newBucketRecord(t)
+
+	status, created := record.create(t, `{"uri": "t3://logs"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("t3://logs: %d %v", status, created)
+	}
+	stored := created["storage"].(map[string]any)
+	if stored["uri"] != "s3://logs" || stored["protocol"] != "s3" {
+		t.Fatalf("stored = %v, want canonical s3://logs", stored)
+	}
+	wantJSON(t, stored["options"], `{"endpoint_url": "https://t3.storage.dev", "path_style": false, "region": "auto"}`)
+
+	status, repeated := record.create(t, `{"uri": "s3://logs", "options": {"endpoint_url": "https://t3.storage.dev", "region": "auto", "path_style": false}}`)
+	if status != http.StatusOK || repeated["created"] != false || repeated["storage"].(map[string]any)["id"] != stored["id"] {
+		t.Fatalf("canonical repeat after t3:// = %d %v, want 200 created=false id=%v", status, repeated, stored["id"])
+	}
+
+	record.wantRefusal(t, `{"uri": "t3://logs", "options": {"path_style": true}}`, http.StatusConflict, "STORAGE_CONFLICT",
+		`{"storage_id": "`+stored["id"].(string)+`", "slug": "logs", "field": "options.path_style"}`)
+	record.wantRefusal(t, `{"uri": "t3://cloud-acct-check", "cloud_account_id": "`+record.aws+`"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "cloud_account_id"}`)
+	record.wantRefusal(t, `{"uri": "b2://pending-b2", "lookup_location": true}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)
+	record.wantRefusal(t, `{"uri": "r2://pending-r2"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "uri"}`)
+	record.wantRefusal(t, `{"uri": "t3://bad-type", "options": {"path_style": "false"}}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "options.path_style"}`)
+}

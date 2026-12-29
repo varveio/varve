@@ -337,6 +337,7 @@ components:
     BucketReader: {$ref: components/schemas/BucketReader.yaml}
     Storage: {$ref: components/schemas/Storage.yaml}
     Protocol: {$ref: components/schemas/Protocol.yaml}
+    ProtocolAlias: {$ref: components/schemas/ProtocolAlias.yaml}
     ProtocolAddressPart: {$ref: components/schemas/ProtocolAddressPart.yaml}
     ProtocolOption: {$ref: components/schemas/ProtocolOption.yaml}
     ProtocolPreset: {$ref: components/schemas/ProtocolPreset.yaml}

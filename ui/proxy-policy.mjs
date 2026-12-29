@@ -420,6 +420,13 @@ const hasOnly = (body, members) => Object.keys(body).every((name) => members.inc
  */
 function isBucketBody(body, ...members) {
   if (!hasOnly(body, members) || !isString(body.uri)) return false;
+  // An alias URI expands to an endpoint_url on the server, so the browser
+  // bridge refuses it just as it refuses options.endpoint_url.
+  const separator = body.uri.indexOf("://");
+  if (separator >= 0) {
+    const scheme = body.uri.slice(0, separator).toLowerCase();
+    if (protocols.items.some((protocol) => protocol.aliases?.some((alias) => alias.scheme === scheme))) return false;
+  }
   if (Object.hasOwn(body, "anonymous") && !isBoolean(body.anonymous)) return false;
   return !Object.hasOwn(body, "options") || areOptionsAdmitted(body.uri, body.options);
 }

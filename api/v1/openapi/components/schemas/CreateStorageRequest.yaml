@@ -12,10 +12,18 @@ properties:
     type: string
     minLength: 1
     description: >-
-      The Bucket's address, such as `s3://example-archive` or
-      `az://mediastore/images`: a scheme of `Protocol.scheme` and the
-      parts `Protocol.address` lists. One `/` may end it. An address that
-      goes on to name a key is refused.
+      The Bucket's address, such as `s3://example-archive`,
+      `az://mediastore/images` or an alias listed in `Protocol.aliases`
+      (such as `t3://example-tigris`, `tigris://example-tigris`,
+      `b2://example-b2` or `r2://example-r2`): a scheme of
+      `Protocol.scheme` or `ProtocolAlias.scheme` and the parts
+      `Protocol.address` lists. One `/` may end it. An address that goes on
+      to name a key is refused. An alias expands offline to its canonical
+      protocol URI and implied defaults (preserving explicit `options`)
+      before identity, repeat, cloud-account and endpoint checks. An alias
+      that still requires reader-side environment or network discovery on
+      the API is refused with `INVALID_REQUEST` without overloading
+      `lookup_location`.
   filesystem:
     $ref: 'NewFilesystem.yaml'
   options:

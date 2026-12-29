@@ -218,7 +218,13 @@ func TestStorageSlugConflictsAcrossFilesystemsAndBuckets(t *testing.T) {
 
 func TestReservedSlugsAreRefused(t *testing.T) {
 	service := testServiceWith(t, storage.Machine{Locate: everyFolderIsATop, Markers: &aliasDisk{}}, storage.Readers{})
-	for _, reserved := range []string{"id", "inventories", "new", "file", "s3", "gs"} {
+	reservedSlugs := []string{"id", "inventories", "new", "file", "s3", "gs"}
+	for _, protocol := range storage.Protocols() {
+		for _, alias := range protocol.Aliases {
+			reservedSlugs = append(reservedSlugs, alias.Scheme)
+		}
+	}
+	for _, reserved := range reservedSlugs {
 		slug := reserved
 		_, err := service.AddFilesystem(context.Background(), storage.NewFilesystem{Folder: t.TempDir(), Slug: &slug})
 		switch slug {

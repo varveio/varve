@@ -24,12 +24,22 @@ func ProtocolList() apiv1.ProtocolList {
 	for _, protocol := range storage.Protocols() {
 		item := apiv1.Protocol{
 			Name: protocol.Name, Label: protocol.Label, Scheme: protocol.Scheme,
-			Address: []apiv1.ProtocolAddressPart{}, Options: []apiv1.ProtocolOption{}, Presets: []apiv1.ProtocolPreset{},
+			Aliases: []apiv1.ProtocolAlias{}, Address: []apiv1.ProtocolAddressPart{}, Options: []apiv1.ProtocolOption{}, Presets: []apiv1.ProtocolPreset{},
 			Anonymous: protocol.Anonymous, Credentials: protocol.Credentials,
 			PricingSettings: append([]string{}, protocol.Pricing...),
 		}
 		if protocol.Account != "" {
 			item.CloudAccountProvider = new(string(protocol.Account))
+		}
+		for _, alias := range protocol.Aliases {
+			item.Aliases = append(item.Aliases, apiv1.ProtocolAlias{
+				Scheme:            alias.Scheme,
+				Label:             alias.Label,
+				Defaults:          optionsToWire(protocol, alias.Defaults),
+				Resolution:        apiv1.ProtocolAliasResolution(alias.Resolution),
+				SupportsAnonymous: alias.SupportsAnonymous,
+				Help:              alias.Help,
+			})
 		}
 		for _, part := range protocol.Address {
 			item.Address = append(item.Address, apiv1.ProtocolAddressPart{Name: part.Name, Label: part.Label, Pattern: stated(part.Pattern)})

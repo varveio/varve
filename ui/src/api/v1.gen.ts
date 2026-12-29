@@ -4933,6 +4933,7 @@ export interface components {
          *       "name": "vercel_blob",
          *       "label": "Vercel Blob",
          *       "scheme": "vercel",
+         *       "aliases": [],
          *       "address": [
          *         {
          *           "name": "store",
@@ -4968,6 +4969,8 @@ export interface components {
             label: string;
             /** @description The scheme of its addresses, without `://`. */
             scheme: string;
+            /** @description Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none. */
+            aliases: components["schemas"]["ProtocolAlias"][];
             /** @description The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
             address: components["schemas"]["ProtocolAddressPart"][];
             /** @description The options its Buckets take, in name order. */
@@ -4982,6 +4985,38 @@ export interface components {
             cloud_account_provider: string | null;
             /** @description The members of `PricingSettings` its Buckets take. */
             pricing_settings: string[];
+        };
+        /**
+         * @description An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+         * @example {
+         *       "scheme": "t3",
+         *       "label": "Tigris",
+         *       "defaults": {
+         *         "endpoint_url": "https://t3.storage.dev",
+         *         "path_style": false,
+         *         "region": "auto"
+         *       },
+         *       "resolution": "static",
+         *       "supports_anonymous": true,
+         *       "help": "A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing"
+         *     }
+         */
+        ProtocolAlias: {
+            /** @description The alias address scheme in lower case, without `://`. */
+            scheme: string;
+            /** @description The service's name for people. */
+            label: string;
+            /** @description Static option values implied by the alias when not given explicitly. */
+            defaults: components["schemas"]["BucketOptions"];
+            /**
+             * @description What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+             * @enum {string}
+             */
+            resolution: "static" | "reader_env" | "reader_lookup";
+            /** @description Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery). */
+            supports_anonymous: boolean;
+            /** @description What the alias expands to, in one sentence. */
+            help: string;
         };
         /**
          * @description One part of a Bucket's address.
@@ -5246,7 +5281,7 @@ export interface components {
          *     }
          */
         CreateStorageRequest: {
-            /** @description The Bucket's address, such as `s3://example-archive` or `az://mediastore/images`: a scheme of `Protocol.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused. */
+            /** @description The Bucket's address, such as `s3://example-archive`, `az://mediastore/images` or an alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a scheme of `Protocol.scheme` or `ProtocolAlias.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused. An alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`. */
             uri?: string;
             filesystem?: components["schemas"]["NewFilesystem"];
             options?: components["schemas"]["BucketOptions"];
@@ -7594,12 +7629,12 @@ export interface components {
          */
         MaxDurationSecondsParam: number;
         /**
-         * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+         * @description Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
          * @example s3://example-public/atlas/
          */
         PublicBucketURIParam: string;
         /**
-         * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+         * @description An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
          * @example [
          *       "region=eu-west-1"
          *     ]
@@ -8474,12 +8509,12 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+                 * @description Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @description An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
                  * @example [
                  *       "region=eu-west-1"
                  *     ]
@@ -8528,12 +8563,12 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+                 * @description Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @description An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
                  * @example [
                  *       "region=eu-west-1"
                  *     ]
@@ -8567,12 +8602,12 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+                 * @description Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @description An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
                  * @example [
                  *       "region=eu-west-1"
                  *     ]

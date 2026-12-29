@@ -1052,6 +1052,21 @@
     {
       "request": "POST /api/v1/storage-check",
       "content_type": "application/json",
+      "body": "{\"uri\":\"t3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"b2://example-archive\",\"options\":{\"region\":\"us-east-005\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"r2://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"cloud_account_id\":\"ca_d6jc2tgfctc5g3p2m7h0\"}"
     },
     {
@@ -1103,6 +1118,31 @@
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"endpoint_url\":\"https://minio.example\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"t3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"T3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"tigris://example-archive\",\"anonymous\":true}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"b2://example-archive\",\"options\":{\"region\":\"us-east-005\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"r2://example-archive\"}"
     },
     {
       "request": "POST /api/v1/storage",

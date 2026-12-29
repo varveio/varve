@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -102,17 +103,24 @@ func newBucket(body apiv1.CreateStorageRequest) (storage.NewBucket, error) {
 // parseBucketTarget parses the URI, options, cloud account ID and anonymous
 // flag shared by AddStorage and CheckNewStorage.
 func parseBucketTarget(uri string, options *apiv1.OptionValues, cloudAccountID *string, anonymous *bool) (storage.NewBucket, error) {
-	bucket, err := storage.ParseBucketURI(uri)
+	var optionText map[string]string
+	if options != nil {
+		if scheme, _, hasScheme := strings.Cut(uri, "://"); hasScheme {
+			if protocol, _, known := storage.ProtocolOrAlias(scheme); known {
+				if err := checkOptionTypes(protocol.Provider, *options); err != nil {
+					return storage.NewBucket{}, err
+				}
+			}
+		}
+		optionText = storage.OptionValuesToText(*options)
+	}
+
+	bucket, err := storage.ParseBucketURIWithOptions(uri, optionText)
 	if err != nil {
 		return storage.NewBucket{}, err
 	}
+
 	bucket.Anonymous = anonymous
-	if options != nil {
-		if err := checkOptionTypes(bucket.Provider, *options); err != nil {
-			return storage.NewBucket{}, err
-		}
-		bucket.Options = optionsFromWire(*options)
-	}
 	if cloudAccountID != nil {
 		account, err := extid.ParseAs(*cloudAccountID, extid.CloudAccount)
 		if err != nil {

@@ -163,14 +163,14 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	}
 
 	run := func(args ...string) commandRun { return runAgainst(t, served, args...) }
-	if added := run("storage", "add", "s3://r2-lake", "--slug", "r2", "--s3-region", "auto", "--endpoint-url", store.URL, "--s3-path-style", "--s3-compat", "r2", "--anonymous"); added.exit != 0 {
-		t.Fatalf("storage add r2 = %+v", added)
+	if added := run("storage", "add", "s3://r2-lake", "--slug", "r2-bucket", "--s3-region", "auto", "--endpoint-url", store.URL, "--s3-path-style", "--s3-compat", "r2", "--anonymous"); added.exit != 0 {
+		t.Fatalf("storage add r2-bucket = %+v", added)
 	}
-	if sent := run("refresh", "r2:"); sent.exit != 0 {
-		t.Fatalf("refresh r2: = %+v", sent)
+	if sent := run("refresh", "r2-bucket:"); sent.exit != 0 {
+		t.Fatalf("refresh r2-bucket: = %+v", sent)
 	}
-	if registered := run("register", "r2:logs/", "--no-refresh"); registered.exit != 0 {
-		t.Fatalf("register r2:logs/ = %+v", registered)
+	if registered := run("register", "r2-bucket:logs/", "--no-refresh"); registered.exit != 0 {
+		t.Fatalf("register r2-bucket:logs/ = %+v", registered)
 	}
 
 	store.Put("logs/new.jpg", 19, "STANDARD")
@@ -179,37 +179,37 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	store.Remove("logs/gone")
 
 	from := store.Lists()
-	refreshed := run("refresh", "r2:logs/", "-o", "json")
+	refreshed := run("refresh", "r2-bucket:logs/", "-o", "json")
 	var result apiv1.RefreshResult
 	if err := json.Unmarshal([]byte(refreshed.stdout), &result); err != nil || refreshed.exit != 0 {
-		t.Fatalf("refresh r2:logs/ = %+v", refreshed)
+		t.Fatalf("refresh r2-bucket:logs/ = %+v", refreshed)
 	}
 	if result.InventoryID == nil {
-		t.Fatalf("refresh r2:logs/ inventory_id = nil, want updated inventory")
+		t.Fatalf("refresh r2-bucket:logs/ inventory_id = nil, want updated inventory")
 	}
 	testobjectstore.CheckR2FolderWalk(t, store, from, "logs/")
 
-	shown := run("show", "r2:logs/", "-o", "json")
+	shown := run("show", "r2-bucket:logs/", "-o", "json")
 	var path apiv1.Path
 	if err := json.Unmarshal([]byte(shown.stdout), &path); err != nil || shown.exit != 0 {
-		t.Fatalf("show r2:logs/ = %+v", shown)
+		t.Fatalf("show r2-bucket:logs/ = %+v", shown)
 	}
 	if path.Observation == nil || path.Observation.Subtree == nil || path.Observation.Subtree.FileCount != 9 || *path.Observation.Subtree.SizeBytes != 114 {
-		t.Errorf("show r2:logs/ = %s, want 9 objects of 114 bytes", shown.stdout)
+		t.Errorf("show r2-bucket:logs/ = %s, want 9 objects of 114 bytes", shown.stdout)
 	}
 
-	listed := run("ls", "r2:logs/", "-o", "json")
+	listed := run("ls", "r2-bucket:logs/", "-o", "json")
 	if listed.exit != 0 || !strings.Contains(listed.stdout, `"logs/new.jpg"`) || !strings.Contains(listed.stdout, `"logs/new.jpg.orig"`) || strings.Contains(listed.stdout, `"logs/gone"`) {
-		t.Errorf("ls r2:logs/ after refresh = %+v, want new keys present and gone absent", listed)
+		t.Errorf("ls r2-bucket:logs/ after refresh = %+v, want new keys present and gone absent", listed)
 	}
 
 	for _, command := range []string{"ls", "du", "summary"} {
-		if got := run(command, "r2:logs/", "--refresh"); got.exit != 0 {
-			t.Errorf("%s r2:logs/ --refresh = %+v, want exit 0", command, got)
+		if got := run(command, "r2-bucket:logs/", "--refresh"); got.exit != 0 {
+			t.Errorf("%s r2-bucket:logs/ --refresh = %+v, want exit 0", command, got)
 		}
 	}
 
-	r2ID := storageID(t, served, "r2")
+	r2ID := storageID(t, served, "r2-bucket")
 	if count := seen.asked("POST /api/v1/storage/" + r2ID + "/path/refresh"); count != 0 {
 		t.Errorf("the server was asked to read the R2 Bucket %d times, want 0", count)
 	}

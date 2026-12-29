@@ -35,7 +35,10 @@ var (
 // addFlagTakes reports whether the storage add flag name takes form.
 func addFlagTakes(name string, form addForm) bool {
 	if protocol, found := storage.ProtocolOf(flagProvider(name, false)); found {
-		return form == addForm(protocol.Scheme+"://")
+		if formProto, _, ok := storage.ProtocolOrAlias(strings.TrimSuffix(string(form), "://")); ok {
+			return formProto.Provider == protocol.Provider
+		}
+		return false
 	}
 	switch {
 	case slices.Contains(addPathFlags, name):
@@ -103,10 +106,11 @@ func (a *app) newStorageAdd() *cobra.Command {
 		if err := (storageAddRules).check(command); err != nil {
 			return err
 		}
-		body, protocol, cloudAccount, err := storageAddRequest(a.host, command, args[0], given)
+		prepared, err := storageAddRequest(a.host, command, args[0], given)
 		if err != nil {
 			return err
 		}
+		body := prepared.body
 		machine, err := a.diskMachine(command, body.Filesystem != nil, given.machine)
 		if err != nil {
 			return err
@@ -118,9 +122,17 @@ func (a *app) newStorageAdd() *cobra.Command {
 		}
 
 		return a.run(command, writeRecord, addLimit, func(ctx context.Context, s *session) error {
-			s.storageProtocol = protocol
-			if cloudAccount != "" {
-				account, err := getCloudAccount(ctx, s, cloudAccount)
+			s.storageProtocol = prepared.protocol.Name
+			if prepared.bucket.pending != nil {
+				if err := prepared.bucket.resolve(ctx, body.Anonymous != nil && *body.Anonymous); err != nil {
+					return err
+				}
+				var uri string
+				prepared.bucket.apply(&uri, &body.Options)
+				body.URI = &uri
+			}
+			if prepared.cloudAccount != "" {
+				account, err := getCloudAccount(ctx, s, prepared.cloudAccount)
 				if err != nil {
 					return err
 				}
@@ -187,13 +199,23 @@ func (a *app) newStorageAdd() *cobra.Command {
 	return command
 }
 
+// preparedStorageAdd holds an offline-validated addStorage request together
+// with the Bucket protocol, any pending alias lookup, and the cloud account
+// operand to resolve before sending the request.
+type preparedStorageAdd struct {
+	body         apiv1.CreateStorageRequest
+	protocol     storage.BucketProtocol
+	bucket       preparedBucketURI
+	cloudAccount string
+}
+
 // storageAddRequest builds the addStorage body from the operand and the
-// flags, with a Bucket's protocol and the cloud account to resolve, and finds the mistakes the
-// operand's form makes: a flag of another form, s3:// without --s3-region, a
-// URI with a key.
-func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (body apiv1.CreateStorageRequest, protocol, cloudAccount string, err error) {
+// flags, with a Bucket's protocol, the cloud account to resolve, and any
+// pending reader-side alias lookup, and finds the mistakes the operand's form
+// makes: a flag of another form, s3:// without --s3-region, a URI with a key.
+func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (preparedStorageAdd, error) {
 	if err := h.grammar().refuseSignature(word); err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return preparedStorageAdd{}, err
 	}
 
 	flags := command.Flags()
@@ -204,69 +226,80 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		if flags.Changed(name) && !addFlagTakes(name, form) {
-			return apiv1.CreateStorageRequest{}, "", "", mistakef("--%s cannot be used with %s", name, form)
+			return preparedStorageAdd{}, mistakef("--%s cannot be used with %s", name, form)
 		}
 	}
 
 	if err := checkAttributeSetters(given.attributes, given.attrJSON); err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return preparedStorageAdd{}, err
 	}
 
-	body = apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
+	prepared := preparedStorageAdd{
+		body: apiv1.CreateStorageRequest{Tags: tagSet(given.tags)},
+	}
 	if attrs := buildAttributeValues(given.attributes, given.attrJSON); len(attrs) > 0 {
 		wireAttrs := apiv1.Attributes(attrs)
-		body.Attributes = &wireAttrs
+		prepared.body.Attributes = &wireAttrs
 	}
 	typed := typedFlags(flags)
 	if form == addPath {
-		err = writeFilesystemAdd(h, &body, word, typed)
+		if err := writeFilesystemAdd(h, &prepared.body, word, typed); err != nil {
+			return preparedStorageAdd{}, err
+		}
 	} else {
-		described, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
-		protocol = described.Name
-		err = writeBucketAdd(&body, described, word, given, flags)
-	}
-	if err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		rawScheme := strings.TrimSuffix(string(form), "://")
+		described, alias, _ := storage.ProtocolOrAlias(rawScheme)
+		bucket, err := prepareBucketURI(described, alias, word, given.options.typed(typed, false), typed, true)
+		if err != nil {
+			return preparedStorageAdd{}, err
+		}
+		var uri string
+		bucket.apply(&uri, &prepared.body.Options)
+		prepared.body.URI = &uri
+		prepared.body.PricingSettings = given.pricing.settings(typed)
+		prepared.protocol = described
+		prepared.bucket = bucket
 	}
 	if typed("slug") {
-		body.Slug = &given.slug
+		prepared.body.Slug = &given.slug
 	}
 	if typed("description") {
-		body.Description = &given.description
+		prepared.body.Description = &given.description
 	}
 	if typed("inventory-retention") {
 		value := apiv1.InventoryRetention(given.retention)
-		body.InventoryRetention = &value
+		prepared.body.InventoryRetention = &value
 	}
 	switch {
 	case typed("live-listing"):
-		body.LiveListing = boolOf(true)
+		prepared.body.LiveListing = boolOf(true)
 	case typed("no-live-listing"):
-		body.LiveListing = boolOf(false)
+		prepared.body.LiveListing = boolOf(false)
 	}
 	if typed("anonymous") {
-		body.Anonymous = boolOf(true)
+		prepared.body.Anonymous = boolOf(true)
 	}
 	if typed("reader") {
 		reader, err := parseReader(given.reader)
 		if err != nil {
-			return apiv1.CreateStorageRequest{}, "", "", err
+			return preparedStorageAdd{}, err
 		}
-		body.Reader = &reader
+		prepared.body.Reader = &reader
 	}
 
 	if typed("lookup-location") {
-		body.LookupLocation = boolOf(true)
+		prepared.body.LookupLocation = boolOf(true)
 	}
 
 	if !typed("cloud-account") {
-		return body, protocol, "", nil
+		return prepared, nil
 	}
-	cloudAccount, err = parseOperand(h, operandCloudAccount, given.cloudAccount)
+	cloudAccount, err := parseOperand(h, operandCloudAccount, given.cloudAccount)
 	if err != nil {
-		return apiv1.CreateStorageRequest{}, "", "", err
+		return preparedStorageAdd{}, err
 	}
-	return body, protocol, cloudAccount, nil
+	prepared.cloudAccount = cloudAccount
+	return prepared, nil
 }
 
 // writeFilesystemAdd sets the filesystem of a request for the disk that has
@@ -307,11 +340,14 @@ func boolOf(value bool) *bool {
 }
 
 // storageAddForm reads the form of storage add's operand by its scheme
-// alone, that of a Bucket protocol; any word that is not such a URI,
-// file:// included, is a PATH.
+// alone, that of a Bucket protocol or registered alias; any word that is not
+// such a URI, file:// included, is a PATH.
 func storageAddForm(word string) addForm {
 	scheme, _, isURI := strings.Cut(word, "://")
-	if _, bucket := storage.ProtocolOfScheme(scheme); isURI && bucket {
+	if !isURI {
+		return addPath
+	}
+	if _, _, known := storage.ProtocolOrAlias(scheme); known {
 		return addForm(scheme + "://")
 	}
 
