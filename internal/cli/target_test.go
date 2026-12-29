@@ -61,6 +61,17 @@ func TestReadTarget(t *testing.T) {
 		{unixGrammar(), "devbox:/mnt/work", headRest("devbox", "/mnt/work")},
 		{unixGrammar(), "fs_d6jc2s8fctc5g3p2m7g0:", headRest("fs_d6jc2s8fctc5g3p2m7g0", "")},
 		{unixGrammar(), "s3://bucket/key", uri("s3", "bucket/key")},
+		{unixGrammar(), "t3://bucket/a%2Fb/../c//d", uri("t3", "bucket/a%2Fb/../c//d")},
+		{unixGrammar(), "tigris://bucket/a%20b/..", uri("tigris", "bucket/a%20b/..")},
+		{unixGrammar(), "b2://bucket/a%2Fb/./c", uri("b2", "bucket/a%2Fb/./c")},
+		{unixGrammar(), "r2://bucket/raw/key", uri("r2", "bucket/raw/key")},
+		// Newly reserved alias schemes remain valid TARGET HEADs so existing
+		// storages with legacy slugs keep resolving (api/v1/spec/cli/stability.md).
+		{unixGrammar(), "r2:", headRest("r2", "")},
+		{unixGrammar(), "r2:bucket/x", headRest("r2", "bucket/x")},
+		{unixGrammar(), "b2:prefix/", headRest("b2", "prefix/")},
+		{unixGrammar(), "t3:logs/", headRest("t3", "logs/")},
+		{unixGrammar(), "tigris:logs/", headRest("tigris", "logs/")},
 		{unixGrammar(), "file:///abs/path", fileURI("/abs/path", "/abs/path", false)},
 		{unixGrammar(), "file:///abs/./path/", fileURI("/abs/./path/", "/abs/path", false)},
 		{unixGrammar(), "", mistake},
@@ -510,9 +521,10 @@ func checkTarget(t *testing.T, g grammar, word string) {
 		if word != typed.scheme+"://"+typed.rest {
 			t.Fatalf("windows=%v read(%q) = scheme %q rest %q, which do not spell the word", g.windows, word, typed.scheme, typed.rest)
 		}
-		switch typed.scheme {
-		case "s3", "gs", "az":
-		case "file":
+		_, _, isKnown := storage.ProtocolOrAlias(typed.scheme)
+		switch {
+		case isKnown:
+		case typed.scheme == "file":
 			checkLocal(t, g, word, typed.local)
 		default:
 			t.Fatalf("windows=%v read(%q) accepted the scheme %q", g.windows, word, typed.scheme)
@@ -523,7 +535,7 @@ func checkTarget(t *testing.T, g grammar, word string) {
 		if word != typed.head+":"+typed.tail {
 			t.Fatalf("windows=%v read(%q) = head %q tail %q, which do not spell the word", g.windows, word, typed.head, typed.tail)
 		}
-		if storage.ReservedSlug(typed.head) || !(idShape.MatchString(typed.head) || slugShape.MatchString(typed.head)) {
+		if storage.ReservedTargetHead(typed.head) || !(idShape.MatchString(typed.head) || slugShape.MatchString(typed.head)) {
 			t.Fatalf("windows=%v read(%q) accepted the head %q", g.windows, word, typed.head)
 		}
 	default:

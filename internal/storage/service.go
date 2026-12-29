@@ -444,17 +444,28 @@ var (
 	nonName     = regexp.MustCompile(`[^a-z0-9._-]+`)
 )
 
-// ReservedSlug reports whether a v1 slug is a reserved scheme, any protocol's
-// included, or a drive letter.
-func ReservedSlug(slug string) bool {
-	if _, scheme := ProtocolOfScheme(slug); scheme {
+// ReservedTargetHead reports whether name is a fixed v1 reserved word that
+// cannot be used as a TARGET HEAD in the CLI: a canonical protocol scheme,
+// a standard non-Bucket URI scheme, or a single ASCII letter (Windows drive).
+func ReservedTargetHead(name string) bool {
+	if _, scheme := ProtocolOfScheme(name); scheme {
 		return true
 	}
-	switch slug {
+	switch name {
 	case "file", "varve", "http", "https", "ftp", "sftp", "ssh", "nfs", "smb", "hdfs", "abfs", "abfss":
 		return true
 	}
-	return len(slug) == 1 && slug[0] >= 'a' && slug[0] <= 'z'
+	return len(name) == 1 && name[0] >= 'a' && name[0] <= 'z'
+}
+
+// ReservedSlug reports whether a v1 slug is reserved when assigning a new
+// slug: every ReservedTargetHead plus any registered protocol alias scheme.
+func ReservedSlug(slug string) bool {
+	if ReservedTargetHead(slug) {
+		return true
+	}
+	_, alias, ok := ProtocolOrAlias(slug)
+	return ok && alias != nil
 }
 
 // ValidSlug reports whether value follows the slug rule for a Filesystem or

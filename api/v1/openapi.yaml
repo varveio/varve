@@ -2335,18 +2335,28 @@ components:
       name: uri
       in: query
       required: true
-      description: Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+      description: >-
+        Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`,
+        such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option)
+        including the literal key prefix. A recorded Bucket is read as it is
+        recorded; an alias matches a recorded Bucket only at its expanded endpoint.
+        Pending or non-public aliases (such as `r2://` or bare `b2://`) and
+        non-plain or cost options are refused with `INVALID_REQUEST`.
       schema: {type: string}
       example: s3://example-public/atlas/
     PublicBucketOptionParam:
       name: option
       in: query
       description: >-
-        An option for a Bucket the record does not hold, as `NAME=VALUE`,
-        such as `region=eu-west-1`; repeat it for others. Only an option of
-        class `plain` without `costs` is taken, and a `string` one only when
-        it has a `pattern` (`ProtocolOption`). Without a region, an S3 read
-        starts in us-east-1 and retries once in the region S3 reports.
+        An option for a Bucket the record does not hold — or an option supplied
+        with a public alias URI (such as `region=us-east-005` for `b2://`), which
+        is also accepted when the expanded alias matches a recorded Bucket and
+        every supplied option matches that Bucket's recorded options — as
+        `NAME=VALUE`, repeated for additional options. Only an option of class
+        `plain` without `costs` is taken, and a `string` one only when it has a
+        `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts
+        in us-east-1 and retries once in the region S3 reports; alias URIs use their
+        expanded endpoint and region instead.
       style: form
       explode: true
       schema:
@@ -8675,7 +8685,7 @@ components:
         One protocol this server reads Buckets by, with everything a client
         needs to add one: the parts of its address, its options, and what
         pricing settings it takes. A server of another version can have others.
-      required: [name, label, scheme, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
+      required: [name, label, scheme, aliases, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
       properties:
         name:
           type: string
@@ -8686,6 +8696,13 @@ components:
         scheme:
           type: string
           description: The scheme of its addresses, without `://`.
+        aliases:
+          type: array
+          description: >-
+            Other address schemes that expand to this protocol at one service,
+            sorted by scheme; empty for none.
+          items:
+            $ref: '#/components/schemas/ProtocolAlias'
         address:
           type: array
           description: >-
@@ -8727,6 +8744,7 @@ components:
         name: vercel_blob
         label: Vercel Blob
         scheme: vercel
+        aliases: []
         address:
           - {name: store, label: Store ID, pattern: '^store_[0-9A-Za-z]+$'}
         options:
@@ -8745,6 +8763,52 @@ components:
         credentials: The BLOB_READ_WRITE_TOKEN environment variable
         cloud_account_provider: null
         pricing_settings: []
+    ProtocolAlias:
+      type: object
+      description: >-
+        An address scheme that expands to a protocol at one service, such as
+        `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+      required: [scheme, label, defaults, resolution, supports_anonymous, help]
+      properties:
+        scheme:
+          type: string
+          minLength: 1
+          description: The alias address scheme in lower case, without `://`.
+        label:
+          type: string
+          minLength: 1
+          description: The service's name for people.
+        defaults:
+          allOf:
+            - $ref: '#/components/schemas/BucketOptions'
+          x-go-type: OptionValues
+          description: >-
+            Static option values implied by the alias when not given explicitly.
+        resolution:
+          type: string
+          enum: [static, reader_env, reader_lookup]
+          description: >-
+            What completing the alias needs beyond its static defaults: `static`
+            completes offline, `reader_env` may read the reader's environment or
+            shared configuration, and `reader_lookup` may contact the service on
+            the reading machine.
+        supports_anonymous:
+          type: boolean
+          description: >-
+            Whether an offline provider-owned destination recipe exists for anonymous
+            access without reader-specific credentials or account IDs. Resolution
+            requirements still apply (for example, `b2://` still needs an explicit
+            `region` option to expand without discovery).
+        help:
+          type: string
+          description: What the alias expands to, in one sentence.
+      example:
+        scheme: t3
+        label: Tigris
+        defaults: {endpoint_url: 'https://t3.storage.dev', path_style: false, region: auto}
+        resolution: static
+        supports_anonymous: true
+        help: A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing
     ProtocolAddressPart:
       type: object
       description: One part of a Bucket's address.
@@ -9229,9 +9293,16 @@ components:
           minLength: 1
           description: >-
             The storage's address, such as `s3://example-archive`,
-            `az://mediastore/images` or `hdfs://analytics`: a protocol scheme
-            and its address parts. One `/` may end it. An address that goes on
-            to name a key or path is refused.
+            `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed
+            in `Protocol.aliases` (such as `t3://example-tigris`,
+            `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a
+            protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One
+            `/` may end it. An address that goes on to name a key or path is
+            refused. A Bucket alias expands offline to its canonical protocol URI
+            and implied defaults (preserving explicit `options`) before identity,
+            repeat, cloud-account and endpoint checks. An alias that still
+            requires reader-side environment or network discovery on the API is
+            refused with `INVALID_REQUEST` without overloading `lookup_location`.
         filesystem:
           $ref: '#/components/schemas/NewFilesystem'
         options:

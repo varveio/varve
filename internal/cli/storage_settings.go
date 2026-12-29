@@ -4,12 +4,16 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -28,10 +32,7 @@ func bucketRecord(shown apiv1.Storage) (record storage.BucketRecord, ok bool) {
 	if err != nil {
 		return storage.BucketRecord{}, false
 	}
-	bucket.Options = make(map[string]string, len(shown.Options))
-	for name, value := range shown.Options {
-		bucket.Options[name] = fmt.Sprint(value)
-	}
+	bucket.Options = storage.OptionValuesToText(shown.Options)
 	if record, err = bucket.Record(); err != nil {
 		return storage.BucketRecord{Provider: bucket.Provider, Name: bucket.Name}, false
 	}
@@ -274,33 +275,117 @@ func flagProvider(name string, edit bool) storage.BucketProvider {
 	return provider
 }
 
-// writeBucketAdd sets the address, options and pricing settings of a
-// request for the Bucket at word, a URI of the protocol.
-func writeBucketAdd(body *apiv1.CreateStorageRequest, protocol storage.BucketProtocol, word string, given storageAddFlags, flags *pflag.FlagSet) error {
-	scheme := protocol.Scheme + "://"
+// preparedBucketURI is the offline-prepared canonical URI and options for a
+// Bucket operand of storage add or storage check, plus any pending alias
+// discovery that must run on the CLI machine before the API call.
+type preparedBucketURI struct {
+	protocol storage.BucketProtocol
+	uri      string
+	options  apiv1.OptionValues
+	pending  *source.AliasLookup
+}
+
+// prepareBucketURI validates word and its option flags for protocol (or its
+// alias), expanding offline alias defaults and returning any pending
+// reader-side lookup to resolve before sending the request.
+func prepareBucketURI(protocol storage.BucketProtocol, alias *storage.ProtocolAlias, word string, given apiv1.OptionValues, changed func(string) bool, requireRequired bool) (preparedBucketURI, error) {
+	rawScheme := protocol.Scheme
+	if alias != nil {
+		rawScheme = alias.Scheme
+	}
+	scheme := rawScheme + "://"
 	name, err := uriBucket(word, scheme, len(protocol.Address))
+	if err != nil {
+		return preparedBucketURI{}, err
+	}
+	if alias != nil {
+		exp, err := source.ExpandAlias(scheme+name, storage.OptionValuesToText(given))
+		if err != nil {
+			return preparedBucketURI{}, aliasMistake(err, protocol, word)
+		}
+		if exp.Pending != nil {
+			return preparedBucketURI{protocol: protocol, uri: exp.Address, pending: exp.Pending}, nil
+		}
+		return preparedBucketURI{
+			protocol: protocol,
+			uri:      exp.Address,
+			options:  apiv1.OptionValues(protocol.OptionValuesFromText(exp.Options)),
+		}, nil
+	}
+
+	if requireRequired {
+		for _, option := range protocol.Options {
+			if option.Required && !changed(option.Flag) {
+				return preparedBucketURI{}, mistakef("%s needs --%s", displayWord(word), option.Flag)
+			}
+		}
+	}
+	if region, named := given[storage.OptionRegion].(string); named && protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
+		if err := checkAWSRegion(region); err != nil {
+			return preparedBucketURI{}, err
+		}
+	}
+	return preparedBucketURI{protocol: protocol, uri: scheme + name, options: given}, nil
+}
+
+// resolve completes any pending reader-side alias discovery on the CLI machine
+// and updates p with the canonical URI and merged options.
+func (p *preparedBucketURI) resolve(ctx context.Context, anonymous bool) error {
+	if p.pending == nil {
+		return nil
+	}
+	address, resolvedOptions, err := resolvePendingAlias(ctx, p.protocol, p.pending, anonymous)
 	if err != nil {
 		return err
 	}
-	changed := typedFlags(flags)
-	for _, option := range protocol.Options {
-		if option.Required && !changed(option.Flag) {
-			return mistakef("%s needs --%s", displayWord(word), option.Flag)
-		}
-	}
-	options := given.options.typed(changed, false)
-	if region, _ := options[storage.OptionRegion].(string); protocol.Provider == storage.BucketProviderS3 && !changed("endpoint-url") {
-		if err := checkAWSRegion(region); err != nil {
-			return err
-		}
-	}
-
-	body.URI = new(scheme + name)
-	if len(options) > 0 {
-		body.Options = &options
-	}
-	body.PricingSettings = given.pricing.settings(changed)
+	p.uri = address
+	p.options = resolvedOptions
+	p.pending = nil
 	return nil
+}
+
+// apply copies the prepared canonical URI and options onto uri and options.
+func (p preparedBucketURI) apply(uri *string, options **apiv1.OptionValues) {
+	*uri = p.uri
+	if len(p.options) > 0 {
+		copied := p.options
+		*options = &copied
+	}
+}
+
+// aliasMistake turns an offline ExpandAlias refusal into a command-line mistake
+// without echoing secrets.
+func aliasMistake(err error, protocol storage.BucketProtocol, word string) error {
+	var optErr *source.OptionError
+	if errors.As(err, &optErr) {
+		if opt, known := protocol.Option(optErr.Option); known && opt.Flag != "" {
+			return mistakef("--%s: %s", opt.Flag, optErr.Err.Error())
+		}
+		return mistakef("%s", optErr.Error())
+	}
+	return mistakef("%q is not a Bucket URI", displayWord(word))
+}
+
+// resolvePendingAlias completes reader-side discovery for a pending alias on
+// the CLI machine before sending canonical URI and options to the API.
+func resolvePendingAlias(ctx context.Context, protocol storage.BucketProtocol, pending *source.AliasLookup, anonymous bool) (string, apiv1.OptionValues, error) {
+	resolved, err := source.ResolveAlias(ctx, pending, source.ResolveAliasOptions{
+		Anonymous: anonymous,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", nil, ctx.Err()
+		}
+		switch {
+		case errors.Is(err, listing.ErrAuth):
+			return "", nil, newFailure(apierr.CodeStorageUnreachable, map[string]any{"reason": "access_denied"}, err.Error())
+		case errors.Is(err, listing.ErrUnavailable):
+			return "", nil, newFailure(apierr.CodeStorageUnreachable, map[string]any{"reason": "network"}, err.Error())
+		default:
+			return "", nil, newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "uri"}, err.Error())
+		}
+	}
+	return resolved.Address, apiv1.OptionValues(protocol.OptionValuesFromText(resolved.Options)), nil
 }
 
 // writeStorageEdit sets the members of an updateStorage patch that only one

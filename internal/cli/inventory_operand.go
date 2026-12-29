@@ -20,15 +20,15 @@ func inventoryStorageOperand(h host, word string) (string, error) {
 		return parseOperand(h, operandStorage, word)
 	}
 
-	scheme := strings.TrimSuffix(string(form), "://")
-	if _, remote := storage.TreeProtocolForScheme(scheme); remote {
+	rawScheme := strings.TrimSuffix(string(form), "://")
+	if _, remote := storage.TreeProtocolForScheme(rawScheme); remote {
 		if _, err := storage.ParseRemoteFilesystemURI(word); err != nil {
 			return "", mistakef("%q is not a STORAGE", displayWord(word))
 		}
 		return word, nil
 	}
 
-	protocol, _ := storage.ProtocolOfScheme(scheme)
+	protocol, _, _ := storage.ProtocolOrAlias(rawScheme)
 	if _, err := uriBucket(word, string(form), len(protocol.Address)); err != nil {
 		return "", mistakef("%q is not a STORAGE", displayWord(word))
 	}
@@ -43,7 +43,9 @@ func (s *session) inventoryStorageName(ctx context.Context, operand string) (str
 	}
 
 	scheme, rest, _ := strings.Cut(operand, "://")
-	typed := typedTarget{word: operand, scheme: scheme, rest: rest}
+	typed := typedTarget{
+		word: operand, form: formURI, scheme: scheme, rest: rest,
+	}
 	if _, ok := storage.TreeProtocolForScheme(scheme); ok {
 		remote, err := s.remoteFilesystemByURI(ctx, typed)
 		if err != nil {

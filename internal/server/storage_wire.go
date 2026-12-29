@@ -249,28 +249,13 @@ func checkOptionTypes(provider storage.BucketProvider, values apiv1.OptionValues
 	return nil
 }
 
-// optionsFromWire is a request's options as the record keeps them, as text.
-func optionsFromWire(values apiv1.OptionValues) map[string]string {
-	options := make(map[string]string, len(values))
-	for name, value := range values {
-		options[name] = fmt.Sprint(value)
-	}
-	return options
-}
-
 // optionsToWire are options as an answer has them, each of its type. An
 // endpoint this binary refuses, which another one stored, is shown without
 // what can hold a secret.
 func optionsToWire(protocol storage.BucketProtocol, options map[string]string) apiv1.OptionValues {
-	values := make(apiv1.OptionValues, len(options))
-	for name, value := range options {
-		values[name] = value
-		if option, _ := protocol.Option(name); option.Type == source.OptionBool {
-			values[name] = value == "true"
-		}
-		if name == storage.OptionEndpointURL && !protocol.TakesOption(name, value) {
-			values[name] = withoutSecrets(value)
-		}
+	values := apiv1.OptionValues(protocol.OptionValuesFromText(options))
+	if endpoint, stated := options[storage.OptionEndpointURL]; stated && !protocol.TakesOption(storage.OptionEndpointURL, endpoint) {
+		values[storage.OptionEndpointURL] = withoutSecrets(endpoint)
 	}
 	return values
 }

@@ -842,6 +842,13 @@ func bucketAdmitted(object map[string]json.RawMessage, members ...string) bool {
 	if !isJSONString(object["uri"]) || json.Unmarshal(object["uri"], &uri) != nil || !membersAmong(object, members...) {
 		return false
 	}
+	// An alias URI expands to an endpoint_url on the server, so the browser
+	// bridge refuses it just as it refuses options.endpoint_url.
+	if scheme, _, found := strings.Cut(uri, "://"); found {
+		if _, alias, ok := storage.ProtocolOrAlias(strings.ToLower(scheme)); ok && alias != nil {
+			return false
+		}
+	}
 	if anonymous, present := object["anonymous"]; present && !isJSONBoolean(anonymous) {
 		return false
 	}

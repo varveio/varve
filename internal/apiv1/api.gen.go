@@ -1185,6 +1185,27 @@ func (e PriceBasis) Valid() bool {
 	}
 }
 
+// Defines values for ProtocolAliasResolution.
+const (
+	ProtocolAliasResolutionReaderEnv    ProtocolAliasResolution = "reader_env"
+	ProtocolAliasResolutionReaderLookup ProtocolAliasResolution = "reader_lookup"
+	ProtocolAliasResolutionStatic       ProtocolAliasResolution = "static"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolAliasResolution enum.
+func (e ProtocolAliasResolution) Valid() bool {
+	switch e {
+	case ProtocolAliasResolutionReaderEnv:
+		return true
+	case ProtocolAliasResolutionReaderLookup:
+		return true
+	case ProtocolAliasResolutionStatic:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProtocolOptionType.
 const (
 	ProtocolOptionTypeBool   ProtocolOptionType = "bool"
@@ -2449,7 +2470,7 @@ type CreateStorageRequest struct {
 	// Tags Tags to set on the storage, which every path in it inherits.
 	Tags *Tags `json:"tags,omitempty"`
 
-	// URI The storage's address, such as `s3://example-archive`, `az://mediastore/images` or `hdfs://analytics`: a protocol scheme and its address parts. One `/` may end it. An address that goes on to name a key or path is refused.
+	// URI The storage's address, such as `s3://example-archive`, `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One `/` may end it. An address that goes on to name a key or path is refused. A Bucket alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`.
 	URI *string `json:"uri,omitempty"`
 }
 
@@ -5551,10 +5572,13 @@ type PricingSettingsPatch struct {
 // needs to add one: the parts of its address, its options, and what
 // pricing settings it takes. A server of another version can have others.
 //
-// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"aliases":[],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
 type Protocol struct {
 	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
 	Address []ProtocolAddressPart `json:"address"`
+
+	// Aliases Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none.
+	Aliases []ProtocolAlias `json:"aliases"`
 
 	// Anonymous Whether a public Bucket can be read without credentials (`Storage.anonymous`).
 	Anonymous bool `json:"anonymous"`
@@ -5595,6 +5619,32 @@ type ProtocolAddressPart struct {
 	// Pattern A regular expression its value matches; absent when there is none to give.
 	Pattern *string `json:"pattern,omitempty"`
 }
+
+// ProtocolAlias An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+//
+// Example: {"defaults":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"help":"A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing","label":"Tigris","resolution":"static","scheme":"t3","supports_anonymous":true}
+type ProtocolAlias struct {
+	// Defaults Static option values implied by the alias when not given explicitly.
+	Defaults OptionValues `json:"defaults"`
+
+	// Help What the alias expands to, in one sentence.
+	Help string `json:"help"`
+
+	// Label The service's name for people.
+	Label string `json:"label"`
+
+	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+	Resolution ProtocolAliasResolution `json:"resolution"`
+
+	// Scheme The alias address scheme in lower case, without `://`.
+	Scheme string `json:"scheme"`
+
+	// SupportsAnonymous Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery).
+	SupportsAnonymous bool `json:"supports_anonymous"`
+}
+
+// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+type ProtocolAliasResolution string
 
 // ProtocolList Every protocol this server reads Buckets by.
 //
@@ -7444,10 +7494,10 @@ type QueryPathsGetParamsGroupFigures string
 
 // ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
 type ListPublicBucketEntriesParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
@@ -7466,10 +7516,10 @@ type ListPublicBucketEntriesParams struct {
 
 // GetPublicBucketPathPatternsParams defines parameters for GetPublicBucketPathPatterns.
 type GetPublicBucketPathPatternsParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
@@ -7478,10 +7528,10 @@ type GetPublicBucketPathPatternsParams struct {
 
 // GetPublicBucketUsageParams defines parameters for GetPublicBucketUsage.
 type GetPublicBucketUsageParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.

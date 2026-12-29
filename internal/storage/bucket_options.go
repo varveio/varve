@@ -163,28 +163,32 @@ func (protocol BucketProtocol) checkAddress(record BucketRecord) error {
 		parts = append(strings.Split(record.Namespace, "/"), record.Name)
 	}
 	if len(parts) != len(protocol.Address) {
-		return invalidStorageMember("uri", "must be "+protocol.addressForm())
+		return invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	for i, part := range protocol.Address {
 		// A name with a character no name has can hold a credential, as
 		// user:password@bucket does, so the refusal does not repeat it.
 		if validateBucketName(parts[i]) != nil {
-			return invalidStorageMember("uri", "must be "+protocol.addressForm())
+			return invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 		}
 		if part.Pattern != "" && !regexp.MustCompile(part.Pattern).MatchString(parts[i]) {
-			return invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(), parts[i], strings.ToLower(part.Label)))
+			return invalidStorageMember("uri", fmt.Sprintf("must be %s, and %q is not a valid %s", protocol.addressForm(""), parts[i], strings.ToLower(part.Label)))
 		}
 	}
 	return nil
 }
 
-// addressForm is a URI of the protocol with its parts named: az://ACCOUNT/CONTAINER.
-func (protocol BucketProtocol) addressForm() string {
+// addressForm is a URI of the protocol with scheme and its parts named:
+// az://ACCOUNT/CONTAINER. An empty scheme uses protocol.Scheme.
+func (protocol BucketProtocol) addressForm(scheme string) string {
+	if scheme == "" {
+		scheme = protocol.Scheme
+	}
 	parts := make([]string, len(protocol.Address))
 	for i, part := range protocol.Address {
 		parts[i] = strings.ToUpper(part.Name)
 	}
-	return protocol.Scheme + "://" + strings.Join(parts, "/")
+	return scheme + "://" + strings.Join(parts, "/")
 }
 
 // checkOptions checks given and returns the options to store. An endpoint is
@@ -236,7 +240,7 @@ func (protocol BucketProtocol) optionValue(name, value string) (string, error) {
 	}
 	switch option.Class {
 	case source.ClassEndpoint:
-		endpoint, err := normalizeBucketEndpoint(value)
+		endpoint, err := CanonicalEndpoint(value)
 		if err != nil {
 			return "", invalidOption(name, "is not an endpoint: "+err.Error())
 		}
@@ -285,6 +289,36 @@ func (protocol BucketProtocol) PublicOptions(options map[string]string) map[stri
 		return !known || option.Class == source.ClassCredentialRef
 	})
 	return shown
+}
+
+// OptionValuesToText converts typed wire option values (strings and booleans,
+// skipping nil entries) into the text representation Swath and storage use.
+func OptionValuesToText(values map[string]any) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	text := make(map[string]string, len(values))
+	for name, value := range values {
+		if value == nil {
+			continue
+		}
+		text[name] = fmt.Sprint(value)
+	}
+	return text
+}
+
+// OptionValuesFromText converts Swath/storage text option values into typed
+// wire values (booleans for bool options, strings otherwise) for protocol.
+func (protocol BucketProtocol) OptionValuesFromText(options map[string]string) map[string]any {
+	values := make(map[string]any, len(options))
+	for name, value := range options {
+		if option, known := protocol.Option(name); known && option.Type == source.OptionBool {
+			values[name] = value == "true"
+		} else {
+			values[name] = value
+		}
+	}
+	return values
 }
 
 // checkS3 writes out the path style of a Bucket at an endpoint, so that a

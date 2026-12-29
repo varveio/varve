@@ -115,3 +115,46 @@ func TestStorageCheckMistakes(t *testing.T) {
 	run := runAgainst(t, server, "storage", "check", "s3://logs", "--endpoint-url", "nowhere")
 	run.check(t, commandRun{stderr: "error: --endpoint-url is not an endpoint\n", exit: 1})
 }
+
+// TestStorageCheckAliasExpansionAndDiscovery checks that storage check expands
+// offline aliases (t3://, b2:// --s3-region) and resolves reader-side aliases
+// (r2:// via CLOUDFLARE_ACCOUNT_ID) before sending canonical requests.
+func TestStorageCheckAliasExpansionAndDiscovery(t *testing.T) {
+	const accountID = "0123456789abcdef0123456789abcdef"
+	const r2Endpoint = "https://" + accountID + ".r2.cloudflarestorage.com"
+	const reachable = `{"reachable":true,"suggested_options":{}}`
+
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		args []string
+		sent string
+	}{
+		{
+			name: "t3 offline",
+			args: []string{"t3://logs"},
+			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "b2 offline with region",
+			args: []string{"b2://logs", "--s3-region", "us-east-005"},
+			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"us-east-005"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "r2 reader discovery via CLOUDFLARE_ACCOUNT_ID",
+			env:  map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID},
+			args: []string{"r2://logs"},
+			sent: `POST /api/v1/storage-check {"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto"},"uri":"s3://logs"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateAliasDiscoveryEnv(t, tc.env)
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage-check": {ok(reachable)}})
+			got := runAgainst(t, server, append([]string{"storage", "check"}, tc.args...)...)
+			if got.exit != 0 || got.stdout != "s3://logs can be read\n" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", got.exit, got.stdout, got.stderr)
+			}
+			sameWrites(t, stand, tc.sent)
+		})
+	}
+}

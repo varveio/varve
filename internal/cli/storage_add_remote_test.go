@@ -22,10 +22,11 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		given := storageAddFlags{slug: "analytics", reader: "server"}
-		body, protocol, _, err := storageAddRequest(a.host, cmd, "hdfs://analytics", given)
+		prepared, err := storageAddRequest(a.host, cmd, "hdfs://analytics", given)
 		if err != nil {
 			t.Fatalf("storageAddRequest(hdfs): %v", err)
 		}
+		body, protocol := prepared.body, prepared.protocolName
 		if protocol != "hdfs" || body.URI == nil || *body.URI != "hdfs://analytics" || body.Filesystem != nil {
 			t.Fatalf("body = %+v, protocol = %q", body, protocol)
 		}
@@ -54,7 +55,7 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 		if err := cmd.Flags().Set("anonymous", "true"); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, _, err := storageAddRequest(a.host, cmd, "hdfs://analytics", storageAddFlags{}); err == nil {
+		if _, err := storageAddRequest(a.host, cmd, "hdfs://analytics", storageAddFlags{}); err == nil {
 			t.Fatal("hdfs unexpectedly accepted --anonymous")
 		}
 	})
@@ -74,10 +75,11 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		given := storageAddFlags{slug: "dwd"}
-		body, protocol, _, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", given)
+		prepared, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", given)
 		if err != nil {
 			t.Fatalf("storageAddRequest(--import-only): %v", err)
 		}
+		body, protocol := prepared.body, prepared.protocolName
 		if protocol != "external" || body.URI != nil || body.Filesystem == nil || body.Filesystem.ExternalURI == nil || *body.Filesystem.ExternalURI != "https://opendata.dwd.de/" {
 			t.Fatalf("body = %+v, protocol = %q", body, protocol)
 		}
@@ -109,7 +111,7 @@ func TestStorageAddRemoteAndExternalCLI(t *testing.T) {
 			if err := cmd.Flags().Set(tc.flag, tc.val); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", storageAddFlags{reader: tc.val}); err == nil {
+			if _, err := storageAddRequest(a.host, cmd, "https://opendata.dwd.de/", storageAddFlags{reader: tc.val}); err == nil {
 				t.Errorf("--import-only unexpectedly accepted --%s", tc.flag)
 			}
 		}

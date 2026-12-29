@@ -60,21 +60,17 @@ func (a *app) newStorageCheck() *cobra.Command {
 			return a.checkRecorded(command, args[0])
 		}
 
-		protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
-		name, err := uriBucket(args[0], string(form), len(protocol.Address))
+		rawScheme := strings.TrimSuffix(string(form), "://")
+		protocol, alias, ok := storage.ProtocolOrAlias(rawScheme)
+		if !ok {
+			return mistakef("%q is not a Bucket URI", displayWord(args[0]))
+		}
+		prepared, err := prepareBucketURI(protocol, alias, args[0], options.typed(typed, false), typed, false)
 		if err != nil {
 			return err
 		}
-		body := apiv1.CheckStorageRequest{URI: string(form) + name}
-		given := options.typed(typed, false)
-		if len(given) > 0 {
-			body.Options = &given
-		}
-		if region, named := given[storage.OptionRegion].(string); named && !typed("endpoint-url") {
-			if err := checkAWSRegion(region); err != nil {
-				return err
-			}
-		}
+		var body apiv1.CheckStorageRequest
+		prepared.apply(&body.URI, &body.Options)
 		if typed("anonymous") {
 			body.Anonymous = new(true)
 		}
@@ -83,7 +79,7 @@ func (a *app) newStorageCheck() *cobra.Command {
 				return err
 			}
 		}
-		return a.checkURI(command, protocol.Name, body, cloudAccount)
+		return a.checkURI(command, prepared, body, cloudAccount)
 	}
 
 	return command
@@ -158,9 +154,15 @@ func (a *app) checkRecorded(command *cobra.Command, word string) error {
 
 // checkURI checks the Bucket body describes. A server whose new Buckets are
 // read by its clients refuses, and this command then reads it.
-func (a *app) checkURI(command *cobra.Command, protocol string, body apiv1.CheckStorageRequest, cloudAccount string) error {
+func (a *app) checkURI(command *cobra.Command, prepared preparedBucketURI, body apiv1.CheckStorageRequest, cloudAccount string) error {
 	return a.run(command, readRecord, thingLimit, func(ctx context.Context, s *session) error {
-		s.storageProtocol = protocol
+		s.storageProtocol = prepared.protocol.Name
+		if prepared.pending != nil {
+			if err := prepared.resolve(ctx, body.Anonymous != nil && *body.Anonymous); err != nil {
+				return err
+			}
+			prepared.apply(&body.URI, &body.Options)
+		}
 		var profile *string
 		if cloudAccount != "" {
 			account, err := getCloudAccount(ctx, s, cloudAccount)
@@ -238,10 +240,7 @@ func (s *session) checkNewHere(ctx context.Context, body apiv1.CheckStorageReque
 	}
 	bucket.Anonymous = body.Anonymous
 	if body.Options != nil {
-		bucket.Options = make(map[string]string, len(*body.Options))
-		for name, value := range *body.Options {
-			bucket.Options[name] = fmt.Sprint(value)
-		}
+		bucket.Options = storage.OptionValuesToText(*body.Options)
 	}
 	record, assumed, err := bucket.ToCheck()
 	if err != nil {

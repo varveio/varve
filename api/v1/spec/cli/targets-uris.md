@@ -1,12 +1,12 @@
 # URI targets and signature queries
 
-The CLI recognizes `file` and the scheme of each protocol. It checks a typed address for a signature before interpreting it.
+The CLI recognizes `file`, the scheme of each protocol, and each protocol alias listed in `Protocol.aliases`. It checks a typed address for a signature before interpreting it.
 
 ## Recognize a scheme
 
 A word begins with a scheme when it matches `^[a-z][a-z0-9+.-]*://`. On Windows a single letter before `://` denotes a drive.
 
-Varve reads `file`, `s3`, `gs`, `az` and `vercel`. Any other scheme in a TARGET, PATH or LOCATION is a [command-line mistake](errors.md#command-line-mistakes).
+Varve reads `file`, the canonical schemes `s3`, `gs`, `az` and `vercel`, and the alias schemes in `Protocol.aliases` (`b2`, `r2`, `t3` and `tigris`). Any other scheme in a TARGET, PATH or LOCATION is a [command-line mistake](errors.md#command-line-mistakes).
 
 For all three operands, the CLI never reads an unsupported scheme as a local path or a slug with a key. The reserved slug list does not decide this test.
 
@@ -47,8 +47,9 @@ On this refusal the CLI never prints the word, including in the sentence, a step
 | `s3://BUCKET/KEY` or `gs://BUCKET/KEY` | The key `KEY` in the recorded Bucket of that provider with that bucket name. |
 | `az://ACCOUNT/CONTAINER/KEY` | The key in the recorded Bucket for that account and container. |
 | `vercel://STORE/KEY` | The key in the recorded Vercel Blob store of that ID. |
+| `t3://BUCKET/KEY`, `tigris://BUCKET/KEY`, `b2://BUCKET/KEY` or `r2://BUCKET/KEY` | Expands to `s3://BUCKET/KEY` (preserving literal key bytes without URL decoding or path cleaning) at the alias's canonical endpoint, and matches only a recorded S3 Bucket at that exact endpoint. For non-anonymous commands, pending aliases (`r2://` or bare `b2://`) resolve their endpoint on the reading machine before matching and never match an unrelated endpoint. |
 
-With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider’s own endpoint. A `vercel://` URI has no such read and is refused. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
+With no recorded match, `du`, `summary` and `ls` accept `--anonymous` for a one-shot read at the provider's own endpoint, or for an alias whose `Protocol.aliases` entry completes offline with a provider-owned public endpoint (`t3://`, `tigris://`, and `b2://` with `--s3-region`). A `vercel://` URI, a non-public alias (`r2://`) and a pending alias without its required offline option (bare `b2://`) have no such read and are refused without contacting a discovery service or matching an unrelated recorded Bucket. They save no Bucket, registered path, observation or inventory. Other requests return `STORAGE_NOT_FOUND` with the step `varve storage add`.
 A single recorded match uses its own settings and must permit live listing.
 If the Bucket URI matches several, the CLI returns `INVALID_REQUEST` and lists their slugs. S3 buckets can share a name at different endpoints or in different partitions.
 

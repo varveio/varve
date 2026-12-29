@@ -6,6 +6,8 @@ package cli
 import (
 	"context"
 
+	"github.com/varveio/swath/source"
+
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -44,17 +46,29 @@ func (s *session) resolveBucketRead(ctx context.Context, t typedTarget, anonymou
 	}
 	if at.public != nil && anonymous {
 		if region != "" {
-			if t.scheme != "s3" {
-				return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
-			}
-			if err := checkAWSRegion(region); err != nil {
-				return resolved{}, err
+			if t.scheme == "s3" {
+				if err := checkAWSRegion(region); err != nil {
+					return resolved{}, err
+				}
+			} else if aliasProto, alias, ok := storage.ProtocolOrAlias(t.scheme); !ok || alias == nil || aliasProto.Scheme != "s3" {
+				return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket or a b2:// Bucket")
 			}
 			at.public.region = &region
 		}
 		s.target = &at
 	} else if region != "" {
-		return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket")
+		_, alias, ok := storage.ProtocolOrAlias(t.scheme)
+		if ok && alias != nil && anonymous && alias.Resolution == source.AliasReaderLookup {
+			recordedRegion := optionOf(at.storage, storage.OptionRegion)
+			if recordedRegion != region {
+				if recordedRegion == "" {
+					return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region", region)
+				}
+				return resolved{}, mistakef("--s3-region %q does not match the recorded Bucket's region %q", region, recordedRegion)
+			}
+		} else {
+			return resolved{}, mistake("--s3-region needs an unrecorded S3 Bucket or a b2:// Bucket")
+		}
 	}
 	return at, nil
 }

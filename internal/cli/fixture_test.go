@@ -960,6 +960,22 @@ func afterBegin(do func()) (hook proxyHook, began *atomic.Bool) {
 	}, began
 }
 
+// isolateAliasDiscoveryEnv clears ambient cloud/AWS discovery variables so
+// alias resolution tests never pick up host environment or leaked process-wide
+// endpoint-ignore state, then applies any extra test variables.
+func isolateAliasDiscoveryEnv(t *testing.T, extra map[string]string) {
+	t.Helper()
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "")
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "empty-config"))
+	t.Setenv("AWS_ENDPOINT_URL", "")
+	t.Setenv("AWS_ENDPOINT_URL_S3", "")
+	t.Setenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	for k, v := range extra {
+		t.Setenv(k, v)
+	}
+}
+
 // completed reports whether a line of log completes a path refresh.
 func completed(log []string) bool {
 	for _, line := range log {

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -32,6 +33,11 @@ func TestStorageAddOperand(t *testing.T) {
 		{word: "az://mediastore/images/2026", form: "az://", mistake: "az://mediastore/images/2026 names a key; the Bucket's URI is az://mediastore/images"},
 		{word: "vercel://store_a1B2c3D4", form: "vercel://", bucket: "store_a1B2c3D4"},
 		{word: "vercel://store_a1B2c3D4/2026", form: "vercel://", mistake: "vercel://store_a1B2c3D4/2026 names a key; the Bucket's URI is vercel://store_a1B2c3D4"},
+		{word: "t3://example-tigris", form: "t3://", bucket: "example-tigris"},
+		{word: "t3://example-tigris/atlas", form: "t3://", mistake: "t3://example-tigris/atlas names a key; the Bucket's URI is t3://example-tigris"},
+		{word: "tigris://example-tigris", form: "tigris://", bucket: "example-tigris"},
+		{word: "b2://example-b2", form: "b2://", bucket: "example-b2"},
+		{word: "r2://example-r2", form: "r2://", bucket: "example-r2"},
 		{word: "file:///mnt/work", form: addPath},
 		{word: "lab", form: addPath},
 	}
@@ -45,7 +51,8 @@ func TestStorageAddOperand(t *testing.T) {
 			continue
 		}
 
-		protocol, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+		rawScheme := strings.TrimSuffix(string(form), "://")
+		protocol, _, _ := storage.ProtocolOrAlias(rawScheme)
 		bucket, err := uriBucket(c.word, string(form), len(protocol.Address))
 		switch {
 		case c.mistake != "" && (err == nil || err.Error() != c.mistake):
@@ -449,4 +456,95 @@ func TestStorageAddLookupReceipts(t *testing.T) {
 			sameWrites(t, stand, c.sent)
 		})
 	}
+}
+
+// TestStorageAddAliasExpansionAndDiscovery checks that storage add expands
+// offline aliases (t3://, tigris://, b2:// with --s3-region) and resolves
+// reader-side aliases (r2:// via CLOUDFLARE_ACCOUNT_ID or AWS profile, b2://
+// via AWS profile) before sending canonical s3:// requests to the server.
+func TestStorageAddAliasExpansionAndDiscovery(t *testing.T) {
+	const accountID = "0123456789abcdef0123456789abcdef"
+	const r2Endpoint = "https://" + accountID + ".r2.cloudflarestorage.com"
+	const b2Endpoint = "https://s3.us-west-004.backblazeb2.com"
+	const okAnswer = `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","reader":"server","live_listing":true,"protocol":"s3","options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"slug":"logs","uri":"s3://logs","created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}}`
+
+	configFile := filepath.Join(t.TempDir(), "aws-config")
+	configText := "[profile r2prof]\nendpoint_url = " + r2Endpoint + "\n[profile b2prof]\nendpoint_url = " + b2Endpoint + "\n"
+	if err := os.WriteFile(configFile, []byte(configText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		args []string
+		sent string
+	}{
+		{
+			name: "t3 static defaults",
+			args: []string{"t3://logs"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "tigris static defaults",
+			args: []string{"tigris://logs"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "t3 preserves caller path-style override",
+			args: []string{"t3://logs", "--s3-path-style"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"https://t3.storage.dev","path_style":true,"region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "b2 offline with --s3-region",
+			args: []string{"b2://logs", "--s3-region", "us-east-005"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"us-east-005"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "r2 reader discovery via CLOUDFLARE_ACCOUNT_ID",
+			env:  map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID},
+			args: []string{"r2://logs"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "r2 reader discovery via AWS profile",
+			env:  map[string]string{"AWS_CONFIG_FILE": configFile},
+			args: []string{"r2://logs", "--s3-profile", "r2prof"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"` + r2Endpoint + `","profile":"r2prof","region":"auto"},"uri":"s3://logs"}`,
+		},
+		{
+			name: "b2 reader discovery via AWS profile",
+			env:  map[string]string{"AWS_CONFIG_FILE": configFile},
+			args: []string{"b2://logs", "--s3-profile", "b2prof"},
+			sent: `POST /api/v1/storage {"options":{"endpoint_url":"` + b2Endpoint + `","profile":"b2prof","region":"us-west-004"},"uri":"s3://logs"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateAliasDiscoveryEnv(t, tc.env)
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage": {{http.StatusCreated, okAnswer}}})
+			got := runAgainst(t, server, append([]string{"storage", "add"}, tc.args...)...)
+			if got.exit != 0 {
+				t.Fatalf("exit %d, stdout %q, stderr %q", got.exit, got.stdout, got.stderr)
+			}
+			sameWrites(t, stand, tc.sent)
+		})
+	}
+
+	// Refusals: conflicting options or wrong protocol flags fail before contacting the server.
+	server, stand := serveRoutes(t, map[string][]standInAnswer{})
+	for _, args := range [][]string{
+		{"t3://logs", "--endpoint-url", "https://evil.example"},
+		{"t3://logs", "--gcs-billing-project", "proj"},
+		{"t3://logs", "--mount-only"},
+		{"b2://logs", "--s3-region", "not-b2"},
+	} {
+		if got := runAgainst(t, server, append([]string{"storage", "add"}, args...)...); got.exit != exitUsage {
+			t.Errorf("%v: exit %d, stderr %q; want exit %d", args, got.exit, got.stderr, exitUsage)
+		}
+	}
+	isolateAliasDiscoveryEnv(t, nil)
+	if got := runAgainst(t, server, "storage", "add", "r2://logs"); got.exit != exitFailure {
+		t.Errorf("r2://logs without CLOUDFLARE_ACCOUNT_ID: exit %d, stderr %q; want exit %d", got.exit, got.stderr, exitFailure)
+	}
+	sameWrites(t, stand)
 }
