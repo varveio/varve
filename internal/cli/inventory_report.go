@@ -344,6 +344,12 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		return fmt.Errorf("create temporary conversion folder: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
+	// Resolve symlinks on the temp directory (e.g. /var -> /private/var on
+	// macOS) so localfs.OpenUnlinkedFolder can open outDir without following
+	// a symlink component.
+	if resolved, err := filepath.EvalSymlinks(tmpDir); err == nil {
+		tmpDir = resolved
+	}
 
 	outDir := filepath.Join(tmpDir, "dataset")
 	importFn := s.app.importReport
