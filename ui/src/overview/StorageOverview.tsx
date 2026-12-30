@@ -20,7 +20,7 @@ import { pathRecordQuery } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { listsFromHere } from "../inventories/model";
 import { filesState, inventoriesHref, overviewFilters, overviewState, recordHref, resourceHref, type OverviewFilters, type RecordSearch, withOverviewQuery } from "../navigation";
-import { apparentSizeFact, formatBytes, ON_DISK, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { apparentSizeFact, formatBytes, lengthWords, ON_DISK, onDiskText, savedSizeBound, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { RelativeTime, relativeTime, utcTime } from "../paths/RelativeTime";
 import { locationWhere, ScopeStrip, type ScopeWhere } from "../location/ScopeStrip";
 import { queryFault } from "../record/QueryBar";
@@ -36,7 +36,7 @@ import { type FilterLinks, filterLinks, navigateTo, OverviewBar } from "./filter
 import { foldFolders, useCollapsed, useInspectionScope } from "./folders";
 import { folderEntry, levelFoldersQuery } from "./levelFolders";
 import { ModifiedPanel, recentTitle, type RecentWrites, recentWrites } from "./modified";
-import { SizesPanel, WhatPanel } from "./WhatPanel";
+import { rollupShares, SizesPanel, WhatPanel } from "./WhatPanel";
 import { bounded, costFact, CostNotes, costNotes, descending, filesLabel, micros, type OverviewMeasure, priced, sizeLabel, tagsTitle, UsdText } from "./cost";
 import { groupMeasure, type TagScope, TagsPanel } from "./TagsPanel";
 import { useStorageDisplay } from "../views/model";
@@ -736,7 +736,7 @@ function LookPanel({ filtered, inspectionScope, kind, links, machine, overview, 
   return <Panel id="overview-look" span={12} title="Worth a look">
     <Tabs<LookTab> label="Worth a look" names={names} onChange={setTab} selected={tab} />
     {tab === "largest" && largest && <>
-      {topShare != null && overview.subtree.size_bytes !== null && (machine || overview.subtree.size_bytes > 0) && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the size.</p>}
+      {topShare != null && overview.subtree.size_bytes !== null && (machine || overview.subtree.size_bytes > 0) && <p className="overview-takeaway">The largest 1% of files hold about {shareLabel(topShare, overview.subtree.size_bytes)} of the {basisName(sizeBasis, "length").toLowerCase()}.</p>}
       <FileTable files={largest} sizeBasis={sizeBasis} />
     </>}
     {(tab === "quiet" || tab === "small") && !useInspection && <FolderLists href={links.folder} kind={kind} list={tab} name={(path) => relativePath(kind, path, overview.path)} overview={overview} sizeBasis={sizeBasis} />}
@@ -861,7 +861,7 @@ function TotalsStrip({ combined, filtered, kind, measure, overview, panels, size
     <Total detail={filtered ? `${sized} · filtered` : sized} title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, sizeLabel(subtree.size_bytes, truncated), sizeLabel(subtree.allocated_bytes, truncated)) : undefined}>
       <SizeText value={sizeLabel(figure(sizeBasis, subtree, "bytes"), truncated)} />
     </Total>
-    <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}` : files}>
+    <Total detail={median != null ? `${files} · typical ${combined ? "about " : ""}${formatBytes(median)}${lengthWords(sizeBasis)}` : files}>
       {countLabel(subtree.file_count, truncated)}
     </Total>
     {pricing && <Total detail={slim ? `est. at ${pricing.region} list price` : `${pricing.region} list price`} info={slim?.costNotes || undefined}>
@@ -1267,7 +1267,9 @@ function foldSummaries(sizeBasis: SizeBasis, overview: PathUsage, panels: PathUs
   const rank = (key: string) => featured.includes(key) ? featured.indexOf(key) : featured.length;
   const keys = (tags ?? []).filter((tag) => tag.distinct > 1).map((tag) => tag.key).sort((left, right) => rank(left) - rank(right));
   const recent = recentWrites(panels?.ages, overview.subtree, measure, sizeBasis);
-  const types = panels?.types && leading(panels.types.top.map((group) => ({ label: group.label || "no extension", amount: group.subtree.size_bytes })), overview.subtree.size_bytes, 4);
+  // The table under the line reads the same shares, so the two never disagree.
+  const shares = panels?.types && rollupShares(panels.types, sizeBasis, overview.subtree);
+  const types = shares && leading(shares.rows.map((group) => ({ label: group.label || "no extension", amount: bytesOf(group.subtree, shares.basis) })), shares.whole, 4);
   const classes = leading(overview.classes.map((row) => ({ label: row.storage_class ?? "no class", amount: row.subtree.size_bytes })), overview.subtree.size_bytes, 2);
   const largest = panels?.largest_files?.[0];
   const largestSize = largest && (sizeBasis === "allocated" ? largest.allocated_bytes ?? null : largest.size_bytes);
@@ -1275,10 +1277,10 @@ function foldSummaries(sizeBasis: SizeBasis, overview: PathUsage, panels: PathUs
   return {
     "overview-tags": keys.length > 0 && [...keys.slice(0, 3), keys.length > 3 && `${keys.length - 3} more ${keys.length === 4 ? "tag" : "tags"}`].filter(Boolean).join(" · "),
     "overview-modified": recent && (recent.files === 0 ? recent.unknown ? "no known recent changes" : "nothing modified in the last 30 days" : `${recent.share} modified in the last 30 days`),
-    "overview-size": panels?.median_bytes != null && `typical file ${formatBytes(panels.median_bytes)}`,
-    "overview-what": [types, classes].filter(Boolean).join(" · "),
+    "overview-size": panels?.median_bytes != null && `typical file ${formatBytes(panels.median_bytes)}${lengthWords(sizeBasis)}`,
+    "overview-what": (types || classes) && `${basisName(sizeBasis, shares?.basis ?? "length").toLowerCase()}: ${[types, classes].filter(Boolean).join(" · ")}`,
     "overview-record": panels?.described && describedLine(sizeBasis, panels.described, overview.subtree),
-    "overview-look": largest ? `largest file ${formatBytes(largestSize ?? null)} · no recent writes · many small files` : "no recent writes · many small files",
+    "overview-look": largest ? `largest file ${sizeBasis === "allocated" ? onDiskText(formatBytes(largestSize ?? null)) : formatBytes(largestSize ?? null)} · no recent writes · many small files` : "no recent writes · many small files",
   };
 }
 

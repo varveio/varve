@@ -2,9 +2,9 @@ import { type ReactNode, useState } from "react";
 import { vocabulary } from "../api/vocabulary.gen";
 import type { Measure, PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
-import { APPARENT_SIZE, formatBytes, savedSizeBound, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
+import { APPARENT_SIZE, formatBytes, lengthWords, savedSizeBound, type SizeBasis as StorageSizeBasis, sizeBasisFor } from "../paths/metrics";
 import { SIZE_BAND_TERMS, valueTerms } from "../record/query";
-import { Bar, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
+import { Bar, basisName, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
 import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
 import { type FilterLinks, NO_EXTENSION, readableLabel } from "./filters";
 
@@ -107,19 +107,41 @@ function ClassRows({ measure, overview }: { measure: OverviewMeasure; overview: 
   </>;
 }
 
+/** ROLLUP_ROWS is how many labels of a breakdown its table shows. */
+const ROLLUP_ROWS = 6;
+
 /**
- * RollupRows lists a breakdown's leading labels by size, each a filter on the query's `field`;
- * `emptyLabel` names the empty label, which filters to the files with none. A Filesystem's bars and shares are of its space on disk where
- * every row and the whole have one, else of the length. Under a truncated listing (`bound`) each
- * count and size is a lower bound.
+ * rollupShares is what a breakdown's figures are of, for its table and its folded line alike: the
+ * leading labels, largest first on one basis, a Filesystem's space on disk where every label and the
+ * whole have one, else the length, and the whole they are shares of.
  */
-function RollupRows({ bound, emptyLabel, field, links, rollup, sizeBasis: storageBasis, total }: { bound: boolean; emptyLabel: string; field: string; links: FilterLinks; rollup: UsageRollup; sizeBasis: StorageSizeBasis; total: Measure }) {
-  const rows = rollup.top.slice(0, 6);
+export function rollupShares(rollup: UsageRollup, storageBasis: StorageSizeBasis, total: Measure) {
   const whole = wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other]);
-  const basis = sizeBasis(storageBasis, [...rows.map((group) => group.subtree), whole]);
+  const basis = sizeBasis(storageBasis, [...rollup.top.map((group) => group.subtree), whole]);
+  const size = (group: UsageRollup["top"][number]) => bytesOf(group.subtree, basis);
+  const rows = [...rollup.top].sort((left, right) => descending(size(left) ?? undefined, size(right) ?? undefined)).slice(0, ROLLUP_ROWS);
+
+  return { basis, rows, whole: bytesOf(whole, basis) };
+}
+
+/**
+ * RollupRows lists a breakdown's leading labels by size (rollupShares), each a filter on the query's
+ * `field`; `emptyLabel` names the empty label, which filters to the files with none. Under a
+ * truncated listing (`bound`) each count and size is a lower bound.
+ */
+function RollupRows({ bound, emptyLabel, field, heading, links, rollup, sizeBasis: storageBasis, total }: { bound: boolean; emptyLabel: string; field: string; heading: string; links: FilterLinks; rollup: UsageRollup; sizeBasis: StorageSizeBasis; total: Measure }) {
+  const { basis, rows, whole } = rollupShares(rollup, storageBasis, total);
   const largest = Math.max(...rows.map((group) => bytesOf(group.subtree, basis)).filter((size) => size !== null), 1);
 
   return <table className="overview-table">
+    <thead>
+      <tr>
+        <th scope="col">{heading}</th>
+        <th aria-hidden className="overview-bar-cell" />
+        <th className="overview-number" scope="col">{basisName(storageBasis, basis)}</th>
+        <th className="overview-number" scope="col">Files</th>
+      </tr>
+    </thead>
     <tbody>
       {rows.map((group) => {
         const text = group.label === "" ? emptyLabel : group.label;
@@ -129,7 +151,7 @@ function RollupRows({ bound, emptyLabel, field, links, rollup, sizeBasis: storag
             <LocationLink className="overview-path font-mono" href={links.filter(field, valueTerms(field, group.label))} title={text}>{text}</LocationLink>
           </td>
           <td className="overview-bar-cell"><Bar value={bytesOf(group.subtree, basis)} whole={largest} /></td>
-          <td className="overview-number">{shareLabel(bytesOf(group.subtree, basis), bytesOf(whole, basis))}</td>
+          <td className="overview-number">{shareLabel(bytesOf(group.subtree, basis), whole)}</td>
           <td className="overview-number overview-dim">{boundCount(group.subtree.file_count, bound) ?? "—"}</td>
         </tr>;
       })}
@@ -168,11 +190,11 @@ export function WhatPanel({ kind, links, measure, overview, readTypes, sizeBasis
   const rollup = tab === "types" ? types : undefined;
   const total = typesTotal ?? overview.subtree;
   const storageBasis = givenBasis ?? sizeBasisFor(kind ?? "bucket");
-  const lengthOnly = storageBasis === "allocated" && rollup !== undefined && sizeBasis(storageBasis, [...rollup.top.slice(0, 6).map((group) => group.subtree), wholeOf(total, [...rollup.top.map((group) => group.subtree), rollup.other])]) === "length";
+  const lengthOnly = storageBasis === "allocated" && rollup !== undefined && rollupShares(rollup, storageBasis, total).basis === "length";
 
   return <Panel control={<Tabs<WhatTab> label={heading} names={tabs} onChange={choose} oneLine selected={tab} />} id="overview-what" span={tabs.length === 1 && tab === "classes" ? 12 : undefined} title={heading}>
     {tab === "types" && readTypes && !types && typesStatus}
-    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" links={links} rollup={types} sizeBasis={storageBasis} total={total} />}
+    {tab === "types" && types && <RollupRows bound={savedSizeBound(overview)} emptyLabel={NO_EXTENSION} field="ext" heading="Type" links={links} rollup={types} sizeBasis={storageBasis} total={total} />}
     {tab === "classes" && <ClassRows measure={measure} overview={overview} />}
     {rollup && <p className="overview-note">
       {tab === "types" && vocabulary["types"].sentence}
@@ -198,7 +220,7 @@ export function SizesPanel({ bands, bound = false, combined, kind, links, median
   const bytes = basis === "allocated" ? "on disk" : storageBasis === "allocated" ? APPARENT_SIZE.toLowerCase() : "bytes";
 
   return <Panel control={<span className="overview-legend"><span aria-hidden className="overview-key" data-tone="files" />files <span aria-hidden className="overview-key" />{bytes}</span>} id="overview-size" title="File size" toggle={toggle}>
-    {median != null && <p className="overview-takeaway">Typical file {combined ? "about " : "≈"}{formatBytes(median)}</p>}
+    {median != null && <p className="overview-takeaway">Typical file {combined ? "about " : "≈"}{formatBytes(median)}{lengthWords(storageBasis)}</p>}
     <PairedBands
       bands={shown.map((band) => ({ href: links.range("file_size", SIZE_BAND_TERMS[band.band]), key: band.label, label: readableLabel(band.label), subtree: band.subtree }))}
       basis={basis}

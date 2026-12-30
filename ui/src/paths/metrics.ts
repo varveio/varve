@@ -93,6 +93,11 @@ export function apparentSizeFact(size: string) {
   return `${APPARENT_SIZE}: ${size}`;
 }
 
+/** lengthWords follow a figure that is a length beside figures on disk, on an allocated storage: `680 KiB apparent size`. A logical storage's sizes are all lengths. */
+export function lengthWords(basis: SizeBasis) {
+  return basis === "allocated" ? ` ${APPARENT_SIZE.toLowerCase()}` : "";
+}
+
 /** onDiskText is a Filesystem's one figure where nothing heads it: its formatted space on disk, then "on disk". */
 export function onDiskText(onDisk: string) {
   return `${onDisk} ${ON_DISK.toLowerCase()}`;
