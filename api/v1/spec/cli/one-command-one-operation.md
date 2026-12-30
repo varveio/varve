@@ -38,7 +38,7 @@ A value that names the server's own machine changes what the command does in not
 Only `machine edit` and `storage add` of a PATH create the machine, with `addMachine`, when the record does not have it.
 No read does: `machine show`, `machine check` and `machine refresh` refuse with `MACHINE_NOT_FOUND`, `machine mounts` reports a null `machine_id`, `status` prints the machine as `MACHINE (this machine, not recorded yet)`, and a path of this computer is in no Filesystem.
 
-Not built yet for such a machine, and refused in words that say so ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)): a live `ls`, `du` or `summary` of its disk, which the server does not read and the command does not read here; `storage write-marker`, and a marker its Filesystems require; and `storage edit` that moves one of them.
+Not built yet for such a machine, and refused in words that say so ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)): a live `ls`, `du` or `patterns` of its disk, which the server does not read and the command does not read here; `storage write-marker`, and a marker its Filesystems require; and `storage edit` that moves one of them.
 
 ## Reading storage on the client or the server
 
@@ -74,8 +74,8 @@ No read falls back to another reader: a read that its reader cannot make fails.
 | `refresh` of a path below the root, with live listing on, without `--inventory`, and for a disk without `--anonymous` | `beginPathRefresh`, then reads the paths of its refresh plan on the client, optionally reserves a drop-off (`reserveDropOff`) and uploads a refresh patch (`uploadDropOffFile`), then `completePathRefresh`, in place of `refreshPath`. For a Bucket path that is not registered and does not end in `/`, it reads the path with a final `/` when that is registered or its inventory is refreshable, as `refreshPath` is retried. [The read](#the-read-of-a-path-on-the-client). |
 | `refresh` of the root, and `inventory create`, for a disk without `--anonymous` | Lists the storage on the client, then [sends the listing](sending-a-listing.md) (`reserveDropOff`, `uploadDropOffFile`, `commitInventory`), in place of `createInventory`. [The listing](#the-listing-of-a-storage-on-the-client). |
 | `register`, and `edit` or `tag` with a value to set, when the write registered the path and its first measurement was `skipped`, without `--no-refresh`, with live listing on | After its operation, `beginPathRefresh`, a read of five seconds of the path on the client, and `completePathRefresh`. [The first measurement](#the-first-measurement-on-the-client). |
-| `ls`, `du` and `summary` with `--refresh` | The calls of `refresh` of the path, with `require_full` sent, in place of `refreshPath`, before their own operation ([*Refresh before an inventory read*](#refresh-before-an-inventory-read)). |
-| `ls`, `du` and `summary` with `--live` or `--anonymous`, for a Bucket read on the client | None: the command refuses before it reads anything (`INVALID_REQUEST`), since its live read would be the server's, with the step that adds `--refresh`, or for the root the step that runs `inventory create`. |
+| `ls`, `du` and `patterns` with `--refresh` | The calls of `refresh` of the path, with `require_full` sent, in place of `refreshPath`, before their own operation ([*Refresh before an inventory read*](#refresh-before-an-inventory-read)). |
+| `ls`, `du` and `patterns` with `--live` or `--anonymous`, for a Bucket read on the client | None: the command refuses before it reads anything (`INVALID_REQUEST`), since its live read would be the server's, with the step that adds `--refresh`, or for the root the step that runs `inventory create`. |
 
 ### The read of a path on the client
 
@@ -123,7 +123,7 @@ The registration stands whatever the read does.
 | `show` without `--include-automatic` receives `PATH_NOT_REGISTERED` for a path of a Bucket with an inventory in use | Call `getPath` again with `include_automatic`, to say that an inventory analysis registered the folder automatically ([`show`](commands/show.md)). |
 | `show` of a Bucket path that ends in no `/` receives `PATH_NOT_REGISTERED` without `details.folder_path` | Call `getPath` of `PATH/`, to print the step that shows the registered folder ([`show`](commands/show.md)). |
 
-An inventory answer of `summary` for a Filesystem that counts no file (`subtree.file_count` 0) is followed by one `getUsage` of TARGET at depth 0, to learn whether TARGET is a folder ([`summary`](commands/summary-inventory.md#refuse-a-target-that-is-no-folder)).
+An inventory answer of `patterns` for a Filesystem that counts no file (`subtree.file_count` 0) is followed by one `getUsage` of TARGET at depth 0, to learn whether TARGET is a folder ([`patterns`](commands/patterns-inventory.md#refuse-a-target-that-is-no-folder)).
 
 For a TARGET typed as a bare word shaped like a slug or ID that names no entry in the working directory, either refusal below triggers a read.
 
@@ -142,7 +142,7 @@ With an inventory in use, the read is `listEntries` of `PATH` with `limit: 1`, w
 | Command | When |
 |---|---|
 | `register`, `edit` or `tag` with a value to set, and `refresh`, without `--exact` | Before the operation, which is then sent for the path the read named. |
-| `--refresh` of `ls`, `du` and `summary` | Before the refresh, which is then of the path the read named. |
+| `--refresh` of `ls`, `du` and `patterns` | Before the refresh, which is then of the path the read named. |
 | `untag`, and `edit` with removals alone | After the operation, where it answered a null `registration`, to name `PATH/` in the note's step when the read named it. |
 
 ## Pages
@@ -162,11 +162,11 @@ Every other query has a GET form.
 The answer is the same, and a cursor of either form reads the next page in both, so a command may ask its pages in both forms.
 On the record itself, without an endpoint, a command asks `queryPaths`.
 
-`du`, `ls`, `summary` and `find --group-by` ask `queryPaths`, in one of its forms, for the note of registered paths measured after the inventory in use, after their operation.
+`du`, `ls`, `patterns` and `find --group-by` ask `queryPaths`, in one of its forms, for the note of registered paths measured after the inventory in use, after their operation.
 
 ## Refresh before an inventory read
 
-With `--refresh`, `du`, `summary` and `ls` call `refreshPath` before their
+With `--refresh`, `du`, `patterns` and `ls` call `refreshPath` before their
 usual inventory operation, or, for storage they read on the client, make the calls
 of a read on the client ([*Reading storage on the client or the server*](#reading-storage-on-the-client-or-the-server)).
 They may read `getRecord` and `getInventory` to
@@ -223,7 +223,7 @@ A failure of one of these calls leaves that Bucket's note out, with a warning, a
 
 ## Which flags reach the operation
 
-A flag that is not given sends no member and no parameter, except that for a storage without an inventory in use plain `ls`, `du` and `summary` send `source: live`, but not through a read-only server, nor for a Filesystem of another machine than the record's or a Bucket read on the client ([*Choose the source*](the-inventory-first-and-live-by-name.md#choose-the-source)). Otherwise the operation's own default applies.
+A flag that is not given sends no member and no parameter, except that for a storage without an inventory in use plain `ls`, `du` and `patterns` send `source: live`, but not through a read-only server, nor for a Filesystem of another machine than the record's or a Bucket read on the client ([*Choose the source*](the-inventory-first-and-live-by-name.md#choose-the-source)). Otherwise the operation's own default applies.
 A repeat states nothing it was not told.
 A repeat of `storage add` has no path-style conflict when neither `--s3-path-style` nor `--no-s3-path-style` was supplied.
 

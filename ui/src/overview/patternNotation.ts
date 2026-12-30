@@ -1,7 +1,7 @@
 import type { components } from "../api/v1.gen";
 
 /**
- * The notation of `varve summary`, made from the same answer (`getPathPatterns`) by the same
+ * The notation of `varve patterns`, made from the same answer (`getPathPatterns`) by the same
  * rules as the command's table (internal/pathsummary: render.go, output.go, as the command reads
  * the answer back in internal/cli/summary.go). A pattern's numbered placeholder is written as
  * what was seen there: `{hex}`, `{name · 18 values}`, `{map_a,map_b}`, `{001..030}`.
@@ -430,7 +430,7 @@ function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile
 /**
  * filesHoldBytes reports whether the files under the path hold bytes, or may where a size is
  * unknown: the path holds more of them than its other entries, the own blocks of a Filesystem's
- * folders, which a Bucket has none of (`summary-report`, *Choose patterns or folders*).
+ * folders, which a Bucket has none of (`patterns-report`, *Choose patterns or folders*).
  */
 function filesHoldBytes(report: Summary, onDisk: boolean) {
   const bytes = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.allocated_bytes : measure.size_bytes)) ?? 0;

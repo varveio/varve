@@ -83,7 +83,7 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
 
 /**
  * PatternsLens is the Patterns tab: the shapes the file names under a folder or key prefix repeat,
- * the answer `varve summary` prints, laid out by folder (PatternMap) under how much of the path
+ * the answer `varve patterns` prints, laid out by folder (PatternMap) under how much of the path
  * they describe. It names the command that prints the same. It reads the inventory in use, and
  * says so plainly where the inventory does not cover the path, where the path holds more files
  * than a summary reads, and where reading took too long. A folder of a Bucket that the server does
@@ -143,8 +143,8 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   const summary = answered && (!counted || answered.inventory_id === counted.inventory_id) ? answered : undefined;
   // The command that prints this answer: the folders by size where a summary reads too many files and none was stored.
   const command = varveCommand(large
-    ? ["summary", target, ...(tried ? ["--read-large"] : [])]
-    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "summary", target]);
+    ? ["patterns", target, ...(tried ? ["--read-large"] : [])]
+    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "patterns", target]);
   const failed = patterns.error && !limit && !large ? patterns.error : !summary && !counted ? usage.error : undefined;
 
   let body: ReactNode;
@@ -197,15 +197,15 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
     body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
   } else if (relativePath === "" && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT")) {
     // A Filesystem's root over the summary's limit has no patterns to give; its folders may.
-    body = <p className="inside-lead">This storage holds more files than a summary reads. Open a folder to see its patterns. {listed}</p>;
+    body = <p className="inside-lead">This storage holds more files than Varve reads to find patterns. Open a folder to see its patterns. {listed}</p>;
   } else if (big || limit || (!offered && counted)) {
     // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
       <p className="inside-note">
         {limit?.code === "PATH_PATTERNS_TIME_LIMIT"
           ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no patterns are shown.`
-          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
-          : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
+          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns.`
+          : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 Varve reads to find patterns, so it does not look for them. Open a folder to see its patterns.`
           : "This server does not look for patterns."}
         {" "}{listed}
       </p>

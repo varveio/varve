@@ -1,22 +1,24 @@
-# summary help describes the report. Invalid command lines
+# patterns help describes the report. Invalid command lines
 # exit 2 before opening a record. --live reads the local folder.
+# summary, the earlier name of the command, still runs it, and says so in
+# the table format alone.
 
-varve summary --help
+varve patterns --help
 cmp stdout want/help.txt
 empty stderr
 varve help summary
 cmp stdout want/help.txt
 
-! varve summary
+! varve patterns
 status 2
 empty stdout
 cmp stderr want/needs-target.txt
 
-! varve summary kept: -o wide
+! varve patterns kept: -o wide
 status 2
-stderr '^error: varve summary has no -o wide$'
+stderr '^error: varve patterns has no -o wide$'
 
-! varve summary kept: --patterns --folders
+! varve patterns kept: --patterns --folders
 status 2
 empty stdout
 stderr '^error: --patterns and --folders cannot be used together$'
@@ -24,17 +26,26 @@ stderr '^error: --patterns and --folders cannot be used together$'
 absent .varve-home
 
 varve storage add lab --slug work
+varve patterns lab --live
+stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
+stdout '1 file'
+empty stderr
 varve summary lab --live
 stdout '^Listed live at [0-9]{2}:[0-9]{2} UTC$'
 stdout '1 file'
+stderr -count=1 '^note: varve summary is now varve patterns$'
+varve summary lab --live -o tsv
+empty stderr
+varve summary lab --live -o json
+empty stderr
 
 -- lab/a.txt --
 file
 -- want/needs-target.txt --
-error: varve summary needs TARGET
-  see: varve summary --help
+error: varve patterns needs TARGET
+  see: varve patterns --help
 -- want/help.txt --
-Summarize the repeating path patterns under a folder or Bucket prefix.
+Find the repeating path patterns under a folder or Bucket prefix.
 
 Varve shows repeating path patterns such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
@@ -58,16 +69,18 @@ smaller one where its inventory can be read.
 
 Any other path of a Bucket that holds more than 1,000,000 objects
 is not read: Varve says how to store its patterns. --read-large
-reads it within 30 seconds, and may summarize only the first
+reads it within 30 seconds, and may cover only the first
 objects by name.
 
+varve summary, the earlier name of this command, still works.
+
 Usage:
-  varve summary TARGET
+  varve patterns TARGET
 
 Examples:
-  varve summary s3://1000genomes/phase3/ --anonymous
-  varve summary archive:
-  varve summary archive:atlas/2026/ -o json
+  varve patterns s3://1000genomes/phase3/ --anonymous
+  varve patterns archive:
+  varve patterns archive:atlas/2026/ -o json
 
 Flags:
       --all                    Show every pattern in the result and keep lines at full width

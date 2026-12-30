@@ -284,7 +284,7 @@ func (s *session) describeHereDisk(ctx context.Context, label string, details fa
 	}
 
 	switch commandName(s.command) {
-	case "ls", "du", "summary":
+	case "ls", "du", "patterns":
 		text := failureText{sentence: label + " is a disk of this machine, which " + programName + " does not read live through a server yet"}
 		if s.target != nil && s.target.storage.InventoryID != nil {
 			text.steps = []step{{"to read it from its inventory", "leave out --live"}}

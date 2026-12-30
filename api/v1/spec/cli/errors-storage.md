@@ -73,7 +73,7 @@ For this `storage add` conflict, the typed `--gcs-location-type` is not `dual-re
 | Either command on an S3 directory bucket | The Bucket is a directory bucket and Varve does not read it live. |
 | This version does not know the Bucket’s provider or a stored setting | Name the provider instead of the storage. Say this Varve does not know the provider or every Bucket setting and to use the Varve that added it. |
 
-For plain `ls`, or live `du` or `summary` on a Bucket, print `to use a listing made elsewhere: varve inventory import --help`.
+For plain `ls`, or live `du` or `patterns` on a Bucket, print `to use a listing made elsewhere: varve inventory import --help`.
 
 See the [live listing refusals](../api/refreshPath-buckets.md#what-the-lister-does-not-read).
 Inside a registration receipt (`refresh.error`), `register` prints the message in its warning with no step.
@@ -97,7 +97,7 @@ For `region_redirect`, print `to fix the region: varve storage edit SLUG --s3-re
 Otherwise print `to check the region: repeat storage add with --lookup-location`.
 
 For a Bucket of any protocol, use the Bucket's `access_denied` wording for both explicit and implicit live reads.
-This includes `ls`, `du` and `summary` with `--live` or with no inventory in use. Print no separate step.
+This includes `ls`, `du` and `patterns` with `--live` or with no inventory in use. Print no separate step.
 A read is anonymous when the Bucket setting or `--anonymous` requests it.
 
 For `access_denied` from `storage add --lookup-location`, use the returned Bucket ID for SLUG.

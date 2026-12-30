@@ -48,7 +48,7 @@ See [S3 listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API
 }
 ```
 
-**Optional for exact keys.** To let live `du` and `summary` recognize an
+**Optional for exact keys.** To let live `du` and `patterns` recognize an
 existing object, add this statement to the policy's `Statement` array.
 You can narrow the object ARN to the keys you need.
 See [Troubleshoot an exact key lookup](troubleshooting.md#no-such-path-in-this-inventory).
@@ -79,7 +79,7 @@ gcloud storage buckets add-iam-policy-binding "gs://$bucket" \
   --member="$member" --role="projects/$project/roles/varveBucketLister"
 ```
 
-**Optional for exact keys.** For live `du` and `summary`, use this permissions line when creating the role.
+**Optional for exact keys.** For live `du` and `patterns`, use this permissions line when creating the role.
 Varve needs `storage.objects.get` to look up the object.
 After a `404 notFound`, it needs `storage.buckets.get` to confirm the bucket exists before reporting the key as absent.
 
@@ -104,7 +104,7 @@ az role assignment create --assignee-object-id "$principal" --assignee-principal
   --role "Storage Blob Data Reader" --scope "$account_scope/blobServices/default/containers/$container"
 ```
 
-Live `du`, live `summary` and `inventory create` first call Get Account Information
+Live `du`, live `patterns` and `inventory create` first call Get Account Information
 to learn whether the namespace is flat or hierarchical. For these walks, create a role with that one
 additional action and assign it on the storage account.
 
@@ -134,7 +134,7 @@ Choose your provider below and give the address of the bucket or container.
 These commands save the settings you supply.
 
 For a public bucket that allows listing without credentials, add it with
-`--anonymous`. For a single read before adding it, give `du`, `summary` or `ls` its provider URI and `--anonymous`. The Bucket owner can incur LIST request charges.
+`--anonymous`. For a single read before adding it, give `du`, `patterns` or `ls` its provider URI and `--anonymous`. The Bucket owner can incur LIST request charges.
 
 For private S3 storage, give the bucket's region.
 

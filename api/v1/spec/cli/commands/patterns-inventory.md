@@ -1,4 +1,4 @@
-# Summary inventory reads and coverage
+# Patterns inventory reads and coverage
 
 The report rules apply alike to the inventory in use and to a temporary listing of a live Filesystem folder, except where a rule names one source.
 
@@ -22,7 +22,7 @@ In both patterns and folders, the size column has the heading `ON DISK` in place
 
 Two refusals are a Filesystem's own, each exit 1 with nothing on standard output.
 
-A Filesystem summary reading a selected listing of names alone fails with `NOT_IMPLEMENTED`.
+A read of patterns from a selected listing of names alone fails with `NOT_IMPLEMENTED`.
 Print the operation's message, which says that a summary is not supported for a listing of names alone.
 This refusal has no step.
 
@@ -32,16 +32,16 @@ Print no part of a report.
 
 ## Handle a missing or unreadable inventory
 
-For storage without an inventory in use, `summary` requests a live read under the [source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
+For storage without an inventory in use, `patterns` requests a live read under the [source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
 Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, with the sentence and steps of a read, as for `du`.
 
 ## Refuse a TARGET that is no folder
 
 `getPathPatterns` answers a file, and a path that the inventory does not have, with counts of 0.
-Where an answer for a Filesystem from the inventory in use counts no file, read `getUsage` of TARGET at depth 0, waiting at most 35 seconds for it as for the summary, and refuse TARGET as `du` does ([*The note of `kind`*](du.md#the-note-of-kind)) when that answer is from the same inventory.
+Where an answer for a Filesystem from the inventory in use counts no file, read `getUsage` of TARGET at depth 0, waiting at most 35 seconds for it as for the patterns, and refuse TARGET as `du` does ([*The note of `kind`*](du.md#the-note-of-kind)) when that answer is from the same inventory.
 A file, another entry that is no folder, a folder on another disk and a path that a complete listing does not have each fail with exit 1, `du`'s sentence and step, and nothing on standard output; with `-o json`, the error is printed as JSON on standard error and the answer of `getPathPatterns` is not printed, the exception that [*A failure in JSON*](../output-formats.md#a-failure-in-json) names.
-Where `getUsage` answers from another inventory, which another client put in use in between, or fails for any reason but the end of the command, print the summary as answered.
-A folder, and a path that an incomplete listing does not have, are summarized, as is a Bucket prefix with nothing under it ([`getPathPatterns`](../../api/getPathPatterns.md), *Which files*).
+Where `getUsage` answers from another inventory, which another client put in use in between, or fails for any reason but the end of the command, print the report as answered.
+A folder, and a path that an incomplete listing does not have, get a report, as does a Bucket prefix with nothing under it ([`getPathPatterns`](../../api/getPathPatterns.md), *Which files*).
 
 ## Check an imported listing of one prefix
 
@@ -49,7 +49,7 @@ Without `--live`, these checks apply when the inventory in use is an imported li
 See `commitInventory`, [*Refresh a path or summarize its files*](../../api/commitInventory-prefix.md#refresh-a-path-or-summarize-its-files).
 
 1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getPathPatterns`, [*The checks*](../../api/getPathPatterns.md), check 3).
-2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
+2. Read a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
 
 Outside the prefix, the failure is `INVENTORY_NOT_USABLE` with the reason `outside_prefix`, exit 1, with nothing on standard output.
 For `outside_prefix` on a Filesystem of the server's machine with live listing enabled, offer the same command with `--live` in the error text.
@@ -59,39 +59,39 @@ Never report the files of the prefix as though they were all that TARGET holds.
 
 ## Report a read limit
 
-An inventory summary that runs out of the operation's 30 seconds is the failure `PATH_PATTERNS_TIME_LIMIT`, exit 1, with nothing on standard output.
+A read of an inventory that runs out of the operation's 30 seconds is the failure `PATH_PATTERNS_TIME_LIMIT`, exit 1, with nothing on standard output.
 See *How long it reads* in [`getPathPatterns`](../../api/getPathPatterns.md).
 Print the sentence and the two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_TIME_LIMIT.yaml).
 The entries it read are a lower bound of what TARGET holds and print with `at least`.
-For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
+For a read of an inventory, the CLI waits 35 seconds so the operation's refusal can reach it.
 With `-o json` the error is printed as the operation answered it.
 
-A summary exceeding the operation's entry limit fails with `PATH_PATTERNS_READ_LIMIT`, exit 1, with nothing on standard output.
+A read exceeding the operation's entry limit fails with `PATH_PATTERNS_READ_LIMIT`, exit 1, with nothing on standard output.
 See [How much it reads](../../api/getPathPatterns.md#how-much-it-reads).
 For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_READ_LIMIT.yaml).
 With `-o json` the error is printed as the operation answered it.
 
 For a live entry-limit refusal in text output, report the files and space on disk counted before the limit and give only the `varve inventory create SLUG` step.
 
-When `summary` selects a live read, `--max-duration` bounds the listing.
+When `patterns` selects a live read, `--max-duration` bounds the listing.
 If the deadline stops the live listing, return lower bounds and exit 0.
-In `table`, a deadline-stopped live summary marks lower bounds with `≥` and warns `the listing is not complete`.
-Ctrl-C during a live summary produces no rows and exits 130.
+In `table`, a deadline-stopped live read marks lower bounds with `≥` and warns `the listing is not complete`.
+Ctrl-C during a live read produces no rows and exits 130.
 
 ## Read a large path
 
 A path of a Bucket that holds more than 1,000,000 objects and has no
 stored patterns is refused before any is read, as `PATH_PATTERNS_READ_LIMIT`
 with a `reason` (`getPathPatterns`, *A large path*), exit 1, with nothing
-on standard output. Print [its sentence](../errors-inventories.md#the-summary-entry-limit-sentence)
+on standard output. Print [its sentence](../errors-inventories.md#the-patterns-entry-limit-sentence)
 and [the large path steps](../errors-inventories.md#the-large-path-steps).
 With `-o json` the error is printed as the operation answered it.
 
 `--read-large` sends `read_large: true` and reads the inventory in use
 whatever the count. It excludes `--live` and `--anonymous`; where no
-inventory is in use, so that the summary would read storage live, it is a
+inventory is in use, so that the command would read storage live, it is a
 usage mistake, exit 2: `--read-large reads the inventory in use`. It
-waits as an inventory summary does. A read that the time limit ends is
+waits as any read of an inventory does. A read that the time limit ends is
 `PATH_PATTERNS_TIME_LIMIT`, reported as above.
 
 On a Filesystem, `--refresh --read-large` is `INVALID_REQUEST` (`field`
@@ -105,7 +105,7 @@ and in `table` the warning `the listing is not complete` is replaced by
 COUNT of TOTAL objects by name`, N `read_stopped.limit_seconds`, COUNT
 `subtree.file_count` and TOTAL `read_stopped.file_count`, each with commas
 between thousands; where TOTAL is null, `: these are the first COUNT
-objects by name`. `tsv` and JSON print the answer as for any summary.
+objects by name`. `tsv` and JSON print the answer as for any other read.
 
 ## Print figures for a truncated listing
 

@@ -1,26 +1,27 @@
-# Summarize file-name patterns
+# Find file-name patterns
 
-Use `varve summary` to see what fills an S3 prefix or local folder.
+Use `varve patterns` to see what fills an S3 prefix or local folder.
 Varve discovers recurring file-name and path patterns, reporting file counts, total sizes, and outlier files with no regex needed.
+`varve summary`, the earlier name of this command, still works.
 
 ## Before you begin
 
 On your own storage, add the Bucket or disk first with [Add a bucket](add-a-bucket.md) or [Add a disk](add-a-disk.md).
-With a saved listing in use, `summary` reads offline.
+With a saved listing in use, `patterns` reads offline.
 Without one, it lists your folder or supported Bucket live, and the Bucket owner pays for cloud LIST requests; see [Buckets you can read live](see-sizes.md#buckets-you-can-read-live).
 
-`varve summary` works on directories of photos, partitioned Parquet data, training checkpoints, logs, and other repetitive naming conventions.
+`varve patterns` works on directories of photos, partitioned Parquet data, training checkpoints, logs, and other repetitive naming conventions.
 It reads file metadata without opening file contents.
-For a public Bucket, you can run a one-time summary with `--anonymous` and save nothing to your record.
+For a public Bucket, you can run it once with `--anonymous` and save nothing to your record.
 
-## 1. Summarize an S3 prefix without setup
+## 1. Find patterns in an S3 prefix without setup
 
 This command lists `1000G_2504_high_coverage/` in the public [1000 Genomes](https://registry.opendata.aws/1000-genomes/) S3 bucket without credentials and saves nothing.
 It reads object names and sizes live over the network; the Bucket owner pays for the LIST requests.
 
 <!-- example: seed=empty bucket=1000genomes -->
 ```console
-$ varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous
+$ varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous
 Listed live at …
 s3://1000genomes/1000G_2504_high_coverage/  6,659 files · 49.3 TiB
   9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
@@ -57,21 +58,21 @@ In TSV output, paired suffixes appear as separate rows with numbered placeholder
 
 <!-- example: continue -->
 ```console
-$ varve summary 1000genomes:1000G_2504_high_coverage/ -o tsv
+$ varve patterns 1000genomes:1000G_2504_high_coverage/ -o tsv
 pattern	file_count	size_bytes	example	unsized_files	allocated_bytes
 data/ERR{1}/{2}{3}.final.cram	2504	…	data/ERR3239276/NA06985.final.cram	0	\N
 …
 ```
 
 For Bucket prefixes over 1,000,000 objects without stored patterns, Varve refuses the read unless you pass `--read-large` (bounded to 30 seconds) or analyze the inventory first.
-See [Use output in scripts](use-output-in-scripts.md) and the [`summary` command reference](../reference/cli/summary.md).
+See [Use output in scripts](use-output-in-scripts.md) and the [`patterns` command reference](../reference/cli/patterns.md).
 
-## 3. Summarize a local folder
+## 3. Find patterns in a local folder
 
-Add the disk that holds your folder, then run `varve summary` on the folder path.
+Add the disk that holds your folder, then run `varve patterns` on the folder path.
 With no saved inventory, Varve walks the folder live, counts each hard-linked file once, and reports space on disk; pass `--max-duration 30s` to bound a large walk.
 
-Start in an empty folder so you do not overwrite existing files. This example creates six 4 KiB files in `./photos`, adds its disk, and summarizes it:
+Start in an empty folder so you do not overwrite existing files. This example creates six 4 KiB files in `./photos`, adds its disk, and finds their pattern:
 
 <!-- example: seed=empty -->
 ```sh
@@ -82,7 +83,7 @@ varve storage add ./photos
 
 <!-- example: continue -->
 ```console
-$ varve summary ./photos --all
+$ varve patterns ./photos --all
 Listed live at …
 …/photos  6 files · 24.0 KiB on disk
   1 pattern holds 6 files (100%) · 24.0 KiB (100%) · from 6 sampled names
@@ -102,7 +103,7 @@ Rounded table sizes may differ slightly; use `-o json` for exact byte totals, an
 
 Discovery samples up to 65,536 names (reserving up to 32 slots for the largest files above that cap).
 Varve then recounts every file in the folder and keeps up to 15 pattern groups per request, including with `--all`.
-Patterns describe observed names and are not selection globs; see [How Varve summarizes file patterns](../internals/file-patterns.md).
+Patterns describe observed names and are not selection globs; see [How Varve finds file patterns](../internals/file-patterns.md).
 To run the same pattern-inference engine standalone or embed it as a Go library without Varve's record, see [Pathshape](https://github.com/varveio/pathshape).
 
 ## Next
@@ -110,4 +111,4 @@ To run the same pattern-inference engine standalone or embed it as a Go library 
 - [See sizes by folder](see-sizes.md)
 - [Break down a bucket's cost](break-down-a-cost.md)
 - [Use output in scripts](use-output-in-scripts.md)
-- [Command reference: `summary`](../reference/cli/summary.md)
+- [Command reference: `patterns`](../reference/cli/patterns.md)

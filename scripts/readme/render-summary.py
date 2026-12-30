@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Render docs/guide/images/summary-1000genomes.png from real varve summary ANSI output.
+"""Render docs/guide/images/summary-1000genomes.png from real varve patterns ANSI output.
 
 Usage:
     python3 scripts/readme/render-summary.py [--varve ./varve] [--font /path/to/mono.woff2-or-ttf]
 
-Runs `varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous`
+Runs `varve patterns s3://1000genomes/1000G_2504_high_coverage/ --anonymous`
 inside a real 118-column pseudo-terminal under TERM=xterm-256color and renders
 the emitted ANSI output into a 2x rounded dark terminal PNG with Pillow.
 """
@@ -156,9 +156,9 @@ def main() -> int:
         return 1
 
     ansi_out = capture_pty(
-        [args.varve, "summary", args.target, "--anonymous"], cwd=repo, cols=args.width
+        [args.varve, "patterns", args.target, "--anonymous"], cwd=repo, cols=args.width
     )
-    full_ansi = f"\x1b[36m$\x1b[0m varve summary {args.target} --anonymous\n" + ansi_out
+    full_ansi = f"\x1b[36m$\x1b[0m varve patterns {args.target} --anonymous\n" + ansi_out
     lines = parse_ansi(full_ansi)
 
     font_reg, font_bold = load_fonts(resolve_font(repo, args.font), 30)

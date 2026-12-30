@@ -502,7 +502,7 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 		{"ls names the missing path and its parent", []string{"ls", "./missing"},
 			map[string][]standInAnswer{"GET /api/v1/storage/" + work.ID + "/entries": {missing}},
 			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
-		{"summary names the missing path and its parent", []string{"summary", "./missing"},
+		{"summary names the missing path and its parent", []string{"patterns", "./missing"},
 			map[string][]standInAnswer{"GET /api/v1/storage/" + work.ID + "/path-patterns": {missing}},
 			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
 		{"the same bare slug twice would change the relink source", []string{"relink", "audit", "audit"},

@@ -27,7 +27,7 @@ cp new.txt lab/data/new.txt
 varve du lab/data --depth 0 -o json
 stdin stdout
 exec jq -e 'has("inventory_id") and .inventory_id == null and .subtree.file_count == 2 and .subtree.size_bytes == 13'
-varve summary lab/data -o json
+varve patterns lab/data -o json
 stdin stdout
 exec jq -e 'has("inventory_id") and .inventory_id == null and .subtree.file_count == 2 and .subtree.size_bytes == 13'
 varve ls lab/data -o json

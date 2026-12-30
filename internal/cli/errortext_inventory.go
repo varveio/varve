@@ -43,7 +43,7 @@ func (s *session) describeInventoryRequired(ctx context.Context, details failure
 		return text
 	case "live_listing_off":
 		text := failureText{sentence: slug + " is not read live"}
-		readCommand := s.command.Name() == "ls" || s.command.Name() == "du" || s.command.Name() == "summary"
+		readCommand := s.command.Name() == "ls" || s.command.Name() == "du" || s.command.Name() == "patterns"
 		forced, _ := s.command.Flags().GetBool("live")
 		if readCommand && s.target != nil && (s.target.storage.InventoryID != nil || s.command.Name() == "ls" && forced) {
 			text.steps = []step{{"to read it from its inventory", "leave out --live"}}

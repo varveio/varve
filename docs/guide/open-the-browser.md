@@ -28,7 +28,7 @@ With no inventory in use it lists the registered paths below and the folders tha
 There, click **List this folder live** to see one level.
 For a Bucket, the provider may charge the owner for LIST requests.
 
-**Patterns** shows what `varve summary` finds in the folder's file names: each pattern under the folder that holds it, with its size and files, and the files no pattern matches. Click a pattern to see example files and the values that vary.
+**Patterns** shows what `varve patterns` finds in the folder's file names: each pattern under the folder that holds it, with its size and files, and the files no pattern matches. Click a pattern to see example files and the values that vary.
 Where no `varve inventory analyze` stored a large Bucket folder's patterns, the tab says how many objects the folder holds and how to keep its patterns ready. Click **Read anyway (up to 30 seconds)** to read it; a read that stops early describes the first objects by name.
 
 The **Registered** panel shows what the record says of the folder. It is docked at the right of a wide window, where the **Registered** button above it shows and hides it, and sits above the tabs on a narrow one. Until you choose, it arrives hidden at a storage's root and shown on any path under it.

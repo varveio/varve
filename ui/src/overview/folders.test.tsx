@@ -64,7 +64,7 @@ it("ranks the folders by files under the files measure before folding, and notes
   expect(screen.getByText(/^Other adds up/).textContent).toBe("Other adds up the folders it holds, so it can count the same file more than once. A file with several hard links counts once within each folder that holds a name of it, so the folders' shares can add up to more than 100%.");
 });
 
-it("names one folder folded by size + 1 smaller folder, as varve summary does, and says the smaller folders are added up", async () => {
+it("names one folder folded by size + 1 smaller folder, as varve patterns does, and says the smaller folders are added up", async () => {
   const children = Array.from({ length: 11 }, (_, index) => usageChild(`d${String(index).padStart(2, "0")}`, "directory", measure(1, (11 - index) * 1000)));
   renderOverviewPage(answers({ "": { ...workUsage, subtree: measure(11, 66000), direct: directFiles(measure(0, 0)), children } }), { kind: "filesystem", resource: filesystem });
 

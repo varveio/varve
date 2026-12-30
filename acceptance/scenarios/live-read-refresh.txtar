@@ -39,10 +39,10 @@ varve du lab/usage --depth 0
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago \(some rows are newer\)\n'
 stdout '^work:(\S+/)?lab/usage +2 +'$USAGE_SIZE' +[0-9]+s ago$'
 
-varve summary lab/report --refresh
+varve patterns lab/report --refresh
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+s ago\n'
 stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
-varve summary lab/report
+varve patterns lab/report
 stdout '\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\n'
 stdout '^work:(\S+/)?lab/report +2 files · '$REPORT_SIZE' on disk$'
 

@@ -206,7 +206,7 @@ func TestUnreadEntriesInventoryBinary(t *testing.T) {
 					}
 				}))
 				t.Cleanup(server.Close)
-				checkText([]string{"--endpoint", server.URL, "summary", "archive:lab/"}, `(?m)^archive:lab/ +2 files · 31 B$`)
+				checkText([]string{"--endpoint", server.URL, "patterns", "archive:lab/"}, `(?m)^archive:lab/ +2 files · 31 B$`)
 			}
 		})
 	}

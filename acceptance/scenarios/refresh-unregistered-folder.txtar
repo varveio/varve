@@ -57,7 +57,7 @@ varve du work:notes -d 0 -o json
 stdin stdout
 exec jq -S '.subtree'
 cp stdout refreshed-du.json
-varve summary work:notes/drafts -o json
+varve patterns work:notes/drafts -o json
 stdin stdout
 exec jq -S '.subtree'
 cp stdout refreshed-summary.json
@@ -82,7 +82,7 @@ varve du work:notes -d 0 -o json
 stdin stdout
 exec jq -S '.subtree'
 cmp stdout refreshed-du.json
-varve summary work:notes/drafts -o json
+varve patterns work:notes/drafts -o json
 stdin stdout
 exec jq -S '.subtree'
 cmp stdout refreshed-summary.json

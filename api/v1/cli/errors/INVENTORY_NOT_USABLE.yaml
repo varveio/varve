@@ -2,10 +2,10 @@
     sentence: 'Say why the named inventory cannot be used or why the inventory in use cannot answer the read. [Rules](spec/cli/errors-inventories.md#the-unusable-inventory-sentence).'
     steps:
       - 'For `inventory use`, or the `use_error` of `inventory import`, or of `inventory create` or `refresh` of a root that sent a listing, with `not_one_filesystem`, show how to list the storage again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
-      - 'For `ls`, `du` or `summary` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
+      - 'For `ls`, `du` or `patterns` with `outside_prefix` on a local Filesystem allowing live listing, offer the same command live. [Rules](spec/cli/errors-inventories.md#the-live-read-outside-the-inventory-prefix).'
       - 'Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).'
       - 'For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](spec/cli/errors-inventories.md#the-named-inventory-step).'
-      - 'for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable'
+      - 'for `du` or `patterns` with reason `multi_name_limit`, print no step: the listing is readable'
       - 'For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`'
       - 'With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).'
       - 'With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`'

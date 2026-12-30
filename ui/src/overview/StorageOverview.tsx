@@ -424,7 +424,7 @@ function FolderRows({ filtered, hints, kind, links, measure, overview, placed, r
 
 /**
  * otherLabel names the folders folded past the leading ones: by size they are the smaller folders,
- * as `varve summary` counts them, with no thousands separator; by files or cost, which rank by
+ * as `varve patterns` counts them, with no thousands separator; by files or cost, which rank by
  * another measure, they are Other.
  */
 function otherLabel(measure: OverviewMeasure, count: number) {

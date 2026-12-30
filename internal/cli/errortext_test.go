@@ -221,7 +221,7 @@ func TestBucketAccessDenied(t *testing.T) {
 	}{
 		{"ls", "entries"},
 		{"du", "usage"},
-		{"summary", "path-patterns"},
+		{"patterns", "path-patterns"},
 	} {
 		for _, mode := range []struct {
 			name            string

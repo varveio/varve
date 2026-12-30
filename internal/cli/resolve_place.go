@@ -286,7 +286,7 @@ func (s *session) afterAddDiskSteps(ctx context.Context) []step {
 		return s.afterAddSteps(false)
 	}
 	switch commandName(s.command) {
-	case "du", "summary", "ls":
+	case "du", "patterns", "ls":
 		return []step{
 			{"then, to list it on this machine", programName + " inventory create SLUG"},
 			{"then, to read it from that inventory", "retry your command without --live or --refresh"},
@@ -299,7 +299,7 @@ func (s *session) afterAddDiskSteps(ctx context.Context) []step {
 // afterAddSteps explains how to retry a listing after adding its storage.
 func (s *session) afterAddSteps(directoryBucket bool) []step {
 	switch commandName(s.command) {
-	case "du", "summary", "ls":
+	case "du", "patterns", "ls":
 		if directoryBucket {
 			return []step{{"to use a listing made elsewhere", programName + " inventory import --help"}}
 		}

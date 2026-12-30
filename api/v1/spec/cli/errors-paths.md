@@ -60,7 +60,7 @@ For a path on the record’s own machine, choose the first step from the table.
 | Such a folder, but the mount cannot be looked up | `storage add cannot add its disk: the mount it is on cannot be looked up on this machine`. This is an explanation without a command. |
 | Path missing, a file, a symbolic link, reached through a link, or the CLI cannot inspect it through a server | `to see this machine's disks: varve machine mounts`. Omit `storage add`: it would refuse the path. |
 
-Only after the add step, `ls`, `du` and `summary` print two more lines in order.
+Only after the add step, `ls`, `du` and `patterns` print two more lines in order.
 
 1. Print `to read it live: retry your command`. Append ` with --live in place of --refresh` if the command requested a refresh.
 2. Print `optional, for faster repeat or offline reads: varve inventory create SLUG`.
@@ -73,7 +73,7 @@ Through a server with `VARVE_MACHINE` naming another machine than the server's o
 ## Steps for a missing Bucket URI
 
 1. For a URI, print `to add it: varve storage add ` followed by its URI without the key. Only for `s3://`, append ` --s3-region REGION`: only the user knows the required region.
-2. After the add step, `ls`, `du` and `summary` print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
+2. After the add step, `ls`, `du` and `patterns` print the same [retry and optional inventory steps](#steps-for-a-disk-outside-the-record).
 3. For an address that can be printed in full and supports live listing, those three commands also print `to read a public Bucket once: varve COMMAND --anonymous URI`, retaining the requested prefix.
 4. For those commands on an S3 directory bucket, replace the retry and optional inventory steps with `to use a listing made elsewhere: varve inventory import --help`.
 
@@ -106,7 +106,7 @@ The step is advice, not a command: `to name the folder you mean: type its path w
 
 ## A missing path on disk
 
-When a live Filesystem read by `ls` or `summary` finds the path missing, print `no such path on disk: TARGET`.
+When a live Filesystem read by `ls` or `patterns` finds the path missing, print `no such path on disk: TARGET`.
 Give the same parent folder step as [du](commands/du.md).
 
 ## The live read after a missing inventory entry
@@ -128,9 +128,9 @@ For the disk, print `SLUG is a disk of the machine MACHINE, not of the one this 
 
 ## Reading a disk on another machine
 
-For a live `ls`, `du` or `summary` when an inventory is in use, print `to read it from its inventory: leave out --live`.
+For a live `ls`, `du` or `patterns` when an inventory is in use, print `to read it from its inventory: leave out --live`.
 No server reads the disk: the client reads it on the machine that has it, and sends what it read ([*Reading storage on the client or the server*](one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
-So for a live `ls`, `du` or `summary` with no inventory in use, for their `--refresh` on any machine but the disk's, and for `inventory resume` of a Filesystem, print `to list it on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine and the Filesystem's slug.
+So for a live `ls`, `du` or `patterns` with no inventory in use, for their `--refresh` on any machine but the disk's, and for `inventory resume` of a Filesystem, print `to list it on MACHINE: varve inventory create SLUG`, with the slug of the disk's machine and the Filesystem's slug.
 For `refresh` and `inventory create`, print `to run it on MACHINE: ` and the command as it was typed, its TARGET written as `SLUG:path` and its STORAGE as `SLUG`.
 No step gives a command that writes the marker of MACHINE's disk: `storage add` run from this shell checks and marks this machine's disk, which can be another disk at the same path.
 Through an endpoint, when `VARVE_MACHINE` names a machine that is neither MACHINE nor the server's own, and the folder at the Filesystem's path on this machine is the top of a mount that holds no marker, print `only MACHINE, the machine that has it, can write its marker` before it. Otherwise, as with the variable unset, print nothing about the marker.
@@ -141,13 +141,13 @@ Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names is a disk
 
 | Command | Sentence and step |
 |---|---|
-| `ls`, `du` and `summary` read live | `SLUG is a disk of this machine, which varve does not read live through a server yet`, then `to read it from its inventory: leave out --live` when one is in use, else `to list it on this machine: varve inventory create SLUG`. |
+| `ls`, `du` and `patterns` read live | `SLUG is a disk of this machine, which varve does not read live through a server yet`, then `to read it from its inventory: leave out --live` when one is in use, else `to list it on this machine: varve inventory create SLUG`. |
 | `storage write-marker` | `the server does not write the marker of SLUG, a disk of this machine`, then `to write it on this machine: varve storage add PATH --mount-only --write-marker`: a folder add would take the disk that holds the folder an unplugged disk leaves at PATH. |
 | `storage edit` that moves it | `SLUG is a disk of this machine, which varve does not move through a server yet`. No step. |
-| `ls`, `du` and `summary` with `--refresh` whose step would read it live | The step is `to list it on this machine: varve inventory create SLUG`, in place of `to read it live`. |
+| `ls`, `du` and `patterns` with `--refresh` whose step would read it live | The step is `to list it on this machine: varve inventory create SLUG`, in place of `to read it live`. |
 | Any other | `SLUG is a disk of this machine, and PATH here is not the top of a mount that holds it`, then `to see this machine's disks: varve machine mounts`. |
 
-`refresh`, `inventory create`, `machine refresh` and `ls`, `du` and `summary` with `--refresh` refuse such a Filesystem before any request when the folder at its path here is not found as the Filesystem is recorded: `STORAGE_UNREACHABLE`, made by the command line, with the reason the server gives for a disk of its own.
+`refresh`, `inventory create`, `machine refresh` and `ls`, `du` and `patterns` with `--refresh` refuse such a Filesystem before any request when the folder at its path here is not found as the Filesystem is recorded: `STORAGE_UNREACHABLE`, made by the command line, with the reason the server gives for a disk of its own.
 
 | Found at its path here | `reason` | Sentence and step |
 |---|---|---|

@@ -32,7 +32,7 @@ A cell prints an age (`40s ago`, `3m ago`, `5h ago`, `12d ago`), or `never` for 
 
 ## Source lines
 
-`ls`, `du` and `summary` begin table output with a source line before the header. `ls` and `du` also print it in `wide`.
+`ls`, `du` and `patterns` begin table output with a source line before the header. `ls` and `du` also print it in `wide`.
 The line says where the figures below it came from and when.
 The two known source lines describe inventory and live reads.
 
@@ -41,7 +41,7 @@ For figures read from an inventory, print `Inventory as of
 Use the time that inventory's listing ended, formatted as a time in a line.
 Append its age in seconds, minutes, hours or days, rounded down.
 A listing time in the future has age `0s ago`.
-Take `listing.observed_at` for `ls` and `observed_at` for `du` and `summary`.
+Take `listing.observed_at` for `ls` and `observed_at` for `du` and `patterns`.
 
 Append ` (some rows are newer)` to the inventory line where a printed row draws on a later read (`du`).
 
@@ -53,7 +53,7 @@ It prints no source line otherwise.
 | Live answer and output format | Source line using the read's end time in UTC |
 |---|---|
 | `ls` in `table` or `wide` | `Listed live at 14:32 UTC · one level` using `listing.observed_at` |
-| `du` in `table` or `wide`, or `summary` in `table` | `Listed live at 14:32 UTC` using `observed_at` |
+| `du` in `table` or `wide`, or `patterns` in `table` | `Listed live at 14:32 UTC` using `observed_at` |
 
 Whenever the operation answers and its source line applies, print the line even when no rows follow and nothing else prints.
 An answer with no row must never suggest that the folder is empty today.
@@ -66,7 +66,7 @@ JSON prints the answer, which holds the same facts (`listing`, `observed_at`).
 
 A source the command line does not know prints `Source WORD as of ` and the time as a time in a line.
 
-After a successful inventory answer from `du`, `summary` or `ls`, when
+After a successful inventory answer from `du`, `patterns` or `ls`, when
 the source line is at least seven days old and both streams go to the
 same terminal, print one note on standard error. Give the same command
 with `--refresh` if the target can be refreshed into the inventory in use.
@@ -149,11 +149,11 @@ A command that [waits for a listing](waiting-for-a-listing.md) shows progress un
 
 | Live read, with standard error on a terminal and no arriving rows on terminal standard output | Progress on standard error |
 |---|---|
-| Live `ls`, `du` or `summary` in `tsv` or JSON | Omit progress. |
+| Live `ls`, `du` or `patterns` in `tsv` or JSON | Omit progress. |
 | Slow live `ls` in `table` or `wide` | Show the waiting line from the first request (`reading work:wide live`). |
-| In-process live `du` or `summary` in human output | Update one line about once a second. Drop whole fields from the right to fit the terminal. |
-| In-process live `summary` in human output while reading its temporary inventory | Change the phase from `listing` to `summarizing`. |
-| Live `du` or `summary` over HTTP in human output | Use the fixed waiting line of live `ls`. |
+| In-process live `du` or `patterns` in human output | Update one line about once a second. Drop whole fields from the right to fit the terminal. |
+| In-process live `patterns` in human output while reading its temporary inventory | Change the phase from `listing` to `summarizing`. |
+| Live `du` or `patterns` over HTTP in human output | Use the fixed waiting line of live `ls`. |
 
 An in-process progress line can read `listing · 1,204,880 entries · 48.6 GiB · 12.4s elapsed · 97,200 entries/s`. A live Bucket read also shows the number of API calls.
 
@@ -169,7 +169,7 @@ The wording of the line is not part of the contract.
 |---|---|
 | Unrecorded Bucket | Print `note: an inventory makes exploring URI faster`, then `to add the Bucket: varve storage add URI --anonymous` (append `--s3-region REGION` for S3), then `then use the slug printed by storage add: varve inventory create SLUG`. URI is the Bucket root and SLUG is a placeholder. |
 | Filesystem, or recorded Bucket with no inventory in use | Print `note: an inventory makes exploring SLUG faster` and offer `varve inventory create SLUG`. |
-| Filesystem `ls`, `du` or `summary` with no inventory in use and a completed inventory available | Offer `varve inventory use ID` before the create step. |
+| Filesystem `ls`, `du` or `patterns` with no inventory in use and a completed inventory available | Offer `varve inventory use ID` before the create step. |
 
 Omit the tip in `json` or `tsv`, or when either stream is redirected.
 

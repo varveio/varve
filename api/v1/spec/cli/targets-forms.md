@@ -69,10 +69,10 @@ A command that names `PATH/` names it in its output, its steps and its failures,
 
 | Commands | How the TARGET is read |
 |---|---|
-| `ls`, `du`, `summary`, `show` | The command sends the path as typed to its read, which decides, and names the path the answer names. Its JSON is the operation's answer. |
+| `ls`, `du`, `patterns`, `show` | The command sends the path as typed to its read, which decides, and names the path the answer names. Its JSON is the operation's answer. |
 | `register`, and `edit` or `tag` with a value to set | A write takes its path exactly, so the command first learns which path is meant with one read ([*Reads that learn which path was meant*](one-command-one-operation.md#reads-that-learn-which-path-was-meant)), then sends that path. Its receipt names the path it wrote. `--exact` sends the key as typed and reads nothing to learn it. |
 | `refresh` | The same. `--exact` sends the key as typed. |
-| `ls`, `du` and `summary` with `--refresh` | The same read, before the refresh, which takes a Bucket prefix alone. |
+| `ls`, `du` and `patterns` with `--refresh` | The same read, before the refresh, which takes a Bucket prefix alone. |
 | `unregister`, `untag`, and `edit` with removals alone | The command sends the key as typed: a write that removes never acts on `PATH/` when `PATH` was typed. Where `unregister` is refused with `details.folder_path`, it prints the step `to name the folder: ` and the command retyped with the slash. Where `untag` or `edit` finds the key not registered, one read learns whether a read names `PATH/`, and the note says the same step. |
 
 A live read is as typed, as the rule says, and so are the paths of `register -f` and the SRC and DST of `relink`.
