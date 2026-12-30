@@ -242,6 +242,35 @@ func TestReadRefreshThenReads(t *testing.T) {
 	}
 }
 
+// TestPatternsSayTheyRefreshed runs patterns with --refresh: a note says the
+// folder was refreshed, as the line above the report gives the age of the
+// whole inventory, and tsv has none. --read-large of a disk is refused by the
+// name of its flag, before any read.
+func TestPatternsSayTheyRefreshed(t *testing.T) {
+	const measure = `{"file_count":0,"size_bytes":0,"allocated_bytes":0}`
+	const patterns = "GET " + readRefreshDisk + "/path-patterns"
+	routes := readRefreshRoutes()
+	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
+	routes["GET "+readRefreshDisk+"/usage"] = []standInAnswer{ok(`{"path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","subtree":` + measure + `}`)}
+	routes["POST "+readRefreshDisk+"/path/refresh"] = []standInAnswer{ok(`{"source":"live","inventory_id":"` + standInInventoryID + `","updated_count":1,"unchanged":[],"unchanged_count":0}`)}
+	routes[patterns] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":` + measure + `,"direct":` + measure + `,"covered":` + measure + `,"outside":` + measure + `,"descriptors":` + measure + `}`)}
+	server, stand := serveRoutes(t, routes)
+
+	const note = "note: refreshed work:data in the inventory in use\n"
+	if got := runAgainst(t, server, "patterns", "work:data", "--refresh"); got.exit != 0 || strings.Count(got.stderr, note) != 1 {
+		t.Errorf("--refresh: got %+v, want %q once", got, note)
+	}
+	if got := runAgainst(t, server, "patterns", "work:data", "--refresh", "-o", "tsv"); got.exit != 0 || got.stderr != "" {
+		t.Errorf("--refresh -o tsv: got %+v, want no note", got)
+	}
+
+	read := len(stand.queries(patterns))
+	runAgainst(t, server, "patterns", "work:data", "--read-large").check(t, commandRun{exit: 1, stderr: "error: --read-large reads the inventory of a Bucket alone\n"})
+	if asked := stand.queries(patterns); len(asked) != read {
+		t.Errorf("--read-large read the patterns: %q", asked[read:])
+	}
+}
+
 const readRefreshDirectoryBucket = "/api/v1/storage/bk_d6jc2s8fctc5g3p2m7g0"
 
 func directoryBucketReadRoutes() map[string][]standInAnswer {
