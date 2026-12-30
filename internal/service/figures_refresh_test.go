@@ -51,7 +51,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, 0), coalesce(own_newest_files, -1) FROM paths WHERE own_coverage IS NOT NULL`, func(r *sql.Rows) (string, string) {
+	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, 0), coalesce(own_newest_files, -1) FROM paths WHERE own_file_count IS NOT NULL`, func(r *sql.Rows) (string, string) {
 		var path string
 		var files, size, unsized, newest, at int64
 		if err := r.Scan(&path, &files, &size, &unsized, &newest, &at); err != nil {

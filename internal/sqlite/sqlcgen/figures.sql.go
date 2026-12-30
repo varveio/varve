@@ -56,10 +56,9 @@ SET
   own_size_bytes = NULL,
   own_unsized_files = NULL,
   own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
+  own_newest_files = NULL
 WHERE storage_pk = ?1
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND (
     path = ?2
     OR path = ''
@@ -92,10 +91,9 @@ SET
   own_size_bytes = NULL,
   own_unsized_files = NULL,
   own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
+  own_newest_files = NULL
 WHERE storage_pk = ?1
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
 `
 
 func (q *Queries) ClearStorageOwnFigures(ctx context.Context, storagePk int64) error {
@@ -366,7 +364,7 @@ const getNearestCountedPath = `-- name: GetNearestCountedPath :one
 SELECT path
 FROM paths
 WHERE storage_pk = ?1
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND path IN (/*SLICE:paths*/?)
 ORDER BY length(path) DESC
 LIMIT 1
@@ -402,8 +400,7 @@ SELECT
   own_size_bytes,
   own_unsized_files,
   own_last_modified_at,
-  own_newest_files,
-  own_coverage
+  own_newest_files
 FROM paths
 WHERE storage_pk = ?1
   AND path = ?2
@@ -415,12 +412,11 @@ type GetPathOwnFiguresParams struct {
 }
 
 type GetPathOwnFiguresRow struct {
-	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
-	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
-	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
-	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
-	OwnCoverage       sql.NullString `db:"own_coverage"`
+	OwnFileCount      sql.NullInt64 `db:"own_file_count"`
+	OwnSizeBytes      sql.NullInt64 `db:"own_size_bytes"`
+	OwnUnsizedFiles   sql.NullInt64 `db:"own_unsized_files"`
+	OwnLastModifiedAt sql.NullInt64 `db:"own_last_modified_at"`
+	OwnNewestFiles    sql.NullInt64 `db:"own_newest_files"`
 }
 
 // One registered path's own totals, null where none are stored.
@@ -433,7 +429,6 @@ func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresPa
 		&i.OwnUnsizedFiles,
 		&i.OwnLastModifiedAt,
 		&i.OwnNewestFiles,
-		&i.OwnCoverage,
 	)
 	return i, err
 }
@@ -447,27 +442,20 @@ JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
   AND p.path = ?2
-  AND pr.inventory_id = ?3
-  AND h.profiles_manifest_sha256 = ?4
+  AND h.profiles_manifest_sha256 = ?3
 `
 
 type GetPathPatternsParams struct {
 	StoragePk      int64  `db:"storage_pk"`
 	Path           string `db:"path"`
-	InventoryID    []byte `db:"inventory_id"`
 	ManifestSha256 []byte `db:"manifest_sha256"`
 }
 
-// The stored patterns beside the profile of a path counted from an
-// inventory, where the storage's profiles hold its keys at a manifest,
-// null where the build stored none.
+// The stored patterns beside the profile of a path, where the storage's
+// profiles hold the keys of its inventory in use at a manifest, null where
+// the build stored none.
 func (q *Queries) GetPathPatterns(ctx context.Context, arg GetPathPatternsParams) ([]byte, error) {
-	row := q.db.QueryRowContext(ctx, getPathPatterns,
-		arg.StoragePk,
-		arg.Path,
-		arg.InventoryID,
-		arg.ManifestSha256,
-	)
+	row := q.db.QueryRowContext(ctx, getPathPatterns, arg.StoragePk, arg.Path, arg.ManifestSha256)
 	var patterns []byte
 	err := row.Scan(&patterns)
 	return patterns, err
@@ -581,74 +569,84 @@ func (q *Queries) InsertPathOwnClass(ctx context.Context, arg InsertPathOwnClass
 	return err
 }
 
-const insertPathProfile = `-- name: InsertPathProfile :exec
+const insertPathProfile = `-- name: InsertPathProfile :execrows
 INSERT INTO path_profiles (
   path_pk,
-  inventory_id,
   profile_version,
   producer,
   profile,
   patterns
-) VALUES (
-  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
-  ?3,
-  ?4,
-  ?5,
-  ?6,
-  ?7
 )
+SELECT
+  path_pk,
+  CAST(?1 AS INTEGER),
+  CAST(?2 AS TEXT),
+  CAST(?3 AS BLOB),
+  ?4
+FROM paths
+WHERE storage_pk = ?5
+  AND path = ?6
 `
 
 type InsertPathProfileParams struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
-	InventoryID    []byte `db:"inventory_id"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
 	Patterns       []byte `db:"patterns"`
+	StoragePk      int64  `db:"storage_pk"`
+	Path           string `db:"path"`
 }
 
-func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfileParams) error {
-	_, err := q.db.ExecContext(ctx, insertPathProfile,
-		arg.StoragePk,
-		arg.Path,
-		arg.InventoryID,
+// One row, or none where the path is not registered.
+func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfileParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertPathProfile,
 		arg.ProfileVersion,
 		arg.Producer,
 		arg.Profile,
 		arg.Patterns,
+		arg.StoragePk,
+		arg.Path,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const insertPatternRules = `-- name: InsertPatternRules :exec
+const insertPatternRules = `-- name: InsertPatternRules :execrows
 INSERT INTO path_pattern_rules (
   path_pk,
   rules_format,
   rules
-) VALUES (
-  (SELECT path_pk FROM paths WHERE storage_pk = ?1 AND path = ?2),
-  ?3,
-  ?4
 )
+SELECT
+  path_pk,
+  CAST(?1 AS INTEGER),
+  CAST(?2 AS BLOB)
+FROM paths
+WHERE storage_pk = ?3
+  AND path = ?4
 `
 
 type InsertPatternRulesParams struct {
-	StoragePk   int64  `db:"storage_pk"`
-	Path        string `db:"path"`
 	RulesFormat int64  `db:"rules_format"`
 	Rules       []byte `db:"rules"`
+	StoragePk   int64  `db:"storage_pk"`
+	Path        string `db:"path"`
 }
 
-func (q *Queries) InsertPatternRules(ctx context.Context, arg InsertPatternRulesParams) error {
-	_, err := q.db.ExecContext(ctx, insertPatternRules,
-		arg.StoragePk,
-		arg.Path,
+// One row, or none where the path is not registered.
+func (q *Queries) InsertPatternRules(ctx context.Context, arg InsertPatternRulesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertPatternRules,
 		arg.RulesFormat,
 		arg.Rules,
+		arg.StoragePk,
+		arg.Path,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listAutomaticPaths = `-- name: ListAutomaticPaths :many
@@ -768,8 +766,7 @@ SELECT
   own_size_bytes,
   own_unsized_files,
   own_last_modified_at,
-  own_newest_files,
-  own_coverage
+  own_newest_files
 FROM paths
 WHERE storage_pk = ?1
   AND path >= ?2
@@ -783,13 +780,12 @@ type ListOwnFiguresUnderParams struct {
 }
 
 type ListOwnFiguresUnderRow struct {
-	Path              string         `db:"path"`
-	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
-	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
-	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
-	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
-	OwnCoverage       sql.NullString `db:"own_coverage"`
+	Path              string        `db:"path"`
+	OwnFileCount      sql.NullInt64 `db:"own_file_count"`
+	OwnSizeBytes      sql.NullInt64 `db:"own_size_bytes"`
+	OwnUnsizedFiles   sql.NullInt64 `db:"own_unsized_files"`
+	OwnLastModifiedAt sql.NullInt64 `db:"own_last_modified_at"`
+	OwnNewestFiles    sql.NullInt64 `db:"own_newest_files"`
 }
 
 // The own totals of every registered path from lower_path up to before
@@ -810,7 +806,6 @@ func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnd
 			&i.OwnUnsizedFiles,
 			&i.OwnLastModifiedAt,
 			&i.OwnNewestFiles,
-			&i.OwnCoverage,
 		); err != nil {
 			return nil, err
 		}
@@ -900,14 +895,12 @@ JOIN path_profiles AS pr
 JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = ?1
-  AND pr.inventory_id = ?2
-  AND h.profiles_manifest_sha256 = ?3
+  AND h.profiles_manifest_sha256 = ?2
   AND p.path IN (/*SLICE:paths*/?)
 `
 
 type ListPathProfilesAtParams struct {
 	StoragePk      int64    `db:"storage_pk"`
-	InventoryID    []byte   `db:"inventory_id"`
 	ManifestSha256 []byte   `db:"manifest_sha256"`
 	Paths          []string `db:"paths"`
 }
@@ -919,13 +912,12 @@ type ListPathProfilesAtRow struct {
 	Profile        []byte `db:"profile"`
 }
 
-// The profiles of paths counted from an inventory, where the storage's
-// profiles hold its keys at a manifest.
+// The profiles of paths, where the storage's profiles hold the keys of its
+// inventory in use at a manifest.
 func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAtParams) ([]ListPathProfilesAtRow, error) {
 	query := listPathProfilesAt
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.StoragePk)
-	queryParams = append(queryParams, arg.InventoryID)
 	queryParams = append(queryParams, arg.ManifestSha256)
 	if len(arg.Paths) > 0 {
 		for _, v := range arg.Paths {
@@ -1082,21 +1074,19 @@ SET
   own_size_bytes = ?2,
   own_unsized_files = ?3,
   own_last_modified_at = ?4,
-  own_newest_files = ?5,
-  own_coverage = ?6
-WHERE storage_pk = ?7
-  AND path = ?8
+  own_newest_files = ?5
+WHERE storage_pk = ?6
+  AND path = ?7
 `
 
 type SetPathOwnFiguresParams struct {
-	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
-	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
-	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
-	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
-	OwnCoverage       sql.NullString `db:"own_coverage"`
-	StoragePk         int64          `db:"storage_pk"`
-	Path              string         `db:"path"`
+	OwnFileCount      sql.NullInt64 `db:"own_file_count"`
+	OwnSizeBytes      sql.NullInt64 `db:"own_size_bytes"`
+	OwnUnsizedFiles   sql.NullInt64 `db:"own_unsized_files"`
+	OwnLastModifiedAt sql.NullInt64 `db:"own_last_modified_at"`
+	OwnNewestFiles    sql.NullInt64 `db:"own_newest_files"`
+	StoragePk         int64         `db:"storage_pk"`
+	Path              string        `db:"path"`
 }
 
 func (q *Queries) SetPathOwnFigures(ctx context.Context, arg SetPathOwnFiguresParams) (int64, error) {
@@ -1106,7 +1096,6 @@ func (q *Queries) SetPathOwnFigures(ctx context.Context, arg SetPathOwnFiguresPa
 		arg.OwnUnsizedFiles,
 		arg.OwnLastModifiedAt,
 		arg.OwnNewestFiles,
-		arg.OwnCoverage,
 		arg.StoragePk,
 		arg.Path,
 	)
@@ -1121,7 +1110,7 @@ SELECT
   CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files
 FROM paths
 WHERE storage_pk = ?1
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND path >= ?2
   AND path < ?3
 `

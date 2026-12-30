@@ -250,10 +250,16 @@ CREATE TABLE machines (
 
 CREATE TABLE path_attributes (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  key TEXT NOT NULL CONSTRAINT path_attributes_key CHECK (length(key) > 0 AND octet_length(key) <= 128),
+  key TEXT NOT NULL CONSTRAINT path_attributes_key CHECK (
+    octet_length(key) BETWEEN 1 AND 128
+    AND instr(CAST(key AS BLOB), X'00') = 0
+  ),
   kind TEXT NOT NULL CONSTRAINT path_attributes_kind CHECK (kind IN ('s', 'n', 'b', 'm')),
-  value TEXT NOT NULL,
-  num REAL NULL,
+  value TEXT NOT NULL CONSTRAINT path_attributes_value CHECK (
+    octet_length(value) <= 2048
+    AND instr(CAST(value AS BLOB), X'00') = 0
+  ),
+  num REAL NULL CONSTRAINT path_attributes_num_finite CHECK (num IS NULL OR abs(num) <= 1.7976931348623157e308),
   PRIMARY KEY (path_pk, key, value),
   CONSTRAINT path_attributes_num_kind CHECK ((kind = 'n') = (num IS NOT NULL)),
   CONSTRAINT path_attributes_boolean CHECK (kind <> 'b' OR value IN ('true', 'false')),
@@ -262,7 +268,10 @@ CREATE TABLE path_attributes (
 
 CREATE TABLE path_own_classes (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  storage_class TEXT NOT NULL,
+  storage_class TEXT NOT NULL CONSTRAINT path_own_classes_storage_class CHECK (
+    octet_length(storage_class) <= 256
+    AND instr(CAST(storage_class AS BLOB), X'00') = 0
+  ),
   object_count INTEGER NOT NULL CONSTRAINT path_own_classes_object_count CHECK (object_count > 0),
   size_bytes INTEGER NOT NULL CONSTRAINT path_own_classes_size_bytes CHECK (size_bytes >= 0),
   unsized_objects INTEGER NOT NULL CONSTRAINT path_own_classes_unsized_objects CHECK (unsized_objects >= 0 AND unsized_objects <= object_count),
@@ -283,7 +292,6 @@ CREATE TABLE path_pattern_rules (
 
 CREATE TABLE path_profiles (
   path_pk INTEGER PRIMARY KEY REFERENCES paths(path_pk) ON DELETE CASCADE,
-  inventory_id BLOB NOT NULL CONSTRAINT path_profiles_inventory_id CHECK (length(inventory_id) = 12),
   profile_version INTEGER NOT NULL CONSTRAINT path_profiles_profile_version CHECK (profile_version >= 1),
   producer TEXT NOT NULL CONSTRAINT path_profiles_producer CHECK (length(producer) > 0),
   profile BLOB NOT NULL CONSTRAINT path_profiles_profile CHECK (
@@ -301,16 +309,25 @@ CREATE TABLE path_profiles (
 
 CREATE TABLE path_tags (
   path_pk INTEGER NOT NULL REFERENCES paths(path_pk) ON DELETE CASCADE,
-  key TEXT NOT NULL CONSTRAINT path_tags_key CHECK (length(key) > 0 AND octet_length(key) <= 128),
-  value TEXT NOT NULL CONSTRAINT path_tags_value CHECK (length(value) > 0),
+  key TEXT NOT NULL CONSTRAINT path_tags_key CHECK (
+    octet_length(key) BETWEEN 1 AND 128
+    AND instr(CAST(key AS BLOB), X'00') = 0
+  ),
+  value TEXT NOT NULL CONSTRAINT path_tags_value CHECK (
+    octet_length(value) BETWEEN 1 AND 2048
+    AND instr(CAST(value AS BLOB), X'00') = 0
+  ),
   PRIMARY KEY (path_pk, key)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE paths (
   path_pk INTEGER PRIMARY KEY AUTOINCREMENT,
   storage_pk INTEGER NOT NULL REFERENCES storages(storage_pk) ON DELETE CASCADE,
-  path TEXT NOT NULL COLLATE BINARY,
-  description TEXT NULL CONSTRAINT paths_description CHECK (description IS NULL OR length(description) > 0),
+  path TEXT NOT NULL COLLATE BINARY CONSTRAINT paths_path CHECK (instr(CAST(path AS BLOB), X'00') = 0),
+  description TEXT NULL CONSTRAINT paths_description CHECK (
+    description IS NULL
+    OR (length(description) > 0 AND instr(CAST(description AS BLOB), X'00') = 0)
+  ),
   registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
     registration_method IN ('manual', 'object_count', 'parent')
   ),
@@ -320,34 +337,13 @@ CREATE TABLE paths (
   -- 1 on the varve home's row when Varve registered it; set only by the
   -- transaction that inserts the row, and never sent on the wire.
   varve_home INTEGER NOT NULL DEFAULT 0 CONSTRAINT paths_varve_home CHECK (varve_home IN (0, 1)),
-  -- Inline own-object stored totals (present together when own_coverage is set).
+  -- The totals of the path's own objects, present together.
   own_file_count INTEGER CONSTRAINT paths_own_file_count CHECK (own_file_count >= 0),
   own_size_bytes INTEGER CONSTRAINT paths_own_size_bytes CHECK (own_size_bytes >= 0),
   own_unsized_files INTEGER CONSTRAINT paths_own_unsized_files CHECK (own_unsized_files >= 0),
   own_last_modified_at INTEGER CONSTRAINT paths_own_last_modified_at CHECK (own_last_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
   own_newest_files INTEGER CONSTRAINT paths_own_newest_files CHECK (own_newest_files >= 0),
-  own_coverage TEXT CONSTRAINT paths_own_figures_whole CHECK (
-    (
-      own_coverage IS NULL
-      AND own_file_count IS NULL
-      AND own_size_bytes IS NULL
-      AND own_unsized_files IS NULL
-      AND own_last_modified_at IS NULL
-      AND own_newest_files IS NULL
-    )
-    OR (
-      own_coverage IS NOT NULL
-      AND own_coverage IN ('full', 'truncated')
-      AND own_file_count IS NOT NULL
-      AND own_size_bytes IS NOT NULL
-      AND own_unsized_files IS NOT NULL
-      AND own_unsized_files <= own_file_count
-      AND own_newest_files IS NOT NULL
-      AND own_newest_files <= own_file_count
-      AND (own_newest_files > 0) = (own_last_modified_at IS NOT NULL)
-    )
-  ),
-  -- Inline current observation (16 columns).
+  -- The current observation: every column null, or those its kind has.
   observed_kind TEXT NULL CONSTRAINT paths_observed_kind CHECK (
     observed_kind IN (
       'absent',
@@ -386,6 +382,24 @@ CREATE TABLE paths (
     OR (json_valid(observation_details) AND json_type(observation_details) = 'object')
   ),
   UNIQUE (storage_pk, path),
+  CONSTRAINT paths_own_figures_whole CHECK (
+    (
+      own_file_count IS NULL
+      AND own_size_bytes IS NULL
+      AND own_unsized_files IS NULL
+      AND own_last_modified_at IS NULL
+      AND own_newest_files IS NULL
+    )
+    OR (
+      own_file_count IS NOT NULL
+      AND own_size_bytes IS NOT NULL
+      AND own_unsized_files IS NOT NULL
+      AND own_unsized_files <= own_file_count
+      AND own_newest_files IS NOT NULL
+      AND own_newest_files <= own_file_count
+      AND (own_newest_files > 0) = (own_last_modified_at IS NOT NULL)
+    )
+  ),
   CONSTRAINT paths_observation_whole CHECK (
     (
       observed_at IS NULL
@@ -549,10 +563,6 @@ WHERE num IS NOT NULL;
 CREATE INDEX path_attributes_key_value_idx
 ON path_attributes(key, value, kind);
 
-CREATE UNIQUE INDEX path_attributes_scalar_key_idx
-ON path_attributes(path_pk, key)
-WHERE kind <> 'm';
-
 CREATE INDEX path_tags_key_path_idx
 ON path_tags(key, path_pk);
 
@@ -582,6 +592,33 @@ BEGIN
   SELECT RAISE(ABORT, 'slug already in use by a storage, or the machine id changed');
 END;
 
+CREATE TRIGGER path_attributes_one_value
+BEFORE INSERT ON path_attributes
+WHEN EXISTS (
+  SELECT 1
+  FROM path_attributes AS other
+  WHERE other.path_pk = NEW.path_pk
+    AND other.key = NEW.key
+    AND (NEW.kind <> 'm' OR other.kind <> 'm')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'an attribute key holds one scalar or one set');
+END;
+
+CREATE TRIGGER path_attributes_one_value_changed
+BEFORE UPDATE OF path_pk, key, kind ON path_attributes
+WHEN EXISTS (
+  SELECT 1
+  FROM path_attributes AS other
+  WHERE other.path_pk = NEW.path_pk
+    AND other.key = NEW.key
+    AND (NEW.kind <> 'm' OR other.kind <> 'm')
+    AND NOT (other.path_pk = OLD.path_pk AND other.key = OLD.key AND other.value = OLD.value)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'an attribute key holds one scalar or one set');
+END;
+
 CREATE TRIGGER path_attributes_promote
 AFTER INSERT ON path_attributes
 WHEN NEW.key NOT GLOB 'varve.*'
@@ -602,6 +639,15 @@ BEGIN
     registration_method = 'manual'
   WHERE path_pk = NEW.path_pk
     AND registration_method <> 'manual';
+END;
+
+CREATE TRIGGER paths_identity_fixed
+BEFORE UPDATE OF path_pk, storage_pk, path ON paths
+WHEN NEW.path_pk <> OLD.path_pk
+  OR NEW.storage_pk <> OLD.storage_pk
+  OR NEW.path <> OLD.path
+BEGIN
+  SELECT RAISE(ABORT, 'a registration keeps its storage and path');
 END;
 
 CREATE TRIGGER paths_promote_description

@@ -66,7 +66,7 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 		}
 		source.Uncounted = map[string]bool{}
 		for _, row := range rows {
-			if !row.OwnCoverage.Valid {
+			if !row.OwnFileCount.Valid {
 				source.Uncounted[row.Path] = true
 			}
 		}
@@ -330,38 +330,42 @@ func encodeProfile(profile usage.Profile, layouts []byte) (encodedProfile, encod
 // writePathFigures writes one path's own totals, its class rows and its
 // profile with its patterns, encoded.
 func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, publication storage.FiguresPublication, encoded encodedFigures) error {
-	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own, publication.Coverage); err != nil {
+	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own); err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, encoded.profiles[path], encoded.layouts[path])
+	return insertEncodedProfile(ctx, queries, storagePK, path, encoded.profiles[path], encoded.layouts[path])
 }
 
 // insertEncodedProfile stores a path's profile and its patterns, nil for
 // none, both encoded, counted from the inventory at the manifest the
 // caller's transaction leaves the storage's profiles at
 // (inventory_handles.profiles_manifest_sha256).
-func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, profile, layouts []byte) error {
-	err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
+func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, profile, layouts []byte) error {
+	written, err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
 		StoragePk:      storagePK,
 		Path:           path,
-		InventoryID:    inventory[:],
 		ProfileVersion: usage.ProfileVersion,
 		Producer:       usage.ProfileProducer,
 		Profile:        profile,
 		Patterns:       layouts,
 	})
-	return classify(err)
+	if err != nil {
+		return classify(err)
+	}
+	if written != 1 {
+		return fmt.Errorf("sqlite: storing a profile of %q wrote %d rows", path, written)
+	}
+	return nil
 }
 
-// writeOwnFigures stores a registered path's own totals, of coverage, and
-// inserts its class rows; the caller has deleted any it had.
-func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, coverage storage.InventoryCoverage) error {
+// writeOwnFigures stores a registered path's own totals and inserts its class
+// rows; the caller has deleted any it had.
+func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures) error {
 	params := sqlcgen.SetPathOwnFiguresParams{
 		OwnFileCount:    sql.NullInt64{Int64: own.Objects, Valid: true},
 		OwnSizeBytes:    sql.NullInt64{Int64: own.Bytes, Valid: true},
 		OwnUnsizedFiles: sql.NullInt64{Int64: own.Unsized, Valid: true},
 		OwnNewestFiles:  sql.NullInt64{Int64: own.NewestFiles, Valid: true},
-		OwnCoverage:     nullString(string(coverage)),
 		StoragePk:       storagePK,
 		Path:            path,
 	}
@@ -414,13 +418,19 @@ func writePatternRules(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 
 // insertEncodedRules stores a path's rules, encoded, in format.
 func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, format int, rules []byte) error {
-	err := queries.InsertPatternRules(ctx, sqlcgen.InsertPatternRulesParams{
+	written, err := queries.InsertPatternRules(ctx, sqlcgen.InsertPatternRulesParams{
 		StoragePk:   storagePK,
 		Path:        path,
 		RulesFormat: int64(format),
 		Rules:       rules,
 	})
-	return classify(err)
+	if err != nil {
+		return classify(err)
+	}
+	if written != 1 {
+		return fmt.Errorf("sqlite: storing rules of %q wrote %d rows", path, written)
+	}
+	return nil
 }
 
 // clearStorageFigures clears every stored total of a storage: its paths'

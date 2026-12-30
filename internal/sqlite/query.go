@@ -43,13 +43,6 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Text terms cannot match past an embedded NUL, so they share search's guard.
-	if len(request.Filter.Terms) > 0 {
-		if err := guardSearchableText(ctx, sqlcgen.New(tx)); err != nil {
-			return storage.PathQueryResult{}, err
-		}
-	}
-
 	resources, err := selectedStorages(ctx, tx, request.Filter)
 	if err != nil {
 		return storage.PathQueryResult{}, err

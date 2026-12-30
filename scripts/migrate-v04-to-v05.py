@@ -595,12 +595,31 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             "or is at another manifest"
         )
 
-    # Check path_tags lengths (key <= 128 B, value <= 2048 B).
+    # No text of a path holds a NUL byte.
+    for spk, path, description in src.execute(
+        """
+        SELECT storage_pk, path, description
+        FROM paths
+        WHERE instr(CAST(path AS BLOB), x'00') > 0
+          OR instr(CAST(coalesce(description, '') AS BLOB), x'00') > 0
+        """
+    ):
+        add_error(
+            f"paths: storage={storage_labels.get(spk, spk)} path={path!r}: "
+            f"{'path' if chr(0) in path else 'description'} contains NUL byte"
+        )
+
+    # Check path_tags text and lengths (key <= 128 B, value <= 2048 B).
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
     ):
         key_bytes = len(key.encode("utf-8"))
         val_bytes = len(value.encode("utf-8"))
+        if "\x00" in key or "\x00" in value:
+            add_error(
+                f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
+                f"key={key!r}: contains NUL byte"
+            )
         if key_bytes == 0 or key_bytes > MAX_KEY_BYTES:
             add_error(
                 f"path_tags: storage={storage_labels.get(spk, spk)} path={path!r} "
@@ -621,6 +640,11 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             add_error(
                 f"path_attributes: storage={storage_labels.get(spk, spk)} path={path!r} "
                 f"key={key!r}: key is {key_bytes} UTF-8 bytes (max {MAX_KEY_BYTES})"
+            )
+        if "\x00" in key:
+            add_error(
+                f"path_attributes: storage={storage_labels.get(spk, spk)} path={path!r} "
+                f"key={key!r}: contains NUL byte"
             )
         try:
             decode_attribute_json(value_json)
@@ -1051,7 +1075,7 @@ def copy_all_tables(
           path_pk, storage_pk, path, description, registration_method,
           registered_at, updated_at, refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
-          own_last_modified_at, own_newest_files, own_coverage,
+          own_last_modified_at, own_newest_files,
           observed_kind, observation_coverage,
           entry_size_bytes, entry_allocated_bytes, entry_modified_at,
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
@@ -1061,7 +1085,7 @@ def copy_all_tables(
           observation_version_stamp_sha256, observation_details
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
     """
 
@@ -1071,7 +1095,7 @@ def copy_all_tables(
           registration_pk, storage_pk, path, description, registration_method,
           instant(registered_at), instant(updated_at), refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
-          instant(own_last_modified_at), own_newest_files, own_coverage,
+          instant(own_last_modified_at), own_newest_files,
           kind, coverage,
           entry_size_bytes, entry_allocated_bytes, instant(entry_last_modified_at),
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
@@ -1093,7 +1117,7 @@ def copy_all_tables(
         (
             reg_pk, storage_pk, path, description, reg_method,
             registered_at, updated_at, refresh_gen, varve_home,
-            own_files, own_size, own_unsized, own_last_mod, own_newest, own_cov,
+            own_files, own_size, own_unsized, own_last_mod, own_newest,
             kind, coverage,
             entry_size, entry_alloc, entry_mod,
             sub_files, sub_size, sub_alloc, sub_mod,
@@ -1133,7 +1157,7 @@ def copy_all_tables(
             (
                 reg_pk, storage_pk, path, description, reg_method,
                 registered_at, updated_at, refresh_gen, varve_home,
-                own_files, own_size, own_unsized, own_last_mod, own_newest, own_cov,
+                own_files, own_size, own_unsized, own_last_mod, own_newest,
                 kind, coverage,
                 entry_size, entry_alloc, entry_mod,
                 sub_files, sub_size, sub_alloc, sub_mod,
@@ -1243,19 +1267,21 @@ def copy_all_tables(
     # 11. path_profiles (re-keyed to path_pk, streamed in batches to cap memory)
     profile_insert_sql = """
         INSERT INTO path_profiles (
-          path_pk, inventory_id, profile_version, producer, profile, patterns
-        ) VALUES (?, ?, ?, ?, ?, ?)
+          path_pk, profile_version, producer, profile, patterns
+        ) VALUES (?, ?, ?, ?, ?)
     """
     profile_batch: list[tuple[Any, ...]] = []
     profile_count = 0
-    for spk, path, inv_id, prof_ver, producer, profile, patterns in src.execute(
+    for spk, path, prof_ver, producer, profile, patterns in src.execute(
         """
-        SELECT storage_pk, path, inventory_id, profile_version, producer, profile, patterns
-        FROM path_profiles
+        SELECT p.storage_pk, p.path, p.profile_version, p.producer, p.profile, p.patterns
+        FROM path_profiles AS p
+        JOIN storage_resources AS s
+          ON s.storage_pk = p.storage_pk AND s.inventory_id = p.inventory_id
         """
     ):
         profile_batch.append(
-            (path_key_map[(spk, path)], inv_id, prof_ver, producer, profile, patterns)
+            (path_key_map[(spk, path)], prof_ver, producer, profile, patterns)
         )
         profile_count += 1
         if len(profile_batch) >= 1000:

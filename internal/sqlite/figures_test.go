@@ -97,7 +97,7 @@ func (record figuresRecord) publish(t *testing.T) {
 func (record figuresRecord) stored(t *testing.T) (own, classes, profiles []string, complete bool) {
 	t.Helper()
 	db := record.store.db
-	own = queryLines(t, db, "SELECT path FROM paths WHERE own_coverage IS NOT NULL ORDER BY path")
+	own = queryLines(t, db, "SELECT path FROM paths WHERE own_file_count IS NOT NULL ORDER BY path")
 	classes = queryLines(t, db, "SELECT p.path FROM path_own_classes AS c JOIN paths AS p ON p.path_pk = c.path_pk ORDER BY p.path")
 	profiles = queryLines(t, db, "SELECT p.path FROM path_profiles AS pr JOIN paths AS p ON p.path_pk = pr.path_pk ORDER BY p.path")
 	stamp := queryLines(t, db, `SELECT coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0)
@@ -436,20 +436,20 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 	for _, statement := range []string{
 		"UPDATE paths SET own_file_count = 1 WHERE path = 'a/'",
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 10, own_unsized_files = 0 WHERE path = 'a/'",
-		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 2, own_coverage = 'full' WHERE path = 'a/'",
-		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_coverage = 'partial' WHERE path = 'a/'",
+		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 2, own_newest_files = 0 WHERE path = 'a/'",
+		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_newest_files = 1 WHERE path = 'a/'",
 		"INSERT INTO path_own_classes VALUES (999999, 'STANDARD', 1, 10, 0, 10, 0, 0)",
-		"INSERT INTO path_profiles VALUES (" + pk + ", X'A10000000000000000000000', 1, 'varve', '[]', NULL)",
+		"INSERT INTO path_profiles VALUES (" + pk + ", 1, 'varve', '[]', NULL)",
 		"UPDATE inventory_handles SET figures_manifest_sha256 = X'" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
-		"INSERT INTO path_profiles VALUES (" + pk + ", X'A10000000000000000000000', 1, 'varve', X'007B7D', X'025B5D')",
+		"INSERT INTO path_profiles VALUES (" + pk + ", 1, 'varve', X'007B7D', X'025B5D')",
 		"UPDATE inventory_handles SET profiles_manifest_sha256 = X'5511'",
 		"INSERT INTO path_pattern_rules VALUES (999999, 1, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 0, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 1, X'7275')",
 	} {
-		if _, err := record.store.db.Exec(statement); err == nil {
-			t.Errorf("%s: accepted", strings.SplitN(statement, " WHERE", 2)[0])
+		if _, err := record.store.db.Exec(statement); err == nil || !isConstraint(err) && !strings.Contains(err.Error(), "cannot store TEXT") {
+			t.Errorf("%s = %v, want the schema to refuse it", strings.SplitN(statement, " WHERE", 2)[0], err)
 		}
 	}
 }

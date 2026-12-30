@@ -134,7 +134,7 @@ func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.Sto
 	if err != nil {
 		return classify(err)
 	}
-	if row.OwnCoverage.Valid {
+	if row.OwnFileCount.Valid {
 		return nil
 	}
 
@@ -188,14 +188,13 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return change, nil
 	}
 
-	coverage := before.Coverage
-	if err := replaceOwnFigures(ctx, queries, storagePK, *holder, left, coverage); err != nil {
+	if err := replaceOwnFigures(ctx, queries, storagePK, *holder, left); err != nil {
 		return 0, err
 	}
-	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
+	if err := writeOwnFigures(ctx, queries, storagePK, path, own); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.Profile, prepared.Patterns); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.Profile, prepared.Patterns); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -233,7 +232,7 @@ func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, pat
 	if !ok {
 		return false, nil
 	}
-	return true, replaceOwnFigures(ctx, queries, storagePK, *holder, sum, before.Coverage)
+	return true, replaceOwnFigures(ctx, queries, storagePK, *holder, sum)
 }
 
 // relinkFigures keeps the complete figures of a Bucket exact through a
@@ -347,7 +346,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if err != nil {
 		return usage.OwnFigures{}, false, classify(err)
 	}
-	if !row.OwnCoverage.Valid {
+	if !row.OwnFileCount.Valid {
 		return usage.OwnFigures{}, false, nil
 	}
 	own := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
@@ -363,11 +362,11 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 
 // replaceOwnFigures stores a registered path's own totals and class rows
 // in place of those it has.
-func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, coverage storage.InventoryCoverage) error {
+func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures) error {
 	if err := queries.DeletePathOwnClasses(ctx, sqlcgen.DeletePathOwnClassesParams{StoragePk: storagePK, Path: path}); err != nil {
 		return classify(err)
 	}
-	return writeOwnFigures(ctx, queries, storagePK, path, own, coverage)
+	return writeOwnFigures(ctx, queries, storagePK, path, own)
 }
 
 // HolderFigures reads, in one snapshot, the nearest registered path above
@@ -462,9 +461,8 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	if err != nil || carried != 1 {
 		return false, err
 	}
-	coverage := before.Coverage
 	if holder != nil {
-		if err := replaceOwnFigures(ctx, queries, storagePK, *holder, holderOwn, coverage); err != nil {
+		if err := replaceOwnFigures(ctx, queries, storagePK, *holder, holderOwn); err != nil {
 			return false, err
 		}
 	}
@@ -473,10 +471,10 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		return false, classify(err)
 	}
 	for _, path := range slices.Sorted(maps.Keys(gains)) {
-		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
+		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path]); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.Profiles[path], figures.Patterns[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.Profiles[path], figures.Patterns[path]); err != nil {
 			return false, err
 		}
 		if _, folder := figures.Patterns[path]; !folder {
@@ -494,12 +492,12 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 
 // insertProfile encodes a path's profile with its patterns, nil for none,
 // and stores them (insertEncodedProfile).
-func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, profile usage.Profile, layouts []byte) error {
+func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, profile usage.Profile, layouts []byte) error {
 	encodedProfile, encodedPatterns, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, encodedProfile, encodedPatterns)
+	return insertEncodedProfile(ctx, queries, storagePK, path, encodedProfile, encodedPatterns)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them

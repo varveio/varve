@@ -29,10 +29,9 @@ SET
   own_size_bytes = NULL,
   own_unsized_files = NULL,
   own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
+  own_newest_files = NULL
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND own_coverage IS NOT NULL;
+  AND own_file_count IS NOT NULL;
 
 -- name: DeleteStorageOwnClasses :exec
 DELETE FROM path_own_classes
@@ -62,7 +61,7 @@ WHERE storage_pk = sqlc.arg(storage_pk);
 SELECT path
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND path IN (sqlc.slice(paths))
 ORDER BY length(path) DESC
 LIMIT 1;
@@ -74,8 +73,7 @@ SELECT
   own_size_bytes,
   own_unsized_files,
   own_last_modified_at,
-  own_newest_files,
-  own_coverage
+  own_newest_files
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
@@ -116,10 +114,9 @@ SET
   own_size_bytes = NULL,
   own_unsized_files = NULL,
   own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
+  own_newest_files = NULL
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND (
     path = sqlc.arg(replaced_path)
     OR path = ''
@@ -189,8 +186,7 @@ SET
   own_size_bytes = sqlc.arg(own_size_bytes),
   own_unsized_files = sqlc.arg(own_unsized_files),
   own_last_modified_at = sqlc.narg(own_last_modified_at),
-  own_newest_files = sqlc.arg(own_newest_files),
-  own_coverage = sqlc.arg(own_coverage)
+  own_newest_files = sqlc.arg(own_newest_files)
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
@@ -215,27 +211,29 @@ INSERT INTO path_own_classes (
   sqlc.arg(minimum_bytes)
 );
 
--- name: InsertPathProfile :exec
+-- name: InsertPathProfile :execrows
+-- One row, or none where the path is not registered.
 INSERT INTO path_profiles (
   path_pk,
-  inventory_id,
   profile_version,
   producer,
   profile,
   patterns
-) VALUES (
-  (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = sqlc.arg(path)),
-  sqlc.arg(inventory_id),
-  sqlc.arg(profile_version),
-  sqlc.arg(producer),
-  sqlc.arg(profile),
+)
+SELECT
+  path_pk,
+  CAST(sqlc.arg(profile_version) AS INTEGER),
+  CAST(sqlc.arg(producer) AS TEXT),
+  CAST(sqlc.arg(profile) AS BLOB),
   sqlc.narg(patterns)
-);
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
 
 -- name: GetPathPatterns :one
--- The stored patterns beside the profile of a path counted from an
--- inventory, where the storage's profiles hold its keys at a manifest,
--- null where the build stored none.
+-- The stored patterns beside the profile of a path, where the storage's
+-- profiles hold the keys of its inventory in use at a manifest, null where
+-- the build stored none.
 SELECT pr.patterns
 FROM paths AS p
 JOIN path_profiles AS pr
@@ -244,7 +242,6 @@ JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND p.path = sqlc.arg(path)
-  AND pr.inventory_id = sqlc.arg(inventory_id)
   AND h.profiles_manifest_sha256 = sqlc.arg(manifest_sha256);
 
 -- name: ListPatternRules :many
@@ -275,16 +272,20 @@ WHERE path_pk = (
     AND path = sqlc.arg(path)
 );
 
--- name: InsertPatternRules :exec
+-- name: InsertPatternRules :execrows
+-- One row, or none where the path is not registered.
 INSERT INTO path_pattern_rules (
   path_pk,
   rules_format,
   rules
-) VALUES (
-  (SELECT path_pk FROM paths WHERE storage_pk = sqlc.arg(storage_pk) AND path = sqlc.arg(path)),
-  sqlc.arg(rules_format),
-  sqlc.arg(rules)
-);
+)
+SELECT
+  path_pk,
+  CAST(sqlc.arg(rules_format) AS INTEGER),
+  CAST(sqlc.arg(rules) AS BLOB)
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
 
 -- name: SetHandleFigures :execrows
 UPDATE inventory_handles
@@ -313,8 +314,8 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND total_bytes IS NULL;
 
 -- name: ListPathProfilesAt :many
--- The profiles of paths counted from an inventory, where the storage's
--- profiles hold its keys at a manifest.
+-- The profiles of paths, where the storage's profiles hold the keys of its
+-- inventory in use at a manifest.
 SELECT
   p.path,
   pr.profile_version,
@@ -326,7 +327,6 @@ JOIN path_profiles AS pr
 JOIN inventory_handles AS h
   ON h.storage_pk = p.storage_pk
 WHERE p.storage_pk = sqlc.arg(storage_pk)
-  AND pr.inventory_id = sqlc.arg(inventory_id)
   AND h.profiles_manifest_sha256 = sqlc.arg(manifest_sha256)
   AND p.path IN (sqlc.slice(paths));
 
@@ -339,8 +339,7 @@ SELECT
   own_size_bytes,
   own_unsized_files,
   own_last_modified_at,
-  own_newest_files,
-  own_coverage
+  own_newest_files
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path >= sqlc.arg(lower_path)
@@ -353,7 +352,7 @@ SELECT
   CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND own_coverage IS NOT NULL
+  AND own_file_count IS NOT NULL
   AND path >= sqlc.arg(lower_path)
   AND path < sqlc.arg(upper_path);
 

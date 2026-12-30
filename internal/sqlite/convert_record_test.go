@@ -145,6 +145,41 @@ func TestConvertRefusesAnEarlierRecord(t *testing.T) {
 	}
 }
 
+// TestConvertRefusesTextWithNUL gives the script a record with a NUL byte in
+// each text that the record's format refuses one in: it names each row, and
+// writes nothing.
+func TestConvertRefusesTextWithNUL(t *testing.T) {
+	python := pythonForScripts(t)
+	dump, err := os.ReadFile("testdata/record-v0.4.0-rc.2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "varve.db")
+	db := rollbackDatabase(t, source)
+	execAll(t, db, string(dump),
+		"UPDATE paths SET description = CAST(X'610062' AS TEXT) WHERE path = 'lab/runs/42'",
+		"UPDATE path_tags SET value = CAST(X'630064' AS TEXT) WHERE path = 'lab/runs/42' AND key = 'owner'",
+		"INSERT INTO path_attributes (storage_pk, path, key, value_json) VALUES (1, 'lab/runs/42', CAST(X'650066' AS TEXT), '1')",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "db.new")
+
+	output, err := exec.CommandContext(t.Context(), python, convertScript, source, filepath.Join(folder, "varve.db")).CombinedOutput()
+	if err == nil {
+		t.Errorf("convert = %s, want a refusal", output)
+	}
+	for _, want := range []string{"3 violation(s)", "path='lab/runs/42': description contains NUL", "key='owner': contains NUL", `key='e\x00f': contains NUL`} {
+		if !strings.Contains(string(output), want) {
+			t.Errorf("convert = %s, want %q", output, want)
+		}
+	}
+	if _, err := os.Lstat(folder); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("destination folder: %v, want none", err)
+	}
+}
+
 // convertedRows names what a converted record holds, one line a row. It
 // leaves out the root of storage 1, whose figures are of the machine that
 // made the fixture.

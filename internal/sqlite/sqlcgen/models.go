@@ -100,37 +100,36 @@ type Machine struct {
 }
 
 type Path struct {
-	PathPk                        int64          `db:"path_pk"`
-	StoragePk                     int64          `db:"storage_pk"`
-	Path                          string         `db:"path"`
-	Description                   interface{}    `db:"description"`
-	RegistrationMethod            string         `db:"registration_method"`
-	RegisteredAt                  int64          `db:"registered_at"`
-	UpdatedAt                     int64          `db:"updated_at"`
-	RefreshGeneration             int64          `db:"refresh_generation"`
-	VarveHome                     int64          `db:"varve_home"`
-	OwnFileCount                  sql.NullInt64  `db:"own_file_count"`
-	OwnSizeBytes                  sql.NullInt64  `db:"own_size_bytes"`
-	OwnUnsizedFiles               sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt             sql.NullInt64  `db:"own_last_modified_at"`
-	OwnNewestFiles                sql.NullInt64  `db:"own_newest_files"`
-	OwnCoverage                   sql.NullString `db:"own_coverage"`
-	ObservedKind                  interface{}    `db:"observed_kind"`
-	ObservationCoverage           interface{}    `db:"observation_coverage"`
-	EntrySizeBytes                interface{}    `db:"entry_size_bytes"`
-	EntryAllocatedBytes           interface{}    `db:"entry_allocated_bytes"`
-	EntryModifiedAt               sql.NullInt64  `db:"entry_modified_at"`
-	SubtreeFileCount              interface{}    `db:"subtree_file_count"`
-	SubtreeSizeBytes              interface{}    `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes         interface{}    `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       sql.NullInt64  `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             sql.NullInt64  `db:"evidence_started_at"`
-	ObservedAt                    sql.NullInt64  `db:"observed_at"`
-	CurrentThrough                sql.NullInt64  `db:"current_through"`
-	ObservationSource             interface{}    `db:"observation_source"`
-	ObservationInventoryID        interface{}    `db:"observation_inventory_id"`
-	ObservationVersionStampSha256 []byte         `db:"observation_version_stamp_sha256"`
-	ObservationDetails            interface{}    `db:"observation_details"`
+	PathPk                        int64         `db:"path_pk"`
+	StoragePk                     int64         `db:"storage_pk"`
+	Path                          string        `db:"path"`
+	Description                   interface{}   `db:"description"`
+	RegistrationMethod            string        `db:"registration_method"`
+	RegisteredAt                  int64         `db:"registered_at"`
+	UpdatedAt                     int64         `db:"updated_at"`
+	RefreshGeneration             int64         `db:"refresh_generation"`
+	VarveHome                     int64         `db:"varve_home"`
+	OwnFileCount                  sql.NullInt64 `db:"own_file_count"`
+	OwnSizeBytes                  sql.NullInt64 `db:"own_size_bytes"`
+	OwnUnsizedFiles               sql.NullInt64 `db:"own_unsized_files"`
+	OwnLastModifiedAt             sql.NullInt64 `db:"own_last_modified_at"`
+	OwnNewestFiles                sql.NullInt64 `db:"own_newest_files"`
+	ObservedKind                  interface{}   `db:"observed_kind"`
+	ObservationCoverage           interface{}   `db:"observation_coverage"`
+	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
+	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedAt                    sql.NullInt64 `db:"observed_at"`
+	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	ObservationSource             interface{}   `db:"observation_source"`
+	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 []byte        `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{}   `db:"observation_details"`
 }
 
 type PathAttribute struct {
@@ -160,7 +159,6 @@ type PathPatternRule struct {
 
 type PathProfile struct {
 	PathPk         int64  `db:"path_pk"`
-	InventoryID    []byte `db:"inventory_id"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`

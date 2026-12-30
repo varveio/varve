@@ -5,14 +5,12 @@ package sqlite
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -146,53 +144,6 @@ func TestQueryTermsHandleLiteralsCaseAndAttributeTypes(t *testing.T) {
 			sort.Strings(want)
 			if !reflect.DeepEqual(got, want) || queried.Total != int64(len(want)) {
 				t.Fatalf("query matched (%d) %q, want %q", queried.Total, got, want)
-			}
-		})
-	}
-}
-
-func TestQueryPathsRejectsLegacyNULWithoutDisclosure(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		inject func(context.Context, *Store) error
-	}{
-		{
-			name: "description",
-			inject: func(ctx context.Context, store *Store) error {
-				_, err := store.db.ExecContext(ctx, `UPDATE paths
-SET description = CAST(x'6265666f726500746f70736563726574' AS TEXT)
-WHERE path = 'legacy/'`)
-				return err
-			},
-		},
-		{
-			name: "tag value",
-			inject: func(ctx context.Context, store *Store) error {
-				_, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (
-  path_pk,
-  key,
-  value
-) VALUES ((SELECT p.path_pk FROM paths AS p JOIN storages AS s ON s.storage_pk = p.storage_pk WHERE s.resource_kind = 'filesystem' AND p.path = 'legacy/'), 'legacy', CAST(x'6265666f726500746f70736563726574' AS TEXT))`)
-				return err
-			},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			ctx := context.Background()
-			store := testStore(t)
-			id := testFilesystem(t, store)
-			registerTestPath(t, store, id, "legacy/", storage.RegisterPathInput{}, time.Now().UTC())
-			if err := test.inject(ctx, store); err != nil {
-				t.Fatal(err)
-			}
-
-			_, err := store.QueryPaths(ctx, storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"before"}}, Limit: 100})
-			var portable *apierr.Error
-			if !errors.As(err, &portable) || portable.Code() != apierr.CodeInternal {
-				t.Fatalf("legacy NUL error = %v", err)
-			}
-			if len(portable.Details()) != 0 || strings.Contains(portable.Error(), "topsecret") || strings.Contains(portable.Error(), "before") {
-				t.Fatalf("legacy NUL error disclosed stored text: %#v", portable)
 			}
 		})
 	}

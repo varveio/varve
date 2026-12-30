@@ -9,7 +9,6 @@ sql:
       - queries/storage.sql
       - queries/machines.sql
       - queries/paths.sql
-      - queries/search.sql
       - queries/refresh.sql
       - queries/cloud_accounts.sql
       - queries/inventory_handles.sql

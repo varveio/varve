@@ -66,7 +66,6 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	for start := 0; start < len(above); start += pathReadBatchSize {
 		batch, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 			StoragePk:      storagePK,
-			InventoryID:    version.InventoryID[:],
 			ManifestSha256: storedDigest(version.ManifestSHA256),
 			Paths:          above[start:min(start+pathReadBatchSize, len(above))],
 		})
@@ -143,7 +142,7 @@ func decodeProfile(stored []byte) (usage.Profile, error) {
 func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string, rows []sqlcgen.ListOwnFiguresUnderRow) (map[string]usage.OwnFigures, error) {
 	owns := make(map[string]usage.OwnFigures, len(rows))
 	for _, row := range rows {
-		if !row.OwnCoverage.Valid {
+		if !row.OwnFileCount.Valid {
 			continue
 		}
 		owns[row.Path] = storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
@@ -214,7 +213,6 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	version, _ := stamp.HandleVersion()
 	rows, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 		StoragePk:      storagePK,
-		InventoryID:    version.InventoryID[:],
 		ManifestSha256: storedDigest(version.ManifestSHA256),
 		Paths:          []string{path},
 	})
@@ -262,7 +260,6 @@ func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path
 	summary, err := queries.GetPathPatterns(ctx, sqlcgen.GetPathPatternsParams{
 		StoragePk:      storagePK,
 		Path:           path,
-		InventoryID:    version.InventoryID[:],
 		ManifestSha256: storedDigest(version.ManifestSHA256),
 	})
 	if errors.Is(err, sql.ErrNoRows) {

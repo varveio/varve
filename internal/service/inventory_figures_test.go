@@ -53,7 +53,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	}
 	defer db.Close()
 	own := map[string][2]int64{}
-	rows, err := db.Query("SELECT path, own_file_count, own_size_bytes FROM paths WHERE own_coverage = 'full'")
+	rows, err := db.Query("SELECT path, own_file_count, own_size_bytes FROM paths WHERE own_file_count IS NOT NULL")
 	if err != nil {
 		t.Fatal(err)
 	}

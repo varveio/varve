@@ -161,7 +161,7 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 		"path_tags":                      "table",
 		"path_attributes":                "table",
 		"path_tags_key_path_idx":         "index",
-		"path_attributes_scalar_key_idx": "index",
+		"path_attributes_one_value":      "trigger",
 		"path_attributes_key_value_idx":  "index",
 		"path_attributes_key_num_idx":    "index",
 		"path_tags_key_storage_path_idx": "",
@@ -312,7 +312,7 @@ FROM storages`)
 		}
 	}
 
-	// Partial unique index refuses two scalar rows for the same (path_pk, key).
+	// A trigger refuses two scalar rows for the same (path_pk, key).
 	if err := acceptedThenUndone(context.Background(), store, `INSERT INTO path_attributes (path_pk, key, kind, value, num)
 		SELECT path_pk, 'owner', 's', 'bob', NULL FROM paths WHERE path = 'runs/'`); err == nil || !isConstraint(err) {
 		t.Fatalf("duplicate scalar row err = %v, want constraint error", err)
