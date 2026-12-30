@@ -237,7 +237,7 @@ func TestInventoryImportReportClientConversionUploadsWithoutLeakingTempDir(t *te
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"handle":"h_test","kind":"upload","origin":"imported","max_bytes":1073741824,"expires_at":"2026-12-30T00:00:00Z"}`))
-		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs/files":
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs/h_test/files":
 			uploadedFiles++
 			var buf bytes.Buffer
 			_, _ = buf.ReadFrom(r.Body)
@@ -558,7 +558,7 @@ func TestInventoryImportReportFallsBackWhenServerUnavailable(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"handle":"h_test","kind":"upload","origin":"imported","max_bytes":1073741824,"expires_at":"2026-12-30T00:00:00Z"}`))
-		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs/files":
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/drop-offs/h_test/files":
 			var buf bytes.Buffer
 			_, _ = buf.ReadFrom(r.Body)
 			w.WriteHeader(http.StatusOK)

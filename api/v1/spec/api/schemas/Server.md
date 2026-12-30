@@ -40,15 +40,15 @@ The browser reads the list before offering live browsing, machine refresh or pat
 | `path-patterns` | answers `getPathPatterns`: the repeating path patterns under one folder of a Filesystem or one path of a Bucket | does not offer path summaries |
 
 A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
-This release's server always lists `query.groups`, and, unless it is read-only, `inventory.create` and a `live.` name for each protocol `listProtocols` answers.
+This release's server always lists `query.groups`, and, unless it is read-only, `inventory.create` and a `live.` name for each Bucket protocol `listProtocols` answers.
 It lists `live.filesystem` when it has a lister for the system's disks and is not read-only.
 It lists `path-patterns` when its inventory reader supports path summaries.
 
-## default_bucket_reader
+## default_reader
 
 The reader a Bucket added without one takes ([`Storage.reader`](Storage.md#reader)):
 `client` or `server`. It is `server`, unless
-`varve serve --default-bucket-reader client` makes it `client`, and it is
+`varve serve --default-reader client` makes it `client`, and it is
 the same for every request the server answers. The server of the command
 line's own process, and `varve ui`'s, always have `server`. It is always
 sent, by a read-only server too. It is a property of the running server, not of the

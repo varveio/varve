@@ -439,6 +439,17 @@ Body: `StoragePatch`
 | 200 | `StorageRemoval` |
 | default | `Error` |
 
+### checkNewStorage
+
+[`POST /storage/check`](../../api/v1/openapi/paths/storage-check.yaml): Check that a Bucket can be read before adding it
+
+Body: `CheckStorageRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `StorageCheck` |
+| default | `Error` |
+
 ### checkStorage
 
 [`POST /storage/{storage}/check`](../../api/v1/openapi/paths/storage-by-storage-check.yaml): Check that a recorded Bucket can be read
@@ -452,20 +463,9 @@ Body: `StoragePatch`
 | 200 | `StorageCheck` |
 | default | `Error` |
 
-### checkNewStorage
-
-[`POST /storage-check`](../../api/v1/openapi/paths/storage-check.yaml): Check that a Bucket can be read before adding it
-
-Body: `CheckStorageRequest`
-
-| Status | Answer |
-|---|---|
-| 200 | `StorageCheck` |
-| default | `Error` |
-
 ### listProtocols
 
-[`GET /protocols`](../../api/v1/openapi/paths/protocols.yaml): List the protocols Buckets can be read by
+[`GET /protocols`](../../api/v1/openapi/paths/protocols.yaml): List the protocols storage can be added by
 
 | Status | Answer |
 |---|---|
@@ -478,7 +478,7 @@ Body: `CheckStorageRequest`
 
 | Status | Answer |
 |---|---|
-| 200 | `ReportFormatPage` |
+| 200 | `ReportFormatList` |
 | default | `Error` |
 
 ### writeStorageMarker
@@ -725,12 +725,12 @@ Body: `ReserveDropOffRequest`
 
 ### uploadDropOffFile
 
-[`PUT /storage/{storage}/drop-offs/files`](../../api/v1/openapi/paths/storage-by-storage-drop-offs-files.yaml): Send one file of a listing to a drop-off
+[`PUT /storage/{storage}/drop-offs/{handle}/files`](../../api/v1/openapi/paths/storage-by-storage-drop-offs-by-handle-files.yaml): Send one file of a listing to a drop-off
 
 | Parameter | In | Required |
 |---|---|---|
 | `storage` | path | yes |
-| `handle` | query | yes |
+| `handle` | path | yes |
 | `name` | query | yes |
 
 | Status | Answer |
@@ -756,7 +756,7 @@ Body: `CommitInventoryRequest`
 
 ### analyzeInventory
 
-[`POST /storage/{storage}/analysis`](../../api/v1/openapi/paths/storage-by-storage-analysis.yaml): Analyze the inventory in use and store its totals
+[`POST /storage/{storage}/inventories/analyze`](../../api/v1/openapi/paths/storage-by-storage-inventories-analyze.yaml): Analyze the inventory in use and store its totals
 
 | Parameter | In | Required |
 |---|---|---|

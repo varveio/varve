@@ -1,0 +1,54 @@
+type: object
+description: >-
+  One option that a client can offer without knowing it: a protocol's
+  (`ProtocolOption`) or a report format's (`ReportFormatOption`), each of
+  which adds what holds of that kind alone.
+required: [name, type, label, help, class, required, costs]
+properties:
+  name:
+    type: string
+    description: The name a request gives it by, in snake_case.
+  type:
+    type: string
+    description: >-
+      What a value is: `string`; `bool`; or `enum`, a string among
+      `values`. A later version can add a type.
+  values:
+    type: array
+    description: The values of an `enum`; absent for another type.
+    items:
+      type: string
+  pattern:
+    type: string
+    description: A regular expression a `string` matches; absent when there is none to give.
+  default:
+    type: string
+    description: The value it has when none is given, as text; absent when there is none to state.
+  label:
+    type: string
+    description: Its name for people.
+  help:
+    type: string
+    description: What it does, in one sentence.
+  class:
+    type: string
+    description: >-
+      What its value is: `plain`; `endpoint`, the URL that is read;
+      `credential_ref`, the name of a credential on the machine that
+      reads, never the credential; or `local`, a file or program of that
+      machine. A client treats a class it does not know as it treats
+      `credential_ref`.
+  required:
+    type: boolean
+    description: Whether nothing can be done without it.
+  costs:
+    type: boolean
+    description: Whether giving it can charge the reader's own account, or say how much it may be charged.
+example:
+  name: requester_pays
+  type: bool
+  label: Requester pays
+  help: Accept the request charges of a requester-pays bucket
+  class: plain
+  required: false
+  costs: true

@@ -17,7 +17,7 @@ varve protocol COMMAND
 
 | Command | What it does |
 |---|---|
-| [`varve protocol list`](protocol-list.md) | List the kinds of Bucket Varve can add |
+| [`varve protocol list`](protocol-list.md) | List the kinds of storage that are added by address |
 
 ## Global flags
 

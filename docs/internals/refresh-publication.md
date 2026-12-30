@@ -132,7 +132,7 @@ drop-off reserved with `plan_token` (`reserveDropOff`, `uploadDropOffFile`).
 `handle` and `patch_manifest_digest`, applies the patch through Swath's
 `PatchFiles` source over the drop-off's held `files` folder, and publishes
 the observations and new inventory version in one transaction. Client
-completions keep observations dated strictly after `began_at`, except that a
+completions keep observations dated strictly after `started_at`, except that a
 new version replaces observations naming that same inventory.
 
 A path registered since the plan is `PATH_REFRESH_CONFLICT`, and the

@@ -47,7 +47,6 @@ type ReportFormatLocation struct {
 // ReportFormatOption describes one format-specific option exposed by Varve.
 type ReportFormatOption struct {
 	Name               string
-	Flag               string
 	Type               source.OptionType
 	Values             []string
 	Default            string
@@ -127,6 +126,7 @@ func LookupReportFormat(name string) (ReportFormat, bool) {
 
 func convertReportFormat(f report.Format) ReportFormat {
 	localOnly := f.Location.LocalOnly()
+	serverSupported := !localOnly && f.TargetProtocol != ""
 	options := make([]ReportFormatOption, 0, len(f.Options))
 	for _, opt := range f.Options {
 		if opt.EnablesVersions {
@@ -134,7 +134,6 @@ func convertReportFormat(f report.Format) ReportFormat {
 		}
 		options = append(options, ReportFormatOption{
 			Name:               opt.Name,
-			Flag:               opt.Flag(),
 			Type:               opt.Type,
 			Values:             slices.Clone(opt.Values),
 			Default:            opt.Default,
@@ -145,7 +144,7 @@ func convertReportFormat(f report.Format) ReportFormat {
 			Destination:        opt.Destination,
 			Costs:              opt.Costs,
 			WritesStaging:      opt.WritesStaging,
-			ServerSettable:     opt.Class == source.ClassPlain && !opt.WritesStaging,
+			ServerSettable:     serverSupported && opt.Class == source.ClassPlain && !opt.WritesStaging,
 			DerivedFromStorage: isDerivedFromStorageOption(f.Name, opt.Name),
 		})
 	}
@@ -173,7 +172,7 @@ func convertReportFormat(f report.Format) ReportFormat {
 			Requirement: f.Tool.Requirement,
 			Note:        f.Tool.Note,
 		},
-		ServerSupported: !localOnly && f.TargetProtocol != "",
+		ServerSupported: serverSupported,
 	}
 }
 

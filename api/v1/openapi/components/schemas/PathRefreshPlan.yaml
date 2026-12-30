@@ -6,13 +6,13 @@ description: |
   with what it found (`completePathRefresh`).
 
   The full rules are in spec/api/beginPathRefresh.md, beside this file.
-required: [target, began_at, expires_at, paths, registered, inventory_base, plan_token]
+required: [target, started_at, expires_at, paths, registered, inventory_base, plan_token]
 properties:
   target:
     allOf:
       - $ref: 'StoragePath.yaml'
     description: The path named, its storage's ID and the path.
-  began_at:
+  started_at:
     allOf:
       - $ref: 'Timestamp.yaml'
     description: >-
@@ -23,7 +23,7 @@ properties:
     allOf:
       - $ref: 'Timestamp.yaml'
     description: >-
-      After this time, 24 hours after `began_at`, `reserveDropOff` and
+      After this time, 24 hours after `started_at`, `reserveDropOff` and
       `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT`
       and the reason `expired`. A plan that a completion used already is
       refused with the reason `plan_used`.
@@ -63,7 +63,7 @@ example:
   target:
     storage_id: fs_d6jc2s8fctc5g3p2m7g0
     path: atlas/runs/42
-  began_at: '2026-11-26T09:02:30.120044710Z'
+  started_at: '2026-11-26T09:02:30.120044710Z'
   expires_at: '2026-11-27T09:02:30.120044710Z'
   paths: [atlas/runs/42, atlas/runs/42/checkpoints]
   registered: true

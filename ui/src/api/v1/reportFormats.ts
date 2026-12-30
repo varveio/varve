@@ -16,7 +16,7 @@ export type ReportFormatTool = components["schemas"]["ReportFormatTool"];
 
 /** listReportFormats reads the provider report formats supported by this server. */
 export async function listReportFormats(signal?: AbortSignal) {
-  return (await get<components["schemas"]["ReportFormatPage"]>(route`/report-formats`, undefined, signal)).items;
+  return (await get<components["schemas"]["ReportFormatList"]>(route`/report-formats`, undefined, signal)).items;
 }
 
 /** reportFormatsQuery lists the provider report formats supported by this server. */

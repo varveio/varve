@@ -1,5 +1,7 @@
 type: object
-description: Every protocol this server reads Buckets by.
+description: >-
+  Every protocol this server lists storage by, in one answer (*Paging* in
+  spec/api/wire-rules.md).
 required: [items]
 properties:
   items:

@@ -51,7 +51,7 @@ func (lister *InventoryLister) Create(ctx context.Context, id extid.StorageID, r
 		place, reportMeta, err = lister.readReportPlace(ctx, id, *request.Report)
 	} else {
 		if id.Type == extid.Filesystem && request.AnonymousGiven {
-			return InventoryRecord{}, false, apierr.New(apierr.CodeInvalidRequest, "--anonymous is not taken for a Filesystem", map[string]any{"field": "anonymous"})
+			return InventoryRecord{}, false, apierr.New(apierr.CodeInvalidRequest, `"anonymous" is not taken for a Filesystem`, map[string]any{"field": "anonymous"})
 		}
 		place, err = lister.readPlace(ctx, id, request.Anonymous)
 	}

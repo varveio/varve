@@ -46,8 +46,8 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 	}{
 		{"redirect", "eu-west-1", 301, []string{"us-east-1", "eu-west-1"}, ""},
 		{"other partition", "cn-north-1", 301, []string{"us-east-1", "cn-north-1"}, ""},
-		{"missing", "", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
-		{"invalid", "not-a-region", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket. Retry with --s3-region REGION."},
+		{"missing", "", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket: the option \"region\" names it."},
+		{"invalid", "not-a-region", 301, []string{"us-east-1"}, "S3 region discovery failed for s3://fixture-bucket: the option \"region\" names it."},
 		{"temporary redirect", "", 307, []string{"us-east-1"}, "s3://fixture-bucket could not be reached over the network. Check the connection and retry."},
 		{"permanent redirect", "", 308, []string{"us-east-1"}, "s3://fixture-bucket could not be reached over the network. Check the connection and retry."},
 		{"denied", "", 403, []string{"us-east-1"}, "anonymous listing of s3://fixture-bucket was denied. Check that the bucket allows public listing."},

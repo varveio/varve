@@ -27,7 +27,7 @@ RecordStory:
         - query.groups
         - path-patterns
       read_only: false
-      default_bucket_reader: server
+      default_reader: server
       drop_offs:
         - kind: upload
           max_bytes: 1073741824

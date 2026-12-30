@@ -1035,6 +1035,36 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /storage/check:
+    post:
+      operationId: checkNewStorage
+      tags: [storage]
+      summary: Check that a Bucket can be read before adding it
+      description: |
+        Varve lists one short page of the Bucket, for at most five seconds,
+        and saves nothing. A Bucket that cannot be read is an answer
+        with `reachable` false and the `reason`, not an error.
+
+        Only this POST takes the address `/storage/check`: every other
+        method there is of a storage whose slug is `check`.
+
+        The full rules are in spec/api/checkNewStorage.md, beside this file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckStorageRequest'
+      responses:
+        '200':
+          description: Whether the Bucket can be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageCheck'
+        default:
+          $ref: '#/components/responses/Error'
+
   /storage/{storage}/check:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
@@ -1058,41 +1088,14 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /storage-check:
-    post:
-      operationId: checkNewStorage
-      tags: [storage]
-      summary: Check that a Bucket can be read before adding it
-      description: |
-        Varve lists one short page of the Bucket, for at most five seconds,
-        and saves nothing. A Bucket that cannot be read is an answer
-        with `reachable` false and the `reason`, not an error.
-
-        The full rules are in spec/api/checkNewStorage.md, beside this file.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CheckStorageRequest'
-      responses:
-        '200':
-          description: Whether the Bucket can be read.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/StorageCheck'
-        default:
-          $ref: '#/components/responses/Error'
-
   /protocols:
     get:
       operationId: listProtocols
       tags: [storage]
-      summary: List the protocols Buckets can be read by
+      summary: List the protocols storage can be added by
       description: >-
-        Answers what this server can add a Bucket of, and the options each
-        kind takes, so that a client can offer them without knowing them. It
+        Answers the kinds of Bucket and of listed Filesystem this server can
+        add by address, and the options each takes, so that a client can offer them without knowing them. It
         reads nothing, and the answer changes only with the server's version.
       responses:
         '200':
@@ -1119,7 +1122,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReportFormatPage'
+                $ref: '#/components/schemas/ReportFormatList'
         default:
           $ref: '#/components/responses/Error'
 
@@ -1740,7 +1743,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /storage/{storage}/drop-offs/files:
+  /storage/{storage}/drop-offs/{handle}/files:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
     put:
@@ -1833,7 +1836,7 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /storage/{storage}/analysis:
+  /storage/{storage}/inventories/analyze:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
     post:
@@ -2573,9 +2576,9 @@ components:
       example: [completed]
     DropOffHandleParam:
       name: handle
-      in: query
+      in: path
       required: true
-      description: The handle `reserveDropOff` answered.
+      description: The drop-off's handle, as `reserveDropOff` answered it.
       schema:
         type: string
         minLength: 1
@@ -3685,7 +3688,7 @@ components:
           description: >-
             When the earliest storage read that produced these figures
             began: the start of the walk or first provider request for a
-            live read (the plan's `began_at` for a client's read); for a
+            live read (the plan's `started_at` for a client's read); for a
             figure read from an inventory, the earliest start time among
             the surviving listing ranges covering the path (for a store's
             own report, its `InventoryResult.current_through`). Null or absent
@@ -8475,7 +8478,7 @@ components:
         when an inventory is deleted by it.
       enum: [latest, two, all]
       example: two
-    BucketReader:
+    StorageReader:
       type: string
       description: >-
         Who reads a Bucket or listable remote Filesystem. `client`: the client
@@ -8670,10 +8673,10 @@ components:
             The full rules are in spec/api/schemas/Storage.md#anonymous, beside this file.
         reader:
           oneOf:
-            - $ref: '#/components/schemas/BucketReader'
+            - $ref: '#/components/schemas/StorageReader'
             - $ref: '#/components/schemas/NullValue'
           nullable: true
-          x-go-type: BucketReader
+          x-go-type: StorageReader
           description: |
             Who reads a Bucket or listable remote Filesystem: who makes its
             listings (and, for a Bucket, its live reads and first path
@@ -8739,14 +8742,22 @@ components:
     Protocol:
       type: object
       description: |
-        One protocol this server reads Buckets by, with everything a client
-        needs to add one: the parts of its address, its options, and what
-        pricing settings it takes. A server of another version can have others.
-      required: [name, label, scheme, aliases, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
+        One protocol this server lists storage by, with everything a client
+        needs to add a storage of it: the parts of its address, its options,
+        and what pricing settings it takes. A server of another version can
+        have others.
+      required: [name, kind, label, scheme, aliases, address, options, presets, anonymous, credentials, cloud_account_provider, pricing_settings]
       properties:
         name:
           type: string
-          description: What `Storage.protocol` says for a Bucket read by it.
+          description: What `Storage.protocol` says for a storage read by it.
+        kind:
+          allOf:
+            - $ref: '#/components/schemas/StorageKind'
+          description: >-
+            What its storage is: `bucket`, or `filesystem` for one that an
+            inventory lists and nothing reads live, such as HDFS. A Filesystem's
+            has no options, aliases, presets or pricing settings.
         label:
           type: string
           description: Its name for people.
@@ -8763,7 +8774,7 @@ components:
         address:
           type: array
           description: >-
-            The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER`
+            The parts of a storage's address, in order: `az://ACCOUNT/CONTAINER`
             has two. They follow the scheme, joined by `/`.
           items:
             $ref: '#/components/schemas/ProtocolAddressPart'
@@ -8799,6 +8810,7 @@ components:
             type: string
       example:
         name: vercel_blob
+        kind: bucket
         label: Vercel Blob
         scheme: vercel
         aliases: []
@@ -8814,7 +8826,6 @@ components:
             required: false
             identity: false
             costs: false
-            flag: vercel-token-env
         presets: []
         anonymous: false
         credentials: The BLOB_READ_WRITE_TOKEN environment variable
@@ -8843,12 +8854,12 @@ components:
             Static option values implied by the alias when not given explicitly.
         resolution:
           type: string
-          enum: [static, reader_env, reader_lookup]
           description: >-
             What completing the alias needs beyond its static defaults: `static`
             completes offline, `reader_env` may read the reader's environment or
             shared configuration, and `reader_lookup` may contact the service on
-            the reading machine.
+            the reading machine. A later version can add a value, which a client
+            takes as it takes `reader_lookup`.
         supports_anonymous:
           type: boolean
           description: >-
@@ -8868,7 +8879,7 @@ components:
         help: A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing
     ProtocolAddressPart:
       type: object
-      description: One part of a Bucket's address.
+      description: One part of a storage's address.
       required: [name, label]
       properties:
         name:
@@ -8882,17 +8893,22 @@ components:
       example:
         name: bucket
         label: Bucket
-    ProtocolOption:
+    OptionDescription:
       type: object
-      description: One option of a protocol's Buckets (`Storage.options`).
-      required: [name, type, label, help, class, required, identity, costs, flag]
+      description: >-
+        One option that a client can offer without knowing it: a protocol's
+        (`ProtocolOption`) or a report format's (`ReportFormatOption`), each of
+        which adds what holds of that kind alone.
+      required: [name, type, label, help, class, required, costs]
       properties:
         name:
           type: string
+          description: The name a request gives it by, in snake_case.
         type:
           type: string
-          enum: [string, bool, enum]
-          description: An `enum` is a string among `values`.
+          description: >-
+            What a value is: `string`; `bool`; or `enum`, a string among
+            `values`. A later version can add a type.
         values:
           type: array
           description: The values of an `enum`; absent for another type.
@@ -8901,6 +8917,9 @@ components:
         pattern:
           type: string
           description: A regular expression a `string` matches; absent when there is none to give.
+        default:
+          type: string
+          description: The value it has when none is given, as text; absent when there is none to state.
         label:
           type: string
           description: Its name for people.
@@ -8910,22 +8929,35 @@ components:
         class:
           type: string
           description: >-
-            What its value is: `plain`; `endpoint`, the URL the Bucket is read
-            at; or `credential_ref`, the name of a credential on the machine
-            that reads, never the credential. A client treats a class it does
-            not know as it treats `credential_ref`.
+            What its value is: `plain`; `endpoint`, the URL that is read;
+            `credential_ref`, the name of a credential on the machine that
+            reads, never the credential; or `local`, a file or program of that
+            machine. A client treats a class it does not know as it treats
+            `credential_ref`.
         required:
           type: boolean
-          description: Whether a Bucket cannot be added without it.
+          description: Whether nothing can be done without it.
+        costs:
+          type: boolean
+          description: Whether giving it can charge the reader's own account, or say how much it may be charged.
+      example:
+        name: requester_pays
+        type: bool
+        label: Requester pays
+        help: Accept the request charges of a requester-pays bucket
+        class: plain
+        required: false
+        costs: true
+    ProtocolOption:
+      type: object
+      description: One option of a protocol's Buckets (`Storage.options`).
+      allOf:
+        - $ref: '#/components/schemas/OptionDescription'
+      required: [identity]
+      properties:
         identity:
           type: boolean
           description: Whether it says which Bucket this is, so that it never changes.
-        costs:
-          type: boolean
-          description: Whether setting it can charge the reader's own account.
-        flag:
-          type: string
-          description: The flag of `varve storage add` that gives it, without the dashes.
       example:
         name: requester_pays
         type: bool
@@ -8935,7 +8967,6 @@ components:
         required: false
         identity: false
         costs: true
-        flag: s3-requester-pays
     ProtocolPreset:
       type: object
       description: >-
@@ -8959,7 +8990,9 @@ components:
         options: {endpoint_url: 'https://ACCOUNT_ID.r2.cloudflarestorage.com', region: auto}
     ProtocolList:
       type: object
-      description: Every protocol this server reads Buckets by.
+      description: >-
+        Every protocol this server lists storage by, in one answer (*Paging* in
+        spec/api/wire-rules.md).
       required: [items]
       properties:
         items:
@@ -9420,11 +9453,11 @@ components:
             refused. Absent, a new Bucket has it false.
         reader:
           allOf:
-            - $ref: '#/components/schemas/BucketReader'
+            - $ref: '#/components/schemas/StorageReader'
           description: >-
             Who reads the Bucket or listable remote Filesystem (`Storage.reader`).
             Absent, a new Bucket or listable remote Filesystem takes the server's
-            default (`Server.default_bucket_reader`), which is `server` unless the
+            default (`Server.default_reader`), which is `server` unless the
             server was started with another. Refused for a local disk or
             import-only external Filesystem with `INVALID_REQUEST`.
         lookup_location:
@@ -9783,12 +9816,12 @@ components:
           x-omitzero: true
         reader:
           allOf:
-            - $ref: '#/components/schemas/BucketReader'
+            - $ref: '#/components/schemas/StorageReader'
           description: >-
             Sets a Bucket's `Storage.reader`. Refused for a Filesystem
             with `INVALID_REQUEST`, and as a change to `client` while the
             server lists the Bucket with `INVENTORY_ACTIVE`.
-          x-go-type: wire.Field[BucketReader]
+          x-go-type: wire.Field[StorageReader]
           x-go-type-import:
             path: github.com/varveio/varve/internal/wire
           x-go-type-skip-optional-pointer: true
@@ -10392,7 +10425,7 @@ components:
             - query.groups
             - path-patterns
           read_only: false
-          default_bucket_reader: server
+          default_reader: server
           drop_offs:
             - kind: upload
               max_bytes: 1073741824
@@ -10404,7 +10437,7 @@ components:
         The server that answers: what it can do (`features`), whether it
         is read-only (`read_only`) and, as `varve version` prints it,
         which build it is.
-      required: [features, read_only, default_bucket_reader, drop_offs]
+      required: [features, read_only, default_reader, drop_offs]
       properties:
         features:
           type: array
@@ -10432,17 +10465,17 @@ components:
 
             The full rules are in spec/api/schemas/Server.md#a-read-only-server, beside this file.
           example: false
-        default_bucket_reader:
+        default_reader:
           allOf:
-            - $ref: '#/components/schemas/BucketReader'
+            - $ref: '#/components/schemas/StorageReader'
           description: |
             The reader a Bucket added without one takes
             (`CreateStorageRequest.reader`): `server`, unless the server
-            was started with `varve serve --default-bucket-reader client`.
+            was started with `varve serve --default-reader client`.
             Always sent by this server; a client of an earlier one, which
             does not send it, takes `server`.
 
-            The full rules are in spec/api/schemas/Server.md#default_bucket_reader, beside this file.
+            The full rules are in spec/api/schemas/Server.md#default_reader, beside this file.
           example: server
         drop_offs:
           type: array
@@ -11896,7 +11929,7 @@ components:
             or null for an external listing (`listing`).
         schema:
           type: string
-          description: Swath dataset schema written by this format (for example `s3-objects/v1`).
+          description: Swath dataset schema written by this format (for example `swath/s3-objects/v1`).
         location:
           $ref: '#/components/schemas/ReportFormatLocation'
         options:
@@ -11922,7 +11955,7 @@ components:
         label: Amazon S3 Inventory
         summary: an AWS S3 Inventory report (CSV, Parquet or ORC)
         target_protocol: s3
-        schema: s3-objects/v1
+        schema: swath/s3-objects/v1
         location:
           schemes: [s3]
           accepts_local_path: true
@@ -11974,46 +12007,14 @@ components:
         help: An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH
     ReportFormatOption:
       type: object
-      description: One format-specific option of a native report format.
-      required: [name, flag, type, label, help, class, required, destination, costs, writes_staging, server_settable, derived_from_storage]
+      description: One option of a native report format (`createInventory`, `report.options`).
+      allOf:
+        - $ref: '#/components/schemas/OptionDescription'
+      required: [destination, writes_staging, server_settable, derived_from_storage]
       properties:
-        name:
-          type: string
-          description: Stable snake_case option name.
-        flag:
-          type: string
-          description: The `swath import` CLI flag name without leading dashes.
-        type:
-          type: string
-          enum: [string, bool, enum]
-          description: An `enum` is a string among `values`.
-        values:
-          type: array
-          description: The accepted values of an `enum`; absent for another type.
-          items:
-            type: string
-        default:
-          type: string
-          description: The option's default value as typed; absent when there is none.
-        label:
-          type: string
-          description: Its name for people.
-        help:
-          type: string
-          description: What it does, in one sentence.
-        class:
-          type: string
-          description: >-
-            What its value is: `plain`, `local`, `endpoint`, or `credential_ref`.
-        required:
-          type: boolean
-          description: Whether every conversion of this format requires it.
         destination:
           type: boolean
           description: Whether setting it can change the remote host or destination contacted.
-        costs:
-          type: boolean
-          description: Whether setting it can direct or cap cloud query or request charges.
         writes_staging:
           type: boolean
           description: Whether setting it writes temporary files to a remote staging prefix.
@@ -12021,7 +12022,9 @@ components:
           type: boolean
           description: >-
             Whether a server-side conversion (`createInventory` with `report`)
-            accepts this option under the fail-closed server policy.
+            accepts it under the fail-closed server policy; false for every
+            option of a format the server does not convert
+            (`ReportFormat.server_supported`).
         derived_from_storage:
           type: boolean
           description: >-
@@ -12030,7 +12033,6 @@ components:
             `hdfs-fsimage`, and `source_uri` for `listing`).
       example:
         name: s3_region
-        flag: s3-region
         type: string
         label: S3 region
         help: The region of an s3:// source bucket
@@ -12064,9 +12066,11 @@ components:
         name: duckdb
         requirement: optional
         note: Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.
-    ReportFormatPage:
+    ReportFormatList:
       type: object
-      description: Every native provider report format this server knows.
+      description: >-
+        Every native provider report format this server knows, in one answer
+        (*Paging* in spec/api/wire-rules.md).
       required: [items]
       properties:
         items:
@@ -12488,13 +12492,15 @@ components:
       type: object
       description: |
         What `analyzeInventory` counted from a Bucket's inventory in use and stored.
-      required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
+      required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, file_count, size_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
       properties:
         storage_id:
-          type: string
+          allOf:
+            - $ref: '#/components/schemas/StorageID'
           description: The Bucket's ID.
         inventory_id:
-          type: string
+          allOf:
+            - $ref: '#/components/schemas/InventoryID'
           description: The inventory in use that was analyzed.
         manifest_digest:
           $ref: '#/components/schemas/ManifestDigest'
@@ -12512,12 +12518,12 @@ components:
             (`Path.registration_method`); the rest are the manual
             registrations and the root, as `getRecord`'s status counts
             registered paths.
-        object_count:
+        file_count:
           type: integer
           format: int64
           minimum: 0
           description: Every object of the listing.
-        total_bytes:
+        size_bytes:
           type: integer
           format: int64
           minimum: 0
@@ -12526,7 +12532,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: The objects whose length the listing does not record, which add nothing to `total_bytes`.
+          description: The objects whose length the listing does not record, which add nothing to `size_bytes`.
         coverage:
           allOf:
             - $ref: '#/components/schemas/Coverage'
@@ -12764,13 +12770,13 @@ components:
         with what it found (`completePathRefresh`).
 
         The full rules are in spec/api/beginPathRefresh.md, beside this file.
-      required: [target, began_at, expires_at, paths, registered, inventory_base, plan_token]
+      required: [target, started_at, expires_at, paths, registered, inventory_base, plan_token]
       properties:
         target:
           allOf:
             - $ref: '#/components/schemas/StoragePath'
           description: The path named, its storage's ID and the path.
-        began_at:
+        started_at:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: >-
@@ -12781,7 +12787,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
           description: >-
-            After this time, 24 hours after `began_at`, `reserveDropOff` and
+            After this time, 24 hours after `started_at`, `reserveDropOff` and
             `completePathRefresh` refuse the plan with `PATH_REFRESH_CONFLICT`
             and the reason `expired`. A plan that a completion used already is
             refused with the reason `plan_used`.
@@ -12821,7 +12827,7 @@ components:
         target:
           storage_id: fs_d6jc2s8fctc5g3p2m7g0
           path: atlas/runs/42
-        began_at: '2026-11-26T09:02:30.120044710Z'
+        started_at: '2026-11-26T09:02:30.120044710Z'
         expires_at: '2026-11-27T09:02:30.120044710Z'
         paths: [atlas/runs/42, atlas/runs/42/checkpoints]
         registered: true
@@ -12839,16 +12845,16 @@ components:
 
         The full rules are in spec/api/beginPathRefresh.md#the-inventory-base, beside this file.
       additionalProperties: false
-      required: [inventory_id, manifest_sha256, manifest, base_lists_folder]
+      required: [inventory_id, manifest_digest, manifest, base_lists_folder]
       properties:
         inventory_id:
           allOf:
             - $ref: '#/components/schemas/InventoryID'
           description: The inventory in use.
-        manifest_sha256:
-          type: string
-          pattern: '^[0-9a-f]{64}$'
-          description: The SHA-256 of `manifest`, which names the version.
+        manifest_digest:
+          allOf:
+            - $ref: '#/components/schemas/ManifestDigest'
+          description: The digest of `manifest`, which names the version.
         manifest:
           type: string
           format: byte
@@ -15013,7 +15019,7 @@ components:
             - query.groups
             - path-patterns
           read_only: false
-          default_bucket_reader: server
+          default_reader: server
           drop_offs:
             - kind: upload
               max_bytes: 1073741824
@@ -15349,7 +15355,7 @@ components:
         target:
           storage_id: fs_d6jc2s8fctc5g3p2m7g0
           path: atlas/runs/42
-        began_at: '2026-11-26T09:02:30.120044710Z'
+        started_at: '2026-11-26T09:02:30.120044710Z'
         expires_at: '2026-11-27T09:02:30.120044710Z'
         paths: [atlas/runs/42, atlas/runs/42/checkpoints]
         registered: true
@@ -15825,8 +15831,8 @@ components:
         manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         path_count: 3
         automatic_path_count: 1
-        object_count: 48210
-        total_bytes: 1318554959872
+        file_count: 48210
+        size_bytes: 1318554959872
         unsized_files: 0
         coverage: full
         capped_path_count: 0

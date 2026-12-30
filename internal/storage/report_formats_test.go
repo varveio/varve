@@ -70,14 +70,12 @@ func TestReportFormatsCatalogExcludesVersionsAndFlagsPolicy(t *testing.T) {
 		{
 			name: "hdfs-fsimage", targetProtocol: "hdfs", serverSupported: false,
 			availNoTool: false, availWithDuckDB: false,
-			settable:   []string{"hdfs_nameservice"},
-			clientOnly: []string{"hdfs_version_file"},
+			clientOnly: []string{"hdfs_nameservice", "hdfs_version_file"},
 		},
 		{
 			name: "listing", targetProtocol: "", serverSupported: false,
 			availNoTool: false, availWithDuckDB: false,
-			settable:   []string{"listed_at", "mode", "partial", "source_uri"},
-			clientOnly: []string{"duckdb"},
+			clientOnly: []string{"duckdb", "listed_at", "mode", "partial", "source_uri"},
 		},
 	} {
 		f, ok := byName[tc.name]

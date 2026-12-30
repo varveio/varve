@@ -23,7 +23,7 @@ a file beside the socket that Varve removes when it stops.
 A Bucket read by the client is read by the client that runs each
 command, with its own credentials, which sends Varve what it read.
 Varve refuses to read it live or to list it. Varve alone reads a
-Bucket added without --reader, unless --default-bucket-reader
+Bucket added without --reader, unless --default-reader
 client makes it one read by the client.
 
 --allow-import-from lets clients import a listing or convert a
@@ -58,7 +58,7 @@ when it stops.
 A Bucket read by the client is read by the client that runs each
 command, with its own credentials, which sends Varve what it read.
 Varve refuses to read it live or to list it. Varve alone reads a
-Bucket added without --reader, unless --default-bucket-reader
+Bucket added without --reader, unless --default-reader
 client makes it one read by the client.
 
 --allow-import-from lets clients import a listing or convert a
@@ -83,7 +83,7 @@ varve serve
 |---|---|
 | `--allow-import-from PREFIX` | Let clients import a listing or convert a remote report under this s3://, gs://, az:// or bq://PROJECT[.NAME] prefix (manifest formats need a whole bucket). |
 | `--allowed-host HOST` | Accept this additional name in the TCP request's Host header. Repeatable. |
-| `--default-bucket-reader READER` | Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command. |
+| `--default-reader READER` | Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command. |
 | `--listen HOST:PORT` | Also listen on this loopback address. Use port 0 for a free port. |
 | `--read-only` | Serve the record read-only. Nothing in it can be changed, and no storage is read. |
 | `--socket PATH` | Use this Unix socket path or Windows named pipe URL. |
@@ -101,7 +101,7 @@ varve serve
 ```text
 varve serve
 varve serve --listen 127.0.0.1:7410
-varve serve --default-bucket-reader client
+varve serve --default-reader client
 varve serve --allow-import-from s3://example-inventories
 ```
 

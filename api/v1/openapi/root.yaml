@@ -82,9 +82,9 @@ paths:
 
   /storage/{storage}: {$ref: paths/storage-by-storage.yaml}
 
-  /storage/{storage}/check: {$ref: paths/storage-by-storage-check.yaml}
+  /storage/check: {$ref: paths/storage-check.yaml}
 
-  /storage-check: {$ref: paths/storage-check.yaml}
+  /storage/{storage}/check: {$ref: paths/storage-by-storage-check.yaml}
 
   /protocols: {$ref: paths/protocols.yaml}
 
@@ -117,11 +117,11 @@ paths:
 
   /storage/{storage}/drop-offs: {$ref: paths/storage-by-storage-drop-offs.yaml}
 
-  /storage/{storage}/drop-offs/files: {$ref: paths/storage-by-storage-drop-offs-files.yaml}
+  /storage/{storage}/drop-offs/{handle}/files: {$ref: paths/storage-by-storage-drop-offs-by-handle-files.yaml}
 
   /storage/{storage}/inventories/commit: {$ref: paths/storage-by-storage-inventories-commit.yaml}
 
-  /storage/{storage}/analysis: {$ref: paths/storage-by-storage-analysis.yaml}
+  /storage/{storage}/inventories/analyze: {$ref: paths/storage-by-storage-inventories-analyze.yaml}
 
   /inventories: {$ref: paths/inventories.yaml}
 
@@ -338,11 +338,12 @@ components:
     # ── Storage ────────────────────────────────────────────────────────────
     StorageKind: {$ref: components/schemas/StorageKind.yaml}
     InventoryRetention: {$ref: components/schemas/InventoryRetention.yaml}
-    BucketReader: {$ref: components/schemas/BucketReader.yaml}
+    StorageReader: {$ref: components/schemas/StorageReader.yaml}
     Storage: {$ref: components/schemas/Storage.yaml}
     Protocol: {$ref: components/schemas/Protocol.yaml}
     ProtocolAlias: {$ref: components/schemas/ProtocolAlias.yaml}
     ProtocolAddressPart: {$ref: components/schemas/ProtocolAddressPart.yaml}
+    OptionDescription: {$ref: components/schemas/OptionDescription.yaml}
     ProtocolOption: {$ref: components/schemas/ProtocolOption.yaml}
     ProtocolPreset: {$ref: components/schemas/ProtocolPreset.yaml}
     ProtocolList: {$ref: components/schemas/ProtocolList.yaml}
@@ -426,7 +427,7 @@ components:
     ReportFormatLocation: {$ref: components/schemas/ReportFormatLocation.yaml}
     ReportFormatOption: {$ref: components/schemas/ReportFormatOption.yaml}
     ReportFormatTool: {$ref: components/schemas/ReportFormatTool.yaml}
-    ReportFormatPage: {$ref: components/schemas/ReportFormatPage.yaml}
+    ReportFormatList: {$ref: components/schemas/ReportFormatList.yaml}
     CreateInventoryReportRequest: {$ref: components/schemas/CreateInventoryReportRequest.yaml}
     CreateInventoryRequest: {$ref: components/schemas/CreateInventoryRequest.yaml}
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
@@ -544,7 +545,7 @@ components:
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
     InventoryArchiveImported: {$ref: components/examples/inventories.yaml#/InventoryArchiveImported}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
-    InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive}
+    InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-inventories-analyze.yaml#/InventoryAnalysisArchive}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
     StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
     ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}

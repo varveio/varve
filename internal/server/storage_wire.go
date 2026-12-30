@@ -299,7 +299,7 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 				result.Options[k] = v
 			}
 			if proto, known := storage.TreeProtocolNamed(record.Remote.Protocol); known && proto.Capabilities.List {
-				reader := apiv1.BucketReader(record.Remote.Reader)
+				reader := apiv1.StorageReader(record.Remote.Reader)
 				result.Reader = &reader
 			}
 			return nil
@@ -339,7 +339,7 @@ func setStorageResponseSettings(result *apiv1.Storage, resource storage.Resource
 	result.URI = storage.BucketURI(record)
 	result.LiveListing = record.LiveListing
 	result.Anonymous = record.Anonymous
-	reader := apiv1.BucketReader(record.Reader)
+	reader := apiv1.StorageReader(record.Reader)
 	result.Reader = &reader
 	result.InventoryID = inventoryID(record.InventoryID)
 	result.Protocol = &name

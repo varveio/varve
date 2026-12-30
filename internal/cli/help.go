@@ -13,6 +13,7 @@ import (
 
 //go:generate go run ./helpgen ../../api/v1/cli.yaml help.gen.go
 //go:generate go run ./helpgen -vocabulary ../../api/v1/cli.yaml ../../ui/src/api/vocabulary.gen.ts
+//go:generate go run ./helpgen -option-flags ../../api/v1/cli.yaml ../../ui/src/api/optionFlags.gen.ts
 //go:generate go run ./helpgen -reference ../../api/v1/cli.yaml ../../api/v1/openapi.yaml ../../docs/reference
 
 // The help pages are made from api/v1/cli.yaml by helpgen (help.gen.go):

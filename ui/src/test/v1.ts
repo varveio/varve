@@ -102,10 +102,10 @@ export const labAWS = {
   updated_at: "2026-11-19T11:40:55.018334671Z",
 } satisfies CloudAccount;
 
-export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false, default_bucket_reader: "server", drop_offs: [] } } satisfies RecordInfo;
+export const record = { home_path: "/home/dana/.varveio", own_machine: devbox, default_machine_slug: null, server: { features: [], read_only: false, default_reader: "server", drop_offs: [] } } satisfies RecordInfo;
 
 /** readOnlyRecord is the record as a read-only server answers it: no `live.` feature, no `inventory.create`. */
-export const readOnlyRecord = { ...record, home_path: null, server: { features: ["query.groups"], read_only: true, default_bucket_reader: "server", drop_offs: [] } } satisfies RecordInfo;
+export const readOnlyRecord = { ...record, home_path: null, server: { features: ["query.groups"], read_only: true, default_reader: "server", drop_offs: [] } } satisfies RecordInfo;
 
 /**
  * answerRecord puts the record's read in `client` as answered for good: a server that writes, or
@@ -336,7 +336,7 @@ export function legacyWire(old: Fetch): Fetch {
   };
 }
 
-/** protocols are those this build's server reads Buckets by, as GET /protocols lists them. */
+/** protocols are those this build's server lists storage by, as GET /protocols lists them. */
 export const protocols = protocolList.items as Protocol[];
 
 /** reportFormats are the native provider report formats this build exposes, as GET /report-formats lists them. */
