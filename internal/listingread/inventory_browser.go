@@ -433,8 +433,8 @@ func (opening *inventoryOpening) finish(listing *swathListing, err error) {
 	browser.mu.Unlock()
 
 	_ = listing.Close()
-	close(opening.done)
 	closeAll(retired)
+	close(opening.done)
 }
 
 // wait waits for the opening to end and returns the caller's lease on what

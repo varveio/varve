@@ -46,7 +46,8 @@ func TestInventoryBrowserConcurrentCallersShareOneOpening(t *testing.T) {
 	listing := waitForBrowser(t, first.opened, "first open")
 	second := startBrowserOpen(t, browser, source, id, handle)
 	third := startBrowserOpen(t, browser, source, id, handle)
-	untilWaiting(t, browser, 3)
+	waitForBrowser(t, second.waiting, "second caller")
+	waitForBrowser(t, third.waiting, "third caller")
 
 	first.resume()
 	var leases []*inventoryLease
@@ -78,7 +79,7 @@ func TestInventoryBrowserOpeningOutlivesItsFirstCaller(t *testing.T) {
 	first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
 	listing := waitForBrowser(t, first.opened, "first open")
 	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	untilWaiting(t, browser, 2)
+	waitForBrowser(t, second.waiting, "second caller")
 
 	first.cancel()
 	if result := waitForBrowser(t, first.result, "the canceled acquisition"); !errors.Is(result.err, context.Canceled) {
@@ -97,7 +98,7 @@ func TestInventoryBrowserEndsAnOpeningNobodyWaitsFor(t *testing.T) {
 	first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
 	listing := waitForBrowser(t, first.opened, "first open")
 	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	untilWaiting(t, browser, 2)
+	waitForBrowser(t, second.waiting, "second caller")
 
 	first.cancel()
 	waitForBrowser(t, first.result, "first acquisition")
@@ -125,15 +126,16 @@ func TestInventoryBrowserFailedOpeningIsTriedAgain(t *testing.T) {
 	proceed := make(chan struct{})
 	results := make(chan error, 2)
 	for range cap(results) {
+		ctx, waiting := newWaitingContext(t.Context())
 		go func() {
-			_, err := browser.acquireWith(t.Context(), source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
+			_, err := browser.acquireWith(ctx, source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
 				<-proceed
 				return nil, failure
 			})
 			results <- err
 		}()
+		waitForBrowser(t, waiting, "a caller")
 	}
-	untilWaiting(t, browser, 2)
 	close(proceed)
 	for range cap(results) {
 		if err := waitForBrowser(t, results, "a failed acquisition"); !errors.Is(err, failure) {
@@ -178,7 +180,7 @@ func TestInventoryBrowserLateOpeningKeepsTheNewerInventory(t *testing.T) {
 	waitForBrowser(t, second.result, "the newer inventory's acquisition").lease.release()
 
 	third := startBrowserOpen(t, browser, source, id, older)
-	untilWaiting(t, browser, 2)
+	waitForBrowser(t, third.waiting, "a caller of the older inventory")
 	first.resume()
 	for _, pending := range []pendingBrowserOpen{first, third} {
 		result := waitForBrowser(t, pending.result, "the older inventory's acquisition")
@@ -204,7 +206,7 @@ func TestInventoryBrowserJoinedOpeningChecksTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	untilWaiting(t, browser, 2)
+	waitForBrowser(t, second.waiting, "second caller")
 	first.resume()
 	if result := waitForBrowser(t, second.result, "second acquisition"); !errors.Is(result.err, errDatasetMissing) || result.lease != nil {
 		t.Fatalf("second acquisition = %+v, want a missing manifest", result)
@@ -233,13 +235,18 @@ func TestInventoryBrowserRefusesBeforeJoining(t *testing.T) {
 		return err
 	}
 	ctx, cancel := context.WithCancel(t.Context())
+	ctx, waiting := newWaitingContext(ctx)
 	first := make(chan error, 1)
 	go func() { first <- open(ctx) }()
-	untilWaiting(t, browser, 1)
+	waitForBrowser(t, waiting, "first caller")
 	if err := open(context.WithValue(t.Context(), refusedCaller{}, true)); !errors.Is(err, refused) {
 		t.Errorf("a refused caller = %v, want its refusal", err)
 	}
-	untilWaiting(t, browser, 1)
+	browser.mu.Lock()
+	if len(browser.openings) != 1 || browser.openings[0].waiting != 1 {
+		t.Errorf("openings = %+v, want one that the first caller waits for", browser.openings)
+	}
+	browser.mu.Unlock()
 	cancel()
 	if err := waitForBrowser(t, first, "first acquisition"); !errors.Is(err, context.Canceled) {
 		t.Errorf("first acquisition = %v, want its cancellation", err)
@@ -286,26 +293,21 @@ func openForTest(ctx context.Context, handle storage.InventoryHandleRecord, sour
 	return reopenSwathListing(ctx, handle, source, cache, DatasetReads{})
 }
 
-// untilWaiting waits at most two seconds until the browser's openings have
-// callers waiting in all.
-func untilWaiting(t *testing.T, browser *inventoryBrowser, callers int) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		waiting := 0
-		browser.mu.Lock()
-		for _, opening := range browser.openings {
-			waiting += opening.waiting
-		}
-		browser.mu.Unlock()
-		if waiting == callers {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d callers wait, want %d", waiting, callers)
-		}
-		time.Sleep(time.Millisecond)
-	}
+// waitingContext says when a call first waits for its end, which a caller of
+// acquireWith does once an opening counts it.
+type waitingContext struct {
+	context.Context
+	waits func()
+}
+
+func (ctx waitingContext) Done() <-chan struct{} {
+	ctx.waits()
+	return ctx.Context.Done()
+}
+
+func newWaitingContext(ctx context.Context) (context.Context, <-chan struct{}) {
+	waiting := make(chan struct{})
+	return waitingContext{ctx, sync.OnceFunc(func() { close(waiting) })}, waiting
 }
 
 func TestInventoryBrowserCloseDuringOpenDiscardsListing(t *testing.T) {
@@ -348,6 +350,8 @@ type pendingBrowserOpen struct {
 	result <-chan browserOpenResult
 	resume func()
 	cancel func()
+	// waiting is closed once the caller waits for an opening.
+	waiting <-chan struct{}
 }
 
 func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord) pendingBrowserOpen {
@@ -359,6 +363,7 @@ func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventoryS
 	done := make(chan struct{})
 	var lease *inventoryLease
 	ctx, cancel := context.WithCancel(context.Background())
+	ctx, waiting := newWaitingContext(ctx)
 
 	t.Cleanup(func() {
 		cancel()
@@ -384,7 +389,7 @@ func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventoryS
 		})
 		result <- browserOpenResult{lease, err}
 	}()
-	return pendingBrowserOpen{opened, result, resume, cancel}
+	return pendingBrowserOpen{opened, result, resume, cancel, waiting}
 }
 
 func waitForBrowser[T any](t *testing.T, ready <-chan T, operation string) T {
