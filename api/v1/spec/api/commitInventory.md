@@ -177,7 +177,7 @@ Putting an `origin: client` inventory in use applies [`Storage.inventory_retenti
 In addition, after recording and activating a new `in_record` copy, a storage whose setting is `latest` or `two` retains at most 8 non-in-use copies per `origin`, deleting older ones and their files after the transaction commits.
 With `all` no copy is deleted, however many there are: they take space in the record until `deleteInventory` deletes them. When the disk is full, the next commit is refused with `UNAVAILABLE` and records nothing.
 `in_place` inventories are never pruned by retention or the copy cap.
-The 201 answer names in `deleted_inventories` those this commit deleted, by either rule.
+The 201 answer names in `deleted_inventory_ids` those this commit deleted, by either rule.
 
 ## A repeat is safe
 

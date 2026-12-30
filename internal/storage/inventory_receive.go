@@ -103,18 +103,21 @@ type InventoryReceiver struct {
 	store    InventoryReceiveStore
 	inbox    ListingInbox
 	remove   ListingFilesRemover
+	// deletions are what the commits of this process deleted.
+	deletions *InventoryDeletions
 
 	home       string
 	recordHome string
 }
 
 // NewInventoryReceiver returns the receiver over importer, store and inbox,
-// which removes what retention deletes with remove. home is the absolute folder
+// which removes what retention deletes with remove and remembers it in
+// deletions, its process's lister's. home is the absolute folder
 // whose inventories folder keeps the listings, as the store reads it.
 // recordHome is that home as it was given, by which the record finds the
 // Filesystem that holds it.
-func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, home, recordHome string) *InventoryReceiver {
-	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, home: home, recordHome: recordHome}
+func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, deletions *InventoryDeletions, home, recordHome string) *InventoryReceiver {
+	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, deletions: deletions, home: home, recordHome: recordHome}
 }
 
 // keptUnusedReceived is the most received inventories not in use that a storage

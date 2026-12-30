@@ -352,7 +352,8 @@ func (receiver *InventoryReceiver) commitCopy(ctx, settling context.Context, id 
 		gone = receiver.settleUse(settling, &result, used, err)
 	}
 	surplus, err := receiver.dropSurplus(settling, id)
-	result.Inventory.Deleted = slices.Concat(deleted, inventoriesOf(dropped), surplus)
+	result.Inventory.Deleted = append([]extid.Payload{}, slices.Concat(deleted, inventoriesOf(dropped), surplus)...)
+	receiver.deletions.committed(row.ID, result.Inventory.Deleted)
 	result.Cleanup = errors.Join(result.Cleanup, err)
 	if _, err := receiver.store.InventoryAttachmentBinding(settling, id); errors.Is(err, ErrStorageNotFound) {
 		result.Cleanup = errors.Join(result.Cleanup, receiver.removeListings(ctx, []ListingFiles{copyOf(id, row.ID)}))

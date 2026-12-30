@@ -226,11 +226,11 @@ func TestRetentionOfListingsSent(t *testing.T) {
 			t.Fatalf("listing %d = %v, want it in use", i, sent)
 		}
 		ids = append(ids, sent["id"].(string))
-		var deleted []any
+		deleted := []any{}
 		if i == 2 {
 			deleted = []any{ids[0]}
 		}
-		if got, _ := sent["deleted_inventories"].([]any); !slices.Equal(got, deleted) {
+		if got, known := sent["deleted_inventory_ids"].([]any); !known || !slices.Equal(got, deleted) {
 			t.Errorf("listing %d deleted %v, want %v", i, got, deleted)
 		}
 	}

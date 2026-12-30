@@ -101,10 +101,18 @@ func TestCommitAgain(t *testing.T) {
 	}
 	defer func() { _ = closeRecord() }()
 	again := NewAPIHandler(reopened)
-	for _, handler := range []http.Handler{fixture.record.Handler, again} {
+	for _, test := range []struct {
+		handler http.Handler
+		// deleted is that the commit deleted none, or null: a server that did not
+		// make the commit does not know.
+		deleted any
+	}{{fixture.record.Handler, []any{}}, {again, nil}} {
+		handler := test.handler
+		want := maps.Clone(first)
+		want["deleted_inventory_ids"] = test.deleted
 		repeat := committed(t, handler, at, map[string]any{"use": true, "imported_from": "/new"}, false)
-		if !reflect.DeepEqual(repeat, first) {
-			t.Fatalf("the repeat = %v, want %v", repeat, first)
+		if !reflect.DeepEqual(repeat, want) {
+			t.Fatalf("the repeat = %v, want %v", repeat, want)
 		}
 		wrong := at
 		wrong.digest = "sha256:" + strings.Repeat("0", 64)
@@ -428,11 +436,11 @@ func TestCommitKeepsEightUnusedOfEachOrigin(t *testing.T) {
 					if n > 0 || test.all {
 						kept = append(kept, id)
 					}
-					var deleted []any
+					deleted := []any{}
 					if n == 8 && !test.all {
 						deleted = []any{first[origin]}
 					}
-					if got, _ := inventory["deleted_inventories"].([]any); !slices.Equal(got, deleted) {
+					if got, known := inventory["deleted_inventory_ids"].([]any); !known || !slices.Equal(got, deleted) {
 						t.Errorf("commit %d of origin %s deleted %v, want %v", n, origin, got, deleted)
 					}
 				}

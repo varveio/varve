@@ -44,6 +44,15 @@ func (limits clientLimits) allowsAnother() bool {
 	return limits.deadline.IsZero() || time.Now().Before(limits.deadline)
 }
 
+// remaining is what is left of the time limit, 0 for none.
+func (limits clientLimits) remaining() time.Duration {
+	if limits.deadline.IsZero() {
+		return 0
+	}
+	// At least a nanosecond: a limit of zero would be none.
+	return max(time.Until(limits.deadline), time.Nanosecond)
+}
+
 // unlimited reports whether the read has no entry or duration bound and covers
 // the whole target, so it may write an inventory patch.
 func (limits clientLimits) unlimited() bool {
@@ -116,11 +125,11 @@ func (s *session) refreshOnClientOnce(ctx context.Context, job clientRefreshJob,
 		}
 	}
 
-	results, err := s.readPlanned(ctx, job, *plan, patch)
+	body, err := s.readPlanned(ctx, job, *plan, patch)
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.completeOnClient(ctx, job, *plan, results, patch, last || !job.limits.allowsAnother())
+	return s.completeOnClient(ctx, job, body, patch, last || !job.limits.allowsAnother())
 }
 
 // beginOnClient begins the refresh of at.
@@ -134,34 +143,38 @@ func (s *session) beginOnClient(ctx context.Context, at resolved, includeBase bo
 }
 
 // readPlanned reads the paths of plan, or only the path named under
-// job.limits.alone. Once it read any path, it gives each it did not read as
-// blocked.
-func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, patch *patchCapture) ([]apiv1.PathReadResult, error) {
+// job.limits.alone, and returns the completion that says what it found. Once it
+// read any path, it gives each it did not read as blocked.
+func (s *session) readPlanned(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, patch *patchCapture) (apiv1.CompletePathRefreshRequest, error) {
+	body := apiv1.CompletePathRefreshRequest{PlanToken: plan.PlanToken, Paths: plan.Paths}
 	paths := plan.Paths
 	if job.limits.alone && len(paths) > 1 {
 		paths = paths[:1]
 	}
-	results, err := job.reader.read(ctx, job.at.path, paths, job.limits, patch, job.at.label())
+	results, empty, err := job.reader.read(ctx, job.at.path, paths, job.limits, patch, job.at.label())
 	s.noteClientRead(job.reader, err)
 	if err != nil {
-		return nil, err
+		return body, err
 	}
 	if err := job.reader.recheck(ctx, job.at.label()); err != nil {
-		return nil, err
+		return body, err
 	}
 	if len(results) > 0 {
 		for _, path := range plan.Paths[len(paths):] {
 			results = append(results, apiv1.PathReadResult{Path: path, Blocked: new(true)})
 		}
 	}
-	return results, nil
+	body.Results = results
+	if empty {
+		body.StorageEmpty = new(true)
+	}
+	return body, nil
 }
 
-// completeOnClient publishes results, the read of plan, uploading any captured
-// patch to a drop-off reserved with plan.PlanToken first. last allows paths
+// completeOnClient publishes body, which says what the read found, uploading any
+// captured patch to a drop-off reserved with its PlanToken first. last allows paths
 // registered during the read, kept as not_reached.
-func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, plan apiv1.PathRefreshPlan, results []apiv1.PathReadResult, patch *patchCapture, last bool) (*apiv1.RefreshResult, []byte, error) {
-	body := apiv1.CompletePathRefreshRequest{PlanToken: plan.PlanToken, Paths: plan.Paths, Results: results}
+func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, body apiv1.CompletePathRefreshRequest, patch *patchCapture, last bool) (*apiv1.RefreshResult, []byte, error) {
 	if job.limits.requireFull {
 		body.RequireFull = new(true)
 	}
@@ -170,7 +183,7 @@ func (s *session) completeOnClient(ctx context.Context, job clientRefreshJob, pl
 	}
 
 	if patch != nil && len(patch.written) > 0 {
-		handle, digest, err := s.uploadRefreshPatch(ctx, string(job.at.storage.ID), plan.PlanToken, patch)
+		handle, digest, err := s.uploadRefreshPatch(ctx, string(job.at.storage.ID), body.PlanToken, patch)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -278,53 +291,54 @@ func completeRetryOnce(err error) bool {
 
 // readDiskOnClient reads path and paths in one walk. It enters no other device
 // and follows no symbolic link.
-func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, error) {
+func readDiskOnClient(ctx context.Context, disk *clientDisk, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, bool, error) {
 	bound, err := localfs.NewSource(readerVersion).Bind(storage.FormatFilesystemLocator(disk.path))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	// The root the read opens by name must be the top clientDiskFor checked.
 	bound.RequireRoot(disk.top)
-	return observeOnClient(ctx, bound, path, paths, limits, patch)
+	return observeOnClient(ctx, extid.Filesystem, bound, path, paths, limits, patch)
 }
 
-// observeOnClient reads path and paths with observer within limits. A read
-// that a limit stopped before it found anything at path gives no result.
-func observeOnClient(ctx context.Context, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) ([]apiv1.PathReadResult, error) {
+// observeOnClient reads path and paths of a storage of kind with observer within limits. A read
+// that a limit stopped before it found anything at path gives no result. empty
+// is storage.FoundStorageEmpty of the read, false for a path read alone.
+func observeOnClient(ctx context.Context, kind extid.Type, observer observation.MultiSource, path string, paths []string, limits clientLimits, patch *patchCapture) (results []apiv1.PathReadResult, empty bool, err error) {
 	var collect func() ([]byte, error)
 	if patch != nil && patch.arm != nil {
-		var err error
 		collect, err = patch.arm(observer, path, patch.base, patch.baseListsFolder, patch.mode, patch.dir)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	bounds := observation.Limits{MaxEntries: limits.maxEntries}
-	if !limits.deadline.IsZero() {
-		// At least a nanosecond: a limit of zero would be none.
-		bounds.MaxDuration = max(time.Until(limits.deadline), time.Nanosecond)
-	}
+	bounds := observation.Limits{MaxEntries: limits.maxEntries, MaxDuration: limits.remaining()}
 	found, err := observation.ObserveMany(ctx, observer, observation.Target{Path: path}, paths, bounds)
 	var failure *apierr.Error
 	if errors.As(err, &failure) && failure.Code() == apierr.CodeNoMeaningfulResult {
-		return []apiv1.PathReadResult{}, nil
+		return []apiv1.PathReadResult{}, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if collect != nil {
 		written, err := collect()
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		patch.written = written
 	}
+	if !limits.alone {
+		if empty, err = storage.FoundStorageEmpty(ctx, kind, observer, found, limits.remaining()); err != nil {
+			return nil, false, err
+		}
+	}
 
-	results := make([]apiv1.PathReadResult, len(found))
+	results = make([]apiv1.PathReadResult, len(found))
 	for index, result := range found {
 		results[index] = pathReadResult(result)
 	}
-	return results, nil
+	return results, empty, nil
 }
 
 // clientReadFailure is err, a failed read of the disk of the Filesystem id, as

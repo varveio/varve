@@ -152,9 +152,9 @@ Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names is a disk
 | Found at its path here | `reason` | Sentence and step |
 |---|---|---|
 | Not the top of a mount, or nothing to open | `not_a_mount` | `SLUG cannot be reached: PATH on this machine is not the top of a mount`, then `to see this machine's disks: varve machine mounts`. |
-| No marker, and the Filesystem requires one (`marker_required`) | `marker_missing` | `SLUG cannot be reached: it requires its marker, and PATH on this machine holds none`, then `to use it: mount the disk that holds its marker at PATH, then run the command again` and the same step. |
+| No marker, and the Filesystem requires one (`marker_required`) | `marker_missing` | `SLUG cannot be reached: it requires its marker, and PATH on this machine holds none`, then `to use it: mount the disk that holds its marker at PATH, then run the command again`, `to use another disk in its place: write the line ID alone into the file .varveio-fs at its top, then run varve storage add PATH` and `to see this machine's disks: varve machine mounts`. |
 | Another Filesystem's marker | `marker_mismatch` | `SLUG cannot be reached: its disk has another Filesystem's marker`, then `to use it: mount the disk that holds its marker at PATH, then run the command again` and `to see the Filesystem the marker names: varve storage show ID`. |
-| A marker that cannot be read | `marker_unreadable` | `SLUG cannot be reached: its marker cannot be read: ` and the marker's path. No step. |
+| A marker that cannot be read | `marker_unreadable` | `SLUG cannot be reached: its marker cannot be read: ` and the marker's path, then `if it is its disk: make .varveio-fs at the top of PATH a plain file that holds the line ID alone, then run the command again` and `to see this machine's disks: varve machine mounts`. |
 
 An item of `machine refresh` words its error by its `reason`, as for a disk of the server's machine ([*The unreachable storage sentence*](errors-storage.md#the-unreachable-storage-sentence)), and keeps the `request_id` of a refusal the server answered.
 

@@ -37,4 +37,4 @@ stdout '^inv_[0-9a-v]{19}[0g] completed \(0 files, 0 B\), in use$'
 {}
 -- want/refused.txt --
 error: @EMPTY@ was not put in use: it lists no files, and the inventory in use has some
-  to put it in use: varve inventory use @EMPTY@
+  if its files are gone: varve inventory use @EMPTY@

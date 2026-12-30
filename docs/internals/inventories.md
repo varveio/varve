@@ -289,9 +289,9 @@ next one. The files go after the transaction.
 The cap of 8 unused copies per origin bounds copies, not bytes, nor imports kept in place, nor
 anything under retention `all`, which only the disk bounds.
 
-The answer of a commit names what it deleted (`InventoryRecord.Deleted`). For a listing Varve
-made, the lister that settled it remembers that while the process runs (`settledDeletions`).
-The record keeps neither.
+The answer names what a commit or a settled listing deleted (`InventoryRecord.Deleted`). The
+process that did it remembers that while it runs (`InventoryDeletions`, one for its lister and
+receiver). The record keeps nothing of it, so the answer of another process is null.
 
 ### Repeats
 

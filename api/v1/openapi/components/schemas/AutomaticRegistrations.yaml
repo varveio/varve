@@ -24,7 +24,7 @@ properties:
     description: >-
       The folders it registered, each by its path, in ascending byte order;
       the first 1,000 of them, so fewer than `registered_count` when there are
-      more.
+      more. Empty when it registered none.
   removed_count:
     type: integer
     format: int64
@@ -38,7 +38,7 @@ properties:
     description: >-
       The automatic registrations it unregistered, each by its path, in
       ascending byte order; the first 1,000 of them, so fewer than
-      `removed_count` when there are more.
+      `removed_count` when there are more. Empty when it unregistered none.
   kept_count:
     type: integer
     format: int64

@@ -307,7 +307,7 @@ type InventoryLister struct {
 	carried carriedListings
 
 	// deletions are what the retention of this lister's settlements deleted.
-	deletions settledDeletions
+	deletions *InventoryDeletions
 }
 
 // NewInventoryLister returns the lister of the record store, whose home,
@@ -326,6 +326,7 @@ func NewInventoryLister(store InventoryListStore, support ListingSupport, listin
 		now:          time.Now,
 		random:       rand.Reader,
 		poll:         cancelPoll,
+		deletions:    newInventoryDeletions(),
 		carried:      carriedListings{running: map[extid.Payload]*carriedListing{}, lifetime: lifetime, stop: stop},
 	}
 }

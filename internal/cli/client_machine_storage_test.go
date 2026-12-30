@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -795,8 +796,9 @@ func TestVarveMachineReadsAMarkedDiskOnlyByItsMarker(t *testing.T) {
 	)
 	before := runAgainstOn(t, h, listener, "storage", "show", "work").stdout
 	if !strings.Contains(before, "Marker:               required\n") {
-		t.Fatalf("storage show work = %s, want its marker required", before)
+		t.Errorf("storage show work = %s, want its marker required", before)
 	}
+	listed := runAgainstOn(t, h, listener, "inventory", "list", "work").stdout
 
 	if err := os.RemoveAll(filepath.Dir(file)); err != nil {
 		t.Fatal(err)
@@ -826,6 +828,43 @@ func TestVarveMachineReadsAMarkedDiskOnlyByItsMarker(t *testing.T) {
 	if after := runAgainstOn(t, h, listener, "storage", "show", "work").stdout; after != before {
 		t.Errorf("storage show work = %s, want what it was: %s", after, before)
 	}
+	if after := runAgainstOn(t, h, listener, "inventory", "list", "work").stdout; after != listed {
+		t.Errorf("inventory list work = %s, want the good listing alone, in use: %s", after, listed)
+	}
+
+	// Another disk takes its place for good, as the refusal says to do it.
+	id := workID(t, h, listener)
+	marker := filepath.Join(disks[0], localfs.MarkerName)
+	refused := runAgainstOn(t, h, listener, "refresh", "work:")
+	if want := "\n  to use another disk in its place: write the line " + id + " alone into the file .varveio-fs at its top, then run varve storage add " + disks[0] + "\n"; !strings.Contains(refused.stderr, want) {
+		t.Errorf("refresh work: = %+v, want %q", refused, want)
+	}
+	for _, unreadable := range []string{"", "not an ID\n"} {
+		if err := os.WriteFile(marker, []byte(unreadable), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		refused := runAgainstOn(t, h, listener, "refresh", "work:")
+		if want := "\n  if it is its disk: make .varveio-fs at the top of " + disks[0] + " a plain file that holds the line " + id + " alone, then run the command again\n"; refused.exit != 1 || !strings.Contains(refused.stderr, want) {
+			t.Errorf("refresh work: with the marker %q = %+v, want exit 1 and %q", unreadable, refused, want)
+		}
+	}
+	if err := os.WriteFile(marker, []byte(id+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(disks[0], "new.bin"), make([]byte, 5000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunOn(t, h, listener, []string{"storage", "add", disks[0]}, []string{"inventory", "create", "work"})
+}
+
+// workID is the ID of the storage work.
+func workID(t *testing.T, h host, listener *httptest.Server) string {
+	t.Helper()
+	var shown apiv1.Storage
+	if err := json.Unmarshal([]byte(runAgainstOn(t, h, listener, "storage", "show", "work", "-o", "json").stdout), &shown); err != nil {
+		t.Fatal(err)
+	}
+	return string(shown.ID)
 }
 
 // TestVarveMachineKeepsAListingWithFiles lists a disk that never had a marker
@@ -850,13 +889,97 @@ func TestVarveMachineKeepsAListingWithFiles(t *testing.T) {
 
 	listed := runAgainstOn(t, h, listener, "inventory", "create", "work")
 	id, _, _ := strings.Cut(listed.stdout, " ")
-	if want := "error: " + id + " was not put in use: it lists no files, and the inventory in use has some\n  to put it in use: varve inventory use " + id; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
+	if want := "error: " + id + " was not put in use: it lists no files, and the inventory in use has some\n  if its disk is not mounted at " + disks[0] + ": mount it, then run the command again\n  if its files are gone: varve inventory use " + id; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
 		t.Errorf("inventory create of the empty disk = %+v, want exit 1 and %q", listed, want)
 	}
 	if usage := runAgainstOn(t, h, listener, "du", "work:"); !strings.Contains(usage.stdout, "work:      1  ") {
 		t.Errorf("du work: = %+v, want the listing with a file", usage)
 	}
 	mustRunOn(t, h, listener, []string{"inventory", "use", id})
+}
+
+// TestVarveMachineKeepsTheFilesOfAnEmptiedDisk refreshes one folder of a disk
+// that never had a marker once the disk is empty, as when it is not mounted.
+// Every such refresh is refused and
+// takes no file out of the listing in use, nor does a listing then replace it.
+func TestVarveMachineKeepsTheFilesOfAnEmptiedDisk(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		files  []string
+		inUse  string
+		remain bool
+	}{
+		{name: "all in the folder", files: []string{"lab/a.bin", "lab/sub/b.bin"}, inUse: "Files:        2\n"},
+		{name: "some elsewhere", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n"},
+		{name: "folders left", files: []string{"lab/a.bin", "lab/sub/b.bin", "c.bin"}, inUse: "Files:        3\n", remain: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			disks, listener := newMachineRecord(t)
+			h := disksHost(disks)
+			t.Setenv("TMPDIR", t.TempDir())
+			t.Setenv(machineVariable, "devbox")
+			for _, name := range test.files {
+				file := filepath.Join(disks[0], filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, make([]byte, 5000), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mustRunOn(t, h, listener,
+				[]string{"storage", "add", disks[0], "--slug", "work"},
+				[]string{"register", "work:lab"},
+				[]string{"inventory", "create", "work"},
+			)
+			measured := runAgainstOn(t, h, listener, "show", "work:lab", "-o", "json").stdout
+			id, _, _ := strings.Cut(runAgainstOn(t, h, listener, "inventory", "list", "work", "--no-header", "-o", "tsv").stdout, "\t")
+
+			entries, err := os.ReadDir(disks[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if err := os.RemoveAll(filepath.Join(disks[0], entry.Name())); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.remain {
+				if err := os.MkdirAll(filepath.Join(disks[0], "lab", "sub"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			refreshes := [][]string{
+				{"refresh", "work:lab"},
+				{"ls", "work:lab", "--refresh"},
+				{"du", "work:lab", "--refresh"},
+				{"patterns", "work:lab", "--refresh"},
+			}
+			if test.remain {
+				// It is not registered.
+				refreshes = append(refreshes, []string{"refresh", "work:lab/sub"})
+			}
+			for _, args := range refreshes {
+				refused := runAgainstOn(t, h, listener, args...)
+				if want := " was not refreshed: no files were found, and the inventory in use for work has some\n  if its disk is not mounted at " + disks[0] + ": mount it, then run the command again\n  if its files are gone: varve inventory create work\n"; refused.exit != 1 || !strings.Contains(refused.stderr, want) {
+					t.Errorf("%q = %+v, want exit 1 and %q", args, refused, want)
+				}
+			}
+			if shown := runAgainstOn(t, h, listener, "inventory", "create", "work"); shown.exit != 1 {
+				t.Errorf("inventory create work = %+v, want it not in use", shown)
+			}
+			if shown := runAgainstOn(t, h, listener, "storage", "show", "work"); !strings.Contains(shown.stdout, id) {
+				t.Errorf("storage show work = %+v, want %s in use", shown, id)
+			}
+			if shown := runAgainstOn(t, h, listener, "inventory", "show", id); !strings.Contains(shown.stdout, test.inUse) {
+				t.Errorf("inventory show %s = %+v, want %s", id, shown, test.inUse)
+			}
+			if after := runAgainstOn(t, h, listener, "show", "work:lab", "-o", "json").stdout; after != measured {
+				t.Errorf("show work:lab = %s, want what it was: %s", after, measured)
+			}
+		})
+	}
 }
 
 // TestVarveMachineListsNothingForAReadOnlyServer checks that machine refresh

@@ -103,9 +103,15 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			if err := writeInventoryAnalysis(command.OutOrStdout(), storage, *build); err != nil {
 				return err
 			}
-			if automatic := build.Automatic; automatic != nil && automatic.RegisteredCount > listedFolders {
-				a.note(command, "the folders above are the first "+FormatCount(listedFolders)+" registered",
-					step{"to list every automatic registration", a.commandLine(programName+" find", storage+":", "--query", "automatic:true")})
+			if automatic := build.Automatic; automatic != nil {
+				if automatic.RegisteredCount > listedFolders {
+					a.note(command, "the folders above are the first "+FormatCount(listedFolders)+" registered",
+						step{"to list every automatic registration", a.commandLine(programName+" find", storage+":", "--query", "automatic:true")})
+				}
+				if automatic.RemovedCount > listedFolders {
+					a.note(command, "the folders above are the first "+FormatCount(listedFolders)+" unregistered",
+						step{"to have the next analysis name up to 1,000", "add -o json"})
+				}
 			}
 			return nil
 		})

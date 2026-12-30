@@ -23,7 +23,7 @@ No refusal publishes anything or deletes the drop-off.
 8. **Drop-off admission (with `handle`).** Concurrency limits share slots with `commitInventory`. If the server is at its limit or a file is still uploading to the drop-off, answer `UNAVAILABLE` (503).
 9. **Patch turn and re-checks (with `handle`).** Only one patch completion applies at a time; others wait. Once its turn arrives, re-check the storage (checks 2 and 6), check that an unregistered path was not registered manually since the plan (`PATH_REFRESH_CONFLICT`, `path_registered`), check that the inventory in use is still the plan's base (`PATH_REFRESH_CONFLICT`, `inventory_changed`), check that a registered path is still registered (`PATH_NOT_REGISTERED`) and that no path was registered under it without `allow_new_registrations` (`PATH_REFRESH_CONFLICT`, `path_registered`), and check `require_full` for an unregistered path (`INCOMPLETE_COVERAGE`).
 10. **Patch and version (with `handle`).** Lock the inventory (failing to lock is `UNAVAILABLE`), validate `patch.json`, ranges, parts, and rows ([completePathRefresh-patch.md](completePathRefresh-patch.md)), and copy the parts into a new version. For an unregistered path whose patch cannot be applied, answer `INCOMPLETE_COVERAGE` if the read left something out, or `PATH_NOT_REGISTERED` otherwise.
-11. **Publication.** Publish in one transaction ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)), re-checking storage, reader, registrations, inventory base (with a version), and `require_full`.
+11. **Publication.** Publish in one transaction ([*What a read publishes*](refreshPath-publication.md#what-a-read-publishes)), re-checking storage, reader, registrations, inventory base (with a version), and `require_full`. Before it, refuse a read that would [empty the inventory in use](refreshPath-publication.md#the-whole-storage-is-empty) (`INVENTORY_NOT_USABLE`, `empty_listing`).
 
 Without `handle`, steps 5, 8, 9 (turn and base check), and 10 are skipped; an unregistered path without a patch cannot publish.
 Any drop-off reserved for the plan is ignored when `handle` is omitted and stays until expiry.
@@ -69,6 +69,8 @@ An empty `results` is a read that left something out and found nothing: every pa
 A result is `reached` when the read reached the path; its `observation` is then what it found there, and it is null otherwise.
 A read that did not reach a path, or that is `blocked` there, cannot say the path is gone.
 The read *left something out* when the path named was not reached, or its observation is `truncated` ([*Decide what the read left out*](refreshPath-publication.md#decide-what-the-read-left-out)).
+
+`storage_empty` says that the read found no file at the path named and that the client then found none in the whole storage, as [*The whole storage is empty*](refreshPath-publication.md#the-whole-storage-is-empty) tells it. The completion is then refused with `INVENTORY_NOT_USABLE` (`empty_listing`) while the inventory in use has files.
 
 An observation must be one the record can hold of the storage, as a live read of the server's own makes:
 

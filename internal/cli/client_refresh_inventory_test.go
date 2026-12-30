@@ -187,7 +187,7 @@ func TestR2BucketReadOnClientUpdatesInventory(t *testing.T) {
 	if result.InventoryID == nil {
 		t.Fatalf("refresh r2-bucket:logs/ inventory_id = nil, want updated inventory")
 	}
-	testobjectstore.CheckR2FolderWalk(t, store, from, "logs/")
+	testobjectstore.CheckR2FolderWalk(t, store, from, "logs/", false)
 
 	shown := run("show", "r2-bucket:logs/", "-o", "json")
 	var path apiv1.Path

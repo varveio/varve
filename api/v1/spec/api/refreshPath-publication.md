@@ -39,6 +39,23 @@ A read that cannot be written into it publishes as any live read.
 A read of a registered path that left something out is not written into the inventory.
 A read of [a folder that is not registered](refreshPath-unregistered-folder.md#publish-a-read-that-left-something-out) that left something out can be. The new version then records each omission: where it lies, or, past what a version can hold, how many there are.
 
+## The whole storage is empty
+
+The folder a disk was mounted over reads as an empty disk, and so does another bucket of the same name.
+So a refresh takes no last file out of the inventory in use, and none at all from a storage that holds no file.
+While the inventory in use lists a file, or its number of files is not known, a live read publishes nothing and is refused in either case:
+
+- the new version of that inventory would list no file; or
+- the read found nothing at the path named, or a folder or prefix without a file, left nothing out, and the whole storage holds no file either.
+
+To tell the second, read the storage once more from its top, by the same credentials, before publishing.
+End that read at the first entry of a Bucket or 1,000 entries of a Filesystem, or at the request's own time limit. When it stops there, or may not list the storage whole, the storage is not known to be empty and the refresh publishes.
+
+The refusal is `INVENTORY_NOT_USABLE` with the reason `empty_listing` and the details `storage_id`, `inventory_id` (the inventory in use, which stays as it was) and `path`.
+It holds for registered paths and others, for a read of the server's own and a client's (`storage_empty` in [`completePathRefresh`](completePathRefresh.md#the-results)).
+The first observation of a path being registered replaces nothing and is not refused.
+To confirm that the storage is empty, list it whole and put that inventory in use ([*Automatic use of an empty listing*](createInventory.md#automatic-use-of-an-empty-listing)).
+
 ## Decide what the read found
 
 A read *found something* at a path when it observed an entry there itself.

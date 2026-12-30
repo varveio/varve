@@ -304,6 +304,8 @@ Steps:
 
 - For an S3 region redirect, show how to correct or look up the region. [Rules](../../api/v1/spec/cli/errors-storage.md#the-unreachable-storage-sentence).
 - for a Filesystem with `marker_missing` or `marker_mismatch`: `to use it: mount the disk that holds its marker at PATH, then run the command again`
+- for a Filesystem with `marker_missing`: `to use another disk in its place: write the line ID alone into the file .varveio-fs at its top, then run varve storage add PATH`
+- for a Filesystem with `marker_unreadable`: `if it is its disk: make .varveio-fs at the top of PATH a plain file that holds the line ID alone, then run the command again`
 - for a Filesystem: `to see its disks: varve machine check`
 - When the S3 host cannot be found, suggest changing the region or adding the Bucket with another endpoint. [Rules](../../api/v1/spec/cli/errors-storage.md#steps-for-an-unknown-host).
 
@@ -386,7 +388,9 @@ Steps:
 - for `du` or `patterns` with reason `multi_name_limit`, print no step: the listing is readable
 - For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`
 - With `cause` `client_reader`: change the reader, import a copy, or use another inventory. Print none of the steps below. [Rules](../../api/v1/spec/cli/errors-inventories.md#a-listing-in-a-bucket-only-the-client-reads).
-- With `use_not_finished` or `empty_listing`: `to put it in use: varve inventory use INVENTORY_ID`
+- With `use_not_finished`: `to put it in use: varve inventory use INVENTORY_ID`
+- With `empty_listing`, for a Filesystem: `if its disk is not mounted at PATH: mount it, then run the command again`
+- With `empty_listing`: `if its files are gone: varve inventory use INVENTORY_ID` for a listing, or `varve inventory create SLUG` for a refresh of one path. [Rules](../../api/v1/spec/cli/errors-inventories.md#a-refresh-that-found-no-files).
 - For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`, or for a Filesystem of another machine `to list it anew on MACHINE: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use, for any other cause: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).

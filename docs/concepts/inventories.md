@@ -47,7 +47,9 @@ The `Refreshable` line says whether a refresh of one folder can
 
 When a new whole-storage listing goes into use, Varve can delete older ones
 without prompting. A deleted ID no longer works. An empty listing never
-replaces one with files unless you run `varve inventory use ID`.
+replaces one with files unless you run `varve inventory use ID`. Nor does a
+refresh of one folder empty a listing, or remove any file from it once the
+whole storage reads as empty. A disk that is not mounted reads that way.
 
 - After a listing of origin `server`, it deletes older ones of origin `server` or `client`.
 - After one of origin `client`, it deletes older ones of that origin alone.
@@ -64,7 +66,7 @@ With `all`, listings take space in the record until you delete them.
 It keeps at most eight unused copies of origin `client`, and eight of origin
 `imported`. The cap leaves out listings kept `in place`.
 
-The command that made or sent the listing prints the IDs it deleted.
+The command that made or sent the listing prints the IDs it deleted, except with `-o tsv`.
 
 Changing the setting or switching between listings deletes nothing. See the
 [retention rules](../../api/v1/spec/api/schemas/Storage.md#inventory_retention).

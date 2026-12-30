@@ -207,6 +207,7 @@ def need($names):
       "attempt_started_at": "TIME",
       "cancel_requested_at": null,
       "created_at": "TIME",
+      "deleted_inventory_ids": null,
       "error": null,
       "files_kept": "in_record",
       "finished_at": "TIME",

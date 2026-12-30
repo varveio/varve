@@ -2132,13 +2132,13 @@ type AutomaticRegistrations struct {
 	// RegisteredCount The folders it registered.
 	RegisteredCount int64 `json:"registered_count"`
 
-	// RegisteredPaths The folders it registered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `registered_count` when there are more.
+	// RegisteredPaths The folders it registered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `registered_count` when there are more. Empty when it registered none.
 	RegisteredPaths []string `json:"registered_paths"`
 
 	// RemovedCount The automatic registrations it unregistered.
 	RemovedCount int64 `json:"removed_count"`
 
-	// RemovedPaths The automatic registrations it unregistered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `removed_count` when there are more.
+	// RemovedPaths The automatic registrations it unregistered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `removed_count` when there are more. Empty when it unregistered none.
 	RemovedPaths []string `json:"removed_paths"`
 
 	// Truncated True when the listing's coverage is truncated and `register_min_objects` was given: a lower bound shows no folder smaller than it was, nor gone, so the rule by object count registered and unregistered nothing.
@@ -2338,6 +2338,9 @@ type CompletePathRefreshRequest struct {
 
 	// Results One result for each of `paths`, in the same order; or none at all, when the read stopped before it had found anything at the path named.
 	Results []PathReadResult `json:"results"`
+
+	// StorageEmpty The read found no file at the path named, nor any by a look at the whole storage from its top. While the inventory in use has files, it refuses the completion with `INVENTORY_NOT_USABLE` and the reason `empty_listing` (*The whole storage is empty* in spec/api/refreshPath-publication.md). A client leaves it out when it could not tell.
+	StorageEmpty *bool `json:"storage_empty,omitempty"`
 }
 
 // Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
@@ -2419,7 +2422,7 @@ type CreateInventoryRequest struct {
 
 // CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
 //
-// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type CreateInventoryResult struct {
 	// Created True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing committed before.
 	Created bool `json:"created"`
@@ -2438,7 +2441,7 @@ type CreateInventoryResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -3200,7 +3203,7 @@ type InputAttributes = Attributes
 //
 // The full rules are in spec/api/schemas/Inventory.md, beside this file.
 //
-// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
 	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an inventory whose `origin` is not `server`.
 	Anonymous bool `json:"anonymous"`
@@ -3217,8 +3220,8 @@ type Inventory struct {
 	// CreatedAt When the inventory was recorded: when its listing was asked for, or when a client committed it.
 	CreatedAt Timestamp `json:"created_at"`
 
-	// DeletedInventories The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Left out when it deleted none. The record does not keep it, so it is also left out once the server that did it stopped. For an inventory a client committed, only the answer of the call that recorded it has it.
-	DeletedInventories *[]InventoryID `json:"deleted_inventories,omitempty"`
+	// DeletedInventoryIDs The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Empty when it deleted none. Null when that is not known, as the record does not keep it: until this inventory has completed, and once the server that completed or committed it has stopped.
+	DeletedInventoryIDs *[]InventoryID `json:"deleted_inventory_ids"`
 
 	// Error Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`.
 	Error *ErrorBody `json:"error"`
@@ -3393,7 +3396,7 @@ type InventoryAnalysisPatternsPatternCounts string
 
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
-// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","deleted_inventory_ids":null,"error":null,"files_kept":"in_record","finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","imported_from":null,"in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","origin":"server","progress":null,"refreshable":false,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type InventoryChangeResult struct {
 	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
 	Changed bool `json:"changed"`
@@ -3412,7 +3415,7 @@ type InventoryChangeResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","deleted_inventory_ids":[],"error":null,"files_kept":"in_record","finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","imported_from":null,"in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","origin":"server","progress":null,"refreshable":true,"result":{"allocated_bytes":null,"coverage":"full","current_through":"2026-11-24T03:10:00.000000000Z","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","report":null,"size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 

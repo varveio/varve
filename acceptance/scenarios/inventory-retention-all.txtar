@@ -32,7 +32,7 @@ stdout '^Deleted 3 older inventories, by the retention setting: inv_[0-9a-v]{19}
 stdout $FIRST
 varve inventory import sample listing --no-use -o json
 stdin stdout
-exec jq -e '.inventory.deleted_inventories | length == 1'
+exec jq -e '.inventory.deleted_inventory_ids | length == 1'
 varve inventory list sample -o json
 stdin stdout
 exec jq -e '.total == 8'

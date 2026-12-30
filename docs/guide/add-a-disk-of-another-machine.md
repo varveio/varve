@@ -79,6 +79,16 @@ the disk's listing is in use, a refresh also writes the folder into it.
 not registered can be refreshed too
 ([Known limits](known-limits.md#a-refresh-does-not-update-every-inventory)).
 
+## Replace the disk
+
+When a new disk takes the place of the old one for good, Varve refuses it:
+it has no marker, and Varve never marks it by itself. Mount it at the same
+path, then on that machine:
+
+1. Run `varve storage show scratch` and copy the ID on its `ID:` line.
+2. Write that ID, alone on one line, into the file `/workspace/.varveio-fs`.
+3. Run `varve storage add /workspace --machine sandbox`, then `varve inventory create scratch`.
+
 ## Check it worked
 
 Run `varve storage show scratch` from any client. The `Machine:` line names

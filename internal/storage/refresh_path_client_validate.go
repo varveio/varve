@@ -43,6 +43,7 @@ func (service *Refresher) buildClientRead(id extid.StorageID, path string, refre
 		RequireFull:    refresh.RequireFull,
 		KeepUncaptured: refresh.AllowNewRegistrations,
 		ClientRead:     true,
+		StorageEmpty:   refresh.StorageEmpty,
 		Captured:       make(map[string]bool, len(refresh.Plan.Paths)),
 		Found:          make(map[string]ObservationRecord, len(refresh.Results)),
 	}

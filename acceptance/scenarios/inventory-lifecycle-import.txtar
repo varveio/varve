@@ -155,6 +155,7 @@ gamma!
     "attempt_started_at": null,
     "cancel_requested_at": null,
     "created_at": "TIME",
+    "deleted_inventory_ids": [],
     "error": null,
     "files_kept": "in_record",
     "finished_at": "TIME",

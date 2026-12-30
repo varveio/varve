@@ -690,13 +690,13 @@ func TestR2BucketPrefixRefreshMatchesFreshListing(t *testing.T) {
 			record := bucketRecord{BucketRecord: swathtest.NewBucketRecordWithOptions(t, openListerBackend, store, options, registered...)}
 			record.reads(t, paths, keys)
 
-			checkRefresh := func(prefix string) {
+			checkRefresh := func(prefix string, emptied bool) {
 				t.Helper()
 				before := record.Handle(t)
 				from := store.Lists()
 
 				result := record.Refresh(t, prefix)
-				testobjectstore.CheckR2FolderWalk(t, store, from, prefix)
+				testobjectstore.CheckR2FolderWalk(t, store, from, prefix, emptied)
 
 				after := record.Handle(t)
 				if after.ManifestSHA256 == before.ManifestSHA256 || *after.InventoryID != *before.InventoryID {
@@ -720,10 +720,10 @@ func TestR2BucketPrefixRefreshMatchesFreshListing(t *testing.T) {
 			store.Put("a/b/\U00010001", 47, "STANDARD")
 			store.Put("a/b/changed", 23, "GLACIER")
 			store.Remove("a/b/gone")
-			checkRefresh("a/b/")
+			checkRefresh("a/b/", false)
 
 			store.Remove("e/f/only", "e/f/only.orig")
-			checkRefresh("e/f/")
+			checkRefresh("e/f/", true)
 		})
 	}
 }

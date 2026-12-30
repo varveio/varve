@@ -213,11 +213,11 @@ func UseRefusal(err error) (InventoryError, bool) {
 func (service *Refresher) PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error) {
 	record := inventory.Record
 	if result := record.Result; result != nil && result.FileCount != nil && *result.FileCount == 0 {
-		inUse, found, err := service.repository.InventoryInUse(ctx, record.StorageID)
+		inUse, found, err := service.inUseWithFiles(ctx, record.StorageID)
 		if err != nil {
 			return InventoryUse{}, unreadable(ctx, record.StorageID, record.ID, err)
 		}
-		if files := inUse.Totals.ObjectCount; found && inUse.ID != record.ID && (files == nil || *files > 0) {
+		if found && inUse.ID != record.ID {
 			return InventoryUse{}, InventoryNotUsable(record.StorageID, record.ID, UseRefusedEmptyListing, nil)
 		}
 	}

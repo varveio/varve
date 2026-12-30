@@ -161,6 +161,7 @@ func (ops *operations) CompletePathRefresh(ctx context.Context, request apiv1.Co
 		Results:               make([]storage.ClientPathResult, len(body.Results)),
 		RequireFull:           body.RequireFull != nil && *body.RequireFull,
 		AllowNewRegistrations: body.AllowNewRegistrations != nil && *body.AllowNewRegistrations,
+		StorageEmpty:          body.StorageEmpty != nil && *body.StorageEmpty,
 	}
 	for index, result := range body.Results {
 		refresh.Results[index] = clientPathResult(result)

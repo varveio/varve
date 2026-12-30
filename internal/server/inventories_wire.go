@@ -94,13 +94,13 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 		}
 	}
 
-	if len(record.Deleted) > 0 {
+	if record.Deleted != nil {
 		deleted := make([]apiv1.InventoryID, len(record.Deleted))
 		for index, id := range record.Deleted {
 			deleted[index] = extid.NewInventoryID(id).String()
 		}
 		slices.Sort(deleted)
-		inventory.DeletedInventories = &deleted
+		inventory.DeletedInventoryIDs = &deleted
 	}
 
 	if err := showSettlement(&inventory, record); err != nil {

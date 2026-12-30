@@ -270,7 +270,12 @@ func (s *session) notPutInUse(ctx context.Context, inventory apiv1.Inventory, sl
 	switch inventory.UseError.Details["reason"] {
 	case storage.UseRefusedNotOneFilesystem:
 		text.steps = oneFilesystemStep(s.app.host, slug)
-	case storage.UseRefusedNotFinished, storage.UseRefusedEmptyListing:
+	case storage.UseRefusedEmptyListing:
+		if named, err := s.getStorage(ctx, string(inventory.StorageID)); err == nil && named.Filesystem != nil {
+			text.steps = append(text.steps, mountStep(named.Filesystem.Path))
+		}
+		text.steps = append(text.steps, s.app.connected(s.command, []step{{"if its files are gone", s.app.commandLine(programName+" inventory use", inventory.ID)}})...)
+	case storage.UseRefusedNotFinished:
 		text.steps = s.app.connected(s.command, []step{{"to put it in use", s.app.commandLine(programName+" inventory use", inventory.ID)}})
 	case storage.UseRefusedUnreadable:
 		if details := failureDetails(inventory.UseError.Details); details.text("cause") == storage.ReasonClientReader {
@@ -307,10 +312,10 @@ const listedDeletions = 10
 // deletedLine says which inventories were deleted when inventory completed or
 // was recorded, "" for none and when the answer does not say.
 func deletedLine(inventory apiv1.Inventory) string {
-	if inventory.DeletedInventories == nil || len(*inventory.DeletedInventories) == 0 {
+	if inventory.DeletedInventoryIDs == nil || len(*inventory.DeletedInventoryIDs) == 0 {
 		return ""
 	}
-	deleted := *inventory.DeletedInventories
+	deleted := *inventory.DeletedInventoryIDs
 	noun := "older inventory"
 	if len(deleted) > 1 {
 		noun = "older inventories"

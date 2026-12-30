@@ -27,5 +27,6 @@ MachineRefreshDevbox:
         result: null
         error: null
         use_error: null
+        deleted_inventory_ids: null
       created: true
       error: null

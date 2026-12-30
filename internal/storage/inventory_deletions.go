@@ -10,13 +10,20 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
-// settledDeletions remembers, while the process runs, which inventories the
-// retention of each settlement it made deleted (Inventory.deleted_inventories).
-// The record keeps no trace of them.
-type settledDeletions struct {
+// InventoryDeletions remembers, while the process runs, which inventories each
+// settlement and commit it made deleted (Inventory.deleted_inventory_ids). The
+// record keeps no trace of them. A process has one, of its lister
+// (InventoryLister.Deletions).
+type InventoryDeletions struct {
 	mu       sync.Mutex
 	settling map[extid.Payload]*settlingInventory
-	deleted  map[extid.Payload][]extid.Payload
+	// deleted has an empty value for an inventory that deleted none, and no key
+	// for one that this process did not settle or commit.
+	deleted map[extid.Payload][]extid.Payload
+}
+
+func newInventoryDeletions() *InventoryDeletions {
+	return &InventoryDeletions{settling: map[extid.Payload]*settlingInventory{}, deleted: map[extid.Payload][]extid.Payload{}}
 }
 
 // settlingInventory is the settlements of one inventory under way. ended closes
@@ -27,14 +34,10 @@ type settlingInventory struct {
 }
 
 // settle runs write, which settles the inventory id, and remembers what it
-// deleted. A reader that finds the inventory settled before write returns waits
+// deleted, unless that is nil: it settled nothing. A reader that finds the inventory settled before write returns waits
 // for it in of.
-func (deletions *settledDeletions) settle(id extid.Payload, write func() []extid.Payload) {
+func (deletions *InventoryDeletions) settle(id extid.Payload, write func() []extid.Payload) {
 	deletions.mu.Lock()
-	if deletions.settling == nil {
-		deletions.settling = map[extid.Payload]*settlingInventory{}
-		deletions.deleted = map[extid.Payload][]extid.Payload{}
-	}
 	under := deletions.settling[id]
 	if under == nil {
 		under = &settlingInventory{ended: make(chan struct{})}
@@ -47,8 +50,8 @@ func (deletions *settledDeletions) settle(id extid.Payload, write func() []extid
 	defer func() {
 		deletions.mu.Lock()
 		defer deletions.mu.Unlock()
-		if len(deleted) > 0 {
-			deletions.deleted[id] = deleted
+		if deleted != nil {
+			deletions.remember(id, deleted)
 		}
 		if under.calls--; under.calls == 0 {
 			delete(deletions.settling, id)
@@ -58,9 +61,25 @@ func (deletions *settledDeletions) settle(id extid.Payload, write func() []extid
 	deleted = write()
 }
 
-// of are the inventories this process deleted when it settled the inventory id,
-// nil for none and once ctx ends.
-func (deletions *settledDeletions) of(ctx context.Context, id extid.Payload) []extid.Payload {
+// committed remembers what the commit of the inventory id deleted.
+func (deletions *InventoryDeletions) committed(id extid.Payload, deleted []extid.Payload) {
+	deletions.mu.Lock()
+	defer deletions.mu.Unlock()
+	deletions.remember(id, deleted)
+}
+
+// remember keeps deleted for id and forgets what those inventories deleted,
+// which nobody can read again. The caller holds mu.
+func (deletions *InventoryDeletions) remember(id extid.Payload, deleted []extid.Payload) {
+	deletions.deleted[id] = deleted
+	for _, gone := range deleted {
+		delete(deletions.deleted, gone)
+	}
+}
+
+// of are the inventories this process deleted when it settled or committed the
+// inventory id: empty for none, and nil when it did neither and once ctx ends.
+func (deletions *InventoryDeletions) of(ctx context.Context, id extid.Payload) []extid.Payload {
 	for {
 		deletions.mu.Lock()
 		under, deleted := deletions.settling[id], deletions.deleted[id]

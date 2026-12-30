@@ -31,6 +31,7 @@ func TestInventoryAnalyze(t *testing.T) {
 	one := `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "manifest_digest": "sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2", "path_count": 2, "automatic_path_count": 1, "object_count": 1, "total_bytes": 1, "unsized_files": 0, "coverage": "full", "capped_path_count": 1, "elapsed_seconds": 0.5, "read_count": 1,
 		"patterns": {"whole_sample_path_count": 2, "full_read_path_count": 0, "estimated_path_count": 0, "no_known_patterns_path_count": 0, "sample_limit": 4096, "pattern_counts": "sampled"},
 		"automatic": {"register_min_objects": 1, "register_parents": false, "registered_count": 1, "registered_paths": ["lab/"], "removed_count": 0, "removed_paths": [], "kept_count": 0, "invalid_name_count": 0, "truncated": false}}`
+	eleven := strings.Replace(one, `"removed_count": 0, "removed_paths": []`, `"removed_count": 1200, "removed_paths": ["a/", "b/", "c/", "d/", "e/", "f/", "g/", "h/", "i/", "j/", "k/"]`, 1)
 	conflict := func(reason string) standInAnswer {
 		return refusal(http.StatusConflict, "INVENTORY_CONFLICT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "expected_inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "inventory_id": "inv_d6jd41gfctc5g3p2m7j0", "reason": "`+reason+`"}`)
 	}
@@ -89,6 +90,22 @@ func TestInventoryAnalyze(t *testing.T) {
 				"Patterns: 2 paths from a whole sample, 0 from a full read, 0 estimated from samples of up to 4,096 names plus the largest files\n" +
 				"Folders of at least 1 object: 1 registered, 0 unregistered, 0 kept\n" +
 				"  registered    lab/\n"},
+		},
+		{
+			name:   "more than ten unregistered",
+			args:   []string{"--register-min-objects", "1", "--no-register-parents"},
+			answer: ok(eleven),
+			body:   `{"register_min_objects":1,"register_parents":false}`,
+			want: commandRun{stdout: "Analyzed 1 object into 1 registered path and 1 automatic registration of archive from inv_d6jd41gfctc5g3p2m7j0 in 0.5 s\n" +
+				"Bytes: 1 B\n" +
+				"Extension lists cut short: 1 path\n" +
+				"Patterns: 2 paths from a whole sample, 0 from a full read, 0 estimated from samples of up to 4,096 names plus the largest files\n" +
+				"Folders of at least 1 object: 1 registered, 1,200 unregistered, 0 kept\n" +
+				"  registered    lab/\n" +
+				"  unregistered  a/\n  unregistered  b/\n  unregistered  c/\n  unregistered  d/\n  unregistered  e/\n" +
+				"  unregistered  f/\n  unregistered  g/\n  unregistered  h/\n  unregistered  i/\n  unregistered  j/\n" +
+				"  unregistered  and 1,190 more\n",
+				stderr: "note: the folders above are the first 10 unregistered\n  to have the next analysis name up to 1,000: add -o json\n"},
 		},
 		{
 			name:   "past the limit: the limit it needs, or a larger N",

@@ -107,7 +107,7 @@ Retention never deletes an imported inventory, whatever the setting.
 Only `commitInventory` for a listing of `origin` `client` also triggers it, for the inventories of that origin, when it puts a listing in use. Neither `updateStorage` nor a commit of `origin` `imported` triggers it.
 A change of setting deletes nothing. The new setting applies from the next settlement on.
 
-The server that settled the inventory names those step 3 deleted in the inventory's `deleted_inventories`, until it stops. The record does not keep them.
+The server that settled the inventory names those step 3 deleted in the inventory's `deleted_inventory_ids`, until it stops. The record does not keep them, so the member is null from then on.
 
 After the transaction commits, delete the files of inventories that retention deleted, as `deleteInventory` specifies.
 A command line that is its own server exits only after that deletion.
@@ -140,6 +140,7 @@ The folder a disk was mounted over lists as an empty disk. So a listing whose `f
 This holds for a listing that completes and for one committed (`commitInventory`), of any storage, whatever its marker.
 Write it `completed` and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing`. The storage keeps the inventory it had, and nothing is deleted.
 `updateStorage` with its `inventory_id` confirms it and puts it in use.
+A refresh of one path is held to the same rule ([*The whole storage is empty*](refreshPath-publication.md#the-whole-storage-is-empty)).
 
 ## What a read settles
 

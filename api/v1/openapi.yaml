@@ -11256,6 +11256,7 @@ components:
         - result
         - error
         - use_error
+        - deleted_inventory_ids
       properties:
         id:
           $ref: '#/components/schemas/InventoryID'
@@ -11449,18 +11450,20 @@ components:
             `listInventories` completed, which carries
             `settled_by_list`; null again once the inventory has been
             put in use.
-        deleted_inventories:
+        deleted_inventory_ids:
+          x-go-name: DeletedInventoryIDs
           type: array
+          nullable: true
           items:
             $ref: '#/components/schemas/InventoryID'
           description: >-
             The inventories Varve deleted when this one completed or was
             committed, by the storage's `inventory_retention` or the cap on
             unused copies (`commitInventory`, *What is kept* in
-            spec/api/commitInventory.md), in the order of their IDs. Left out when
-            it deleted none. The record does not keep it, so it is also left out
-            once the server that did it stopped. For an inventory
-            a client committed, only the answer of the call that recorded it has it.
+            spec/api/commitInventory.md), in the order of their IDs. Empty when
+            it deleted none. Null when that is not known, as the record does not
+            keep it: until this inventory has completed, and once the server that
+            completed or committed it has stopped.
         stage:
           oneOf:
             - $ref: '#/components/schemas/InventoryStage'
@@ -11556,6 +11559,7 @@ components:
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null
+        deleted_inventory_ids: []
     InventoryStage:
       type: string
       description: >-
@@ -12193,6 +12197,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: true
     InventoryChangeResult:
       type: object
@@ -12237,6 +12242,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     DropOffKind:
       type: string
@@ -12617,7 +12623,7 @@ components:
           description: >-
             The folders it registered, each by its path, in ascending byte order;
             the first 1,000 of them, so fewer than `registered_count` when there are
-            more.
+            more. Empty when it registered none.
         removed_count:
           type: integer
           format: int64
@@ -12631,7 +12637,7 @@ components:
           description: >-
             The automatic registrations it unregistered, each by its path, in
             ascending byte order; the first 1,000 of them, so fewer than
-            `removed_count` when there are more.
+            `removed_count` when there are more. Empty when it unregistered none.
         kept_count:
           type: integer
           format: int64
@@ -12950,6 +12956,16 @@ components:
             `not_reached`, and the rest is published. Without it, such a path
             refuses the completion with `PATH_REFRESH_CONFLICT`. A client
             sends it on the last read it makes.
+        storage_empty:
+          type: boolean
+          default: false
+          description: >-
+            The read found no file at the path named, nor any by a look at the
+            whole storage from its top. While the inventory in use has files, it
+            refuses the completion with `INVENTORY_NOT_USABLE` and the reason
+            `empty_listing` (*The whole storage is empty* in
+            spec/api/refreshPath-publication.md). A client leaves it out when it
+            could not tell.
         handle:
           allOf:
             - $ref: '#/components/schemas/DropOffHandle'
@@ -15575,6 +15591,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: true
     CreateInventoryResultJoined:
       summary: The Bucket is being listed already
@@ -15605,6 +15622,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         created: false
     ReserveDropOffRequestUpload:
       summary: Ask for a drop-off whose files are sent in requests, for a listing the client makes
@@ -15679,6 +15697,7 @@ components:
             manifest_digest: sha256:9e2b6c5a8371d4e0f9b641c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f
           error: null
           use_error: null
+          deleted_inventory_ids: []
         created: true
     CommitInventoryResultImported:
       summary: The listing, kept in place as an imported inventory and matched by name
@@ -15721,6 +15740,7 @@ components:
             manifest_digest: sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6
           error: null
           use_error: null
+          deleted_inventory_ids: []
         created: true
     CommitInventoryResultRepeat:
       summary: The same location committed again, with the same manifest there
@@ -15762,6 +15782,7 @@ components:
           manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         error: null
         use_error: null
+        deleted_inventory_ids: []
     InventoryArchiveRunning:
       summary: A newer listing of the Bucket, on its way
       value: *id002
@@ -15790,6 +15811,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     InventoryChangeResultNotActive:
       summary: An inventory that had ended already, answered as it is
@@ -15821,6 +15843,7 @@ components:
         result: null
         error: null
         use_error: null
+        deleted_inventory_ids: null
         resume_reason: checkpoint_available
         interruption_reason: stopped
     InventoryChangeResultResumed:
@@ -15848,6 +15871,7 @@ components:
           result: null
           error: null
           use_error: null
+          deleted_inventory_ids: null
         changed: true
     InventoryArchiveImported:
       summary: An imported inventory of the Bucket, not in use
@@ -15923,6 +15947,7 @@ components:
             result: null
             error: null
             use_error: null
+            deleted_inventory_ids: null
           created: true
           error: null
     StoragePatchUseInventory:

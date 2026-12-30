@@ -19,6 +19,7 @@ export const archiveInUse = {
   attempt_started_at: "2026-11-24T02:58:07.530118406Z",
   finished_at: "2026-11-24T03:10:04.871200316Z",
   cancel_requested_at: null,
+  deleted_inventory_ids: null,
   resumable: false,
   progress: null,
   result: {
@@ -90,6 +91,7 @@ export const archiveExternal = {
   attempt_started_at: null,
   finished_at: "2026-11-21T08:00:12.400913557Z",
   cancel_requested_at: null,
+  deleted_inventory_ids: null,
   resumable: false,
   progress: null,
   result: {

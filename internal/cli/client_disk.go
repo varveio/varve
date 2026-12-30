@@ -29,9 +29,9 @@ type clientReader interface {
 	// When patch is non-nil, it also arms the walk to capture a refresh patch
 	// into patch.dir and stores the serialized patch.json in patch.written.
 	// A read that a limit stopped before it found anything at path gives no
-	// result. A failure carries the code the server gives for the same read;
+	// result. empty is storage.FoundStorageEmpty of the read. A failure carries the code the server gives for the same read;
 	// label names the storage in it.
-	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, error)
+	read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) (results []apiv1.PathReadResult, empty bool, err error)
 
 	// recheck fails when the storage is no longer the one found before the read.
 	// What was read must then not be sent.
@@ -147,14 +147,14 @@ func (refusal *diskRefusal) failure(h host, label string) error {
 			printable(fmt.Sprintf("%s cannot be reached: %s on this machine is not the top of a mount", label, path)), mounts)
 	case apiv1.UnreachableReasonMarkerMissing:
 		return newFailure(apierr.CodeStorageUnreachable, details,
-			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), itsDisk(path), mounts)
+			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), itsDisk(path), replaceStep(h, refusal.storage), mounts)
 	case apiv1.UnreachableReasonMarkerMismatch:
 		return newFailure(apierr.CodeStorageUnreachable, details,
 			printable(label+" cannot be reached: its disk has another Filesystem's marker"), itsDisk(path),
 			step{"to see the Filesystem the marker names", h.commandLine(programName+" storage show", refusal.top.ID)})
 	default:
 		return newFailure(apierr.CodeStorageUnreachable, details,
-			printable(fmt.Sprintf("%s cannot be reached: its marker cannot be read: %s", label, markerFile(refusal.top))))
+			printable(fmt.Sprintf("%s cannot be reached: its marker cannot be read: %s", label, markerFile(refusal.top))), repairStep(refusal.storage), mounts)
 	}
 }
 
@@ -162,6 +162,22 @@ func (refusal *diskRefusal) failure(h host, label string) error {
 // not hold its marker: another disk, or the folder its disk is mounted over.
 func itsDisk(path string) step {
 	return step{"to use it", "mount the disk that holds its marker at " + printable(path) + ", then run the command again"}
+}
+
+// replaceStep is the step for named, whose disk holds no marker because another
+// disk took its place for good. Varve never writes the marker of a Filesystem
+// that requires one onto a disk that lacks it: a person says that it is the
+// Filesystem's disk now, by writing it there.
+func replaceStep(h host, named apiv1.Storage) step {
+	return step{"to use another disk in its place", fmt.Sprintf("write the line %s alone into the file %s at its top, then run %s",
+		named.ID, storage.MarkerFileName, h.commandLine(programName+" storage add", named.Filesystem.Path))}
+}
+
+// repairStep is the step for named, whose disk holds a marker that names no
+// Filesystem.
+func repairStep(named apiv1.Storage) step {
+	return step{"if it is its disk", fmt.Sprintf("make %s at the top of %s a plain file that holds the line %s alone, then run the command again",
+		storage.MarkerFileName, printable(named.Filesystem.Path), named.ID)}
 }
 
 // markerStep says that only the machine of the Filesystem id writes its
@@ -209,15 +225,15 @@ func (disk *clientDisk) named() apiv1.Storage {
 	return disk.storage
 }
 
-func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, error) {
-	results, err := readDiskOnClient(ctx, disk, path, paths, limits, patch)
+func (disk *clientDisk) read(ctx context.Context, path string, paths []string, limits clientLimits, patch *patchCapture, label string) ([]apiv1.PathReadResult, bool, error) {
+	results, empty, err := readDiskOnClient(ctx, disk, path, paths, limits, patch)
 	if errors.Is(err, localfs.ErrRootChanged) {
-		return nil, disk.changedTo(nil, label)
+		return nil, false, disk.changedTo(nil, label)
 	}
 	if err != nil {
-		return nil, clientReadFailure(ctx, string(disk.storage.ID), label, err)
+		return nil, false, clientReadFailure(ctx, string(disk.storage.ID), label, err)
 	}
-	return results, nil
+	return results, empty, nil
 }
 
 // list lists the disk only while its top is the one clientDiskFor found.

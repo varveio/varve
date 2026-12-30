@@ -32,8 +32,9 @@ Print one line, the same whether the server or [the client](../one-command-one-o
 
 ## The deletion line
 
-In table format, when `deleted_inventories` is not empty, print after the inventory line `Deleted N older inventories, by the retention setting: ` and their IDs, separated by `, `. For one, `Deleted 1 older inventory, by the retention setting: ID`.
+In table format, when `deleted_inventory_ids` is not empty, print after the inventory line `Deleted N older inventories, by the retention setting: ` and their IDs, separated by `, `. For one, `Deleted 1 older inventory, by the retention setting: ID`.
 Print at most the first ten IDs, then ` and N more`. JSON has them all.
+`tsv` has the row of the inventory alone and says nothing of what was deleted: a script that needs it reads `deleted_inventory_ids` with `-o json`.
 `inventory resume`, `refresh` of a root and `inventory import` print the same line. `machine refresh` prints it under the item's line, after the same slug and `: `.
 
 ## Analysis note
