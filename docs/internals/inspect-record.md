@@ -128,7 +128,7 @@ import sqlite3
 import sys
 
 db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
-query = "SELECT profile FROM path_profiles WHERE path = 'mixed/'"
+query = "SELECT profile FROM path_profiles JOIN paths USING (path_pk) WHERE path = 'mixed/'"
 sys.stdout.buffer.write(db.execute(query).fetchone()[0])
 PY
 ```

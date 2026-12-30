@@ -897,7 +897,8 @@ def copy_all_tables(
     rows = src.execute(
         """
         SELECT
-          storage_pk, storage_id, slug, declared_locator,
+          storage_pk, storage_id, nullif(slug, ''),
+          nullif(declared_locator, current_locator),
           current_locator, instant(created_at), instant(updated_at), machine_pk,
           live_listing, marker_expected, boot_volume_group, volume_id_kind,
           volume_id_value, inventory_retention, registration_generation
@@ -914,8 +915,7 @@ def copy_all_tables(
           live_listing, marker_required, boot_volume_group, registered_volume_id_kind,
           registered_volume_id_value, inventory_retention, registration_generation
         ) VALUES (
-          ?1, ?2, nullif(?3, ''), 'machine_filesystem', nullif(?4, ?5),
-          ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15
+          ?, ?, ?, 'machine_filesystem', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         rows,
