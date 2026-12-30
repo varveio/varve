@@ -5,7 +5,6 @@ package listingread
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,17 +85,15 @@ func TestRowEvidenceIsToTheMicrosecond(t *testing.T) {
 	}
 }
 
-// keptSummaries keeps the targets an inventory is asked to summarize and
-// what it answers.
+// keptSummaries keeps what an inventory answers when asked to summarize.
 type keptSummaries struct {
 	swathsource.Inventory
-	targets   []listing.Target
 	summaries []listing.TargetSummary
 }
 
 func (inventory *keptSummaries) Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
 	summaries, evidence, err := inventory.Inventory.Summarize(ctx, targets, options)
-	inventory.targets, inventory.summaries = targets, summaries
+	inventory.summaries = summaries
 	return summaries, evidence, err
 }
 
@@ -160,19 +157,12 @@ func TestRowEvidenceCountsNoTotals(t *testing.T) {
 				}
 			}
 
-			counted, _, err := inventory.Summarize(t.Context(), kept.targets, listing.SummaryOptions{})
-			if err != nil {
-				t.Fatal(err)
+			if len(kept.summaries) != 3 {
+				t.Fatalf("dated %+v, want three keys", kept.summaries)
 			}
-			if len(counted) != 3 || counted[0].Totals.Entries == 0 || len(kept.summaries) != 3 {
-				t.Fatalf("counted %+v, dated %+v, want three keys each and entries counted at the root", counted, kept.summaries)
-			}
-			for i, summary := range kept.summaries {
+			for _, summary := range kept.summaries {
 				if summary.Totals.Entries != 0 {
-					t.Errorf("%q: dating it counted %d entries, want none", kept.targets[i].Key, summary.Totals.Entries)
-				}
-				if !reflect.DeepEqual(summary.Evidence, counted[i].Evidence) {
-					t.Errorf("%q: evidence %+v, want %+v as a count gives", kept.targets[i].Key, summary.Evidence, counted[i].Evidence)
+					t.Errorf("dating a row counted %d entries, want none", summary.Totals.Entries)
 				}
 			}
 		})

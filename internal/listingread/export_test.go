@@ -142,13 +142,12 @@ func SetOpenInventoryForTest(reads Reads, open func(*reader.Dataset) (swathsourc
 	reads.listingSource.openInventory = openedPerRead(open)
 }
 
-// WrapOpenInventoryForTest wraps reads' inventory opener and returns the
-// previous opener.
-func WrapOpenInventoryForTest(reads Reads, wrap func(func(*reader.Dataset) (swathsource.Inventory, error)) func(*reader.Dataset) (swathsource.Inventory, error)) {
-	source := reads.listingSource
-	previous := source.openInventory
-	source.openInventory = func(listing *swathListing) (swathsource.Inventory, error) {
-		return wrap(func(*reader.Dataset) (swathsource.Inventory, error) { return previous(listing) })(listing.dataset)
+// OnOpenInventoryForTest calls opened as reads opens each inventory to read.
+func OnOpenInventoryForTest(reads Reads, opened func()) {
+	open := reads.listingSource.openInventory
+	reads.listingSource.openInventory = func(listing *swathListing) (swathsource.Inventory, error) {
+		opened()
+		return open(listing)
 	}
 }
 
