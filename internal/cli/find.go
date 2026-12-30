@@ -62,8 +62,8 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	arrayFlag(command, &f.directTags, "direct-tag", "", formKeyValue, "Only paths the tag is set on directly")
 	arrayFlag(command, &f.missingTags, "missing-tag", "", "KEY", "Only paths no value of KEY applies to")
 	wordArrayFlag(command, &f.refreshStatus, "refresh-status", "STATUS", []string{"never", "absent", "truncated", "full"}, "Only paths whose last refresh is: never, absent, truncated or full")
-	stringFlag(command, &f.minSize, "min-size", "", formSize, "Only paths of at least SIZE: on disk for a Filesystem")
-	stringFlag(command, &f.maxSize, "max-size", "", formSize, "Only paths of at most SIZE: on disk for a Filesystem")
+	stringFlag(command, &f.minSize, "min-size", "", formSize, "Only paths of at least SIZE: on disk for a machine's Filesystem")
+	stringFlag(command, &f.maxSize, "max-size", "", formSize, "Only paths of at most SIZE: on disk for a machine's Filesystem")
 	stringFlag(command, &f.minFileSize, "min-file-size", "", formSize, "Only paths whose files add up to at least SIZE")
 	stringFlag(command, &f.maxFileSize, "max-file-size", "", formSize, "Only paths whose files add up to at most SIZE")
 	stringFlag(command, &f.registeredSince, "registered-since", "", formTime, "Only paths registered at or after TIME")
@@ -531,14 +531,14 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			return nil
 		}
 
-		list := figuresOfRows(rows, func(r pathRow) string { return r.storageID })
+		list := figuresOfRows(ctx, s, rows, func(r pathRow) string { return r.storageID })
 		list.wide = a.format == formatWide
 		stream.columns = columnsFor(list)
 		if err := stream.print(pages[pathRow]{items: rows, last: page[pathRow]{NextCursor: result.last.NextCursor, Total: result.last.Total}, body: result.body}); err != nil {
 			return err
 		}
 		list.note(a, command)
-		s.notePathRows(list, stream.columns, rows)
+		s.notePathRows(ctx, list, stream.columns, rows)
 		noteUntyped(a, command, rows, target)
 		a.noteOmittedAutomatic(command, omitted)
 

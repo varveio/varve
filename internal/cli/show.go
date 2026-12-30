@@ -153,8 +153,7 @@ func (s *session) writePath(writer io.Writer, at resolved, path apiv1.Path, cost
 		return err
 	}
 	if observation := path.Observation; observation != nil && observation.Subtree != nil {
-		_, allocated, _ := observedSizes(observation)
-		s.noteMeasureLeftOut(printableTarget(at.at(path.Path)), observation.Subtree.UnsizedFiles, observation.Subtree.UnmeasuredEntries, allocated)
+		s.noteMeasureLeftOut(printableTarget(at.at(path.Path)), observation.Subtree.UnsizedFiles, observation.Subtree.UnmeasuredEntries, at.storage.ShownOnDisk())
 	}
 	// The unread note is printed once for the command
 	// (api/v1/spec/cli/output-coverage.md#unread-entries).
@@ -189,7 +188,7 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	if len(path.Attributes) > 0 {
 		lines = append(lines, field{"Attributes", attributeLines(path.Attributes)})
 	}
-	lines = append(lines, observationFields(path.Observation, onDisk(string(path.StorageID)))...)
+	lines = append(lines, observationFields(path.Observation, at.storage.ShownOnDisk())...)
 	if cost != "" {
 		lines = append(lines, field{"Cost", cost})
 	}
@@ -304,7 +303,7 @@ func measuredAfterUnlisted(usage *apiv1.PathUsage, observation *apiv1.Observatio
 }
 
 // observationFields are the lines of what the last refresh found; disk
-// says that it is of a Filesystem, whose space on disk leads.
+// says that it is of a storage that shows space on disk, which leads.
 func observationFields(observation *apiv1.Observation, disk bool) []field {
 	if observation == nil {
 		return []field{{"Path measured", "never"}}

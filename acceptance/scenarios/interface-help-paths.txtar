@@ -253,9 +253,9 @@ Flags:
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
       --max-file-size SIZE      Only paths whose files add up to at most SIZE
-      --max-size SIZE           Only paths of at most SIZE: on disk for a Filesystem
+      --max-size SIZE           Only paths of at most SIZE: on disk for a machine's Filesystem
       --min-file-size SIZE      Only paths whose files add up to at least SIZE
-      --min-size SIZE           Only paths of at least SIZE: on disk for a Filesystem
+      --min-size SIZE           Only paths of at least SIZE: on disk for a machine's Filesystem
       --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
       --modified-before TIME    Only paths with no file modified at or after TIME
       --modified-since TIME     Only paths with a file modified at or after TIME
@@ -306,9 +306,9 @@ Flags:
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
       --max-file-size SIZE      Only paths whose files add up to at most SIZE
-      --max-size SIZE           Only paths of at most SIZE: on disk for a Filesystem
+      --max-size SIZE           Only paths of at most SIZE: on disk for a machine's Filesystem
       --min-file-size SIZE      Only paths whose files add up to at least SIZE
-      --min-size SIZE           Only paths of at least SIZE: on disk for a Filesystem
+      --min-size SIZE           Only paths of at least SIZE: on disk for a machine's Filesystem
       --missing-tag KEY         Only paths no value of KEY applies to (repeatable)
       --modified-before TIME    Only paths with no file modified at or after TIME
       --modified-since TIME     Only paths with a file modified at or after TIME

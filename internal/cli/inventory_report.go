@@ -221,7 +221,7 @@ func (s *session) importReportOnServer(ctx context.Context, command *cobra.Comma
 		if s.app.format == formatTSV {
 			return s.writeInventoryListRow(ctx, writer, started.Inventory)
 		}
-		return s.writeListingReceipt(writer, response.Body, started.Inventory)
+		return s.writeListingReceipt(ctx, writer, response.Body, started.Inventory)
 	}
 	return s.waitServerReportConversion(ctx, command, response.Body, started.Inventory)
 }
@@ -257,7 +257,7 @@ func (s *session) waitServerReportConversion(ctx context.Context, command *cobra
 			}
 			return listingEnd(ended)
 		default:
-			if err := s.writeListingReceipt(writer, nil, ended); err != nil {
+			if err := s.writeListingReceipt(ctx, writer, nil, ended); err != nil {
 				return err
 			}
 			return s.reportListingEnd(ctx, ended, slug)

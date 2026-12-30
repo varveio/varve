@@ -88,7 +88,7 @@ func (s *session) registeredPathColumns(ctx context.Context, list listFigures) [
 // storage's slug.
 func (s *session) registeredColumns(ctx context.Context, list listFigures) []column[pathRow] {
 	now := s.app.now()
-	first, second := figureColumns(list, func(r pathRow) bool { return onDisk(r.storageID) }, func(r pathRow) (*int64, *int64, bool) {
+	first, second := figureColumns(list, func(r pathRow) bool { return s.onDisk(ctx, r.storageID) }, func(r pathRow) (*int64, *int64, bool) {
 		size, allocated, _ := observedSizes(r.observation)
 		return size, allocated, observationIsLowerBound(r.observation)
 	})
@@ -202,10 +202,20 @@ func tagPairs(tags apiv1.Tags) string {
 }
 
 // onDisk says whether the storage with ID id prints its figures as space on
-// disk, as a Filesystem's are, by the code of the ID; a Bucket's are
-// sizes (api/v1/spec/cli/output-human.md#read-a-byte-figure, *Read a byte figure*).
-func onDisk(id string) bool {
-	return strings.HasPrefix(id, string(extid.Filesystem)+"_")
+// disk, as a machine's Filesystem does; a Bucket's are sizes, and so are those
+// of a Filesystem of no machine, whose listings record no space on disk
+// (api/v1/spec/cli/output-human.md#read-a-byte-figure, *Read a byte figure*).
+// A Filesystem that cannot be read is taken for a machine's.
+func (s *session) onDisk(ctx context.Context, id string) bool {
+	if !strings.HasPrefix(id, string(extid.Filesystem)+"_") {
+		return false
+	}
+	if s.target != nil && s.target.storage.ID == id {
+		return s.target.storage.ShownOnDisk()
+	}
+	storage, err := s.getStorage(ctx, id)
+
+	return err != nil || storage.ShownOnDisk()
 }
 
 // onDiskText is a space on disk in words: "4.0 KiB on disk", and
@@ -214,60 +224,73 @@ func onDiskText(size *int64) string {
 	return sizeOrUnknown(size) + " on disk"
 }
 
-// mixedFigures is the note under a list whose rows are of a Filesystem and
-// of a Bucket: their figures under SIZE differ.
-const mixedFigures = "Filesystem rows show space on disk. Bucket rows show size."
+// mixedFigures is the note under a list whose rows are of a machine's
+// Filesystem and of a Bucket: their figures under SIZE differ.
+// mixedRemoteFigures is that note where a row that shows its size is of a
+// Filesystem of no machine.
+const (
+	mixedFigures       = "Filesystem rows show space on disk. Bucket rows show size."
+	mixedRemoteFigures = "Rows of a machine's Filesystem show space on disk. The other rows show size."
+)
 
-// listFigures says of which kinds of storage a list's rows are, which heads
-// its size columns (figureColumns), and whether the list is printed wide
-// with both of them.
+// listFigures says which figure a list's rows show, their space on disk or
+// their size, which heads its size columns (figureColumns), and whether the
+// list is printed wide with both of them. remote says that a row that shows
+// its size is of a Filesystem.
 type listFigures struct {
-	disk, bucket, wide bool
+	disk, size, remote, wide bool
 }
 
 // figuresOfRows is listFigures of rows, id being a row's storage ID.
-func figuresOfRows[T any](rows []T, id func(T) string) listFigures {
+func figuresOfRows[T any](ctx context.Context, s *session, rows []T, id func(T) string) listFigures {
 	var list listFigures
 	for _, row := range rows {
-		if onDisk(id(row)) {
+		storage := id(row)
+		if s.onDisk(ctx, storage) {
 			list.disk = true
-		} else {
-			list.bucket = true
+			continue
 		}
+		list.size = true
+		list.remote = list.remote || strings.HasPrefix(storage, string(extid.Filesystem)+"_")
 	}
 
 	return list
 }
 
-// storageFigures is listFigures of a list of one storage's rows, the
-// storage with ID id.
-func storageFigures(id string) listFigures {
-	return listFigures{disk: onDisk(id), bucket: !onDisk(id)}
+// storageFigures is listFigures of a list of one storage's rows.
+func storageFigures(storage apiv1.Storage) listFigures {
+	disk := storage.ShownOnDisk()
+
+	return listFigures{disk: disk, size: !disk}
 }
 
-// diskOnly says that every row is a Filesystem's.
+// diskOnly says that every row shows its space on disk.
 func (list listFigures) diskOnly() bool {
-	return list.disk && !list.bucket
+	return list.disk && !list.size
 }
 
-// note writes mixedFigures under a list of both kinds in a table, whose
-// SIZE holds each row's own figure; a wide list of both kinds has every
-// row's size under SIZE and needs none.
+// note writes mixedFigures under a list of both figures in a table, whose
+// SIZE holds each row's own figure; a wide list of both has every row's size
+// under SIZE and needs none.
 func (list listFigures) note(a *app, command *cobra.Command) {
-	if list.disk && list.bucket && !list.wide {
+	switch {
+	case !list.disk || !list.size || list.wide:
+	case list.remote:
+		a.note(command, mixedRemoteFigures)
+	default:
 		a.note(command, mixedFigures)
 	}
 }
 
 // figureColumns are a list's two size columns, size_bytes and then
-// allocated_bytes in tsv. When every row is a Filesystem's, the first is
-// headed ON DISK and holds the space on disk, and the second, in wide, is
-// SIZE and holds the size. Otherwise the first is headed SIZE and the
-// second ON DISK; the second holds every row's space on disk, — for a
-// Bucket's. The first holds every row's size in wide, and in a table a
-// row's own figure, the space on disk of a Filesystem's row, which the
-// list's note says (listFigures.note). figures are a row's size, its space
-// on disk and whether they are lower bounds.
+// allocated_bytes in tsv. When every row shows its space on disk, the first
+// is headed ON DISK and holds it, and the second, in wide, is SIZE and holds
+// the size. Otherwise the first is headed SIZE and the second ON DISK; the
+// second holds every row's space on disk, — where none is recorded. The first
+// holds every row's size in wide, and in a table a row's own figure, the space
+// on disk of the rows disk is true for, which the list's note says
+// (listFigures.note). figures are a row's size, its space on disk and whether
+// they are lower bounds.
 func figureColumns[T any](list listFigures, disk func(T) bool, figures func(T) (*int64, *int64, bool)) (column[T], column[T]) {
 	ownFigure := list.diskOnly() || !list.wide
 	first := column[T]{

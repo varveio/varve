@@ -148,7 +148,7 @@ An entry that is no registered path has no such time and is last, either way rou
 `issue` is the entry's `issue`: an entry with none is last, either way round.
 `varve ls work: --sort issue` sends `sort=issue`.
 
-`size` orders entries by the figure they are shown by: space on disk in a Filesystem and length in a Bucket.
+`size` orders entries by [the figure they are shown by](../output-human.md#read-a-byte-figure): space on disk in a machine's Filesystem, and length in a Bucket and a Filesystem of no machine.
 `on_disk` is space on disk alone: a Bucket's entries have none and are last, either way round.
 `file_size` is the length (`size_bytes`).
 

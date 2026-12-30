@@ -111,10 +111,10 @@ With the reason `many_folders` it does the same, and the note is `note: the larg
 Where the server answers no largest view, as a read-only server does (`INVALID_REQUEST` with `details.field` `view`), it does the same, and the note is `note: this server does not give the largest items under TARGET; these are its folders`.
 Where the request at depth 1 is refused, `du` prints that refusal.
 
-The adaptive view shows the largest items by space on disk on a Filesystem and by size on a Bucket ([`getUsage`](../../api/getUsage.md), `largest`), each under its parent.
+The adaptive view shows the largest items by space on disk on a machine's Filesystem and by size on any other storage ([`getUsage`](../../api/getUsage.md), `largest`), each under its parent.
 Each row shows its size and share of TARGET with a bar where known, its cost where priced, and a mark on a registered path.
 The asterisk is reserved for an assumed cost ([cost rendering](../output-cost.md#cost-rendering)).
-On a Filesystem the size and share use space on disk.
+On a machine's Filesystem the size and share use space on disk.
 A fold names the remaining entries and leaves empty each size, file count or share that cannot be computed from the listing.
 An unknown share has no bar.
 
@@ -150,7 +150,7 @@ A folder on another disk has `(on another disk)` after its path and `—` in FIL
 
 `--depth 0` prints the first row alone.
 `--sort` orders the rows under each folder and never moves the first row.
-Without it, the order is the answer's own, by the displayed figure, as `--sort size` orders in every format: ON DISK for a Filesystem and SIZE for a Bucket.
+Without it, the order is the answer's own, by the displayed figure, as `--sort size` orders in every format: ON DISK for a machine's Filesystem and SIZE for any other storage.
 `--sort on_disk` is space on disk alone: a Bucket's rows have none and keep the order of `name`.
 In tsv the columns are the wire fields, unchanged.
 In tsv and JSON nothing is rounded. `monthly_usd` is the six-place string.
@@ -187,9 +187,9 @@ One note on standard error covers every row, from the answer's `subtree`, which 
 
 | Storage, format and omission count in the subtree | Wording of that one note |
 |---|---|
-| Filesystem, table or wide, `unmeasured_entries` is N above 0 | `note: N entries under slug:path have no recorded space on disk and are not in ON DISK`. For one, use `1 entry`, `has` and `is`. |
-| Bucket, table or wide, `unsized_files` is N above 0 | `note: N files under slug:path have no recorded length and are not in SIZE`. For one, use `1 file`, `has` and `is`. |
-| Filesystem, `wide`, `unsized_files` is M above 0 | When the first row's note is printed, append to it a comma and `and M files have no recorded length and are not in SIZE`. Otherwise, use the Bucket row's note alone, with M. |
+| Machine's Filesystem, table or wide, `unmeasured_entries` is N above 0 | `note: N entries under slug:path have no recorded space on disk and are not in ON DISK`. For one, use `1 entry`, `has` and `is`. |
+| Any other storage, table or wide, `unsized_files` is N above 0 | `note: N files under slug:path have no recorded length and are not in SIZE`. For one, use `1 file`, `has` and `is`. |
+| Machine's Filesystem, `wide`, `unsized_files` is M above 0 | When the first row's note is printed, append to it a comma and `and M files have no recorded length and are not in SIZE`. Otherwise, use the second row's note alone, with M. |
 
 `tsv` and JSON print no such note.
 

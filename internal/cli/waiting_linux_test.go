@@ -22,7 +22,7 @@ import (
 func TestListingProgressOnTerminal(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	terminal := openTerminal(t)
-	const frame = "\r\x1b[2K  listing work · 31,200 entries · 786 GiB · "
+	const frame = "\r\x1b[2K  listing work · 31,200 entries · 786 GiB on disk · "
 
 	var stdout bytes.Buffer
 	got := waitOnTerminal(t, terminal, &stdout, frame, "refresh", "work:")

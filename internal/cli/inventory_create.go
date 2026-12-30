@@ -98,7 +98,7 @@ func (s *session) listWholeStorage(ctx context.Context, writer io.Writer, name s
 		if s.app.format == formatTSV {
 			return s.writeInventoryListRow(ctx, writer, started.Inventory)
 		}
-		return s.writeListingReceipt(writer, response.Body, started.Inventory)
+		return s.writeListingReceipt(ctx, writer, response.Body, started.Inventory)
 	}
 	if err := s.waitListingReceipt(ctx, writer, response.Body, started.Inventory, ""); err != nil {
 		return err
@@ -187,7 +187,7 @@ func (s *session) waitListingReceipt(ctx context.Context, writer io.Writer, body
 			return err
 		}
 	}
-	if err := s.writeListingReceipt(writer, nil, ended); err != nil {
+	if err := s.writeListingReceipt(ctx, writer, nil, ended); err != nil {
 		return err
 	}
 	s.noteStorageMatch(ctx, s.command, ended)
@@ -422,7 +422,7 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 	case formatTSV:
 		err = s.writeInventoryListRow(ctx, writer, inventory)
 	default:
-		line := inventoryLine(inventory)
+		line := inventoryLine(inventory, s.onDisk(ctx, inventory.StorageID))
 		if inventory.ScopePrefix != nil {
 			slug := s.displayInventoryStorage(ctx, inventory.StorageID)
 			line += ", of " + printableTarget(slug+":"+*inventory.ScopePrefix)
@@ -529,7 +529,7 @@ func (a *app) newInventoryResume() *cobra.Command {
 			if _, err := fmt.Fprintln(stdout, receipt); err != nil {
 				return err
 			}
-			return s.writeListingReceipt(stdout, nil, inventory)
+			return s.writeListingReceipt(ctx, stdout, nil, inventory)
 		})
 	}
 
@@ -537,8 +537,8 @@ func (a *app) newInventoryResume() *cobra.Command {
 }
 
 // writeListingReceipt writes the inventory started or settled by create or resume.
-func (s *session) writeListingReceipt(writer io.Writer, body []byte, inventory apiv1.Inventory) error {
-	if err := s.writeInventoryLine(writer, body, inventory); err != nil {
+func (s *session) writeListingReceipt(ctx context.Context, writer io.Writer, body []byte, inventory apiv1.Inventory) error {
+	if err := s.writeInventoryLine(ctx, writer, body, inventory); err != nil {
 		return err
 	}
 	s.noteInventoryUnreadEntries(inventory)
@@ -547,12 +547,12 @@ func (s *session) writeListingReceipt(writer io.Writer, body []byte, inventory a
 
 // writeInventoryLine writes an answer that is one inventory: the body as
 // it came with -o json, otherwise the inventory's line.
-func (s *session) writeInventoryLine(writer io.Writer, body []byte, inventory apiv1.Inventory) error {
+func (s *session) writeInventoryLine(ctx context.Context, writer io.Writer, body []byte, inventory apiv1.Inventory) error {
 	if s.app.format == formatJSON {
 		return writeJSON(writer, body)
 	}
 
-	_, err := fmt.Fprintln(writer, inventoryLine(inventory))
+	_, err := fmt.Fprintln(writer, inventoryLine(inventory, s.onDisk(ctx, inventory.StorageID)))
 	return err
 }
 

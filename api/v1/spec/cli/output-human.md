@@ -32,8 +32,9 @@ For the exact figure in bytes, use `-o json`, or `-o tsv` where the command take
 
 | When a path, entry or inventory shows one byte figure in human output | Figure |
 |---|---|
-| Filesystem | Space on disk (`allocated_bytes`). |
+| Filesystem of a machine | Space on disk (`allocated_bytes`). |
 | Bucket | Size (`size_bytes`), the length of its files. |
+| [Filesystem of no machine](#a-filesystem-of-no-machine) | Size (`size_bytes`), the length of its files. |
 
 For a space-on-disk figure the column heading is ON DISK.
 Its line is `On disk:`, before `Size:`.
@@ -42,18 +43,33 @@ When that figure is unknown, the words are `— on disk`.
 SIZE, `Size:` and a size denote length.
 
 A list showing one byte figure for rows of both kinds heads that column SIZE.
-After the list the CLI prints `note: Filesystem rows show space on disk. Bucket rows show size.`.
+After the list the CLI prints one note.
+
+| Rows that show size in that list | Note |
+|---|---|
+| A Bucket's alone | `note: Filesystem rows show space on disk. Bucket rows show size.` |
+| Any of a [Filesystem of no machine](#a-filesystem-of-no-machine) | `note: Rows of a machine's Filesystem show space on disk. The other rows show size.` |
+
+## A Filesystem of no machine
+
+A remote Filesystem, such as `hdfs://analytics`, and an import-only Filesystem belong to no machine.
+Their listings record the length of a file and no space on disk.
+
+For its byte figures, a Filesystem of no machine follows the rule the CLI contract gives for a Bucket wherever that rule differs from a Filesystem's.
+Its one figure is its size, headed SIZE. It has no `On disk:` line, and no ` on disk` follows its figures.
+No note reports its entries as having no recorded space on disk.
+In JSON and `tsv`, `allocated_bytes` stays null.
 
 ## Read both byte figures
 
 With `wide`, the lists of `ls`, `paths`, `find`, `search` and `inventory list` show both figures.
 So does the fixed table of `du` without `--by class` in that format.
 SIZE gives every row's size.
-ON DISK, or ALLOCATED in `du`, gives every row's space on disk, `—` for a Bucket's.
+ON DISK, or ALLOCATED in `du`, gives every row's space on disk, `—` for a Bucket's and for a [Filesystem's of no machine](#a-filesystem-of-no-machine).
 
 | Rows in a wide list showing both figures | Column order |
 |---|---|
-| All rows are a Filesystem's | ON DISK then SIZE. |
+| All rows are of Filesystems of machines | ON DISK then SIZE. |
 | Any other such list | SIZE then ON DISK. |
 
 A wide list showing both figures for rows of both kinds prints no note.

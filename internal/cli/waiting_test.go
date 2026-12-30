@@ -22,7 +22,7 @@ import (
 
 // standInListing is the listing of standInPending on its way, as
 // getInventory first answers it in heldRefresh.
-const standInListing = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "running", "in_use": false, "attempt_started_at": "2026-11-20T10:00:00.000000000Z", "progress": {"entry_count": 31200, "size_bytes": 844102266880, "allocated_bytes": null, "updated_at": "2026-11-20T10:00:10.000000000Z"}}`
+const standInListing = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "running", "in_use": false, "attempt_started_at": "2026-11-20T10:00:00.000000000Z", "progress": {"entry_count": 31200, "size_bytes": 844102266880, "allocated_bytes": 844102266880, "updated_at": "2026-11-20T10:00:10.000000000Z"}}`
 
 // refreshRootRoutes answer a refresh of the root of work: createInventory
 // starts standInPending, and getInventory gives inventory in turn.
@@ -251,7 +251,7 @@ func TestInventoryLine(t *testing.T) {
 		{"unread entries only", apiv1.InventoryResult{Coverage: apiv1.CoverageTruncated, FileCount: 86, UnreadEntriesOnly: &unread}, "inv_d6jf8q0fctc5g3p2m7k0 completed (86 files, —)"},
 	} {
 		inventory := apiv1.Inventory{ID: standInInventoryID, Status: apiv1.InventoryStatusCompleted, Result: &test.result}
-		if got := inventoryLine(inventory); got != test.want {
+		if got := inventoryLine(inventory, false); got != test.want {
 			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
 		}
 	}

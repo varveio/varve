@@ -45,6 +45,7 @@ func (s *session) waitInventory(ctx context.Context, inventory apiv1.Inventory, 
 // while a request is on its way too.
 func (s *session) waitListing(ctx context.Context, inventory apiv1.Inventory, slug string) (apiv1.Inventory, []byte, error) {
 	progress := s.listingProgress(slug, s.app.now())
+	progress.disk = progress.writer != nil && s.onDisk(ctx, inventory.StorageID)
 	defer progress.clear()
 
 	var body []byte
@@ -213,13 +214,13 @@ func (s *session) notPutInUse(ctx context.Context, inventory apiv1.Inventory, sl
 // inventoryLine formats the inventory's ID and status, followed by
 // " (N files, SIZE)" when completed and ", in use" when in use.
 // When the file count is a lower bound, it has an "at least" prefix.
-// A Filesystem's SIZE is its space on disk, "4.0 KiB on disk". A null
-// size is "—".
-func inventoryLine(inventory apiv1.Inventory) string {
+// With disk, of a storage that shows space on disk (session.onDisk), SIZE is
+// that space, "4.0 KiB on disk". A null size is "—".
+func inventoryLine(inventory apiv1.Inventory, disk bool) string {
 	line := inventory.ID + " " + string(inventory.Status)
 	if result := inventory.Result; inventory.Status == apiv1.InventoryStatusCompleted && result != nil {
 		figure := sizeOrUnknown(result.SizeBytes)
-		if onDisk(inventory.StorageID) {
+		if disk {
 			figure = onDiskText(result.AllocatedBytes)
 		}
 		line += " (" + lowerBound(fileCount(result.FileCount), inventoryResultIsLowerBound(result)) + ", " + figure + ")"
@@ -257,6 +258,7 @@ const (
 type listingProgress struct {
 	writer io.Writer
 	slug   string
+	disk   bool // of a storage that shows space on disk (session.onDisk)
 	color  bool
 	// began is when the wait began, from which the time shown.
 	began time.Time
@@ -376,7 +378,7 @@ func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []str
 	p.observe(inventory)
 
 	var entries int64
-	figure := frameFigure(inventory.StorageID, inventory.Progress)
+	figure := frameFigure(p.disk, inventory.Progress)
 	average := 0.0
 	if progress := inventory.Progress; progress != nil {
 		entries = progress.EntryCount
@@ -406,12 +408,12 @@ func (p *listingProgress) fields(inventory apiv1.Inventory, now time.Time) []str
 	)
 }
 
-// frameFigure is a frame's figure of the listing of the storage with ID
-// storageID at progress, nil before its first: a Bucket's size once it is
-// more than nothing, and a Filesystem's space on disk, "0 B on disk" when
-// that is known to be nothing and "— on disk" while it is unknown.
-func frameFigure(storageID string, progress *apiv1.InventoryProgress) string {
-	if !onDisk(storageID) {
+// frameFigure is a frame's figure of a listing at progress, nil before its
+// first: its size once it is more than nothing, and with disk, of a storage
+// that shows space on disk (session.onDisk), that space, "0 B on disk" when it
+// is known to be nothing and "— on disk" while it is unknown.
+func frameFigure(disk bool, progress *apiv1.InventoryProgress) string {
+	if !disk {
 		if progress != nil && progress.SizeBytes > 0 {
 			return tree.Size(progress.SizeBytes)
 		}

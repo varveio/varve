@@ -148,7 +148,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	// The stream writes only tsv, whose cells are the values bare; table
 	// and wide take their columns below, once the coverage is known.
 	typeColumn := typeAsColumn(s.app.host, target)
-	list := storageFigures(string(at.storage.ID))
+	list := storageFigures(at.storage)
 	columns := append(s.entryColumns(list, false), typeColumn)
 	liveTSV := params.Source != nil && s.app.format == formatTSV
 	stream := newRowStreamWithProgress(s.app, s.command, flags.paging.all, projectLsColumns(columns, projection), !liveTSV)

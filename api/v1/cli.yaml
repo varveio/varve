@@ -311,7 +311,7 @@ commands:
         - [NAME, display_name, 'the entry''s own name']
         - [KIND, kind, 'What the entry is; `marker` for a folder marker. [Rules](spec/cli/commands/ls.md#the-kind-column).']
         - [FILES, file_count, 'Number of files represented by this entry. [Rules](spec/cli/commands/ls.md#the-files-column).']
-        - [SIZE, size_bytes, 'Space on disk for Filesystem entries, headed ON DISK, or file length for Bucket entries and their contents. TSV gives file length. [Rules](spec/cli/commands/ls.md#the-size-column).']
+        - [SIZE, size_bytes, 'Space on disk for entries of a machine''s Filesystem, headed ON DISK, or file length for entries of any other storage and their contents. TSV gives file length. [Rules](spec/cli/commands/ls.md#the-size-column).']
         - [MODIFIED, last_modified_at, 'Age of the most recent change to this entry or its contents. [Rules](spec/cli/commands/ls.md#the-modified-column).']
         - [REGISTERED, registered_at, 'How long ago the entry was registered. [Rules](spec/cli/commands/ls.md#the-registered-column).']
         - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems, headed SIZE. TSV gives space on disk. [Rules](spec/cli/commands/ls.md#the-on-disk-column).']
@@ -381,7 +381,7 @@ commands:
         - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/paths.md#the-nearest-path-column).']
         - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-kind-column).']
         - [FILES, file_count, 'observation.subtree.file_count; for a file or object 1, which is derived and in no member of the JSON item']
-        - [SIZE, size_bytes, 'Space on disk for a Filesystem path, headed ON DISK, or file length for a Bucket path. TSV gives file length. [Rules](spec/cli/commands/paths.md#the-nearest-size-column).']
+        - [SIZE, size_bytes, 'Space on disk for a path of a machine''s Filesystem, headed ON DISK, or file length for a path of any other storage. TSV gives file length. [Rules](spec/cli/commands/paths.md#the-nearest-size-column).']
         - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/paths.md#the-nearest-refreshed-column).']
         - [ON DISK, allocated_bytes, 'Wide output also shows file length for Filesystems, headed SIZE. TSV gives space on disk. [Rules](spec/cli/commands/paths.md#the-nearest-on-disk-column).']
         - [MODIFIED, last_modified_at, 'In wide output, show the time of the most recent change at or under the path. [Rules](spec/cli/commands/paths.md#the-nearest-modified-column).']
@@ -515,11 +515,11 @@ commands:
       - name: min-size
         value: SIZE
         sends: 'size:>=BYTES'
-        help: 'Only paths of at least SIZE: on disk for a Filesystem'
+        help: 'Only paths of at least SIZE: on disk for a machine''s Filesystem'
       - name: max-size
         value: SIZE
         sends: 'size:<=BYTES'
-        help: 'Only paths of at most SIZE: on disk for a Filesystem'
+        help: 'Only paths of at most SIZE: on disk for a machine''s Filesystem'
       - name: min-file-size
         value: SIZE
         sends: 'file_size:>=BYTES'
@@ -615,7 +615,7 @@ commands:
         - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/find-columns.md#the-path-path-column).']
         - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-kind-column).']
         - [FILES, file_count, 'observation.subtree.file_count; 1 for a file or object']
-        - [SIZE, size_bytes, 'In the default table, Filesystem rows show space on disk and Bucket rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
+        - [SIZE, size_bytes, 'In the default table, rows of a machine''s Filesystem show space on disk and other rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
         - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-refreshed-column).']
         - [ON DISK, allocated_bytes, 'Wide output shows space on disk and file length. TSV gives space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-on-disk-column).']
         - [MODIFIED, last_modified_at, wide]
@@ -780,7 +780,7 @@ commands:
       folders:
         - [PATH, 'storage_id, path', 'The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. [Rules](spec/cli/commands/du.md#the-path-column).']
         - [FILES, file_count, 'Number of files in the folder or prefix and everything below it. [Rules](spec/cli/commands/du-columns.md#the-files-column).']
-        - [SIZE, size_bytes, 'Space on disk for a Filesystem folder, headed ON DISK, or total file length for a Bucket prefix. TSV gives total file length. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
+        - [SIZE, size_bytes, 'Space on disk for a folder of a machine''s Filesystem, headed ON DISK, or total file length for any other storage. TSV gives total file length. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
         - [COST/MO, monthly_usd, 'When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-costmo-column).']
         - [OBSERVED, observed_at, 'When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. [Rules](spec/cli/commands/du-columns.md#the-observed-column).']
         - [ALLOCATED, allocated_bytes, 'Wide output also shows total file length for Filesystems, headed SIZE. TSV gives space on disk. [Rules](spec/cli/commands/du-columns.md#the-allocated-column).']
@@ -2586,7 +2586,7 @@ commands:
         - [ORIGIN, origin, '']
         - [IN-USE, in_use, '`yes`, or empty']
         - [FILES, result.file_count, 'With a result, show the number of files in the listing. Otherwise show `—` in the table. [Rules](spec/cli/commands/inventory-list.md#the-files-column).']
-        - [SIZE, result.size_bytes, 'Space on disk for a Filesystem or size for a Bucket. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
+        - [SIZE, result.size_bytes, 'Space on disk for a machine''s Filesystem, or size for any other storage. Wide output shows both figures. [Rules](spec/cli/commands/inventory-list.md#the-size-columns).']
         - [ENDED, finished_at, 'When the listing has ended, show how long ago. Leave the table cell empty while active. [Rules](spec/cli/commands/inventory-list.md#the-ended-column).']
         - [COVERAGE, result.coverage, wide]
         - [CREATED, created_at, wide]

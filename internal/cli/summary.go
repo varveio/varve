@@ -167,7 +167,7 @@ func (a *app) newSummary() *cobra.Command {
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
 					count = a.connected(command, []step{{text: a.commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
 				}
-				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, source != nil); err != nil {
+				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, at.storage.ShownOnDisk(), source != nil); err != nil {
 					return err
 				}
 				if source != nil {
@@ -315,7 +315,9 @@ func writeSummaryTSV(w io.Writer, r *apiv1.PathPatterns, noHeader bool) error {
 	return nil
 }
 
-func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target, count string, response *apiv1.GetPathPatternsResponse, live bool) error {
+// writeSummary prints a pattern report. disk says that its sizes are the space
+// on disk (Storage.ShownOnDisk), and live that a live read answered it.
+func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target, count string, response *apiv1.GetPathPatternsResponse, disk, live bool) error {
 	r := response.JSON200
 	flags := command.Flags()
 	fields, _ := flags.GetBool("fields")
@@ -365,7 +367,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 			return err
 		}
 	} else {
-		if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, filesystem), label, lineTime(r.ObservedAt), options); err != nil {
+		if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, disk), label, lineTime(r.ObservedAt), options); err != nil {
 			return err
 		}
 		if outside, _ := flags.GetBool("outside"); outside {
@@ -373,16 +375,16 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 			if live {
 				mark = cellBound
 			}
-			if err := writeSummaryOutside(command.OutOrStdout(), r, filesystem, truncated, mark); err != nil {
+			if err := writeSummaryOutside(command.OutOrStdout(), r, disk, truncated, mark); err != nil {
 				return err
 			}
 		}
 	}
 	a.screen.rowsPrinted()
 	switch {
-	case filesystem && r.Subtree.UnmeasuredEntries > 0:
+	case disk && r.Subtree.UnmeasuredEntries > 0:
 		a.note(command, leftOut(r.Subtree.UnmeasuredEntries, "entry", "entries", " under "+label, "space on disk", "the sizes"))
-	case !filesystem && r.Subtree.UnsizedFiles > 0:
+	case !disk && r.Subtree.UnsizedFiles > 0:
 		a.note(command, leftOut(r.Subtree.UnsizedFiles, "file", "files", " under "+label, "length", "the sizes"))
 	}
 
@@ -535,8 +537,8 @@ func summaryHasCounts(r *apiv1.PathPatterns) bool {
 }
 
 // tableMeasure gives the renderer the size it prints: the space on disk
-// on a Filesystem and the length on a Bucket. A null space says alone that
-// no entry's is known; Entries is the fewest entries that agree with it.
+// where the storage shows it (Storage.ShownOnDisk) and the length elsewhere.
+// A null space says alone that no entry's is known; Entries is the fewest entries that agree with it.
 func tableMeasure(m apiv1.Measure, onDisk bool) pathshape.Measure {
 	answer := pathshape.Measure{Count: *m.FileCount, Unsized: m.UnsizedFiles}
 	size := m.SizeBytes
@@ -573,7 +575,7 @@ func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathshape.Examp
 }
 
 // tableSummary gives the renderer the answer as the engine would have made
-// it, with the sizes of a Filesystem's answer the space on disk.
+// it, with sizes that are the space on disk where onDisk says so.
 func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
 	s := pathshape.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),

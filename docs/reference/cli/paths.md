@@ -75,7 +75,7 @@ Columns of `registered`:
 | PATH | `storage_id, path` | Registered path, identified by its storage and path within that storage. |
 | KIND | `kind` | Kind of entry found when the path was measured. |
 | FILES | `file_count` | observation.subtree.file_count; for a file or object 1, which is derived and in no member of the JSON item |
-| SIZE | `size_bytes` | Space on disk for a Filesystem path, headed ON DISK, or file length for a Bucket path. TSV gives file length. |
+| SIZE | `size_bytes` | Space on disk for a path of a machine's Filesystem, headed ON DISK, or file length for a path of any other storage. TSV gives file length. |
 | REFRESHED | `observed_at` | How long ago the path was measured. |
 | ON DISK | `allocated_bytes` | Wide output also shows file length for Filesystems, headed SIZE. TSV gives space on disk. |
 | MODIFIED | `last_modified_at` | In wide output, show the time of the most recent change at or under the path. |

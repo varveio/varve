@@ -157,7 +157,7 @@ With the same bound and `--refresh-status truncated`, find returns the folder.
 ## Choose the size to filter or sort by
 
 `--min-size`, `--max-size` and `--sort size` use the figure the row shows (the field `size` of [`PathFilter.query`](../../api/schemas/PathFilter.md#query) and [`PathSort`](../../api/schemas/PathSort.md)).
-For a Filesystem path that figure is space on disk. For a Bucket path it is size.
+For a path of a machine's Filesystem that figure is space on disk. For a path of any other storage it is size.
 
 `--sort on_disk` is the space on disk alone, so a Bucket's paths, which have none, come last.
 `--min-file-size`, `--max-file-size` and `--sort file_size` use the length (`file_size`) on every storage.
@@ -165,7 +165,7 @@ For a Filesystem path that figure is space on disk. For a Bucket path it is size
 `varve find --min-size 1GiB --sort size` prints the paths that take at least 1 GiB on disk and the objects and key prefixes of at least 1 GiB.
 It prints the smallest first.
 
-A path of a Filesystem whose space on disk is not known is found by no size flag, and `--sort size` puts it last, either way round.
+A path of a machine's Filesystem whose space on disk is not known is found by no size flag, and `--sort size` puts it last, either way round.
 
 ## Write the filter flags as a query
 
