@@ -147,15 +147,21 @@ func (refusal *diskRefusal) failure(h host, label string) error {
 			printable(fmt.Sprintf("%s cannot be reached: %s on this machine is not the top of a mount", label, path)), mounts)
 	case apiv1.UnreachableReasonMarkerMissing:
 		return newFailure(apierr.CodeStorageUnreachable, details,
-			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), mounts)
+			printable(fmt.Sprintf("%s cannot be reached: it requires its marker, and %s on this machine holds none", label, path)), itsDisk(path), mounts)
 	case apiv1.UnreachableReasonMarkerMismatch:
 		return newFailure(apierr.CodeStorageUnreachable, details,
-			printable(label+" cannot be reached: its disk has another Filesystem's marker"),
+			printable(label+" cannot be reached: its disk has another Filesystem's marker"), itsDisk(path),
 			step{"to see the Filesystem the marker names", h.commandLine(programName+" storage show", refusal.top.ID)})
 	default:
 		return newFailure(apierr.CodeStorageUnreachable, details,
 			printable(fmt.Sprintf("%s cannot be reached: its marker cannot be read: %s", label, markerFile(refusal.top))))
 	}
+}
+
+// itsDisk is the step for a Filesystem recorded at path whose mount there does
+// not hold its marker: another disk, or the folder its disk is mounted over.
+func itsDisk(path string) step {
+	return step{"to use it", "mount the disk that holds its marker at " + printable(path) + ", then run the command again"}
 }
 
 // markerStep says that only the machine of the Filesystem id writes its

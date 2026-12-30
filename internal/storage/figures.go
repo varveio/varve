@@ -481,7 +481,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 		return InventoryAnalysis{}, err
 	}
 	if automatic != nil {
-		automatic.Kept = automaticPaths - automatic.Registered
+		automatic.Kept = automaticPaths - len(automatic.Registered)
 	}
 
 	capped := 0

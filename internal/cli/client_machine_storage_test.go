@@ -461,10 +461,10 @@ func TestStorageAddMachineRefusesNoRefresh(t *testing.T) {
 	}
 }
 
-// TestVarveMachineStorageAddMeasuresOnlyAsRecorded checks that storage add
-// takes no first measurement on a disk without the marker that addStorage's
-// answer requires.
-func TestVarveMachineStorageAddMeasuresOnlyAsRecorded(t *testing.T) {
+// TestVarveMachineStorageAddRefusesAnUnmarkedDisk checks that storage add
+// registers nothing on a disk without the marker that addStorage's answer
+// requires, and does not mark it.
+func TestVarveMachineStorageAddRefusesAnUnmarkedDisk(t *testing.T) {
 	disks, listener := newMachineRecord(t)
 	h := disksHost(disks)
 	lab := filepath.Join(disks[0], "lab")
@@ -478,11 +478,16 @@ func TestVarveMachineStorageAddMeasuresOnlyAsRecorded(t *testing.T) {
 	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work"})
 
 	front, _ := proxied(t, listener, requireMarker)
-	added := runAgainstOn(t, h, front, "storage", "add", lab, "-o", "json")
-	registration := decoded[apiv1.CreateStorageResult](t, added).RegistrationResult
-	if added.exit != 0 || registration == nil || registration.Registration == nil || registration.Registration.Observation != nil ||
-		registration.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
-		t.Errorf("storage add of a folder of a disk that requires its marker = %+v, want lab registered unmeasured", added)
+	added := runAgainstOn(t, h, front, "storage", "add", lab, "--write-marker")
+	if added.exit != 1 || !strings.Contains(added.stderr, "cannot be reached: it requires its marker, and "+disks[0]+" on this machine holds none\n") ||
+		!strings.Contains(added.stderr, "to use it: mount the disk that holds its marker at "+disks[0]) {
+		t.Errorf("storage add of a folder of a disk that requires its marker and holds none = %+v, want it refused", added)
+	}
+	if _, err := os.Lstat(filepath.Join(disks[0], localfs.MarkerName)); !os.IsNotExist(err) {
+		t.Errorf("the disk was marked: %v", err)
+	}
+	if shown := runAgainstOn(t, h, listener, "show", "work:lab"); !strings.Contains(shown.stderr, "work:lab is not registered") {
+		t.Errorf("show work:lab = %+v, want it not registered", shown)
 	}
 }
 
@@ -764,6 +769,94 @@ func TestVarveMachineReadsADiskOnlyAsItIsRecorded(t *testing.T) {
 		items.Items[0].Error.RequestID == nil || *items.Items[0].Error.RequestID != "req-1" {
 		t.Errorf("machine refresh whose listing was refused = %+v: %v", sent, err)
 	}
+}
+
+// TestVarveMachineReadsAMarkedDiskOnlyByItsMarker takes away the files and the
+// marker of a disk added with --write-marker, as when the disk is not mounted.
+// Every command that lists or refreshes it is refused, and the good listing
+// stays in use.
+func TestVarveMachineReadsAMarkedDiskOnlyByItsMarker(t *testing.T) {
+	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv(machineVariable, "devbox")
+	file := filepath.Join(disks[0], "atlas", "a.bin")
+	if err := os.Mkdir(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, make([]byte, 5000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunOn(t, h, listener,
+		[]string{"storage", "add", disks[0], "--slug", "work", "--write-marker"},
+		[]string{"register", "work:atlas"},
+		[]string{"inventory", "create", "work"},
+		[]string{"machine", "check"},
+	)
+	before := runAgainstOn(t, h, listener, "storage", "show", "work").stdout
+	if !strings.Contains(before, "Marker:               required\n") {
+		t.Fatalf("storage show work = %s, want its marker required", before)
+	}
+
+	if err := os.RemoveAll(filepath.Dir(file)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(disks[0], localfs.MarkerName)); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"inventory", "create", "work"},
+		{"refresh", "work:"},
+		{"refresh", "work:atlas"},
+		{"du", "--refresh", "work:atlas"},
+	} {
+		refused := runAgainstOn(t, h, listener, args...)
+		if refused.exit != 1 || !strings.Contains(refused.stderr, "work cannot be reached: it requires its marker, and "+disks[0]+" on this machine holds none\n") {
+			t.Errorf("%q = %+v, want it refused for the marker", args, refused)
+		}
+	}
+	for action, want := range map[string]string{
+		"refresh": "work: error: work cannot be reached: it requires its marker",
+		"check":   "its disk has no marker",
+	} {
+		if refused := runAgainstOn(t, h, listener, "machine", action); refused.exit != 1 || !strings.Contains(refused.stdout, want) {
+			t.Errorf("machine %s = %+v, want it to report the marker", action, refused)
+		}
+	}
+	if after := runAgainstOn(t, h, listener, "storage", "show", "work").stdout; after != before {
+		t.Errorf("storage show work = %s, want what it was: %s", after, before)
+	}
+}
+
+// TestVarveMachineKeepsAListingWithFiles lists a disk that never had a marker
+// once it is empty. The listing is kept and not put in use, and inventory use
+// puts it in use.
+func TestVarveMachineKeepsAListingWithFiles(t *testing.T) {
+	disks, listener := newMachineRecord(t)
+	h := disksHost(disks)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv(machineVariable, "devbox")
+	file := filepath.Join(disks[0], "a.bin")
+	if err := os.WriteFile(file, make([]byte, 5000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunOn(t, h, listener,
+		[]string{"storage", "add", disks[0], "--slug", "work"},
+		[]string{"inventory", "create", "work"},
+	)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := runAgainstOn(t, h, listener, "inventory", "create", "work")
+	id, _, _ := strings.Cut(listed.stdout, " ")
+	if want := "error: " + id + " was not put in use: it lists no files, and the inventory in use has some\n  to put it in use: varve inventory use " + id; listed.exit != 1 || !strings.Contains(listed.stderr, want) {
+		t.Errorf("inventory create of the empty disk = %+v, want exit 1 and %q", listed, want)
+	}
+	if usage := runAgainstOn(t, h, listener, "du", "work:"); !strings.Contains(usage.stdout, "work:      1  ") {
+		t.Errorf("du work: = %+v, want the listing with a file", usage)
+	}
+	mustRunOn(t, h, listener, []string{"inventory", "use", id})
 }
 
 // TestVarveMachineListsNothingForAReadOnlyServer checks that machine refresh

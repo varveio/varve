@@ -7,9 +7,9 @@
 
 ## The machine VARVE_MACHINE names
 
-Without MACHINE, through an endpoint, when `VARVE_MACHINE` names another machine than the server's own, the command reads `listStorage` and answers as `checkMachineFilesystemMarkers` would for that machine.
-A Filesystem added through a server does not require its marker, so the answer has `eligible_count` 0 and empty lists, and a note on standard error says that no Filesystem of the machine requires its marker.
-One that does is refused with `NOT_IMPLEMENTED`: the command does not check it on this machine yet.
+Without MACHINE, through an endpoint, when `VARVE_MACHINE` names another machine than the server's own, the command reads `listStorage`, checks each Filesystem of that machine that requires its marker on this one, and answers as `checkMachineFilesystemMarkers` would.
+It opens a network mount too, as every read of such a disk does, so `unchecked` is empty.
+When none requires its marker, `eligible_count` is 0, and a note on standard error says that no Filesystem of the machine requires its marker.
 A machine the record does not have is `MACHINE_NOT_FOUND`.
 
 ## The Filesystem check lines

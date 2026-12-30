@@ -657,7 +657,7 @@ func (record recordedUseError) GetInventoryRecord(ctx context.Context, id extid.
 func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 	for _, reason := range []string{
 		"other_storage", "not_completed", "unreadable", "index_too_large",
-		"not_one_filesystem", "settled_by_list", "use_not_finished", "volume_changed",
+		"not_one_filesystem", "settled_by_list", "use_not_finished", "volume_changed", "empty_listing",
 	} {
 		t.Run(reason, func(t *testing.T) {
 			record := newTestRecord(t)
@@ -678,7 +678,11 @@ func TestGetInventoryTellsWhyItIsNotInUse(t *testing.T) {
 			if got == nil || got.Code != apiv1.ErrorCodeINVENTORYNOTUSABLE || got.Details["reason"] != reason {
 				t.Fatalf("use_error = %+v, want INVENTORY_NOT_USABLE for %s", got, reason)
 			}
-			if want := "the inventory could not be put in use"; got.Message != want {
+			want := "the inventory could not be put in use"
+			if reason == "empty_listing" {
+				want = "it lists no files, and the inventory in use has some"
+			}
+			if got.Message != want {
 				t.Errorf("use_error.message = %q, want %q", got.Message, want)
 			}
 		})

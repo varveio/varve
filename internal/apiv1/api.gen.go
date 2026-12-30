@@ -2132,8 +2132,14 @@ type AutomaticRegistrations struct {
 	// RegisteredCount The folders it registered.
 	RegisteredCount int64 `json:"registered_count"`
 
+	// RegisteredPaths The folders it registered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `registered_count` when there are more.
+	RegisteredPaths []string `json:"registered_paths"`
+
 	// RemovedCount The automatic registrations it unregistered.
 	RemovedCount int64 `json:"removed_count"`
+
+	// RemovedPaths The automatic registrations it unregistered, each by its path, in ascending byte order; the first 1,000 of them, so fewer than `removed_count` when there are more.
+	RemovedPaths []string `json:"removed_paths"`
 
 	// Truncated True when the listing's coverage is truncated and `register_min_objects` was given: a lower bound shows no folder smaller than it was, nor gone, so the rule by object count registered and unregistered nothing.
 	Truncated bool `json:"truncated"`
@@ -3141,7 +3147,7 @@ type FilesystemSettings struct {
 	// MachineID The machine on which `path` is valid. Only a Filesystem of the machine the server runs on is read from its disk; one of another machine is read from an inventory alone.
 	MachineID MachineID `json:"machine_id"`
 
-	// MarkerRequired True once Varve has written the Filesystem's marker or found it in place; nothing makes it false. Such a Filesystem is read only while the top of its mount holds the marker that names it, so an empty folder left by an unplugged disk is never taken for the disk. False means the Filesystem is known by its machine and path alone.
+	// MarkerRequired True once Varve has written the Filesystem's marker or found it in place, on another machine once the client there says so (`NewFilesystem.marker_id`); nothing makes it false. Such a Filesystem is read only while the top of its mount holds the marker that names it, so an empty folder left by an unplugged disk is never taken for the disk. False means the Filesystem is known by its machine and path alone.
 	MarkerRequired bool `json:"marker_required"`
 
 	// Path The absolute path of the top of its mount on that machine, as the machine spells it: `/mnt/work`, and on Windows a volume's root such as `C:\`. Changed only by `updateStorage`.
@@ -3210,6 +3216,9 @@ type Inventory struct {
 
 	// CreatedAt When the inventory was recorded: when its listing was asked for, or when a client committed it.
 	CreatedAt Timestamp `json:"created_at"`
+
+	// DeletedInventories The inventories Varve deleted when this one completed or was committed, by the storage's `inventory_retention` or the cap on unused copies (`commitInventory`, *What is kept* in spec/api/commitInventory.md), in the order of their IDs. Left out when it deleted none. The record does not keep it, so it is also left out once the server that did it stopped. For an inventory a client committed, only the answer of the call that recorded it has it.
+	DeletedInventories *[]InventoryID `json:"deleted_inventories,omitempty"`
 
 	// Error Why the listing failed, as a `LISTING_FAILED` with its `reason`; null unless the inventory is `failed`.
 	Error *ErrorBody `json:"error"`
@@ -3296,7 +3305,7 @@ type Inventory struct {
 	// Supervised While the inventory is active, whether a server is watching its lister and will settle the inventory when the lister stops. The member is left out when that is not known and in every other status: the server never sends it null.
 	Supervised *bool `json:"supervised,omitempty"`
 
-	// UseError Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
+	// UseError Why this inventory was not put in use when it completed or was committed: the refusal that `updateStorage` would have answered, the reason `use_not_finished` when the commit ended before it (`commitInventory`), the reason `empty_listing` when it lists no files and would have replaced one that does (`createInventory`, *Automatic use of an empty listing*), or the reason `settled_by_list` when `listInventories` settled it (`createInventory`, *What a read settles* in spec/api/createInventory.md). Null when that succeeded or was not tried, except for a listing of the whole storage that `listInventories` completed, which carries `settled_by_list`; null again once the inventory has been put in use.
 	UseError *ErrorBody `json:"use_error"`
 }
 
@@ -4008,11 +4017,14 @@ type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
 
-	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker`, `marker_id` and `boot_volume_group`.
 	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.
 	MachineID *MachineID `json:"machine_id,omitempty"`
+
+	// MarkerID The ID in the marker the client read at the top of the mount on another machine. When it is the Filesystem recorded at `path`, the Filesystem requires its marker from then on (`FilesystemSettings.marker_required`); any other is `MARKER_CONFLICT`. For a folder of the server's machine, where the server reads the marker itself, it is refused with `INVALID_REQUEST`.
+	MarkerID *FilesystemID `json:"marker_id,omitempty"`
 
 	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
 	MountOnly *bool `json:"mount_only,omitempty"`

@@ -226,6 +226,13 @@ func TestRetentionOfListingsSent(t *testing.T) {
 			t.Fatalf("listing %d = %v, want it in use", i, sent)
 		}
 		ids = append(ids, sent["id"].(string))
+		var deleted []any
+		if i == 2 {
+			deleted = []any{ids[0]}
+		}
+		if got, _ := sent["deleted_inventories"].([]any); !slices.Equal(got, deleted) {
+			t.Errorf("listing %d deleted %v, want %v", i, got, deleted)
+		}
 	}
 	if got, want := sortedFolders(fixture.folders(t)), sortedFolders(ids[1:]); !slices.Equal(got, want) {
 		t.Fatalf("storage folder holds %q, want %q", got, want)

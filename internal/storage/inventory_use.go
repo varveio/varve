@@ -97,6 +97,11 @@ const (
 	UseRefusedVolumeChanged    = "volume_changed"
 	UseRefusedIndexLimit       = "index_too_large"
 
+	// UseRefusedEmptyListing is recorded, never answered: a use nobody asked
+	// for by name would have put a listing without a file in place of one
+	// with files (PrepareAutomaticUse).
+	UseRefusedEmptyListing = "empty_listing"
+
 	// UseRefusedSettledByList is recorded, never answered: listInventories
 	// settled the listing and put nothing in use.
 	UseRefusedSettledByList = "settled_by_list"
@@ -197,6 +202,26 @@ func UseRefusal(err error) (InventoryError, bool) {
 		}
 	}
 	return InventoryError{Code: string(codeInventoryNotUsable), Details: kept}, true
+}
+
+// PrepareAutomaticUse is PrepareInventoryUse for a use nobody asked for by
+// name: that of a listing of the storage that completes, or of one committed.
+// A listing without a file is refused with the reason empty_listing while the
+// storage has one with files in use, or one whose files were not counted: an
+// empty folder left by a disk that is not mounted lists as such. Only
+// updateStorage with its inventory_id puts it in use.
+func (service *Refresher) PrepareAutomaticUse(ctx context.Context, inventory UsableInventory, location string) (InventoryUse, error) {
+	record := inventory.Record
+	if result := record.Result; result != nil && result.FileCount != nil && *result.FileCount == 0 {
+		inUse, found, err := service.repository.InventoryInUse(ctx, record.StorageID)
+		if err != nil {
+			return InventoryUse{}, unreadable(ctx, record.StorageID, record.ID, err)
+		}
+		if files := inUse.Totals.ObjectCount; found && inUse.ID != record.ID && (files == nil || *files > 0) {
+			return InventoryUse{}, InventoryNotUsable(record.StorageID, record.ID, UseRefusedEmptyListing, nil)
+		}
+	}
+	return service.PrepareInventoryUse(ctx, inventory, location)
 }
 
 // PrepareInventoryUse reads, from the listing of inventory at location,

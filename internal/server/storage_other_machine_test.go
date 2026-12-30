@@ -175,6 +175,9 @@ func TestAddFilesystemOfAnotherMachineRefusals(t *testing.T) {
 		{"the path before the boot volume group", request(`"path": "/Data/", "boot_volume_group": {"firmlinks": [{"machine_path": "/", "filesystem_path": ""}]}, `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
 		{"a boot volume group of the server's machine", request(`"path": "/", `+users, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
 		{"a boot volume group of the server's machine by ID", request(`"path": "/", `+users+`, "machine_id": "`+fixture.own.ID+`"`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.boot_volume_group"}`},
+		{"a marker of the server's machine", request(`"path": "/", "marker_id": "fs_d6jc2s8fctc5g3p2m7g0"`, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.marker_id"}`},
+		{"a machine's ID in the marker", request(`"path": "/workspace", "marker_id": "`+fixture.sandbox.ID+`", `+sandbox, ""), apierr.CodeInvalidRequest, `{"field": "filesystem.marker_id"}`},
+		{"a marker no Filesystem has", request(`"path": "/workspace", "marker_id": "fs_d6jc2s8fctc5g3p2m7g0", `+sandbox, ""), apierr.CodeMarkerConflict, `{"reason": "unknown_id", "marker_path": "/workspace/.varveio-fs", "marker_id": "fs_d6jc2s8fctc5g3p2m7g0", "found_path": "/workspace"}`},
 		{"the path before the slug", request(`"path": "workspace", `+sandbox, `, "slug": "-bad-"`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
 		{"the path before a tag", request(`"path": "workspace", `+sandbox, `, "tags": {"varve.x": "y"}`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
 		{"the path before the retention", request(`"path": "workspace", `+sandbox, `, "inventory_retention": "some"`), apierr.CodeInvalidRequest, `{"field": "filesystem.path"}`},
@@ -376,5 +379,42 @@ func TestAddFilesystemOfAnotherMachineAtTheOwnMachinesPath(t *testing.T) {
 	}
 	if response.StatusCode() != http.StatusCreated || response.JSON201 == nil || response.JSON201.Storage.ID == id {
 		t.Fatalf("add = %d %s, want a new Filesystem", response.StatusCode(), response.Body)
+	}
+}
+
+// TestAddFilesystemOfAnotherMachineRequiresTheMarkerFound records that a
+// Filesystem requires its marker once a client says it found it there, which no
+// later request undoes. The marker of any other Filesystem is refused, and
+// changes nothing.
+func TestAddFilesystemOfAnotherMachineRequiresTheMarkerFound(t *testing.T) {
+	fixture := newOtherMachineRecord(t)
+	add := func(path, more string) (*apiv1.AddStorageResponse, error) {
+		return fixture.add(t, `{"filesystem": {"path": "`+path+`", "machine_id": "`+fixture.sandbox.ID+`"`+more+`}}`)
+	}
+	var ids []string
+	for _, path := range []string{"/workspace", "/other"} {
+		added, err := add(path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, added.JSON201.Storage.ID)
+	}
+
+	before := fixture.state(t)
+	_, err := add("/workspace", `, "marker_id": "`+ids[1]+`"`)
+	wantDetails(t, err, apierr.CodeMarkerConflict, http.StatusConflict, `{"reason": "recorded_elsewhere", "marker_path": "/workspace/.varveio-fs", "marker_id": "`+ids[1]+`", "found_path": "/workspace",
+		"storage_id": "`+ids[1]+`", "slug": null, "machine_id": "`+fixture.sandbox.ID+`", "recorded_path": "/other"}`)
+	if after := fixture.state(t); after != before {
+		t.Errorf("the record changed: %s", after)
+	}
+
+	for _, more := range []string{`, "marker_id": "` + strings.ToUpper(ids[0]) + `"`, ""} {
+		again, err := add("/workspace", more)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.JSON200 == nil || !again.JSON200.Storage.Filesystem.MarkerRequired {
+			t.Errorf("add with %q = %s, want the marker required", more, again.Body)
+		}
 	}
 }

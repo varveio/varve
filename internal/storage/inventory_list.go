@@ -305,6 +305,9 @@ type InventoryLister struct {
 	poll time.Duration
 
 	carried carriedListings
+
+	// deletions are what the retention of this lister's settlements deleted.
+	deletions settledDeletions
 }
 
 // NewInventoryLister returns the lister of the record store, whose home,

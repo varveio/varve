@@ -67,8 +67,10 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		automatic = &apiv1.AutomaticRegistrations{
 			RegisterParents:  registered.Parents,
 			Truncated:        registered.Truncated,
-			RegisteredCount:  int64(registered.Registered),
-			RemovedCount:     int64(registered.Removed),
+			RegisteredCount:  int64(len(registered.Registered)),
+			RegisteredPaths:  firstAutomaticPaths(registered.Registered),
+			RemovedCount:     int64(len(registered.Removed)),
+			RemovedPaths:     firstAutomaticPaths(registered.Removed),
 			KeptCount:        int64(registered.Kept),
 			InvalidNameCount: int64(registered.Unnamed),
 		}
@@ -99,4 +101,13 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),
 	}, nil
+}
+
+// maxAutomaticPaths is the most paths each list of AutomaticRegistrations
+// holds.
+const maxAutomaticPaths = 1000
+
+// firstAutomaticPaths are the first maxAutomaticPaths of paths, never nil.
+func firstAutomaticPaths(paths []string) []string {
+	return append([]string{}, paths[:min(len(paths), maxAutomaticPaths)]...)
 }

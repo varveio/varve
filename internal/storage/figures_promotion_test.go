@@ -67,7 +67,7 @@ func TestAnalyzeInventoryCountsARegistrationMadeManualDuringTheRead(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if build.AutomaticPaths != 0 || build.Automatic == nil || build.Automatic.Kept != 0 || build.Automatic.Registered != 0 || build.Automatic.Removed != 0 {
+	if build.AutomaticPaths != 0 || build.Automatic == nil || build.Automatic.Kept != 0 || len(build.Automatic.Registered) != 0 || len(build.Automatic.Removed) != 0 {
 		t.Fatalf("build left %d automatic registrations, %+v; want none", build.AutomaticPaths, build.Automatic)
 	}
 }

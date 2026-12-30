@@ -145,7 +145,10 @@ func (s *session) describeUnreachable(ctx context.Context, details failureDetail
 
 	text := failureText{sentence: label + " cannot be reached: " + reason}
 	if err == nil && storage.Filesystem != nil {
-		text.steps = []step{{"to see its disks", programName + " machine check"}}
+		if cause == "marker_missing" || cause == "marker_mismatch" {
+			text.steps = append(text.steps, itsDisk(storage.Filesystem.Path))
+		}
+		text.steps = append(text.steps, step{"to see its disks", programName + " machine check"})
 	}
 
 	return text

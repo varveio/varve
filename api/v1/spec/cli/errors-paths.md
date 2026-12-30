@@ -152,8 +152,8 @@ Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names is a disk
 | Found at its path here | `reason` | Sentence and step |
 |---|---|---|
 | Not the top of a mount, or nothing to open | `not_a_mount` | `SLUG cannot be reached: PATH on this machine is not the top of a mount`, then `to see this machine's disks: varve machine mounts`. |
-| No marker, and the Filesystem requires one (`marker_required`) | `marker_missing` | `SLUG cannot be reached: it requires its marker, and PATH on this machine holds none`, then the same step. |
-| Another Filesystem's marker | `marker_mismatch` | `SLUG cannot be reached: its disk has another Filesystem's marker`, then `to see the Filesystem the marker names: varve storage show ID`. |
+| No marker, and the Filesystem requires one (`marker_required`) | `marker_missing` | `SLUG cannot be reached: it requires its marker, and PATH on this machine holds none`, then `to use it: mount the disk that holds its marker at PATH, then run the command again` and the same step. |
+| Another Filesystem's marker | `marker_mismatch` | `SLUG cannot be reached: its disk has another Filesystem's marker`, then `to use it: mount the disk that holds its marker at PATH, then run the command again` and `to see the Filesystem the marker names: varve storage show ID`. |
 | A marker that cannot be read | `marker_unreadable` | `SLUG cannot be reached: its marker cannot be read: ` and the marker's path. No step. |
 
 An item of `machine refresh` words its error by its `reason`, as for a disk of the server's machine ([*The unreachable storage sentence*](errors-storage.md#the-unreachable-storage-sentence)), and keeps the `request_id` of a refusal the server answered.

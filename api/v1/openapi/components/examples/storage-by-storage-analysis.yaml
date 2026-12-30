@@ -15,7 +15,9 @@ InventoryAnalysisArchive:
       register_min_objects: 1000000
       register_parents: true
       registered_count: 1
+      registered_paths: [atlas/]
       removed_count: 0
+      removed_paths: []
       kept_count: 0
       invalid_name_count: 0
       truncated: false

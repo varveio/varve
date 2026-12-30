@@ -46,7 +46,8 @@ The `Refreshable` line says whether a refresh of one folder can
 ### How many listings Varve keeps
 
 When a new whole-storage listing goes into use, Varve can delete older ones
-without prompting. A deleted ID no longer works.
+without prompting. A deleted ID no longer works. An empty listing never
+replaces one with files unless you run `varve inventory use ID`.
 
 - After a listing of origin `server`, it deletes older ones of origin `server` or `client`.
 - After one of origin `client`, it deletes older ones of that origin alone.
@@ -55,12 +56,15 @@ without prompting. A deleted ID no longer works.
 | --- | --- |
 | `latest` | The new listing alone |
 | `two` (default) | The new listing plus the one it replaced |
-| `all` | All of them, up to the cap below for origin `client` |
+| `all` | All of them |
 
-The setting never deletes an imported listing. A separate cap can. A storage
-keeps at most eight copies of origin `client`, and eight of origin `imported`,
-that are not in use. When you send or import one more, Varve deletes the oldest.
-The cap leaves out listings kept `in place`.
+With `all`, listings take space in the record until you delete them.
+
+`latest` and `two` never delete an imported listing, but a separate cap can.
+It keeps at most eight unused copies of origin `client`, and eight of origin
+`imported`. The cap leaves out listings kept `in place`.
+
+The command that made or sent the listing prints the IDs it deleted.
 
 Changing the setting or switching between listings deletes nothing. See the
 [retention rules](../../api/v1/spec/api/schemas/Storage.md#inventory_retention).

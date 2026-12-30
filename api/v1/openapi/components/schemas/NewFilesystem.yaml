@@ -27,8 +27,8 @@ properties:
       contain embedded user credentials, a query string, or a fragment.
       Varve never connects to this URI; inventories are imported from
       Swath datasets whose `source.uri` matches it verbatim. Mutually
-      exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
-      and `boot_volume_group`.
+      exclusive with `path`, `machine_id`, `mount_only`, `write_marker`,
+      `marker_id` and `boot_volume_group`.
   machine_id:
     allOf:
       - $ref: 'MachineID.yaml'
@@ -58,6 +58,17 @@ properties:
       `marker` in the answer says why. For a Filesystem of another
       machine, whose disk the server does not reach, `true` is
       refused with `INVALID_REQUEST`.
+  marker_id:
+    allOf:
+      - $ref: 'FilesystemID.yaml'
+    description: >-
+      The ID in the marker the client read at the top of the mount on
+      another machine. When it is the Filesystem recorded at `path`, the
+      Filesystem requires its marker from then on
+      (`FilesystemSettings.marker_required`); any other is
+      `MARKER_CONFLICT`. For a folder of the server's machine, where the
+      server reads the marker itself, it is refused with
+      `INVALID_REQUEST`.
   boot_volume_group:
     allOf:
       - $ref: 'BootVolumeGroup.yaml'

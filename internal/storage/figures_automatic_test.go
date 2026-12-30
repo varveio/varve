@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestPlanAutomatic(t *testing.T) {
 	if !maps.Equal(plan.register, methods(RegisteredByObjectCount, "big/new/", "manual/x/", "new/")) || !slices.Equal(plan.unregister, []string{"gone/", "under/"}) || len(plan.remethod) != 0 {
 		t.Errorf("register %q, unregister %q, remethod %q", plan.register, plan.unregister, plan.remethod)
 	}
-	if plan.Registered != 3 || plan.Removed != 2 || plan.Kept != 4 || plan.Unnamed != 1 {
+	if !slices.Equal(plan.Registered, []string{"big/new/", "manual/x/", "new/"}) || !slices.Equal(plan.Removed, plan.unregister) || plan.Kept != 4 || plan.Unnamed != 1 {
 		t.Errorf("plan = %+v", plan.AutomaticRegistrations)
 	}
 	want := []string{"", "manual/", "kept/", "half/", "big/", "parent/", "big/new/", "manual/x/", "new/"}
@@ -90,7 +91,7 @@ func TestPlanAutomaticMovesBetweenRules(t *testing.T) {
 	if want := map[string]RegistrationMethod{"a/": RegisteredByObjectCount, "a/b/": RegisteredAsParent}; !maps.Equal(plan.remethod, want) {
 		t.Errorf("remethod %q, want %q", plan.remethod, want)
 	}
-	if plan.Removed != 2 || plan.Kept != 2 {
+	if !slices.Equal(plan.Removed, plan.unregister) || plan.Kept != 2 {
 		t.Errorf("plan = %+v", plan.AutomaticRegistrations)
 	}
 }
@@ -166,7 +167,7 @@ func TestAnalyzeInventoryRegistersInOneRead(t *testing.T) {
 	if _, kept := paths["old/"]; kept || paths[""].Own.Objects != 310 {
 		t.Errorf("old/ kept %t, the root owns %d; want old/'s 10 objects folded into the root's 300", kept, paths[""].Own.Objects)
 	}
-	if automatic := build.Automatic; automatic == nil || *automatic != (AutomaticRegistrations{MinObjects: 100, Registered: 1, Removed: 1}) || build.Paths != 2 {
+	if automatic := build.Automatic; automatic == nil || !reflect.DeepEqual(*automatic, AutomaticRegistrations{MinObjects: 100, Registered: []string{"new/"}, Removed: []string{"old/"}}) || build.Paths != 2 {
 		t.Errorf("build = %+v, automatic %+v", build, automatic)
 	}
 
@@ -222,7 +223,7 @@ func TestAnalyzeInventoryRegistersNothingFromATruncatedListing(t *testing.T) {
 	if len(listing.requests) != 1 || listing.requests[0].FolderMinimum != 0 || len(published.Register) != 0 || len(published.Unregister) != 0 {
 		t.Fatalf("requests %+v, published %+v", listing.requests, published)
 	}
-	if automatic := build.Automatic; automatic == nil || *automatic != (AutomaticRegistrations{MinObjects: 100, Kept: 1, Truncated: true}) {
+	if automatic := build.Automatic; automatic == nil || !reflect.DeepEqual(*automatic, AutomaticRegistrations{MinObjects: 100, Kept: 1, Truncated: true}) {
 		t.Errorf("automatic = %+v", automatic)
 	}
 	if len(published.Read.Found) == 0 {
@@ -283,7 +284,7 @@ func TestAnalyzeInventoryRegistersParents(t *testing.T) {
 	if !maps.Equal(published.Register, methods(RegisteredAsParent, "acct/prod/")) || !slices.Equal(published.Unregister, []string{"old/"}) {
 		t.Errorf("register %q, unregister %q", published.Register, published.Unregister)
 	}
-	if *build.Automatic != (AutomaticRegistrations{Parents: true, Registered: 1, Removed: 1, Kept: 2}) {
+	if !reflect.DeepEqual(*build.Automatic, AutomaticRegistrations{Parents: true, Registered: []string{"acct/prod/"}, Removed: []string{"old/"}, Kept: 2}) {
 		t.Errorf("automatic = %+v", *build.Automatic)
 	}
 
@@ -298,7 +299,7 @@ func TestAnalyzeInventoryRegistersParents(t *testing.T) {
 	if _, kept := published.Figures.Paths["old/"]; kept {
 		t.Error("old/ kept its figures")
 	}
-	if *build.Automatic != (AutomaticRegistrations{MinObjects: 500, Parents: true, Registered: 1, Removed: 1, Kept: 2}) {
+	if !reflect.DeepEqual(*build.Automatic, AutomaticRegistrations{MinObjects: 500, Parents: true, Registered: []string{"acct/prod/"}, Removed: []string{"old/"}, Kept: 2}) {
 		t.Errorf("automatic = %+v", *build.Automatic)
 	}
 }

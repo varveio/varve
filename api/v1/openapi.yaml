@@ -9186,7 +9186,8 @@ components:
           readOnly: true
           description: >-
             True once Varve has written the Filesystem's marker or found it
-            in place; nothing makes it false. Such a Filesystem is read
+            in place, on another machine once the client there says so
+            (`NewFilesystem.marker_id`); nothing makes it false. Such a Filesystem is read
             only while the top of its mount holds the marker that names
             it, so an empty folder left by an unplugged disk is never
             taken for the disk. False means the Filesystem is known by its
@@ -9480,8 +9481,8 @@ components:
             contain embedded user credentials, a query string, or a fragment.
             Varve never connects to this URI; inventories are imported from
             Swath datasets whose `source.uri` matches it verbatim. Mutually
-            exclusive with `path`, `machine_id`, `mount_only`, `write_marker`
-            and `boot_volume_group`.
+            exclusive with `path`, `machine_id`, `mount_only`, `write_marker`,
+            `marker_id` and `boot_volume_group`.
         machine_id:
           allOf:
             - $ref: '#/components/schemas/MachineID'
@@ -9511,6 +9512,17 @@ components:
             `marker` in the answer says why. For a Filesystem of another
             machine, whose disk the server does not reach, `true` is
             refused with `INVALID_REQUEST`.
+        marker_id:
+          allOf:
+            - $ref: '#/components/schemas/FilesystemID'
+          description: >-
+            The ID in the marker the client read at the top of the mount on
+            another machine. When it is the Filesystem recorded at `path`, the
+            Filesystem requires its marker from then on
+            (`FilesystemSettings.marker_required`); any other is
+            `MARKER_CONFLICT`. For a folder of the server's machine, where the
+            server reads the marker itself, it is refused with
+            `INVALID_REQUEST`.
         boot_volume_group:
           allOf:
             - $ref: '#/components/schemas/BootVolumeGroup'
@@ -11426,7 +11438,10 @@ components:
             Why this inventory was not put in use when it completed or
             was committed: the refusal that `updateStorage` would have
             answered, the reason `use_not_finished` when the commit ended
-            before it (`commitInventory`), or the reason `settled_by_list` when
+            before it (`commitInventory`), the reason `empty_listing` when it
+            lists no files and would have replaced one that does
+            (`createInventory`, *Automatic use of an empty listing*), or the
+            reason `settled_by_list` when
             `listInventories` settled it (`createInventory`, *What a
             read settles* in spec/api/createInventory.md). Null when that
             succeeded or was not tried,
@@ -11434,6 +11449,18 @@ components:
             `listInventories` completed, which carries
             `settled_by_list`; null again once the inventory has been
             put in use.
+        deleted_inventories:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryID'
+          description: >-
+            The inventories Varve deleted when this one completed or was
+            committed, by the storage's `inventory_retention` or the cap on
+            unused copies (`commitInventory`, *What is kept* in
+            spec/api/commitInventory.md), in the order of their IDs. Left out when
+            it deleted none. The record does not keep it, so it is also left out
+            once the server that did it stopped. For an inventory
+            a client committed, only the answer of the call that recorded it has it.
         stage:
           oneOf:
             - $ref: '#/components/schemas/InventoryStage'
@@ -12566,7 +12593,7 @@ components:
     AutomaticRegistrations:
       type: object
       description: What an analysis with `register_min_objects` or `register_parents` registered and unregistered on its own.
-      required: [register_min_objects, register_parents, registered_count, removed_count, kept_count, invalid_name_count, truncated]
+      required: [register_min_objects, register_parents, registered_count, registered_paths, removed_count, removed_paths, kept_count, invalid_name_count, truncated]
       properties:
         register_min_objects:
           type: integer
@@ -12582,11 +12609,29 @@ components:
           format: int64
           minimum: 0
           description: The folders it registered.
+        registered_paths:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+          description: >-
+            The folders it registered, each by its path, in ascending byte order;
+            the first 1,000 of them, so fewer than `registered_count` when there are
+            more.
         removed_count:
           type: integer
           format: int64
           minimum: 0
           description: The automatic registrations it unregistered.
+        removed_paths:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+          description: >-
+            The automatic registrations it unregistered, each by its path, in
+            ascending byte order; the first 1,000 of them, so fewer than
+            `removed_count` when there are more.
         kept_count:
           type: integer
           format: int64
@@ -15834,7 +15879,9 @@ components:
           register_min_objects: 1000000
           register_parents: true
           registered_count: 1
+          registered_paths: [atlas/]
           removed_count: 0
+          removed_paths: []
           kept_count: 0
           invalid_name_count: 0
           truncated: false

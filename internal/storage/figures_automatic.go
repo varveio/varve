@@ -68,16 +68,16 @@ func (options FiguresOptions) limit() int64 {
 
 // AutomaticRegistrations is what a build that applies a rule of automatic
 // registration did: the rules, MinObjects 0 for none by object count; the
-// folders it registered, the automatic registrations it removed and those
-// it kept; the folders of at least From objects that no path can name,
+// folders it registered and the automatic registrations it removed, each in
+// path order; how many it kept; the folders of at least From objects that no path can name,
 // being no UTF-8, which it left unregistered; and whether the listing was truncated, when the rule by object
 // count registers and removes nothing: a lower bound shows no folder
 // smaller than it was, nor gone.
 type AutomaticRegistrations struct {
 	MinObjects int64
 	Parents    bool
-	Registered int
-	Removed    int
+	Registered []string
+	Removed    []string
 	Kept       int
 	Unnamed    int
 	Truncated  bool
@@ -138,7 +138,7 @@ func (s *Service) registerAutomatic(source FiguresSource, options FiguresOptions
 	plan := planAutomatic(id, source, publication.Figures, options, truncated)
 	automatic := plan.AutomaticRegistrations
 	// Each folder found and not kept is one more to register.
-	if total := int64(plan.Kept+plan.Registered) + publication.Figures.Unkept; total > options.limit() {
+	if total := int64(plan.Kept+len(plan.Registered)) + publication.Figures.Unkept; total > options.limit() {
 		return nil, registrationLimit(id, options, total)
 	}
 	publication.Register, publication.Unregister, publication.Remethod = plan.register, plan.unregister, plan.remethod
@@ -261,9 +261,9 @@ func planAutomatic(id extid.StorageID, source FiguresSource, figures usage.Figur
 			plan.paths = append(plan.paths, path)
 		}
 	}
-	plan.paths = append(plan.paths, slices.Sorted(maps.Keys(plan.register))...)
-	plan.Registered, plan.Removed = len(plan.register), len(plan.unregister)
-	plan.Kept = len(source.Automatic) - plan.Removed
+	plan.Registered, plan.Removed = slices.Sorted(maps.Keys(plan.register)), plan.unregister
+	plan.paths = append(plan.paths, plan.Registered...)
+	plan.Kept = len(source.Automatic) - len(plan.Removed)
 	return plan
 }
 

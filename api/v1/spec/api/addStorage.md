@@ -98,7 +98,7 @@ The answer's `registration_result` shows where the folder is inside the Filesyst
 
 The top of the mount is the Filesystem's root, which needs no registration and is never read by this call.
 With `mount_only`, Varve refuses a folder that is not the top of its mount with `NOT_A_MOUNT` instead.
-The server reads the boot volume group of a Mac's boot disk itself, so `filesystem.boot_volume_group` is refused with `INVALID_REQUEST`.
+The server reads the boot volume group of a Mac's boot disk and the marker itself, so `filesystem.boot_volume_group` and `filesystem.marker_id` are refused with `INVALID_REQUEST`.
 
 The first Filesystem added also creates the record's own machine, under the default slug [`Record`](../../openapi/components/schemas/Record.yaml) shows.
 When the host's name gives none, Varve refuses the request with `SLUG_REQUIRED` and names the machine.
@@ -124,7 +124,9 @@ Varve checks the request in this order:
 4. `filesystem.boot_volume_group`, when given, must be a group a Mac's boot disk can have, or it is `INVALID_REQUEST`.
    `filesystem.path` is then not a Windows path. Each `machine_path` is an absolute path in the form of a machine that is not Windows, and not `/`. Each `filesystem_path` is a path inside the Filesystem, and not its root.
    The firmlinks are in ascending order of `machine_path`, compared by components, with none twice, and there are at most 128. Where one firmlink's path lies inside another's, on the machine or in the Filesystem, both of its paths do, at the same place.
-5. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
+5. `filesystem.marker_id`, when given, is the ID in the marker the client read at the top of that mount. It must be a Filesystem ID, or it is `INVALID_REQUEST`.
+   When it is not the Filesystem recorded at `filesystem.path`, or none is recorded there, the request is refused with `MARKER_CONFLICT`, as for [a marker the server reads](#the-marker-at-the-mount-top): `unknown_id`, `other_machine` or `recorded_elsewhere`.
+6. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
 
 `filesystem.path` is the top of a mount on that machine.
 The Filesystem is the one of that machine recorded with that `path`, two spellings of one path being the same; a request about it is a repeat, compared as [A repeat is safe](#a-repeat-is-safe) says.
@@ -237,7 +239,8 @@ An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
 A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add. `updated_at` moves when either changes.
 A marker that a repeat writes counts as one found.
-For a Filesystem of another machine the server observes neither. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of either when it gives none.
+For a Filesystem of another machine the server observes neither. A repeat records what it gives, which the client read: the `filesystem.boot_volume_group`, and with its own marker as `filesystem.marker_id`, `marker_required: true`. Nothing makes that false again.
+The server cannot check a client that sends a listing or a reading of such a Filesystem: the client checks the marker before it reads ([*Reading storage on the client or the server*](../cli/one-command-one-operation.md#reading-storage-on-the-client-or-the-server)).
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 
 Varve never replaces and never removes a marker. It creates one only when asked, here with `write_marker` or later with `writeStorageMarker`, and only where there is none.

@@ -2,7 +2,14 @@
 
 # varve inventory analyze
 
-Analyze a Bucket's inventory and store its totals.
+Store a Bucket's totals and register its large and parent folders.
+
+By default this also changes which folders are registered: Varve
+registers every folder of at least 1,000,000 objects and every
+folder above a registered path, and unregisters those it registered
+before that no longer qualify, never one you registered. It prints
+what it registered and unregistered. To change no registration, give
+--no-register-min-objects --no-register-parents.
 
 Varve reads every object of the Bucket's inventory in use once, or
 twice with --pattern-counts fresh, and stores, for the root and
@@ -29,7 +36,7 @@ it learns the patterns in the first read and counts those files
 against them in a second read. Counting costs time: about as much
 again as the read for each path counted.
 
-Varve also registers every folder above a registered path, so that
+Varve registers every folder above a registered path, so that
 du and patterns answer each folder on the way down to it from stored
 totals, however many files it holds, and unregisters those it
 registered that no longer lie above one. This takes no extra read.
@@ -37,7 +44,7 @@ registered that no longer lie above one. This takes no extra read.
 registrations are hidden from find and the browser's lists unless
 asked for.
 
-Varve also registers every folder of at least 1,000,000 objects, the
+Varve registers every folder of at least 1,000,000 objects, the
 most files varve patterns reads one by one on request (du reads up to
 100,000,000, or 5,000,000 on a read-only server), so that every
 folder too large for either to read on request has stored totals,
@@ -98,6 +105,8 @@ Formats: `table` and `json` ([output formats](../output-formats.md)).
 - then `Extension lists cut short: N paths` when `capped_path_count` is above 0, `1 path` for one
 - then `Patterns: S paths from a whole sample, C from a full read, E estimated from samples of up to L names plus the largest files`, S `whole_sample_path_count`, `path` for one, C `full_read_path_count` and E `estimated_path_count`, each number with thousands separators; then `; U had no known patterns yet, which the next analysis with --pattern-counts known counts` when `no_known_patterns_path_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2
 - then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`
+- then a line for each folder registered, `  registered    PATH`, and each unregistered, `  unregistered  PATH`, in path order: the first ten of each, then `and N more` in place of a path
+- then, when it registered more than ten, the note `the folders above are the first 10 registered` on standard error, with the step `to list every automatic registration: varve find STORAGE: --query automatic:true`
 
 ## Examples
 

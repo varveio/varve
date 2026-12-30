@@ -24,6 +24,8 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `patterns`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
+In a `use_error`, the reason `empty_listing` means that a listing without a file would have replaced one with files. The sentence is `ID was not put in use: it lists no files, and the inventory in use has some`. The step is `to put it in use: varve inventory use ID`, which confirms it.
+
 ## Steps outside the inventory prefix
 
 For `outside_prefix` on a read of the inventory in use (`ls`, `du`, `patterns` or `refresh` without `--inventory`), the [local Filesystem live-read step](#the-live-read-outside-the-inventory-prefix) takes precedence.

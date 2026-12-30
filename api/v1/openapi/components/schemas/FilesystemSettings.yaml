@@ -25,7 +25,8 @@ properties:
     readOnly: true
     description: >-
       True once Varve has written the Filesystem's marker or found it
-      in place; nothing makes it false. Such a Filesystem is read
+      in place, on another machine once the client there says so
+      (`NewFilesystem.marker_id`); nothing makes it false. Such a Filesystem is read
       only while the top of its mount holds the marker that names
       it, so an empty folder left by an unplugged disk is never
       taken for the disk. False means the Filesystem is known by its

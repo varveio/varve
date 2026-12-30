@@ -1,0 +1,38 @@
+# Under the retention setting all, Varve deletes no inventory by itself, copies
+# of imported listings included. Under any other setting a storage keeps the
+# eight newest unused copies, and the import that deletes older ones names them.
+
+cp $SCENARIO_HELPERS/s3-inventory-listing.zip.b64 listing.zip.b64
+
+stdin listing.zip.b64
+exec python3 -m base64 -d
+cp stdout listing.zip
+exec python3 -m zipfile -e listing.zip .
+
+varve storage add s3://fixture-bucket --slug sample --s3-region us-east-1 --inventory-retention all
+varve inventory import sample listing --no-use
+capture FIRST stdout '^(inv_[0-9a-v]{19}[0g]) '
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+varve inventory import sample listing --no-use
+! stdout Deleted
+varve inventory list sample -o json
+stdin stdout
+exec jq -e --arg first $FIRST '.total == 10 and .items[-1].id == $first'
+
+varve storage edit sample --inventory-retention two
+varve inventory import sample listing --no-use
+stdout '^Deleted 3 older inventories, by the retention setting: inv_[0-9a-v]{19}[0g], inv_[0-9a-v]{19}[0g], inv_[0-9a-v]{19}[0g]$'
+stdout $FIRST
+varve inventory import sample listing --no-use -o json
+stdin stdout
+exec jq -e '.inventory.deleted_inventories | length == 1'
+varve inventory list sample -o json
+stdin stdout
+exec jq -e '.total == 8'

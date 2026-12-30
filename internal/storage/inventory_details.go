@@ -48,7 +48,8 @@ func (phase InventoryProgressPhase) Valid() bool {
 }
 
 // WithDetails answers record with the workspace facts that its status
-// admits. These facts can change after the row was read.
+// admits, and with what its settlement deleted. These facts can change after
+// the row was read.
 func (lister *InventoryLister) WithDetails(ctx context.Context, record InventoryRecord) InventoryRecord {
 	if record.Ownership != InventoryManaged {
 		return record
@@ -56,6 +57,10 @@ func (lister *InventoryLister) WithDetails(ctx context.Context, record Inventory
 
 	if record.Status.Listing() && record.Attempt != nil && lister.importingAttempt(record.ID, *record.Attempt) {
 		record.Stage = InventoryStageImporting
+	}
+
+	if record.Status == InventoryCompleted && record.Deleted == nil {
+		record.Deleted = lister.deletions.of(ctx, record.ID)
 	}
 
 	if lister.runner != nil {

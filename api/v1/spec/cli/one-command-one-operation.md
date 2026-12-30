@@ -32,13 +32,13 @@ A value that names the server's own machine changes what the command does in not
 
 - A MACHINE left out names it: `machine show`, `machine edit`, `machine mounts`, `machine check` and `machine refresh` act on it, as their entries' `operation_when` say.
 - A path of this computer, plain or `file://`, is on it: the command places it among its Filesystems ([*Place a local path on the machine VARVE_MACHINE names*](targets-scope.md#place-a-local-path-on-the-machine-varve_machine-names)).
-- Its Filesystems are disks of this machine, which the command reads here without a marker ([*Reading storage on the client or the server*](#reading-storage-on-the-client-or-the-server)).
+- Its Filesystems are disks of this machine, which the command reads here, by the marker of each that requires one ([*Reading storage on the client or the server*](#reading-storage-on-the-client-or-the-server)).
 - `machine list`, `storage show` and `status` mark it ` (this machine)`, and the server's own ` (the server's machine)`.
 
 Only `machine edit` and `storage add` of a PATH create the machine, with `addMachine`, when the record does not have it.
 No read does: `machine show`, `machine check` and `machine refresh` refuse with `MACHINE_NOT_FOUND`, `machine mounts` reports a null `machine_id`, `status` prints the machine as `MACHINE (this machine, not recorded yet)`, and a path of this computer is in no Filesystem.
 
-Not built yet for such a machine, and refused in words that say so ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)): a live `ls`, `du` or `patterns` of its disk, which the server does not read and the command does not read here; `storage write-marker`, and a marker its Filesystems require; and `storage edit` that moves one of them.
+Not built yet for such a machine, and refused in words that say so ([`errors`, `ON_OTHER_MACHINE`](../../cli/errors/ON_OTHER_MACHINE.yaml)): a live `ls`, `du` or `patterns` of its disk, which the server does not read and the command does not read here; `storage write-marker`; and `storage edit` that moves one of them.
 
 ## Reading storage on the client or the server
 
@@ -49,7 +49,7 @@ These commands may call the operations below, in this order, in place of or besi
 The server cannot do any of these reads of a disk it does not reach.
 
 A command is *on the machine of a disk* when the storage is a Filesystem of another machine than the record's own (`own_machine` of `getRecord`), and the folder at its `filesystem.path` on the machine where the command runs is the top of a mount, reached through no symbolic link, whose marker `.varveio-fs` names that Filesystem.
-Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names needs no marker unless it requires one (`marker_required`): the folder at its `filesystem.path` is the top of a mount that holds its marker, or none when the Filesystem requires none ([*The machine a command runs on*](#the-machine-a-command-runs-on)).
+Through an endpoint, a Filesystem of the machine `VARVE_MACHINE` names must hold its marker too once it requires one (`marker_required`), which it does from the first `storage add` that wrote or found its marker ([`storage add`](commands/storage-add.md#a-disk-of-another-machine)). Only one that never had a marker is read without one: the folder at its `filesystem.path` is then the top of a mount that holds no marker ([*The machine a command runs on*](#the-machine-a-command-runs-on)).
 A command that reads such a Filesystem whole, refreshes it or lists it for `machine refresh`, and finds it otherwise, refuses with `STORAGE_UNREACHABLE`, made by the command line, and the reason the server gives for a disk of its own ([`UnreachableReason`](../../openapi/components/schemas/UnreachableReason.yaml)): `not_a_mount`, `marker_missing`, `marker_mismatch` or `marker_unreadable`.
 The reason is what the command found when it looked at the top once, before the read; it does not look again to explain it. The first measurement of a path registered in such a Filesystem is skipped instead.
 The command reads `getStorage` and `getRecord` to know it, and reads the disk only then; it lists or reads nothing else.

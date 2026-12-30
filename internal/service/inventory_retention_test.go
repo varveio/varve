@@ -149,8 +149,12 @@ func TestANewListingDropsTheOlderManagedListings(t *testing.T) {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	third := answer["inventory"].(map[string]any)["id"].(string)
-	if ended := record.WaitFor(t, third, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" || ended["in_use"] != true {
+	ended := record.WaitFor(t, third, "completed", "failed", "interrupted", "canceled")
+	if ended["status"] != "completed" || ended["in_use"] != true {
 		t.Fatalf("ended = %v", ended)
+	}
+	if deleted, _ := ended["deleted_inventories"].([]any); !slices.Equal(deleted, []any{first}) {
+		t.Errorf("deleted_inventories = %v, want %s", deleted, first)
 	}
 	record.closeLister(t)
 

@@ -389,16 +389,18 @@ func TestCommitOfOnePrefix(t *testing.T) {
 }
 
 // TestCommitKeepsEightUnusedOfEachOrigin commits nine copies of each origin
-// that are not put in use, whatever keeps them from it.
+// that are not put in use, whatever keeps them from it. The ninth deletes the
+// first and names it, except under the retention all, which keeps all.
 func TestCommitKeepsEightUnusedOfEachOrigin(t *testing.T) {
 	for _, test := range []struct {
 		name, useError string
-		use            bool
+		use, all       bool
 		fault          *eventStore
 	}{
-		{"not asked for", "", false, nil},
-		{"unacknowledged writes", "", false, &eventStore{lost: errLostAcknowledgement}},
-		{"failed uses", "use_not_finished", true, &eventStore{use: func(context.Context) error { return errors.New("the record could not be written") }}},
+		{"not asked for", "", false, false, nil},
+		{"retention all", "", false, true, nil},
+		{"unacknowledged writes", "", false, false, &eventStore{lost: errLostAcknowledgement}},
+		{"failed uses", "use_not_finished", true, false, &eventStore{use: func(context.Context) error { return errors.New("the record could not be written") }}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newCommitFixture(t)
@@ -407,16 +409,31 @@ func TestCommitKeepsEightUnusedOfEachOrigin(t *testing.T) {
 				test.fault.Store = fixture.record.store
 				handler = fixture.over(t, *test.fault, nil)
 			}
+			if test.all {
+				mustCall(t, handler, http.MethodPatch, "/api/v1/storage/scratch", `{"inventory_retention": "all"}`, http.StatusOK)
+			}
 			listing := fixture.list(t)
 			var kept []string
+			first := map[string]string{}
 			for n := range 9 {
 				for _, origin := range []string{"client", "imported"} {
 					inventory := committed(t, handler, fixture.drop(t, "scratch", "upload", origin, listing), map[string]any{"use": test.use}, true)
 					if inventory["in_use"] != false || useErrorOf(inventory) != test.useError {
 						t.Fatalf("inventory = %v, want it not in use, with the use_error %q", inventory, test.useError)
 					}
-					if n > 0 {
-						kept = append(kept, inventory["id"].(string))
+					id := inventory["id"].(string)
+					if n == 0 {
+						first[origin] = id
+					}
+					if n > 0 || test.all {
+						kept = append(kept, id)
+					}
+					var deleted []any
+					if n == 8 && !test.all {
+						deleted = []any{first[origin]}
+					}
+					if got, _ := inventory["deleted_inventories"].([]any); !slices.Equal(got, deleted) {
+						t.Errorf("commit %d of origin %s deleted %v, want %v", n, origin, got, deleted)
 					}
 				}
 			}

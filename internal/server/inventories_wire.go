@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,15 @@ func inventoryWire(record storage.InventoryRecord, home string, probe bool) (api
 				inventory.Resumable = probe && record.ResumeReason != storage.InventoryResumeMissing
 			}
 		}
+	}
+
+	if len(record.Deleted) > 0 {
+		deleted := make([]apiv1.InventoryID, len(record.Deleted))
+		for index, id := range record.Deleted {
+			deleted[index] = extid.NewInventoryID(id).String()
+		}
+		slices.Sort(deleted)
+		inventory.DeletedInventories = &deleted
 	}
 
 	if err := showSettlement(&inventory, record); err != nil {
@@ -271,6 +281,7 @@ var useErrorSlot = inventoryErrorSlot{
 		"unreadable":                       inventoryUseFailureMessage,
 		"volume_changed":                   inventoryUseFailureMessage,
 		storage.UseRefusedNotOneFilesystem: inventoryUseFailureMessage,
+		storage.UseRefusedEmptyListing:     "it lists no files, and the inventory in use has some",
 		storage.UseRefusedSettledByList:    inventoryUseFailureMessage,
 		storage.UseRefusedNotFinished:      inventoryUseFailureMessage,
 		storage.UseRefusedIndexLimit:       inventoryUseFailureMessage,

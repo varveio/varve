@@ -424,6 +424,9 @@ func (s *session) writeRecordedInventory(ctx context.Context, command *cobra.Com
 			line += ", of " + printableTarget(slug+":"+*inventory.ScopePrefix)
 		}
 		if _, err = fmt.Fprintln(writer, line); err == nil {
+			err = writeDeletedLine(writer, "", inventory)
+		}
+		if err == nil {
 			err = writeFields(writer, inventoryDetailFields(ctx, s, inventory, false))
 		}
 	}
@@ -542,14 +545,17 @@ func (s *session) writeListingReceipt(ctx context.Context, writer io.Writer, bod
 }
 
 // writeInventoryLine writes an answer that is one inventory: the body as
-// it came with -o json, otherwise the inventory's line.
+// it came with -o json, otherwise the inventory's line and that of the
+// inventories deleted when it was recorded.
 func (s *session) writeInventoryLine(ctx context.Context, writer io.Writer, body []byte, inventory apiv1.Inventory) error {
 	if s.app.format == formatJSON {
 		return writeJSON(writer, body)
 	}
 
-	_, err := fmt.Fprintln(writer, inventoryLine(inventory, s.onDisk(ctx, inventory.StorageID)))
-	return err
+	if _, err := fmt.Fprintln(writer, inventoryLine(inventory, s.onDisk(ctx, inventory.StorageID))); err != nil {
+		return err
+	}
+	return writeDeletedLine(writer, "", inventory)
 }
 
 // explainNotResumable prints INVENTORY_NOT_RESUMABLE by the table of
