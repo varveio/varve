@@ -24,6 +24,13 @@ listing records one. An older listing that does not record the namespace is
 priced as flat and marked `*`, unless `--azure-assume-flat` is set. List the
 container again to price it by its own.
 
+For Cloudflare R2 Standard storage, Varve uses $0.0185 per GB-month, the
+price of a subscription started on or after January 1, 2027. A
+pay-as-you-go subscription started before that date keeps $0.015 until
+March 15, 2027, so until then its estimate is higher than its bill. A
+contract keeps its own rates until it renews.
+[R2 pricing](https://developers.cloudflare.com/r2/pricing/).
+
 For a one-time anonymous read, Varve uses the S3 region of the listing or
 the placement GCS returns to an unsigned bucket metadata request. If the
 GCS bucket allows listing but keeps its placement private, its objects

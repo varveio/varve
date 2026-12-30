@@ -694,9 +694,9 @@ func TestACommitHasTwoHours(t *testing.T) {
 					handler = fixture.whileRead(t, func(ctx context.Context) { <-ctx.Done() })
 				}
 
-				began := time.Now()
-				status, answer := commit(t.Context(), t, handler, at, nil)
-				if took := time.Since(began); took != test.took {
+				var status int
+				var answer map[string]any
+				if took := timed(func() { status, answer = commit(t.Context(), t, handler, at, nil) }); took != test.took {
 					t.Errorf("the commit took %s, want %s", took, test.took)
 				}
 				if !test.recorded {

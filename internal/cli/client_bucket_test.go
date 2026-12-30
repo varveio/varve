@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -124,12 +125,14 @@ func hasFiles(path *apiv1.Path, files, size int64) bool {
 	return subtree.FileCount == files && subtree.SizeBytes != nil && *subtree.SizeBytes == size
 }
 
-// TestBucketReadOnClientCredentials checks that a read on the client sends
-// this machine's credentials to the Bucket's own endpoint alone, and notes
-// plain HTTP. A profile this machine does not have is refused before any read.
-func TestBucketReadOnClientCredentials(t *testing.T) {
-	_, served, _ := bucketHereRecord(t)
-	store := testobjectstore.New(t, "signed")
+// signedHereRecord is bucketHereRecord with the S3 Buckets signed and profiled
+// on store, at its plain HTTP endpoint. The client reads both, signed with this
+// machine's credentials and profiled with a profile it does not have. signed
+// holds signed/x.
+func signedHereRecord(t *testing.T) (store *testobjectstore.Store, served *httptest.Server) {
+	t.Helper()
+	_, served, _ = bucketHereRecord(t)
+	store = testobjectstore.New(t, "signed")
 	t.Setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
 	t.Setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:1")
@@ -146,6 +149,14 @@ func TestBucketReadOnClientCredentials(t *testing.T) {
 		}
 	}
 	store.Put("signed/x", 1, "STANDARD")
+	return store, served
+}
+
+// TestBucketReadOnClientCredentials checks that a read on the client sends
+// this machine's credentials to the Bucket's own endpoint alone, and notes
+// plain HTTP. A profile this machine does not have is refused before any read.
+func TestBucketReadOnClientCredentials(t *testing.T) {
+	store, served := signedHereRecord(t)
 
 	run := runAgainst(t, served, "register", "signed:signed/")
 	if run.exit != 0 || !strings.Contains(run.stdout, "1 file") || !strings.Contains(run.stderr, "sent unencrypted") {
@@ -162,6 +173,69 @@ func TestBucketReadOnClientCredentials(t *testing.T) {
 	}
 	if listed := runAgainst(t, served, "inventory", "list", "profiled", "-o", "tsv", "--no-header"); listed.stdout != "" {
 		t.Errorf("a listing was sent of a Bucket whose profile is not here: %+v", listed)
+	}
+}
+
+// TestCredentialsNoteFollowsTheClientsRead checks that the note of plain HTTP
+// says whether this command sent the Bucket's credentials, and not how the
+// command ended: a server that takes nothing of what was read changes nothing,
+// and one that fails before the read gets no note.
+func TestCredentialsNoteFollowsTheClientsRead(t *testing.T) {
+	store, served := signedHereRecord(t)
+	if run := runAgainst(t, served, "register", "signed:signed/", "--no-refresh"); run.exit != 0 {
+		t.Fatalf("register signed:signed/ = %+v", run)
+	}
+	note := "note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n" +
+		"  endpoint: " + store.URL + "\n"
+	failed := func(path string, answer standInAnswer) proxyHook {
+		return func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+			if !strings.HasSuffix(r.URL.Path, path) {
+				forward.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(answer.status)
+			_, _ = io.WriteString(w, answer.body)
+		}
+	}
+	refused := refusal(http.StatusBadRequest, "INVALID_REQUEST", `{}`)
+	const ownWords = "error: the server's own words\n"
+
+	for _, test := range []struct {
+		name    string
+		args    []string
+		hook    proxyHook
+		failure string
+		sent    bool
+	}{
+		{"a listing over the upload limit", []string{"inventory", "create", "signed"}, func(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+			if r.URL.Path != "/api/v1/record" {
+				forward.ServeHTTP(w, r)
+				return
+			}
+			forwardEdited(w, r, forward, func(body []byte) []byte {
+				return regexp.MustCompile(`"max_bytes": ?[0-9]+`).ReplaceAll(body, []byte(`"max_bytes": 1`))
+			})
+		}, "error: the listing is 3.5 KiB, and this server takes at most 1 B from this client\n  to send it on the server's machine: use the server's socket as the endpoint\n", true},
+		{"a listing the server refuses", []string{"refresh", "signed:"}, failed("/inventories/commit", refused), ownWords, true},
+		{"a refresh the server refuses", []string{"refresh", "signed:signed/"}, failed("/path/refresh/complete", refused), ownWords, true},
+		{"a refresh the server cannot begin", []string{"refresh", "signed:signed/"}, failed("/path/refresh/begin", refusal(http.StatusServiceUnavailable, "UNAVAILABLE", `{}`)), ownWords, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			through, _ := proxied(t, served, test.hook)
+			before := store.Requests()
+			run := runAgainst(t, through, test.args...)
+			if sent := store.Requests() > before; sent != test.sent {
+				t.Fatalf("%v asked the provider: %t, want %t", test.args, sent, test.sent)
+			}
+			want := test.failure
+			if test.sent {
+				want = note + want
+			}
+			if run.exit != 1 || run.stdout != "" || run.stderr != want {
+				t.Errorf("%v = %+v, want exit 1 and on standard error\n%s", test.args, run, want)
+			}
+		})
 	}
 }
 
