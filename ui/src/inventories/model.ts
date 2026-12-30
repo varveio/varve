@@ -160,6 +160,11 @@ function failedState(error: ErrorBody | null, anonymous: boolean): Pick<Inventor
     return { shown: `The host ${host} was not found, so the listing did not start.`, detail: null };
   }
 
+  const setting = error.details.setting;
+  if (reason === "configuration" && typeof setting === "string") {
+    return { shown: `${setting} is not set for the Varve server, or does not give the listing what it needs.`, detail: null };
+  }
+
   const { sentence, code } = reasonOf(error, "LISTING_FAILED", failureReasons);
   return sentence ? { shown: sentence, detail: null } : { shown: "The listing failed.", detail: code };
 }

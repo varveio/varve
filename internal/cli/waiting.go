@@ -4,10 +4,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathlist"
 )
 
 // The first and the longest pause between two getInventory calls while a
@@ -183,12 +186,78 @@ func (s *session) reportListingEnd(ctx context.Context, inventory apiv1.Inventor
 		if inventory.Error.Details["reason"] == "region_redirect" {
 			text.steps = s.app.connected(s.command, []step{regionRepair(s.app.host, slug, inventory.Error.Details)})
 		}
+		if inventory.Error.Details["setting"] != nil {
+			text.steps = []step{{"to see what it takes", programName + " help environment"}}
+		}
+		if inventory.Error.Details["reason"] == "unknown" {
+			text.steps = listerLog(inventory)
+		}
 		s.app.writeDiagnostic(stderr, "error", false, "", text, nil, nil)
+	case inventory.Status == apiv1.InventoryStatusInterrupted && inventory.InterruptionReason != nil:
+		s.app.writeDiagnostic(stderr, "error", false, "", s.interrupted(ctx, inventory, slug), nil, nil)
 	case inventory.Status == apiv1.InventoryStatusCompleted && inventory.UseError != nil:
 		s.app.writeDiagnostic(stderr, "error", false, "", s.notPutInUse(ctx, inventory, slug), nil, nil)
 	}
 
 	return listingEnd(inventory)
+}
+
+// interruptedBecause ends the sentence of a listing that was interrupted, by
+// its reason.
+var interruptedBecause = map[apiv1.InventoryInterruptionReason]string{
+	apiv1.InventoryInterruptionReasonUnknown:       "Varve could not tell why",
+	apiv1.InventoryInterruptionReasonStopped:       "it was stopped",
+	apiv1.InventoryInterruptionReasonFolderInUse:   "another listing held its folder",
+	apiv1.InventoryInterruptionReasonNetwork:       "it could not reach the storage over the network",
+	apiv1.InventoryInterruptionReasonTimeout:       "it timed out",
+	apiv1.InventoryInterruptionReasonDisk:          "the disk ran out of space",
+	apiv1.InventoryInterruptionReasonConfiguration: "its configuration did not work",
+	apiv1.InventoryInterruptionReasonProcessLost:   "the process that made it ended",
+}
+
+// interrupted says why inventory, a listing of the storage slug, was
+// interrupted, and what carries it on when it can be resumed. An HDFS listing
+// that reached no NameNode names the setting that gives them, and the step that
+// reads it again: a resume asks the NameNodes the listing began with.
+func (s *session) interrupted(ctx context.Context, inventory apiv1.Inventory, slug string) failureText {
+	reason := *inventory.InterruptionReason
+	because := cmp.Or(interruptedBecause[reason], string(reason))
+	carryOn, again := "to carry it on", ""
+	if reason == apiv1.InventoryInterruptionReasonNetwork {
+		if listed, err := s.getStorage(ctx, string(inventory.StorageID)); err == nil && listed.Protocol != nil && *listed.Protocol == "hdfs" {
+			because = "it could not reach a NameNode that " + swathlist.HDFSNameNodesVariable + " names"
+			carryOn = "to carry it on once that NameNode answers"
+			again = s.app.commandLine(programName+" inventory create", slug)
+		}
+	}
+	text := failureText{sentence: "the listing of " + slug + " was interrupted: " + because}
+	var steps []step
+	if inventory.Resumable {
+		steps = append(steps, step{carryOn, s.app.commandLine(programName+" inventory resume", inventory.ID)})
+	}
+	if again != "" {
+		steps = append(steps, step{"to list it again after changing the setting", again})
+	}
+	text.steps = s.app.connected(s.command, steps)
+	if reason == apiv1.InventoryInterruptionReasonUnknown {
+		text.steps = append(listerLog(inventory), text.steps...)
+	}
+	return text
+}
+
+// listerLog is the step to the log of the lister's last attempt at inventory,
+// which can say what Varve has no reason for: none unless the log is on this
+// machine and holds anything.
+func listerLog(inventory apiv1.Inventory) []step {
+	if inventory.Location == nil || inventory.Attempt == nil {
+		return nil
+	}
+	path := swathlist.InventoryFilesAt(*inventory.Location).LogPath(int64(*inventory.Attempt))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil
+	}
+	return []step{{"the lister's log", path}}
 }
 
 // notPutInUse says why inventory, of the storage slug, was not put in use, and

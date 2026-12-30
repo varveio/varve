@@ -56,5 +56,27 @@ The inventory does not identify deletions from [settlement](../../api/createInve
 
 | Outcome | Error after the inventory line |
 |---|---|
-| Inventory ended `failed` | Print `the listing of SLUG failed: ` and `error.message`. For `region_redirect`, add the [region repair step](../errors-storage.md#the-unreachable-storage-sentence). |
+| Inventory ended `failed` | Print `the listing of SLUG failed: ` and `error.message`. For `region_redirect`, add the [region repair step](../errors-storage.md#the-unreachable-storage-sentence). When `error.details` has `setting`, add the step `to see what it takes: varve help environment`. |
+| Inventory ended `interrupted` | Print `the listing of SLUG was interrupted: ` and [why](#why-a-listing-was-interrupted). When `resumable` is true, add the step `to carry it on: varve inventory resume ID`. |
 | Inventory completed but was not put in use | Print `ID was not put in use: ` and `use_error.message`. |
+
+## Why a listing was interrupted
+
+| `interruption_reason` | Words |
+|---|---|
+| `stopped` | `it was stopped` |
+| `folder_in_use` | `another listing held its folder` |
+| `network` | `it could not reach the storage over the network` |
+| `timeout` | `it timed out` |
+| `disk` | `the disk ran out of space` |
+| `configuration` | `its configuration did not work` |
+| `process_lost` | `the process that made it ended` |
+| `unknown` | `Varve could not tell why` |
+
+For `network` and storage whose `protocol` is `hdfs`, the words are `it could not reach a NameNode that VARVE_HDFS_NAMENODES names`.
+A resume asks the NameNodes the listing began with.
+The resume step then begins `to carry it on once that NameNode answers: `, and the step `to list it again after changing the setting: varve inventory create SLUG` follows it.
+
+For `unknown`, here and as the `reason` of a `failed` inventory, add the step `the lister's log: PATH` first.
+PATH is the log of the inventory's last attempt: its `location` with `.ATTEMPT.log` after it.
+Leave the step out when that file is not on this machine or is empty.

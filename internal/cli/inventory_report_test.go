@@ -332,12 +332,13 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		})
 	}
 
-	// Also verify generic unmapped errors never echo raw err.Error().
-	t.Run("unmapped error does not leak raw string", func(t *testing.T) {
+	// An error Varve has no words for gives the cause, redacted as the
+	// verbose log is.
+	t.Run("unmapped error gives its cause without its secrets", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
 			ImportReport: func(_ context.Context, _ swath.ImportOptions) (swath.ImportResult, error) {
-				return swath.ImportResult{}, errors.New("raw internal failure mentioning " + credCanary)
+				return swath.ImportResult{}, errors.New("no .parquet file at https://inv-bucket.example/data?X-Goog-Signature=canary with " + credCanary)
 			},
 		})
 		cmd.SetArgs([]string{
@@ -350,9 +351,9 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected failure")
 		}
-		combined := stdout.String() + "\n" + stderr.String() + "\n" + err.Error()
-		if strings.Contains(combined, credCanary) {
-			t.Errorf("credential path canary leaked: %s", combined)
+		const want = "error: failed to convert gcs-inventory report: no .parquet file at https://inv-bucket.example/data?[redacted] with [redacted]\n"
+		if combined := stdout.String() + stderr.String(); combined != want {
+			t.Errorf("the failure says %q, want %q", combined, want)
 		}
 	})
 }

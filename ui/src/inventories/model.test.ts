@@ -36,6 +36,9 @@ it("has a sentence for every reason the contract gives a failed listing, and sho
 
   const host = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "host_not_found", host: "archive.s3.example.net" } } };
   expect(inventoryState(host).shown).toBe("The host archive.s3.example.net was not found, so the listing did not start.");
+
+  const setting = { ...archiveFailed, error: { ...archiveFailed.error, details: { reason: "configuration", setting: "VARVE_HDFS_NAMENODES" } } };
+  expect(inventoryState(setting).shown).toBe("VARVE_HDFS_NAMENODES is not set for the Varve server, or does not give the listing what it needs.");
 });
 
 it("says a refused listing without credentials was made without them", () => {

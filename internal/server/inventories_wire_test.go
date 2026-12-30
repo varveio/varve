@@ -396,6 +396,17 @@ func TestInventoryErrorsShowOnlyTheContractsDetails(t *testing.T) {
 	if !reflect.DeepEqual(completed.UseError.Details, want) {
 		t.Errorf("use_error.details = %v, want %v", completed.UseError.Details, want)
 	}
+
+	setting := reasonOf("configuration")
+	setting.ListingError.Details["setting"] = "SETTING"
+	failed, err := inventoryWire(setting, "/home", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantMessage := "SETTING is not set or does not give the listing what it needs, so set it for the Varve server (or for the command when no server is used)"
+	if want := map[string]any{"reason": "configuration", "setting": "SETTING"}; !reflect.DeepEqual(failed.Error.Details, want) || failed.Error.Message != wantMessage {
+		t.Errorf("error = %q with %v, want %q with %v", failed.Error.Message, failed.Error.Details, wantMessage, want)
+	}
 }
 
 type inventoryPhaseBarrier struct {

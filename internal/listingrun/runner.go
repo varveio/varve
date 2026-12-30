@@ -449,6 +449,10 @@ func listingFailedReason(class, cause, message string, azure bool) (string, bool
 			return cause, false
 		case "unsafe_layout", "part_limit":
 			return "configuration", false
+		case "":
+			if swathlist.ConnectFailed(message) {
+				return "network", false
+			}
 		}
 	}
 	return "unknown", false
@@ -486,12 +490,14 @@ func (listing *listingProcess) ReadListing(ctx context.Context, binding storage.
 // endedAttempt is how the child of attempt said its listing ended, or
 // notListable when Run started none for storage the lister does not read,
 // or unresolved, the host that did not resolve, when Run started none for
-// a Bucket whose host does not exist.
+// a Bucket whose host does not exist, or setting, the environment variable
+// that the listing needs, when Run started none without it.
 type endedAttempt struct {
 	attempt     int64
 	end         swathlist.ListingEnd
 	notListable bool
 	unresolved  string
+	setting     string
 }
 
 // Run starts the child that lists target into the inventory's folder, or
@@ -504,7 +510,9 @@ type endedAttempt struct {
 // S3 directory bucket (directoryBucket): the attempt ends not_listable
 // before the provider is asked anything. Nor is one started for a Bucket
 // whose host, as the child's environment would reach it, does not resolve
-// (unresolvedHost): the attempt ends host_not_found. That host is the
+// (unresolvedHost): the attempt ends host_not_found. Nor is one started
+// without a setting it needs (swathlist.SettingError): the attempt ends
+// configuration, naming the setting. The host of host_not_found is the
 // Bucket's as the record and the child's environment name it now, for a
 // resume as for a fresh listing, though a resume lists at the endpoint
 // its run recorded, which can differ: a GCS emulator named otherwise
@@ -533,6 +541,10 @@ func (listing *listingProcess) Run(ctx context.Context, target storage.ListingTa
 		return fmt.Errorf("%w: %w", storage.ErrListerNotStarted, err)
 	}
 	document, err := listing.listingDocument(target, attempt, command.Env)
+	if setting, ok := errors.AsType[*swathlist.SettingError](err); ok {
+		listing.ended = &endedAttempt{attempt: attempt, setting: setting.Variable}
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", storage.ErrListerNotStarted, err)
 	}
@@ -576,6 +588,8 @@ func (listing *listingProcess) Outcome(attempt int64) *storage.ListingOutcome {
 		return &storage.ListingOutcome{Failed: true, Reason: "not_listable"}
 	case ended.unresolved != "":
 		return &storage.ListingOutcome{Failed: true, Reason: "host_not_found", Host: ended.unresolved}
+	case ended.setting != "":
+		return &storage.ListingOutcome{Failed: true, Reason: "configuration", Setting: ended.setting}
 	case ended.end.ByCommandLine:
 		if ended.end.Result.Status == swath.ListCanceled {
 			return &storage.ListingOutcome{Interrupted: true, Reason: string(storage.InterruptionStopped)}

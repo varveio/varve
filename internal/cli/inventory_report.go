@@ -356,12 +356,9 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 	if importFn == nil {
 		importFn = swath.Import
 	}
-	var (
-		logOut   io.Writer = io.Discard
-		redactor *redactingWriter
-	)
+	var logOut io.Writer = io.Discard
+	redactor := newRedactingWriter(command.ErrOrStderr(), sensitiveReportValues(args.format, validated.Options))
 	if s.app.flags.verbose {
-		redactor = newRedactingWriter(command.ErrOrStderr(), sensitiveReportValues(args.format, validated.Options))
 		logOut = redactor
 	}
 	_, err = importFn(ctx, swath.ImportOptions{
@@ -372,11 +369,9 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		Policy:  clientReportPolicy,
 		Stderr:  logOut,
 	})
-	if redactor != nil {
-		_ = redactor.Flush()
-	}
+	_ = redactor.Flush()
 	if err != nil {
-		return classifyClientImportError(ctx, named, args.format.Name, err)
+		return classifyClientImportError(ctx, named, args.format.Name, err, redactor.scrub)
 	}
 
 	folder, err := localfs.OpenUnlinkedFolder(ctx, outDir)
@@ -402,10 +397,11 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 	return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !args.noUse)
 }
 
-// classifyClientImportError translates swath.Import failures into clean,
-// redacted diagnostics without echoing raw errors that may contain
-// credential-file paths or signed URIs.
-func classifyClientImportError(ctx context.Context, named apiv1.Storage, formatName string, err error) error {
+// classifyClientImportError translates swath.Import failures into diagnostics.
+// One that Varve has no words of its own for gives swath's, through scrub, as
+// the verbose log does: a raw error can hold a credential-file path or a signed
+// URI.
+func classifyClientImportError(ctx context.Context, named apiv1.Storage, formatName string, err error, scrub func(string) string) error {
 	if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 		return cmp.Or(ctx.Err(), err)
 	}
@@ -425,11 +421,11 @@ func classifyClientImportError(ctx context.Context, named apiv1.Storage, formatN
 		details["reason"] = string(storage.InventoryLocationUnreadable)
 		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: access to the report source was denied or credentials were unavailable"))
 	case errors.Is(err, swath.ErrUsage):
-		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "format"}, printable("failed to convert "+formatName+" report: invalid report conversion options or source"))
+		return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "format"}, printable("failed to convert "+formatName+" report: "+scrub(err.Error())))
 	case errors.Is(err, swath.ErrOutputInUse):
 		return newFailure(apierr.CodeUnavailable, nil, printable("failed to convert "+formatName+" report: conversion output folder is in use"))
 	default:
-		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report (run with --verbose for redacted conversion logs)"))
+		return newFailure(apierr.CodeInvalidInventory, details, printable("failed to convert "+formatName+" report: "+scrub(err.Error())))
 	}
 }
 
@@ -505,11 +501,16 @@ func (w *redactingWriter) scrub(text string) string {
 	for _, secret := range w.secrets {
 		text = strings.ReplaceAll(text, secret, "[redacted]")
 	}
-	// Scrub any URI tokens containing userinfo credentials.
+	// Scrub the userinfo credentials and the query, which can hold a
+	// signature, of any URI token.
 	if strings.Contains(text, "://") {
 		for _, field := range strings.Fields(text) {
-			trimmed := strings.Trim(field, `"'(),;[]`)
-			if shown, kept := redacted(trimmed); kept != len(trimmed) {
+			trimmed := strings.Trim(field, `"'(),;:[]`)
+			shown, _ := redacted(trimmed)
+			if address, _, query := strings.Cut(shown, "?"); query && strings.Contains(address, "://") {
+				shown = address + "?[redacted]"
+			}
+			if shown != trimmed {
 				text = strings.ReplaceAll(text, trimmed, shown)
 			}
 		}
