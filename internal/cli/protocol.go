@@ -18,11 +18,12 @@ func (a *app) newProtocolGroup() *cobra.Command {
 	)
 }
 
-// protocolColumns are the columns of protocol list. ADDRESS and OPTIONS are
+// protocolColumns are the columns of protocol list. ADDRESS, ALIASES and OPTIONS are
 // the words to type to storage add, in every format of rows.
 var protocolColumns = []column[apiv1.Protocol]{
 	valueColumn("NAME", "name", func(v apiv1.Protocol) any { return v.Name }),
 	valueColumn("ADDRESS", "address", func(v apiv1.Protocol) any { return protocolAddress(v) }),
+	valueColumn("ALIASES", "aliases", func(v apiv1.Protocol) any { return protocolAliases(v) }),
 	valueColumn("LABEL", "label", func(v apiv1.Protocol) any { return v.Label }),
 	valueColumn("OPTIONS", "options", func(v apiv1.Protocol) any { return protocolFlags(v) }),
 }
@@ -35,6 +36,16 @@ func protocolAddress(protocol apiv1.Protocol) string {
 		parts[i] = strings.ToUpper(part.Name)
 	}
 	return protocol.Scheme + "://" + strings.Join(parts, "/")
+}
+
+// protocolAliases are the short addresses of a protocol, each the scheme of
+// one service, as t3://.
+func protocolAliases(protocol apiv1.Protocol) string {
+	aliases := make([]string, len(protocol.Aliases))
+	for i, alias := range protocol.Aliases {
+		aliases[i] = alias.Scheme + "://"
+	}
+	return strings.Join(aliases, " ")
 }
 
 // protocolFlags are the flags of storage add that give a protocol's options.

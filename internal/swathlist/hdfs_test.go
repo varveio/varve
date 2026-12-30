@@ -4,6 +4,7 @@
 package swathlist
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -100,6 +101,12 @@ func TestResolveHDFSNameNodes(t *testing.T) {
 	})
 }
 
+// isNameNodesSetting reports whether err blames HDFSNameNodesVariable.
+func isNameNodesSetting(err error) bool {
+	setting, ok := errors.AsType[*SettingError](err)
+	return ok && setting.Variable == HDFSNameNodesVariable
+}
+
 func TestRemoteFilesystemListing(t *testing.T) {
 	t.Run("hdfs builds Swath connection options", func(t *testing.T) {
 		env := map[string]string{
@@ -175,8 +182,17 @@ func TestRemoteFilesystemListing(t *testing.T) {
 		if _, err := RemoteFilesystemListing(
 			storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: "hdfs://analytics", Reader: storage.ReaderServer},
 			func(k string) (string, bool) { v, ok := env[k]; return v, ok },
-		); err == nil {
-			t.Fatal("expected invalid NameNode URL to be rejected")
+		); !isNameNodesSetting(err) {
+			t.Fatalf("an invalid NameNode URL = %v, want a SettingError of %s", err, HDFSNameNodesVariable)
+		}
+	})
+
+	t.Run("hdfs without NameNodes names the setting", func(t *testing.T) {
+		if _, err := RemoteFilesystemListing(
+			storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: "hdfs://analytics", Reader: storage.ReaderServer},
+			func(string) (string, bool) { return "", false },
+		); !isNameNodesSetting(err) {
+			t.Fatalf("no NameNodes = %v, want a SettingError of %s", err, HDFSNameNodesVariable)
 		}
 	})
 

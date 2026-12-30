@@ -343,22 +343,26 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 		return s.nestedMountRefusal(ctx, at, usage.Path, target)
 	}
 
+	source := folderListFlags(s.command)
 	if usage.Kind == nil {
 		if usage.Coverage == apiv1.CoverageTruncated {
 			return nil
 		}
-		source := "in this inventory"
-		if usage.InventoryID == nil && at.storage.Kind == apiv1.StorageKindFilesystem {
-			source = "on disk"
+		where := "in this inventory"
+		var steps []step
+		if usage.InventoryID == nil {
+			where = "on disk"
+			if at.storage.Kind == apiv1.StorageKindBucket {
+				where = "in this Bucket"
+			}
+			steps = s.keyPrefixSteps(at, usage.Path)
 		}
-		if at.public != nil {
-			source = "in this Bucket"
-		}
-		text := missingPathText(s.app.host, source, target, above)
+		text := missingPathText(s.app.host, where, target, above, source...)
+		text.steps = append(steps, text.steps...)
 		return newFailure(apierr.CodeInvalidPath, nil, text.sentence, text.steps...)
 	}
 
-	inFolder := step{"to see it in its folder", s.app.commandLine(programName+" ls", above)}
+	inFolder := step{"to see it in its folder", s.app.commandLine(programName+" ls", append(source, above)...)}
 	switch *usage.Kind {
 	case apiv1.EntryKindFile, apiv1.EntryKindObject:
 		var size, allocated *int64
@@ -366,7 +370,7 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 			size, allocated = usage.Entry.SizeBytes, usage.Entry.AllocatedBytes
 		}
 		figure := sizeOrUnknown(size)
-		if at.storage.Kind == apiv1.StorageKindFilesystem {
+		if at.storage.ShownOnDisk() {
 			figure = onDiskText(allocated)
 		}
 		return newFailure(apierr.CodeInvalidPath, nil, target+" is a file ("+figure+"), not a folder", inFolder)
@@ -404,9 +408,11 @@ func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, tar
 	}
 }
 
-func missingPathText(h host, source, target, parent string) failureText {
-	return failureText{sentence: "no such path " + source + ": " + target,
-		steps: []step{{"to see what is there", h.commandLine(programName+" ls", parent)}}}
+// missingPathText says that target is not where, and lists parent, the folder
+// above it, with the read flags source.
+func missingPathText(h host, where, target, parent string, source ...string) failureText {
+	return failureText{sentence: "no such path " + where + ": " + target,
+		steps: []step{{"to see what is there", h.commandLine(programName+" ls", append(source, parent)...)}}}
 }
 
 // shown is another path of the same storage as du's table and wide and
@@ -675,12 +681,12 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 	return nil
 }
 
-// duColumns are the columns of du's rows. A Filesystem's size is headed
-// ON DISK, and table and wide show OBSERVED only when aged, a row's
+// duColumns are the columns of du's rows. The size of a storage that shows
+// space on disk is headed ON DISK, and table and wide show OBSERVED only when aged, a row's
 // figures drawing on a read other than the listing, and then for every
 // row; tsv has it whatever the times.
 func duColumns(usage apiv1.PathUsage, target apiv1.Storage, byClass, hasCost, aged bool, format outputFormat, now time.Time) []column[duRow] {
-	kind := target.Kind
+	disk := target.ShownOnDisk()
 	identityColumn, identity := "storage_id", string(usage.StorageID)
 	if target.Kind == apiv1.StorageKindBucket && target.ID == "" && target.URI != "" {
 		identityColumn, identity = "uri", target.URI
@@ -713,7 +719,7 @@ func duColumns(usage apiv1.PathUsage, target apiv1.Storage, byClass, hasCost, ag
 	}
 	size := func(row duRow) *int64 { return row.subtree.SizeBytes }
 	sizeHeader := "SIZE"
-	if kind == apiv1.StorageKindFilesystem && !byClass {
+	if disk && !byClass {
 		size = func(row duRow) *int64 { return row.subtree.AllocatedBytes }
 		sizeHeader = "ON DISK"
 	}
@@ -767,7 +773,7 @@ func duColumns(usage apiv1.PathUsage, target apiv1.Storage, byClass, hasCost, ag
 			text:     func(row duRow) string { return sizeText(row, row.subtree.AllocatedBytes) },
 			tsv:      func(row duRow) []string { return []string{tsvValue(row.subtree.AllocatedBytes)} },
 		})
-		if kind == apiv1.StorageKindFilesystem {
+		if disk {
 			secondary.header = "SIZE"
 			secondary.text = func(row duRow) string { return sizeText(row, row.subtree.SizeBytes) }
 		}
@@ -816,28 +822,26 @@ func duColumns(usage apiv1.PathUsage, target apiv1.Storage, byClass, hasCost, ag
 
 // noteDuLeftOut says once, from the answer's subtree, which holds every
 // row, what the sizes printed leave out (Measure): the entries of no
-// recorded space on disk in a Filesystem's ON DISK and, with wide, the
+// recorded space on disk in ON DISK and, with wide, the
 // files of no recorded length in its SIZE; the files of no recorded length
-// in a Bucket's SIZE.
+// in the SIZE of any other storage.
 func (s *session) noteDuLeftOut(at resolved, usage apiv1.PathUsage) {
 	if s.app.format != formatTable && s.app.format != formatWide {
 		return
 	}
 	under := " under " + printableTarget(at.at(usage.Path))
 	files, entries := usage.Subtree.UnsizedFiles, usage.Subtree.UnmeasuredEntries
-	diskColumn := "SIZE"
-	if at.storage.Kind == apiv1.StorageKindFilesystem {
-		diskColumn = "ON DISK"
-		if s.app.format != formatWide {
-			files = 0
-		}
+	if !at.storage.ShownOnDisk() {
+		entries = 0
+	} else if s.app.format != formatWide {
+		files = 0
 	}
 
 	switch {
 	case entries > 0 && files > 0:
-		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", diskColumn)+", and "+leftOut(files, "file", "files", "", "length", "SIZE"))
+		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", "ON DISK")+", and "+leftOut(files, "file", "files", "", "length", "SIZE"))
 	case entries > 0:
-		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", diskColumn))
+		s.app.note(s.command, leftOut(entries, "entry", "entries", under, "space on disk", "ON DISK"))
 	case files > 0:
 		s.app.note(s.command, leftOut(files, "file", "files", under, "length", "SIZE"))
 	}

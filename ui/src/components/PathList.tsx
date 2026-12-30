@@ -7,7 +7,7 @@ import type { Filesystem } from "../storage/machines";
 import { registeredAutomatically, type PathRow } from "../explorer/legacyRows";
 import { resourceHref, type RecordSearch, type StorageAddress } from "../navigation";
 import { sizeLabel } from "../overview/cost";
-import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
+import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, type SizeBasis, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
 import { compactAge, utcTime } from "../paths/RelativeTime";
 import { factLabel, formatAttribute, type LinkResolver } from "../attributes/format";
 import { ValueLink } from "../attributes/AttributeValue";
@@ -15,7 +15,7 @@ import { keyLeaf, type Field } from "../record/fields";
 import { FeaturedKeys } from "../record/keyOrder";
 import { directionWord, nextSort, PATH_SORT, sameSort, sortTagField, type Sort } from "../record/sort";
 import { kindLabels } from "../paths/kindLabels";
-import { matchRanges, rowFiles, rowModifiedAt, rowSize, rowDisplaySize, rowTags } from "../record/model";
+import { matchRanges, rowFiles, rowModifiedAt, rowSize, rowDisplaySize, rowSizeBasis, rowTags } from "../record/model";
 import { useMediaQuery } from "../lib/use-mobile";
 import { PathKindIcon } from "./Icons";
 import type { ListColumn, ListDisplay } from "./ListDisplay";
@@ -166,9 +166,9 @@ export function otherDiskNote(count: number) {
 /** measuredFacts formats the row’s saved size and file count. */
 function measuredFacts(row: PathRow) {
   const size = rowSize(row);
-  const kind = resourceKind(row.storage_id);
+  const basis = rowSizeBasis(row);
   const displayed = rowDisplaySize(row);
-  const allocated = kind === "filesystem" ? displayed : null;
+  const allocated = basis === "allocated" ? displayed : null;
   const files = rowFiles(row);
   const bound = row.kind !== "file" && row.kind !== "object" && savedSizeBound(row);
 
@@ -177,9 +177,9 @@ function measuredFacts(row: PathRow) {
     filesTitle: Number.isSafeInteger(files) ? `${files!.toLocaleString()} files or objects, not counting folders` : undefined,
     filesValue: files,
     size: sizeLabel(displayed, bound),
-    sizeTitle: size === null && allocated === null ? undefined : sizeFacts(kind, sizeLabel(size, bound), sizeLabel(allocated, bound)),
-    /** A Filesystem row's length, for its optional Apparent size column; null for a Bucket's, whose size is its length. */
-    apparentSize: kind === "filesystem" ? sizeLabel(size, bound) : null,
+    sizeTitle: size === null && allocated === null ? undefined : sizeFacts(basis, sizeLabel(size, bound), sizeLabel(allocated, bound)),
+    /** The length of a row that shows space on disk, for its optional Apparent size column; null for a row whose size is its length. */
+    apparentSize: basis === "allocated" ? sizeLabel(size, bound) : null,
   };
 }
 
@@ -193,9 +193,10 @@ export function resourceKind(storageID: string) {
  * links, which follow the page's own form, and selectorRef in its copied CLI selector, which does
  * not depend on how the page was opened (its slug, a Filesystem's machine and path, or its ID);
  * storageName names it. location, in a list across storages, is where the storage is
- * (`locationParts`), which leads the path line.
+ * (`locationParts`), which leads the path line. sizeBasis is the size the storage shows; without
+ * it, the kind in the storage's ID says.
  */
-export type PathListRowData = PathRow & { location?: string[]; selectorRef: StorageAddress; storageName: string; storageRef: StorageAddress };
+export type PathListRowData = PathRow & { location?: string[]; sizeBasis?: SizeBasis; selectorRef: StorageAddress; storageName: string; storageRef: StorageAddress };
 
 /** AUTOMATIC_TITLE says what an automatic registration is, wherever one is marked. */
 export const AUTOMATIC_TITLE = "Registered automatically: Varve registered this folder to keep its totals. A description, tag or attribute makes the registration yours.";
@@ -585,7 +586,7 @@ const PHONE_KEYS = 5;
 export function useCompactList() { return useMediaQuery("(max-width: 767px)"); }
 
 /** PathListHeader keeps every mandatory fact sortable even when phone rows fold vertically. */
-export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "filesystem" | "bucket"; bandProps?: Record<string, unknown>; columns: RowColumns; sort?: HeadingSort }) {
+export function PathListHeader({ bandProps, basis, columns, sort }: { /** The one size the rows show; undefined for a list of both. */ basis?: SizeBasis; bandProps?: Record<string, unknown>; columns: RowColumns; sort?: HeadingSort }) {
   const column = (field: string, label: string, hint?: string) => sort ? <SortHeading byLocation={field === "path" && columns.location} field={field} label={label} hint={hint} sort={sort} /> : <span title={hint}>{label}</span>;
   return <div {...bandProps} className="path-subgrid path-list-header">
     {column("path", columns.location ? "Location" : "Path")}
@@ -593,7 +594,7 @@ export function PathListHeader({ bandProps, columns, kind, sort }: { kind?: "fil
     {columns.project && <span className="tag-cell project-cell" title="The project tag">Project</span>}
     {columns.fields.map((field, index) => <KeyHeading field={field} key={`${field.kind}:${field.key}`} phone={index < PHONE_KEYS} sort={sort} />)}
     {columns.kind && <span className="optional-cell" title="What the last refresh found at this path">Found as</span>}
-    {column("size", sizeHeading(kind), kind === undefined ? "On-disk space for Filesystems, size for Buckets" : undefined)}
+    {column("size", sizeHeading(basis), basis === undefined ? "Space on disk for a machine’s Filesystems, size for other storage" : undefined)}
     {columns.apparentSize && <span title="The length of a Filesystem's files, which `varve du -o wide` calls apparent size">{APPARENT_SIZE}</span>}
     {column("files", "Files", "Files or objects, not counting folders")}
     {columns.registered && column("registered", "Registered")}{columns.modified && column("modified", "Modified", "Newest file or object modification, as of the last refresh")}{columns.refreshed && column("refreshed", "Refreshed")}

@@ -216,13 +216,17 @@ func TestGroupSortPutsUnmeasuredLast(t *testing.T) {
 
 // TestGroupSortByFigureShown ranks a value by the figures its paths are
 // shown by, added up: a sparse file of a Filesystem by its space on disk
-// and an object of a Bucket by its length, so that a value of both kinds
+// and an object of a Bucket and a file of a remote Filesystem, which
+// records no space on disk, by its length, so that a value of both kinds
 // has a sum where allocated_bytes is null. Under size_bytes the same
 // values rank by the size of the files, and under allocated_bytes by
 // space on disk alone, the Bucket's value, which has none, last.
 func TestGroupSortByFigureShown(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+	remote := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	unmeasured := folder(1, 200<<10, nil)
+	unmeasured.Stats.UnmeasuredEntries = 1
 	object := func(size int64) *storage.ObservationRecord {
 		return &storage.ObservationRecord{Kind: observation.KindObject, Coverage: observation.CoverageFull, Exact: &storage.ExactRecord{SizeBytes: &size}}
 	}
@@ -231,12 +235,13 @@ func TestGroupSortByFigureShown(t *testing.T) {
 		{StorageID: bucket, Path: "logs", Observation: object(100 << 10), Values: []*string{text("mixed")}},
 		{StorageID: filesystem, Path: "dense", Observation: folder(1, 64<<10, sized(64<<10)), Values: []*string{text("disk")}},
 		{StorageID: bucket, Path: "cold", Observation: object(500 << 10), Values: []*string{text("bucket")}},
+		{StorageID: remote, Path: "warehouse", Remote: true, Observation: unmeasured, Values: []*string{text("remote")}},
 	}
 
 	for order, want := range map[GroupSort]string{
-		GroupSortShownBytes:     " bucket mixed disk",
-		GroupSortSizeBytes:      " mixed bucket disk",
-		GroupSortAllocatedBytes: " disk mixed bucket",
+		GroupSortShownBytes:     " bucket remote mixed disk",
+		GroupSortSizeBytes:      " mixed bucket remote disk",
+		GroupSortAllocatedBytes: " disk mixed bucket remote",
 	} {
 		group, err := GroupPaths(members, GroupPrices{}, 0, order, 10)
 		if err != nil {

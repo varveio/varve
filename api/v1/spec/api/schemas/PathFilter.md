@@ -47,7 +47,7 @@ or `FIELD:MATCH`:
 | `direct:key` | the value of a tag set on the path itself | text | `tags.KEY` |
 | `@key` | an attribute, always set on the path itself | typed | `attributes.KEY` |
 | `path` | the path | text | `path` |
-| `size` | the figure the path is shown by: space on disk in a Filesystem, length in a Bucket | size | none of its own: `on_disk`'s figure in a Filesystem, `file_size`'s in a Bucket |
+| `size` | the figure the path is shown by: space on disk in a machine's Filesystem, length in a Bucket and in a Filesystem of no machine | size | none of its own: `on_disk`'s figure in a machine's Filesystem, `file_size`'s elsewhere |
 | `file_size` | the sum of the lengths of its files | size | `size_bytes` of `observation.subtree`, or of `observation.entry` for a file or object |
 | `on_disk` | its space on disk; a path of a Bucket has none | size | `allocated_bytes` of `observation.subtree` or `observation.entry` |
 | `files` | its files: 1 for a file or object | whole number | `observation.subtree.file_count` |

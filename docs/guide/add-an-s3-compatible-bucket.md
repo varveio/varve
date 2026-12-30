@@ -65,6 +65,24 @@ Cost estimate:          at Tigris Global / Single-Region list prices (placement 
 stderr> …
 ```
 
+For these three services, a short address fills in the endpoint and the
+region. `t3://` or `tigris://` names a Tigris bucket and needs nothing
+more. `b2://` names a Backblaze B2 bucket: give `--s3-region`, or Varve
+asks Backblaze for the endpoint with your key. `r2://` names a Cloudflare
+R2 bucket and takes your account ID from `CLOUDFLARE_ACCOUNT_ID`. Varve
+records each as an `s3://` Bucket at that endpoint, and you can use the
+short address wherever you name the Bucket.
+
+<!-- example: seed=empty -->
+```console
+$ varve storage add t3://example-archive --slug archive
+Added Bucket archive
+…
+stderr> …
+$ varve show t3://example-archive
+…
+```
+
 For your own store, use the same command with its settings from the
 table. For accepted endpoints and flags, see the
 [endpoint rules](../../api/v1/spec/cli/commands/storage-add.md).

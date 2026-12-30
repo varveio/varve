@@ -439,8 +439,8 @@ func listingValidForRecord(record InventoryRecord, listing ImportedListing, now 
 	return provenance.Kind == ProvenanceListing
 }
 
-// listingFailure is LISTING_FAILED for a failed outcome: its reason, and
-// for host_not_found its host.
+// listingFailure is LISTING_FAILED for a failed outcome: its reason, for
+// host_not_found its host, and for configuration the setting to blame.
 func listingFailure(outcome ListingOutcome) *InventoryError {
 	details := map[string]any{"reason": outcome.Reason}
 	if outcome.Host != "" {
@@ -449,6 +449,10 @@ func listingFailure(outcome ListingOutcome) *InventoryError {
 
 	if outcome.Region != "" {
 		details["region"] = outcome.Region
+	}
+
+	if outcome.Setting != "" {
+		details["setting"] = outcome.Setting
 	}
 
 	return &InventoryError{Code: listingFailed, Details: details}

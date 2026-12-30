@@ -52,6 +52,20 @@ export const work = {
   reader: null,
 } satisfies Storage;
 
+/** analytics is an HDFS Filesystem: one of no machine, whose listings record no space on disk. */
+export const analytics = {
+  ...work,
+  id: "fs_d6jc2s8fctc5g3p2m7k0",
+  slug: "analytics",
+  uri: "hdfs://analytics",
+  description: null,
+  tags: {},
+  live_listing: false,
+  filesystem: null,
+  protocol: "hdfs",
+  reader: "server",
+} satisfies Storage;
+
 export const archive = {
   id: "bk_d6jc2u0fctc5g3p2m7hg",
   slug: "archive",

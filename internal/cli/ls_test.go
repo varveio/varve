@@ -57,22 +57,25 @@ func TestLsSourceLines(t *testing.T) {
 	const azure = `"id":"bk_d6jc2u0fctc5g3p2m7hg","protocol":"azure_blob","uri":"az://mediastore/lab","options":{}`
 	const du = "For folder totals: varve du lab:runs/"
 	const saved = "Folder totals in ls come from a saved listing."
+	anonymous := []string{"--anonymous"}
 
 	for _, tc := range []struct {
 		name, fields, word string
 		kind               apiv1.EntryKind
-		anonymous          bool
+		public             []string
 		hint               string
 	}{
-		{"s3", s3, "lab:runs/", apiv1.EntryKindObjectAndPrefix, false, du},
-		{"gcs", gcs, "lab:runs/", apiv1.EntryKindObjectAndPrefix, false, du},
-		{"r2", r2, "lab:runs/", apiv1.EntryKindObjectAndPrefix, false, du},
-		{"azure namespace unknown", azure, "lab:runs/", apiv1.EntryKindObjectAndPrefix, false, saved},
-		{"inventory in use", s3 + `,"inventory_id":"` + standInInventoryID + `"`, "lab:runs/", apiv1.EntryKindObjectAndPrefix, false, saved},
-		{"anonymous override", s3, "lab:runs/", apiv1.EntryKindObjectAndPrefix, true, saved},
-		{"anonymous bucket", s3 + `,"anonymous":true`, "lab:runs/", apiv1.EntryKindObjectAndPrefix, true, du},
-		{"public azure prefix", `"uri":"az://acct/cont"`, "az://acct/cont/runs/", apiv1.EntryKindPrefix, true,
+		{"s3", s3, "lab:runs/", apiv1.EntryKindObjectAndPrefix, nil, du},
+		{"gcs", gcs, "lab:runs/", apiv1.EntryKindObjectAndPrefix, nil, du},
+		{"r2", r2, "lab:runs/", apiv1.EntryKindObjectAndPrefix, nil, du},
+		{"azure namespace unknown", azure, "lab:runs/", apiv1.EntryKindObjectAndPrefix, nil, saved},
+		{"inventory in use", s3 + `,"inventory_id":"` + standInInventoryID + `"`, "lab:runs/", apiv1.EntryKindObjectAndPrefix, nil, saved},
+		{"anonymous override", s3, "lab:runs/", apiv1.EntryKindObjectAndPrefix, anonymous, saved},
+		{"anonymous bucket", s3 + `,"anonymous":true`, "lab:runs/", apiv1.EntryKindObjectAndPrefix, anonymous, du},
+		{"public azure prefix", `"uri":"az://acct/cont"`, "az://acct/cont/runs/", apiv1.EntryKindPrefix, anonymous,
 			"For prefix totals: varve du --anonymous az://acct/cont/runs/"},
+		{"public s3 prefix in a region", `"uri":"s3://pub"`, "s3://pub/runs/", apiv1.EntryKindPrefix, []string{"--anonymous", "--s3-region", "eu-west-1"},
+			"For prefix totals: varve du --anonymous --s3-region eu-west-1 s3://pub/runs/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var st apiv1.Storage
@@ -81,7 +84,7 @@ func TestLsSourceLines(t *testing.T) {
 			}
 			listing := apiv1.EntryListing{Source: apiv1.SourceLive}
 			rows := []apiv1.Entry{{Kind: tc.kind}}
-			got := entrySourceText(thisHost(), time.Time{}, listing, rows, st, tc.word, tc.anonymous)
+			got := entrySourceText(thisHost(), time.Time{}, listing, rows, st, tc.word, tc.public)
 			if want := "Listed live at 00:00 UTC · one level\n" + tc.hint; got != want {
 				t.Errorf("source lines = %q, want %q", got, want)
 			}

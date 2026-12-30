@@ -67,9 +67,9 @@ varve find [TARGET]
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--max-file-size SIZE` | Only paths whose files add up to at most SIZE. |
-| `--max-size SIZE` | Only paths of at most SIZE: on disk for a Filesystem. |
+| `--max-size SIZE` | Only paths of at most SIZE: on disk for a machine's Filesystem. |
 | `--min-file-size SIZE` | Only paths whose files add up to at least SIZE. |
-| `--min-size SIZE` | Only paths of at least SIZE: on disk for a Filesystem. |
+| `--min-size SIZE` | Only paths of at least SIZE: on disk for a machine's Filesystem. |
 | `--missing-tag KEY` | Only paths no value of KEY applies to. Repeatable. |
 | `--modified-before TIME` | Only paths with no file modified at or after TIME. |
 | `--modified-since TIME` | Only paths with a file modified at or after TIME. |
@@ -127,7 +127,7 @@ Columns of `paths`:
 | PATH | `storage_id, path` | Registered path, identified by its storage and path within that storage. |
 | KIND | `kind` | Kind of entry found when the path was measured. |
 | FILES | `file_count` | observation.subtree.file_count; 1 for a file or object |
-| SIZE | `size_bytes` | In the default table, Filesystem rows show space on disk and Bucket rows show file size. |
+| SIZE | `size_bytes` | In the default table, rows of a machine's Filesystem show space on disk and other rows show file size. |
 | REFRESHED | `observed_at` | How long ago the path was measured. |
 | ON DISK | `allocated_bytes` | Wide output shows space on disk and file length. TSV gives space on disk. |
 | MODIFIED | `last_modified_at` | wide |

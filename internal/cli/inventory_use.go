@@ -112,7 +112,7 @@ func (a *app) newInventoryCancel() *cobra.Command {
 			if _, err := fmt.Fprintln(stdout, receipt); err != nil {
 				return err
 			}
-			if err := s.writeInventoryLine(stdout, nil, inventory); err != nil {
+			if err := s.writeInventoryLine(ctx, stdout, nil, inventory); err != nil {
 				return err
 			}
 

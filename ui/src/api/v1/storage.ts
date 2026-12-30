@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { SizeBasis } from "../../paths/metrics";
 import type { components } from "../v1.gen";
 import { every, get, patch, post, route } from "./request";
 
@@ -14,6 +15,16 @@ export type Bucket = Storage & { kind: "bucket"; slug: string };
 /** isBucket reports whether a storage is a Bucket. */
 export function isBucket(storage: Storage): storage is Bucket {
   return storage.kind === "bucket" && storage.slug !== null;
+}
+
+/** isRemoteFilesystem reports whether a storage is a Filesystem of no machine: one read over a protocol, as HDFS is, or known only by imported listings. */
+export function isRemoteFilesystem(storage: Pick<Storage, "filesystem" | "kind">) {
+  return storage.kind === "filesystem" && storage.filesystem === null;
+}
+
+/** storageSizeBasis is the size a storage shows: space on disk for a machine's Filesystem; length for a Bucket and for a Filesystem of no machine, whose listings record no space on disk. */
+export function storageSizeBasis(storage: Pick<Storage, "filesystem" | "kind">): SizeBasis {
+  return storage.kind === "filesystem" && !isRemoteFilesystem(storage) ? "allocated" : "logical";
 }
 
 /** storageKeys are the query keys of storage reads; `all` is the prefix of every one. */

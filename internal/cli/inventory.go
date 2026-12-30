@@ -63,7 +63,7 @@ func inventoryColumns(ctx context.Context, s *session, list listFigures) []colum
 	bounded := func(v apiv1.Inventory) bool {
 		return inventoryResultIsLowerBound(v.Result)
 	}
-	size, other := figureColumns(list, func(v apiv1.Inventory) bool { return onDisk(v.StorageID) },
+	size, other := figureColumns(list, func(v apiv1.Inventory) bool { return s.onDisk(ctx, v.StorageID) },
 		func(v apiv1.Inventory) (*int64, *int64, bool) {
 			if v.Result == nil {
 				return nil, nil, false
@@ -246,7 +246,7 @@ func (a *app) newInventoryList() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list := figuresOfRows(result.items, func(v apiv1.Inventory) string { return v.StorageID })
+			list := figuresOfRows(ctx, s, result.items, func(v apiv1.Inventory) string { return v.StorageID })
 			list.wide = a.format == formatWide
 			stream.columns = inventoryColumns(ctx, s, list)
 			if err := stream.print(result); err != nil {
@@ -257,7 +257,7 @@ func (a *app) newInventoryList() *cobra.Command {
 			var leftOut rowsLeftOut
 			for _, item := range result.items {
 				if item.Result != nil {
-					leftOut.countShown(shownSizes, list, onDisk(item.StorageID), knownUnsized(item.Result), item.Result.UnmeasuredEntries)
+					leftOut.countShown(shownSizes, list, s.onDisk(ctx, item.StorageID), knownUnsized(item.Result), item.Result.UnmeasuredEntries)
 				}
 			}
 			s.noteRowsLeftOut(leftOut)
@@ -358,7 +358,7 @@ func (s *session) noteInventoryLeftOut(ctx context.Context, inventory apiv1.Inve
 	if inventory.ScopePrefix != nil {
 		listed += *inventory.ScopePrefix
 	}
-	s.noteMeasureLeftOut(printableTarget(listed), knownUnsized(result), result.UnmeasuredEntries, result.AllocatedBytes)
+	s.noteMeasureLeftOut(printableTarget(listed), knownUnsized(result), result.UnmeasuredEntries, s.onDisk(ctx, inventory.StorageID))
 }
 
 // noteStorageMatch writes, for an inventory whose listing was matched to
@@ -389,7 +389,7 @@ func inventoryFields(ctx context.Context, s *session, inventory apiv1.Inventory)
 
 func inventoryDetailFields(ctx context.Context, s *session, inventory apiv1.Inventory, showListingFacts bool) []field {
 	slug := s.displayInventoryStorage(ctx, inventory.StorageID)
-	disk := onDisk(inventory.StorageID)
+	disk := s.onDisk(ctx, inventory.StorageID)
 	lines := []field{
 		{"ID", printable(inventory.ID)},
 		{"Storage", printable(slug)},
@@ -468,8 +468,8 @@ func inventoryResultIsLowerBound(result *apiv1.InventoryResult) bool {
 }
 
 // resultFields are the lines of what a completed listing holds, none
-// without a result; disk says that it is of a Filesystem, whose space on
-// disk leads.
+// without a result; disk says that it is of a storage that shows space on
+// disk (session.onDisk), which leads.
 func resultFields(result *apiv1.InventoryResult, disk bool) []field {
 	if result == nil {
 		return nil

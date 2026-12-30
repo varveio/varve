@@ -74,11 +74,11 @@
       - name: min-size
         value: SIZE
         sends: 'size:>=BYTES'
-        help: 'Only paths of at least SIZE: on disk for a Filesystem'
+        help: 'Only paths of at least SIZE: on disk for a machine''s Filesystem'
       - name: max-size
         value: SIZE
         sends: 'size:<=BYTES'
-        help: 'Only paths of at most SIZE: on disk for a Filesystem'
+        help: 'Only paths of at most SIZE: on disk for a machine''s Filesystem'
       - name: min-file-size
         value: SIZE
         sends: 'file_size:>=BYTES'
@@ -174,7 +174,7 @@
         - [PATH, 'storage_id, path', 'Registered path, identified by its storage and path within that storage. [Rules](spec/cli/commands/find-columns.md#the-path-path-column).']
         - [KIND, kind, 'Kind of entry found when the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-kind-column).']
         - [FILES, file_count, 'observation.subtree.file_count; 1 for a file or object']
-        - [SIZE, size_bytes, 'In the default table, Filesystem rows show space on disk and Bucket rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
+        - [SIZE, size_bytes, 'In the default table, rows of a machine''s Filesystem show space on disk and other rows show file size. [Rules](spec/cli/commands/find.md#the-size-column).']
         - [REFRESHED, observed_at, 'How long ago the path was measured. [Rules](spec/cli/commands/find-columns.md#the-path-refreshed-column).']
         - [ON DISK, allocated_bytes, 'Wide output shows space on disk and file length. TSV gives space on disk. [Rules](spec/cli/commands/find-columns.md#the-path-on-disk-column).']
         - [MODIFIED, last_modified_at, wide]

@@ -12,7 +12,11 @@
       devbox:D:\Projects\Atlas (Windows)
           An absolute path on the machine called devbox.
       s3://example-archive/atlas/2026/
-          A key in a Bucket. Also gs:// and az://ACCOUNT/CONTAINER/.
+      hdfs://analytics/warehouse
+          A key in a Bucket, or a path in the HDFS Filesystem analytics.
+          Also gs://, az://ACCOUNT/CONTAINER/ and vercel://STORE/.
+          b2:// (Backblaze B2), r2:// (Cloudflare R2) and t3:// or
+          tigris:// (Tigris) are s3:// at that service's endpoint.
           For one read of an unrecorded public Bucket, give du, patterns
           or ls the URI and --anonymous. Writes require recorded storage.
 

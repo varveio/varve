@@ -117,6 +117,25 @@ func (r *record) addFilesystem(locator string, slug *string) extid.StorageID {
 	return added.Resource.ID()
 }
 
+// addRemoteFilesystem adds the HDFS Filesystem at uri with slug and returns
+// its ID.
+func (r *record) addRemoteFilesystem(uri, slug string) extid.StorageID {
+	r.t.Helper()
+	added, _, err := r.store.AddRemoteFilesystem(r.ctx(), storage.RemoteFilesystemAddition{Record: storage.FilesystemRecord{
+		ID:                 r.payload('f'),
+		Slug:               &slug,
+		LiveListing:        true,
+		InventoryRetention: storage.RetentionTwo,
+		Remote:             &storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: uri, Reader: storage.ReaderServer},
+		CreatedAt:          base,
+		UpdatedAt:          base,
+	}})
+	if err != nil {
+		r.t.Fatalf("AddRemoteFilesystem(%s) = %v", uri, err)
+	}
+	return added.ID()
+}
+
 // gcsBucket is a new Google Cloud Storage Bucket named name with slug,
 // which a test may change before adding it.
 func (r *record) gcsBucket(slug, name string) storage.BucketRecord {

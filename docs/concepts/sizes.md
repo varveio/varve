@@ -14,6 +14,8 @@ for the folders themselves.
 
 In a disk table, `ON DISK` shows space on disk. Wide output (`-o wide`)
 also gives file lengths under `SIZE`. A Bucket's `SIZE` gives object lengths.
+A remote Filesystem, such as HDFS, and an import-only one have `SIZE` alone:
+their listings record no space on disk.
 A mixed table uses `SIZE` for both figures, and a grouped `find` table
 uses `SIZE` for lengths. The [output formats reference](../reference/output-formats.md)
 defines the byte fields for scripts.

@@ -42,8 +42,10 @@ const (
 	// EntrySortOnDisk orders by space on disk; a Bucket's entries
 	// take none and have no value.
 	EntrySortOnDisk EntrySort = "on_disk"
-	// EntrySortSize orders by the figure an entry is shown by: space
-	// on disk in a Filesystem, and length in a Bucket.
+	// EntrySortSize orders by the figure an entry is shown by: space on
+	// disk in a machine's Filesystem, and length in a Bucket and in a remote
+	// or imported Filesystem, whose level sortEntries is given as
+	// EntrySortFileSize.
 	EntrySortSize EntrySort = "size"
 	// EntrySortTags orders by effective tag pairs.
 	EntrySortTags EntrySort = "tags"

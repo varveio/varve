@@ -27,6 +27,12 @@ func NewInventoryFiles(inventoriesDirectory, storageID, inventoryID string) Inve
 	return InventoryFiles{dir: filepath.Join(inventoriesDirectory, storageID), id: inventoryID}
 }
 
+// InventoryFilesAt returns the files of the inventory whose run folder is at
+// folder (Folder).
+func InventoryFilesAt(folder string) InventoryFiles {
+	return InventoryFiles{dir: filepath.Dir(folder), id: filepath.Base(folder)}
+}
+
 // Folder is the run folder swath writes (Listing.Output).
 func (files InventoryFiles) Folder() string {
 	return filepath.Join(files.dir, files.id)

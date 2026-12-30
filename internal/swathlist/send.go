@@ -113,8 +113,15 @@ func ListFailureReason(err error) string {
 		return ""
 	case ended.Class == "fatal" && ended.Cause == "region_redirect":
 		return "region_redirect"
-	case ended.Class == "stuck" && ended.Cause == "unreachable":
+	case ended.Class == "stuck" && ended.Cause == "unreachable", ended.Class == "fatal" && ended.Cause == "" && ConnectFailed(err.Error()):
 		return "network"
 	}
 	return ""
+}
+
+// ConnectFailed reports whether message, Swath's of a fatal end with no cause,
+// is of a connection that was not made, in the words of net.OpError: Swath
+// gives a WebHDFS NameNode it cannot connect to no cause.
+func ConnectFailed(message string) bool {
+	return strings.Contains(message, ": dial tcp")
 }

@@ -185,6 +185,9 @@ Without its final slash, `varve du archive:runs` looks up the object key `runs`.
 When nothing is at that key, Varve reads the prefix `runs/` instead, and reports this error only if the prefix is neither registered nor in the inventory.
 Check the spelling with `varve ls archive:`.
 
+With `--live` or `--anonymous`, or for a Bucket with no inventory, Varve reads the path as you typed it.
+It says `no such path in this Bucket` even when keys begin with `runs/`. Type the slash: `varve du archive:runs/ --live`.
+
 If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.
 With permission, `du` reports that the target is a file. See [Add a bucket](add-a-bucket.md).
 

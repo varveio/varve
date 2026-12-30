@@ -209,6 +209,28 @@ func TestARunnerChecksTheHostTheChildWouldReach(t *testing.T) {
 	}
 }
 
+// TestAListingWithoutItsSettingNamesIt starts no child for an HDFS Filesystem
+// whose NameNodes the child's environment does not give, whatever this
+// process's has: the attempt fails, naming the setting.
+func TestAListingWithoutItsSettingNamesIt(t *testing.T) {
+	t.Setenv(swathlist.HDFSNameNodesVariable, "http://127.0.0.1:9870")
+	program := func() (string, error) { t.Error("a child was started"); return "", errors.New("no child") }
+	environment := func() []string { return nil }
+	runner := newRunner(t, Options{Home: t.TempDir(), Bindings: contextBindings{}, Program: program, Environment: environment, StopAllowance: time.Second})
+	process, err := runner.Hold(extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}, extid.Payload{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Release()
+
+	target := storage.ListingTarget{RemoteFilesystem: &storage.RemoteFilesystemBinding{Protocol: "hdfs", URI: "hdfs://analytics", Reader: storage.ReaderServer}}
+	err = process.Run(t.Context(), target, 1)
+	want := storage.ListingOutcome{Failed: true, Reason: "configuration", Setting: "VARVE_HDFS_NAMENODES"}
+	if outcome := process.Outcome(1); err != nil || outcome == nil || *outcome != want {
+		t.Fatalf("the attempt = %v with %+v, want %+v", err, outcome, want)
+	}
+}
+
 // newRunner is New of options, which must take them.
 func newRunner(t *testing.T, options Options) Runner {
 	t.Helper()

@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -62,8 +64,8 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	arrayFlag(command, &f.directTags, "direct-tag", "", formKeyValue, "Only paths the tag is set on directly")
 	arrayFlag(command, &f.missingTags, "missing-tag", "", "KEY", "Only paths no value of KEY applies to")
 	wordArrayFlag(command, &f.refreshStatus, "refresh-status", "STATUS", []string{"never", "absent", "truncated", "full"}, "Only paths whose last refresh is: never, absent, truncated or full")
-	stringFlag(command, &f.minSize, "min-size", "", formSize, "Only paths of at least SIZE: on disk for a Filesystem")
-	stringFlag(command, &f.maxSize, "max-size", "", formSize, "Only paths of at most SIZE: on disk for a Filesystem")
+	stringFlag(command, &f.minSize, "min-size", "", formSize, "Only paths of at least SIZE: on disk for a machine's Filesystem")
+	stringFlag(command, &f.maxSize, "max-size", "", formSize, "Only paths of at most SIZE: on disk for a machine's Filesystem")
 	stringFlag(command, &f.minFileSize, "min-file-size", "", formSize, "Only paths whose files add up to at least SIZE")
 	stringFlag(command, &f.maxFileSize, "max-file-size", "", formSize, "Only paths whose files add up to at most SIZE")
 	stringFlag(command, &f.registeredSince, "registered-since", "", formTime, "Only paths registered at or after TIME")
@@ -505,11 +507,13 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if facets != nil {
 				list = *facets
 			}
-			if err := s.writeFacets(out, list); err != nil {
+			if err := s.writeFacets(out, list, total); err != nil {
 				return err
 			}
 			if total == 0 {
 				s.noteTagAsAttributeHint(ctx, query.Filter)
+			} else {
+				s.noteUncarriedFacets(ctx, query.Filter, list)
 			}
 			a.noteOmittedAutomatic(command, omitted)
 			return nil
@@ -531,14 +535,14 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			return nil
 		}
 
-		list := figuresOfRows(rows, func(r pathRow) string { return r.storageID })
+		list := figuresOfRows(ctx, s, rows, func(r pathRow) string { return r.storageID })
 		list.wide = a.format == formatWide
 		stream.columns = columnsFor(list)
 		if err := stream.print(pages[pathRow]{items: rows, last: page[pathRow]{NextCursor: result.last.NextCursor, Total: result.last.Total}, body: result.body}); err != nil {
 			return err
 		}
 		list.note(a, command)
-		s.notePathRows(list, stream.columns, rows)
+		s.notePathRows(ctx, list, stream.columns, rows)
 		noteUntyped(a, command, rows, target)
 		a.noteOmittedAutomatic(command, omitted)
 
@@ -627,8 +631,10 @@ type facetRow struct {
 
 // writeFacets prints the typed value buckets of each requested attribute facet
 // in request order, in table, wide or TSV format, with a truncation note when
-// any facet key has more distinct buckets than shown.
-func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFacet) error {
+// any facet key has more distinct buckets than shown. total is how many paths
+// match: with some and no bucket, noteUncarriedFacets says why nothing is
+// printed.
+func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFacet, total int64) error {
 	var rows []facetRow
 	for _, facet := range facets {
 		for _, bucket := range facet.Buckets {
@@ -658,6 +664,9 @@ func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFace
 		},
 	}
 	if len(rows) == 0 {
+		if total > 0 && s.app.format != formatTSV {
+			return nil
+		}
 		return writeNoRow(s, writer, columns)
 	}
 	if err := writeList(writer, s.app.format, s.app.listOptions(), columns, rows); err != nil {
@@ -673,6 +682,98 @@ func (s *session) writeFacets(writer io.Writer, facets []apiv1.PathAttributeFace
 		}
 	}
 	return nil
+}
+
+// noteUncarriedFacets says, for each key of --facet that no matching path has
+// as an attribute, that none does, and that it is a tag key where a matching
+// path has it as a tag. Omitted for JSON and TSV formats.
+func (s *session) noteUncarriedFacets(ctx context.Context, filter *apiv1.PathFilter, facets []apiv1.PathAttributeFacet) {
+	if s.app.format == formatJSON || s.app.format == formatTSV {
+		return
+	}
+	for _, facet := range facets {
+		if len(facet.Buckets) > 0 {
+			continue
+		}
+		sentence := fmt.Sprintf(`no matching path has the attribute "%s"`, facet.Key)
+		if s.isTagKey(ctx, filter, facet.Key) {
+			s.app.note(s.command, sentence+", which is a tag key", step{"to count its values", s.groupByCommand(facet.Key)})
+			continue
+		}
+		s.app.note(s.command, sentence)
+	}
+}
+
+// searchTerm is a word of a search as a query a user types: as it is where it
+// is plain, since PowerShell can be given no double quote, and quoted where it
+// is not.
+func searchTerm(word string) string {
+	if plainTerm.MatchString(word) && !slices.Contains([]string{"and", "or", "not", "in"}, strings.ToLower(word)) {
+		return word
+	}
+	return pathquery.QuoteValue(word)
+}
+
+var plainTerm = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+
+// groupByCommand is the find that totals the values of the tag key over the
+// paths this find or search matches: with its TARGET and each flag that says
+// which paths match, and the words of a search as a query.
+func (s *session) groupByCommand(key string) string {
+	flags := s.command.Flags()
+	target := flags.Arg(0)
+	var words []string
+	add := func(name, value string) {
+		if strings.HasPrefix(value, "-") {
+			words = append(words, "--"+name+"="+value)
+			return
+		}
+		words = append(words, "--"+name, value)
+	}
+	query, _ := flags.GetString("query")
+	if s.command.Name() == "search" {
+		target, _ = flags.GetString("in")
+		terms := make([]string, flags.NArg())
+		for i, word := range flags.Args() {
+			terms[i] = searchTerm(word)
+		}
+		query = pathquery.And(strings.Join(terms, " "), query)
+	}
+	flags.Visit(func(flag *pflag.Flag) {
+		switch flag.Name {
+		case "tag", "direct-tag", "missing-tag", "refresh-status", "min-size", "max-size", "min-file-size", "max-file-size",
+			"registered-since", "registered-before", "refreshed-since", "refreshed-before", "modified-since", "modified-before":
+			for _, value := range flagValues(flag) {
+				add(flag.Name, value)
+			}
+		case "include-varve", "include-automatic":
+			if flag.Value.String() == "true" {
+				words = append(words, "--"+flag.Name)
+			}
+		}
+	})
+	if query != "" {
+		add("query", query)
+	}
+	add("group-by", key)
+	if _, kept := redacted(target); kept != len(target) {
+		return untypable
+	}
+	if target == "" {
+		return s.app.commandLine(programName+" find", words...)
+	}
+	return s.app.targetLine(programName+" find", target, words...)
+}
+
+// isTagKey reports whether a path that filter matches has the tag key, and
+// false where the record cannot say.
+func (s *session) isTagKey(ctx context.Context, filter *apiv1.PathFilter, key string) bool {
+	include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}
+	answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: filter, GroupBy: &[]string{key}, Include: &include})
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(answer.Groups[key].Values, func(value apiv1.PathGroupValue) bool { return value.Value != nil })
 }
 
 // facetValueType is the TSV `type` column of a facet bucket: string, number

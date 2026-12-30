@@ -402,7 +402,7 @@ describe("states and actions", () => {
 
   it("shows one running Filesystem size and labels both measurements in hover", () => {
     const progress = { ...archiveRunning.progress, size_bytes: 5 * 1024 ** 2, allocated_bytes: 6 * 1024 ** 2 };
-    render(<ProgressLine inventory={{ ...archiveRunning, storage_id: work.id, progress }} kind="filesystem" />);
+    render(<ProgressLine basis="allocated" inventory={{ ...archiveRunning, storage_id: work.id, progress }} kind="filesystem" />);
 
     expect.soft(collapsedProgress()).toBe("31,200 entries listed · 6.0 MiB · Apparent size: 5.0 MiB");
     expect.soft(document.querySelector(".inventory-progress .phone-facts")?.textContent).toBe(" · Apparent size: 5.0 MiB");
@@ -438,7 +438,7 @@ describe("states and actions", () => {
     serve([{ ...archiveInterrupted, interruption_reason: "stopped", resume_reason: "checkpoint_available" }]);
     await renderPanel();
 
-    expect(screen.getByText("stopped")).toBeTruthy();
+    expect(screen.getByText("It was stopped.")).toBeTruthy();
     expect(screen.getByText("The listing stopped before it finished. It can resume where it stopped.")).toBeTruthy();
     expect(buttonNames()).toEqual(["Resume", "List again", "Import"]);
 

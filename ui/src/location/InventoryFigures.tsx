@@ -3,7 +3,7 @@ import { useCanWrite } from "../app/access";
 import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import { headerCost, sizeLabel } from "../overview/cost";
-import { savedSizeBound } from "../paths/metrics";
+import { savedSizeBound, type SizeBasis } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 
 /**
@@ -12,8 +12,9 @@ import { RelativeTime } from "../paths/RelativeTime";
  * when that inventory was taken; for a file, the file's own size and time. It shows nothing until the read answers, and nothing where it
  * fails; Inside says why.
  */
-export function InventoryFigures({ kind, usage, error }: {
-  kind: "filesystem" | "bucket";
+export function InventoryFigures({ basis, usage, error }: {
+  /** basis is the size the storage shows. */
+  basis: SizeBasis;
   usage: PathUsage | undefined;
   /** error is the usage read's failure: a folder too large to size is said here. */
   error?: unknown;
@@ -27,7 +28,7 @@ export function InventoryFigures({ kind, usage, error }: {
   if ((usage.kind === "file" || usage.kind === "object") && usage.entry) {
     const { allocated_bytes: onDisk, last_modified_at: modified, size_bytes: length } = usage.entry;
     return <p aria-label="Path facts" className="header-line">
-      <span className="header-figure">{kind === "filesystem" ? <FilesystemSizeText length={length} onDisk={onDisk} /> : <SizeText value={sizeLabel(length, false)} />}</span>
+      <span className="header-figure">{basis === "allocated" ? <FilesystemSizeText length={length} onDisk={onDisk} /> : <SizeText value={sizeLabel(length, false)} />}</span>
       {modified && <>{" · "}modified <RelativeTime value={modified} /></>}
       {" · "}inventory of <RelativeTime value={usage.observed_at} />
     </p>;
@@ -38,7 +39,7 @@ export function InventoryFigures({ kind, usage, error }: {
   const cost = headerCost(null, usage);
   const files = usage.subtree.file_count ?? 0;
   return <p aria-label="Path facts" className="header-line">
-    <span className="header-figure">{kind === "filesystem"
+    <span className="header-figure">{basis === "allocated"
       ? <FilesystemSizeText length={usage.subtree.size_bytes} onDisk={usage.subtree.allocated_bytes} />
       : <SizeText value={sizeLabel(usage.subtree.size_bytes, bound)} />}</span> in <span className="header-figure">{bound ? "≥" : ""}{files.toLocaleString()}</span> {files === 1 ? "file" : "files"}
     {" · "}inventory of <RelativeTime value={usage.observed_at} />

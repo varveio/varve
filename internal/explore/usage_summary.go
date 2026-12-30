@@ -34,6 +34,10 @@ type Summary struct {
 	// NestedMountCount counts verified boundaries when reported by the scan.
 	NestedMountCount *int64
 
+	// ShownOnDisk says that the figure a measure is shown by is its space on
+	// disk, as on a machine's Filesystem; it is its length otherwise.
+	ShownOnDisk bool
+
 	// AboveScope marks figures that only describe the imported part of the path.
 	AboveScope bool
 
@@ -373,6 +377,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	result = summaryTree(result, depth, filesystem)
 
 	summary := inventorySummary(path, handle, result, filesystem)
+	summary.ShownOnDisk = input.FilesystemMeasures
 	summary.Kind, summary.Entry, summary.Issue = facts.Kind, facts.Entry, facts.Issue
 	if live {
 		markUnreadChildren(summary.Children, facts.UnreadPlaces)

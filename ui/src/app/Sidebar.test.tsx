@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Router
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { archive, devbox, Failure, fakeAPI, labbox, page, record, storyAnswers, work } from "../test/v1";
+import { analytics, archive, devbox, Failure, fakeAPI, labbox, page, record, storyAnswers, work } from "../test/v1";
 import { SidebarProvider, SidebarTrigger } from "../components/ui/sidebar";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { ColorSchemeProvider } from "./ColorSchemeProvider";
@@ -153,10 +153,14 @@ it.each([
   expect(await screen.findByText("Storage could not be loaded.")).toBeTruthy();
 });
 
-it("lists the Buckets of a storage list without machines, and never a Filesystem", async () => {
-  renderNavigation("/", false, false, { ...storyAnswers(), "/api/v1/storage": page([archive, work]), "/api/v1/machines": page([]) });
+it("lists the Buckets and the Filesystems of no machine without machines, and never a machine's Filesystem", async () => {
+  const imported = { ...analytics, id: "fs_d6jc2s8fctc5g3p2m7kg", slug: "dwd", uri: "external:dwd", protocol: "external", reader: null };
+  renderNavigation("/", false, false, { ...storyAnswers(), "/api/v1/storage": page([analytics, archive, imported, work]), "/api/v1/machines": page([]) });
 
   expect(await screen.findByRole("link", { name: "Open bucket archive" })).toBeTruthy();
+  const others = screen.getByRole("heading", { name: "Other filesystems" });
+  expect(screen.getByRole("heading", { name: "Buckets" }).compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: /^Open filesystem / }).map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["analytics", "/s/analytics"], ["dwd", "/s/dwd"]]);
   expect(screen.queryByRole("link", { name: /work/ })).toBeNull();
 });
 
