@@ -1,5 +1,5 @@
   - name: inventory import
-    summary: Import a Swath listing into the record
+    summary: Import a listing or a provider's report into the record
     usage: varve inventory import STORAGE LOCATION
     operation: commitInventory
     operation_when:
@@ -19,13 +19,41 @@
       a remote listing can incur charges for the account that hosts it.
 
       With --format, Varve converts a native provider report and imports
-      the resulting inventory in one step. Pass format-specific options
-      with repeatable --option KEY=VALUE. When connected to a remote
-      --endpoint for a server-readable storage, a remote location, a
-      server-supported format available on the server (server_available),
-      and only server-settable options, the server converts the report
-      via createInventory (pass --no-wait to return before conversion
-      ends; --no-use is not supported on server-side conversions).
+      the resulting inventory in one step. FORMAT says what LOCATION is:
+
+        s3-inventory   the manifest.json of an S3 Inventory report, or its
+                       folder, here or at s3://
+        s3-metadata    s3://BUCKET with S3 Metadata tables, or a copy of
+                       its table here
+        gcs-insights   the linked BigQuery tables of GCS Storage
+                       Insights, at bq://PROJECT.NAME
+        gcs-inventory  the _manifest.json of a GCS inventory report, here
+                       or at gs://
+        hdfs-fsimage   an HDFS NameNode image (fsimage) here
+        listing        Parquet files here that list an import-only
+                       Filesystem
+
+      Give a format its options with repeatable --option KEY=VALUE:
+
+        s3-inventory   anonymous, duckdb, endpoint_url, mode,
+                       s3_profile, s3_region, seed_from
+        s3-metadata    duckdb, s3_profile, s3_region, seed_from, snapshot
+        gcs-insights   billing_project, bucket, duckdb, endpoint_url,
+                       gcs_credentials_file, location, max_bytes_billed,
+                       staging
+        gcs-inventory  duckdb, gcs_credentials_file, mode, seed_from
+        hdfs-fsimage   hdfs_nameservice, hdfs_version_file
+        listing        duckdb, listed_at, mode, partial, source_uri
+
+      Varve takes bucket, hdfs_nameservice and source_uri from the
+      storage when you leave them out.
+
+      When connected to a remote --endpoint for a server-readable
+      storage, a remote location, a server-supported format available on
+      the server (server_available), and only server-settable options,
+      the server converts the report via createInventory (pass --no-wait
+      to return before conversion ends; --no-use is not supported on
+      server-side conversions).
       Otherwise Varve converts the report on the client into a temporary
       folder and commits it via drop-off (where --no-wait is refused).
       --expected-digest cannot be used with --format.
@@ -54,6 +82,7 @@
         help: 'Require the manifest to match DIGEST (sha256:…)'
       - name: format
         value: FORMAT
+        one_of: [s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage, listing]
         help: Convert a provider report of this format and import it
       - name: option
         value: KEY=VALUE
@@ -73,3 +102,4 @@
     examples:
       - varve inventory import media /data/listings/media-2026-11-20
       - varve inventory import archive s3://example-inventories/archive/2026-11-20/ --no-use
+      - varve inventory import archive s3://example-reports/archive/2026-11-24T01-00Z/manifest.json --format s3-inventory --option s3_region=eu-west-1

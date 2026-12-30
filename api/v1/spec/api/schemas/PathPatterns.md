@@ -22,8 +22,11 @@ Where the inventory left something out, `coverage` is
 
 **Which size.** The bytes of a summary are its size: on a
 Bucket the length, `size_bytes`, and `allocated_bytes` is
-null; on a Filesystem the space on disk, `allocated_bytes`,
-with the length beside it in `size_bytes`. `subtree`, `direct`
+null; on a machine's Filesystem the space on disk, `allocated_bytes`,
+with the length beside it in `size_bytes`. On a Filesystem of no
+machine (`Storage.filesystem` is null), whose listings record no
+space on disk, they are the length as on a Bucket, and what is said
+below of a Filesystem's `allocated_bytes` does not apply. `subtree`, `direct`
 and the `subtree` of a folder are the figures `getUsage` gives
 for that path (`PathUsage.subtree`, `PathUsage.direct`,
 `UsageChild.subtree`): on a Filesystem the `allocated_bytes` and

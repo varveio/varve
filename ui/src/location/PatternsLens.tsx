@@ -17,7 +17,7 @@ import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
 import { amount, type Amount, bucketRemainder, filesText, type FoldersView, summaryView } from "../overview/patternNotation";
-import { savedSizeBound, formatBytes, shareLabel } from "../paths/metrics";
+import { savedSizeBound, formatBytes, shareLabel, sizeBasisFor } from "../paths/metrics";
 import { aboutShare, Coverage, PatternMap } from "./PatternMap";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
@@ -113,7 +113,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
   usage: UseQueryResult<PathUsage>;
 }) {
   const canWrite = useCanWrite();
-  const onDisk = kind === "filesystem";
+  const onDisk = sizeBasisFor(kind, resource) === "allocated";
   // An answer without its figures is no answer.
   const counted = usage.data?.subtree ? usage.data : undefined;
   const big = isBigOverview(counted) || rootSize === "over";

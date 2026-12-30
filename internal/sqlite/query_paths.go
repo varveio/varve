@@ -36,14 +36,21 @@ const allocatedBytesExpression = `CASE
   END`
 
 // shownBytesExpression is the figure a row is shown by, which the wire's
-// shown_bytes sorts and filters by: the space on disk of a Filesystem's
-// file or folder, and the length of a Bucket's object or key prefix; null
-// without one. The kind tells the storage's kind apart.
+// shown_bytes sorts and filters by: the space on disk of a file or folder of
+// a machine's Filesystem, and the length of a Bucket's object or key prefix
+// and of a file or folder of a remote or imported Filesystem; null without
+// one. The kind tells a Bucket's row apart, and the binding a remote
+// Filesystem's.
 const shownBytesExpression = `CASE
-    WHEN observed_kind = 'file' THEN entry_allocated_bytes
-    WHEN observed_kind = 'directory' THEN subtree_allocated_bytes
     WHEN observed_kind = 'object' THEN entry_size_bytes
     WHEN observed_kind IN ('prefix', 'object_and_prefix') THEN subtree_size_bytes
+    WHEN observed_kind = 'file' AND entry_allocated_bytes IS NOT NULL THEN entry_allocated_bytes
+    WHEN observed_kind = 'directory' AND subtree_allocated_bytes IS NOT NULL THEN subtree_allocated_bytes
+    WHEN observed_kind IN ('file', 'directory') AND EXISTS (
+      SELECT 1
+      FROM remote_filesystem_bindings AS remote
+      WHERE remote.storage_pk = paths.storage_pk
+    ) THEN CASE observed_kind WHEN 'file' THEN entry_size_bytes ELSE subtree_size_bytes END
   END`
 
 // appendByteRange uses a fixed column expression and binds the range's bounds.
@@ -396,6 +403,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, lineag
 			RegisteredAt: candidate.RegisteredAt,
 			Observation:  candidate.Observation,
 			Values:       values,
+			Remote:       resource.Remote,
 			Deferred:     deferred,
 			Automatic:    automatic,
 		})
@@ -647,6 +655,7 @@ func addInside(ctx context.Context, tx *sql.Tx, result *storage.PathQueryResult,
 			RegisteredAt: read[path].RegisteredAt,
 			Observation:  read[path].Observation,
 			Values:       rule.values(path),
+			Remote:       rule.resource.Remote,
 			Unlisted:     true,
 			Inside:       true,
 			InsideOf:     inside[path],

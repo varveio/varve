@@ -358,7 +358,7 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 	var line string
 	switch {
 	case result.Created:
-		line = "Registered " + written + firstReading(result.Refresh, *result.Registration)
+		line = "Registered " + written + firstReading(at, result.Refresh, *result.Registration)
 	case result.Changed:
 		line = "Updated " + written
 	default:
@@ -399,12 +399,12 @@ func firstReadingLive(refresh apiv1.RegistrationRefresh) bool {
 // reading succeeded: " (N files, SIZE)" for a folder or prefix, " (SIZE)"
 // for a file or object, " (absent)" when nothing is there; see
 // observationBrackets for a reading from an inventory.
-func firstReading(refresh apiv1.RegistrationRefresh, registration apiv1.Path) string {
+func firstReading(at resolved, refresh apiv1.RegistrationRefresh, registration apiv1.Path) string {
 	if refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded {
 		return ""
 	}
 
-	return observationBrackets(registration)
+	return observationBrackets(at, registration)
 }
 
 // observationBrackets is what a write's receipt prints after the path for
@@ -412,9 +412,9 @@ func firstReading(refresh apiv1.RegistrationRefresh, registration apiv1.Path) st
 // " (SUMMARY)", or " (SUMMARY, from inventory INVENTORY_ID of TIME)" when
 // it was read from an inventory, so that a listing made earlier is never
 // read as a measurement made now; nothing when there is no summary.
-func observationBrackets(path apiv1.Path) string {
+func observationBrackets(at resolved, path apiv1.Path) string {
 	observation := path.Observation
-	summary := observationSummary(observation, onDisk(string(path.StorageID)))
+	summary := observationSummary(observation, at.storage.ShownOnDisk())
 	if summary == "" {
 		return ""
 	}
@@ -428,7 +428,7 @@ func observationBrackets(path apiv1.Path) string {
 // observationSummary is an observation in a few words: "N files, SIZE",
 // "SIZE" or "absent", one "at least" before a lower bound; nothing when
 // there is no observation. SIZE is the space on disk, "4.0 KiB on disk",
-// when disk says that it is of a Filesystem. The count is grouped in
+// when disk says that its storage shows that. The count is grouped in
 // thousands, and a size that is not known is "—" with no "at least" before
 // it, beside a count that keeps its bound (api/v1/spec/cli/output-human.md#lower-bounds,
 // *Text for people*).

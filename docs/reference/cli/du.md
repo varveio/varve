@@ -95,7 +95,7 @@ Columns of `folders`:
 |---|---|---|
 | PATH | `storage_id, path` | The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. |
 | FILES | `file_count` | Number of files in the folder or prefix and everything below it. |
-| SIZE | `size_bytes` | Space on disk for a Filesystem folder, headed ON DISK, or total file length for a Bucket prefix. TSV gives total file length. |
+| SIZE | `size_bytes` | Space on disk for a folder of a machine's Filesystem, headed ON DISK, or total file length for any other storage. TSV gives total file length. |
 | COST/MO | `monthly_usd` | When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. |
 | OBSERVED | `observed_at` | When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. |
 | ALLOCATED | `allocated_bytes` | Wide output also shows total file length for Filesystems, headed SIZE. TSV gives space on disk. |

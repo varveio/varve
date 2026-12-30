@@ -3,7 +3,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Storage } from "../api/v1/storage";
-import { archive, archiveRoot, devbox, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
+import { analytics, archive, archiveRoot, devbox, Failure, fakeAPI, page, record, storyAnswers, work } from "../test/v1";
 import { RecordStorage } from "./RecordStorage";
 
 afterEach(() => {
@@ -52,6 +52,18 @@ it("lists each machine and its filesystems, this one first and marked, then each
   expect(section.textContent).not.toContain("5.0 GiB");
   expect(rootReads(api)).toHaveLength(2);
   expect(api.unexpected).toEqual([]);
+});
+
+it("lists a Filesystem of no machine after the Buckets, with its size", async () => {
+  const [builds, answers] = bucket(1, "builds", 4 * 1024 ** 3);
+  const root = { ...archiveRoot, storage_id: analytics.id, observation: { ...archiveRoot.observation, subtree: { ...archiveRoot.observation.subtree, size_bytes: 1024 ** 3 } } };
+  renderSection({ ...withBuckets([]), ...answers, "/api/v1/storage": page<Storage>([analytics, builds, work]), [`/api/v1/storage/${analytics.id}/path`]: root });
+
+  const section = await screen.findByRole("region", { name: "Storage" });
+  const items = await within(section).findAllByRole("listitem");
+  await waitFor(() => expect(items.map((item) => item.textContent)).toEqual(["devbox1 filesystem", "labboxno filesystems", "builds4.0 GiB", "analytics1.0 GiB"]));
+  expect(within(items[3]).getByRole("link", { name: "Open filesystem analytics" }).getAttribute("href")).toBe("/s/analytics");
+  expect((items[3].querySelector(".overview-fill") as HTMLElement).style.width).toBe("25%");
 });
 
 it("says a Bucket's root was never refreshed, or was missing", async () => {

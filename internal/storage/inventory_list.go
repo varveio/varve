@@ -148,7 +148,17 @@ type ListingOutcome struct {
 	// Region is the S3 region reported for a region_redirect, when known.
 	Region string
 
+	// Setting is, for the reason configuration, the environment variable
+	// of the listing host that is unset or cannot be read, when one is why.
+	Setting string
+
 	Interrupted bool
+}
+
+// ListingSettingMessage says that a listing needs the environment variable
+// setting, which is unset or cannot be read.
+func ListingSettingMessage(setting string) string {
+	return setting + " is not set or does not give the listing what it needs, so set it for the Varve server (or for the command when no server is used)"
 }
 
 // RegionRedirectMessage describes the S3 redirect using its reported region when known.

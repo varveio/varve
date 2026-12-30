@@ -3,7 +3,11 @@
 
 package cli
 
-import "github.com/varveio/varve/internal/apiv1"
+import (
+	"context"
+
+	"github.com/varveio/varve/internal/apiv1"
+)
 
 // rowsLeftOut counts the rows of a list whose printed sizes leave something
 // out (api/v1/spec/cli/output-coverage.md#report-what-a-printed-size-leaves-out, *Text for people*): those with files of
@@ -52,18 +56,23 @@ func shownSizeColumns[T any](format outputFormat, columns []column[T]) sizeColum
 }
 
 // countShown counts the omissions in the displayed figures. In a mixed
-// table, SIZE holds the Filesystem rows' space on disk (figureColumns).
+// table, SIZE holds the space on disk of the rows disk is true for
+// (figureColumns).
 func (rows *rowsLeftOut) countShown(shown sizeColumns, list listFigures, disk bool, unsized, unmeasured int64) {
 	length := shown.length
 	diskColumn := ""
 	if shown.onDisk {
 		diskColumn = "ON DISK"
 	}
-	if disk && list.disk && list.bucket && !list.wide {
+	if disk && list.disk && list.size && !list.wide {
 		length = false
 		if shown.length {
 			diskColumn = "SIZE"
 		}
+	}
+	if !disk {
+		// Nothing of the storage records space on disk: its size is its figure.
+		unmeasured = 0
 	}
 	if !length {
 		unsized = 0
@@ -110,13 +119,13 @@ func rowsHave(count int64) string {
 
 // notePathRows reports omissions and counted unread entries for an ungrouped
 // list of registered paths.
-func (s *session) notePathRows(list listFigures, columns []column[pathRow], rows []pathRow) {
+func (s *session) notePathRows(ctx context.Context, list listFigures, columns []column[pathRow], rows []pathRow) {
 	shown := shownSizeColumns(s.app.format, columns)
 	var counted rowsLeftOut
 	for _, row := range rows {
 		if row.observation != nil && row.observation.Subtree != nil {
 			subtree := row.observation.Subtree
-			counted.countShown(shown, list, onDisk(row.storageID), subtree.UnsizedFiles, subtree.UnmeasuredEntries)
+			counted.countShown(shown, list, s.onDisk(ctx, row.storageID), subtree.UnsizedFiles, subtree.UnmeasuredEntries)
 		}
 	}
 	s.noteRowsLeftOut(counted)
@@ -126,10 +135,13 @@ func (s *session) notePathRows(list listFigures, columns []column[pathRow], rows
 // noteMeasureLeftOut writes the one note of what one measurement's Size
 // and On disk leave out, as show and inventory show print them: the note
 // of du (noteDuLeftOut), under target. A positive count reports omissions
-// even when no entry contributed to the sum.
-func (s *session) noteMeasureLeftOut(target string, unsized, unmeasured int64, _ *int64) {
+// even when no entry contributed to the sum. disk says that On disk is printed.
+func (s *session) noteMeasureLeftOut(target string, unsized, unmeasured int64, disk bool) {
 	if s.app.format != formatTable && s.app.format != formatWide {
 		return
+	}
+	if !disk {
+		unmeasured = 0
 	}
 
 	under := " under " + target

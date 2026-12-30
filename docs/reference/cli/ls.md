@@ -82,7 +82,7 @@ Columns of `contents`:
 | NAME | `display_name` | the entry's own name |
 | KIND | `kind` | What the entry is; `marker` for a folder marker. |
 | FILES | `file_count` | Number of files represented by this entry. |
-| SIZE | `size_bytes` | Space on disk for Filesystem entries, headed ON DISK, or file length for Bucket entries and their contents. TSV gives file length. |
+| SIZE | `size_bytes` | Space on disk for entries of a machine's Filesystem, headed ON DISK, or file length for entries of any other storage and their contents. TSV gives file length. |
 | MODIFIED | `last_modified_at` | Age of the most recent change to this entry or its contents. |
 | REGISTERED | `registered_at` | How long ago the entry was registered. |
 | ON DISK | `allocated_bytes` | Wide output also shows file length for Filesystems, headed SIZE. TSV gives space on disk. |

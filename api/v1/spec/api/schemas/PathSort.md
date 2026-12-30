@@ -9,7 +9,7 @@ of the response each word refers to.
 | `sort` | Orders by |
 |---|---|
 | `path` | storage ID and then path, comparing bytes |
-| `size` | the figure a path is shown by: the space on disk for a path of a Filesystem, with no value where it is null, and the length for a path of a Bucket |
+| `size` | the figure a path is shown by: the space on disk for a path of a machine's Filesystem, with no value where it is null, and the length for a path of a Bucket or of a Filesystem of no machine (`Storage.filesystem` is null), whose listings record no space on disk |
 | `file_size` | the sum of lengths: the entry's for a `file` or `object`, the subtree's for any other kind; a null one is no value |
 | `on_disk` | the observation's space on disk as `file_size` uses its length: a path of a Bucket, which takes no space on disk, has no value, nor has a path of a Filesystem whose space on disk is null |
 | `files` | 1 for a `file` or `object`, the subtree's count for any other kind |

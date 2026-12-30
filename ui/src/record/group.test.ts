@@ -16,24 +16,24 @@ it("reads the Group state from the URL and writes it back", () => {
 
 it("asks a record measure of the record alone, and a storage measure of the inventory", () => {
   const filters = { storageIDs: ["bk_1"] };
-  expect(groupQuery(filters, { rows: "p", columns: "a", measure: { kind: "attribute", key: "x.hours", op: "avg" } }, "bucket")).toEqual({
+  expect(groupQuery(filters, { rows: "p", columns: "a", measure: { kind: "attribute", key: "x.hours", op: "avg" } }, "logical")).toEqual({
     filter: { storage_ids: ["bk_1"] }, include: ["groups", "summary"], group_by: ["p", "a"], group_columns: "a",
     group_figures: "record", group_sort: "paths", group_limit: 1000, group_attributes: ["x.hours"],
   });
-  expect(groupQuery(filters, { rows: "p", measure: { kind: "size" } }, "bucket")).toMatchObject({ group_by: ["p"], group_figures: "all", group_sort: "size" });
-  expect(groupQuery({ storageIDs: [] }, { rows: "p", measure: { kind: "paths" } }, "bucket")).toBeNull();
+  expect(groupQuery(filters, { rows: "p", measure: { kind: "size" } }, "logical")).toMatchObject({ group_by: ["p"], group_figures: "all", group_sort: "size" });
+  expect(groupQuery({ storageIDs: [] }, { rows: "p", measure: { kind: "paths" } }, "logical")).toBeNull();
 });
 
 it.each([
-  ["filesystem", "On disk", "allocated", "size"],
-  ["bucket", "Size", "length", "size"],
-  // Over both kinds a list shows each path's own size; a table can only add up the length, and says so.
+  ["allocated", "On disk", "allocated", "size"],
+  ["logical", "Size", "length", "size"],
+  // Over both a list shows each path's own size; a table can only add up the length, and says so.
   [undefined, "Apparent size", "length", "file_size"],
-] as const)("names the size a table of %s paths adds up", (kind, label, basis, sort) => {
+] as const)("names the size a table of %s sizes adds up", (listBasis, label, basis, sort) => {
   const size = { kind: "size" } as const;
-  expect(measureLabel(size, kind)).toBe(label);
-  expect(groupBasis(kind)).toBe(basis);
-  expect(groupQuery({ storageIDs: ["bk_1"] }, { rows: "p", measure: size }, kind)?.group_sort).toBe(sort);
+  expect(measureLabel(size, listBasis)).toBe(label);
+  expect(groupBasis(listBasis)).toBe(basis);
+  expect(groupQuery({ storageIDs: ["bk_1"] }, { rows: "p", measure: size }, listBasis)?.group_sort).toBe(sort);
 });
 
 it("shows unknown figures as a dash and lower bounds with ≥", () => {

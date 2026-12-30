@@ -227,6 +227,59 @@ func TestFindFacetsCLI(t *testing.T) {
 		}
 	})
 
+	const (
+		noValues = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{},"facets":[{"key":"env","buckets":[],"truncated":false}]}`
+		nothing  = `{"items":[],"total":0,"omitted_automatic_count":0,"next_cursor":null,"groups":{},"facets":[{"key":"env","buckets":[],"truncated":false}]}`
+		envTag   = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{"env":{"values":[{"value":null,"path_count":2},{"value":"prod","path_count":1}],"total_values":2}}}`
+		noTag    = `{"items":[],"total":3,"omitted_automatic_count":0,"next_cursor":null,"groups":{"env":{"values":[{"value":null,"path_count":3}],"total_values":1}}}`
+	)
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		answers []standInAnswer
+		stdout  string
+		stderr  string
+	}{
+		{"a tag key", nil, []standInAnswer{ok(noValues), ok(envTag)}, "", "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: varve find --group-by env\n"},
+		{"a key of no path", nil, []standInAnswer{ok(noValues), ok(noTag)}, "", "note: no matching path has the attribute \"env\"\n"},
+		{"no path", nil, []standInAnswer{ok(nothing)}, "", "note: no registered paths match\n"},
+		{"no path has it, as TSV", []string{"-o", "tsv"}, []standInAnswer{ok(noValues)}, "key\ttype\tvalue\tpath_count\n", ""},
+	} {
+		t.Run("without a value/"+tc.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/paths/query": tc.answers})
+			got := runAgainst(t, server, append([]string{"find", "--facet", "env"}, tc.args...)...)
+			if want := (commandRun{stdout: tc.stdout, stderr: tc.stderr}); got != want {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			if len(stand.sent) != len(tc.answers) {
+				t.Errorf("%d requests, want %d", len(stand.sent), len(tc.answers))
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		command []string
+		args    []string
+	}{
+		{"a target", []string{"work:", "--group-by", "env"}, []string{"find", "work:", "--facet", "env"}},
+		{"the flags that match paths, and no other", []string{"work:", "--include-automatic", "--min-size", "1KiB", "--tag", "a=b", "--tag", "c=d e", "--query", "size:>1", "--group-by", "env"},
+			[]string{"find", "work:", "--facet", "env", "--facet-limit", "5", "--tag", "a=b", "--tag", "c=d e", "--min-size", "1KiB", "--include-automatic", "-q", "size:>1", "--no-header"}},
+		{"a search of plain words", []string{"work:", "--query", "lab runs", "--group-by", "env"}, []string{"search", "lab", "runs", "--in", "work:", "--facet", "env"}},
+		{"a search", []string{"work:", "--query", `lab "OR" runs7 size:>1`, "--group-by", "env"}, []string{"search", "lab", "OR", "runs7", "--in", "work:", "-q", "size:>1", "--facet", "env"}},
+	} {
+		t.Run("a tag key counted over the same paths/"+tc.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/storage/work": {ok(standInWork)},
+				"POST /api/v1/paths/query": {ok(noValues), ok(envTag)},
+			})
+			want := "note: no matching path has the attribute \"env\", which is a tag key\n  to count its values: " + thisHost().commandLine("varve find", tc.command...) + "\n"
+			if got := runAgainst(t, server, tc.args...); got.stderr != want {
+				t.Errorf("stderr = %q, want %q", got.stderr, want)
+			}
+		})
+	}
+
 	t.Run("flag exclusions", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"find", "--facet", "format", "--group-by", "team"},

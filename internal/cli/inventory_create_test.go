@@ -45,6 +45,7 @@ const retentionNote = "note: work keeps this listing and the one it replaced, an
 func TestInventoryCreate(t *testing.T) {
 	const createRoute = "POST /api/v1/storage/work/inventories"
 	const inUseLine = "inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, — on disk), in use\n"
+	const interruptedWork = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "origin": "server", "status": "interrupted", "interruption_reason": "network", "resumable": true, "result": null, "error": null, "use_error": null}`
 
 	for _, test := range []struct {
 		name string
@@ -104,6 +105,35 @@ func TestInventoryCreate(t *testing.T) {
 		{
 			name: "a listing that failed", end: standInFailedWork,
 			want:  commandRun{stdout: "inv_d6jf8q0fctc5g3p2m7k0 failed\n", stderr: "error: the listing of work failed: the disk went away\n", exit: 1},
+			asked: 1,
+		},
+		{
+			name: "a listing without the setting it needs", end: strings.Replace(standInFailedWork, `"the disk went away", "details": {}`, `"SETTING is not set", "details": {"reason": "configuration", "setting": "SETTING"}`, 1),
+			want: commandRun{
+				stdout: "inv_d6jf8q0fctc5g3p2m7k0 failed\n",
+				stderr: "error: the listing of work failed: SETTING is not set\n  to see what it takes: varve help environment\n",
+				exit:   1,
+			},
+			asked: 1,
+		},
+		{
+			name: "a listing that was interrupted", end: interruptedWork,
+			want: commandRun{
+				stdout: "inv_d6jf8q0fctc5g3p2m7k0 interrupted\n",
+				stderr: "error: the listing of work was interrupted: it could not reach the storage over the network\n  to carry it on: varve inventory resume inv_d6jf8q0fctc5g3p2m7k0\n",
+				exit:   1,
+			},
+			asked: 1,
+		},
+		{
+			name: "an HDFS listing that reached no NameNode", end: interruptedWork, storage: []standInAnswer{ok(remoteStorage)},
+			want: commandRun{
+				stdout: "inv_d6jf8q0fctc5g3p2m7k0 interrupted\n",
+				stderr: "error: the listing of hd was interrupted: it could not reach a NameNode that VARVE_HDFS_NAMENODES names\n" +
+					"  to carry it on once that NameNode answers: varve inventory resume inv_d6jf8q0fctc5g3p2m7k0\n" +
+					"  to list it again after changing the setting: varve inventory create hd\n",
+				exit: 1,
+			},
 			asked: 1,
 		},
 		{

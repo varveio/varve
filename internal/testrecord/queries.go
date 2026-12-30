@@ -23,6 +23,7 @@ var queryRules = []rule{
 	{"Pages", testQueryPages, core},
 	{"Filters", testQueryFilters, core},
 	{"ConditionRows", testConditionRows, core},
+	{"RemoteFilesystemSize", testRemoteFilesystemSize, core},
 	{"Groups", testQueryGroups, core},
 	{"GroupsInventoryInUse", testGroupsInventoryInUse, core},
 	{"ListPaths", testListPaths, core},
@@ -266,6 +267,53 @@ var refreshed = rowCondition{facts: true, keep: wasRefreshed}
 
 func wasRefreshed(row storage.ConditionRow) bool {
 	return row.Facts != nil && row.Facts.Refresh != storage.ObservedNever
+}
+
+// testRemoteFilesystemSize sorts and filters the paths of a remote Filesystem,
+// whose listings record no space on disk, by the figure they are shown by,
+// their length, and marks them as remote in a group: a machine's file with
+// no space on disk recorded has no such figure, and is last and unmatched.
+func testRemoteFilesystemSize(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	disk := r.addFilesystem("file:///mnt/a", new("disk"))
+	remote := r.addRemoteFilesystem("hdfs://analytics", "analytics")
+	paths := map[string]extid.StorageID{"unknown": disk, "folder": remote, "large": remote, "small": remote}
+	for path, id := range paths {
+		r.register(id, path, storage.RegisterPathInput{}, at(1))
+	}
+	r.observe(disk, "unknown", entry(observation.KindFile, 2, 500, nil, 1))
+	r.observe(remote, "folder", subtree(observation.KindDirectory, 2, 3, 200, nil, 1))
+	r.observe(remote, "large", entry(observation.KindFile, 2, 300, nil, 1))
+	r.observe(remote, "small", entry(observation.KindFile, 2, 100, nil, 1))
+	q := queryRecord{record: r}
+
+	for _, test := range []struct {
+		name       string
+		filter     storage.PathFilter
+		descending bool
+		want       []string
+	}{
+		{"Sort", storage.PathFilter{}, false, []string{"small", "folder", "large", "unknown"}},
+		{"SortDescending", storage.PathFilter{}, true, []string{"large", "folder", "small", "unknown"}},
+		{"Filter", storage.PathFilter{ShownBytes: storage.ByteRange{Given: true, GTE: new(int64(200))}}, false, []string{"folder", "large"}},
+	} {
+		test.filter.Descending = test.descending
+		result := q.query(storage.PathQuery{SortField: storage.PathQuerySortShownBytes, Filter: test.filter, Limit: 10, GroupKeys: []string{"team"}})
+		var got []string
+		for _, record := range result.Records {
+			if record.Path != "" {
+				got = append(got, record.Path)
+			}
+		}
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s = %q, want %q", test.name, got, test.want)
+		}
+		for _, member := range result.GroupMembers {
+			if member.Remote != (member.StorageID == remote) {
+				t.Errorf("%s: member %q has Remote %t", test.name, member.Path, member.Remote)
+			}
+		}
+	}
 }
 
 // testQueryPages reads every row in each order a page at a time, each page

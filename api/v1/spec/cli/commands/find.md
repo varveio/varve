@@ -128,6 +128,17 @@ No row is exit 0, in every format.
 The human-readable note distinguishes an empty result from a command that printed nothing, as `paths` does for a folder with no registered path.
 In table and wide output, `search` with no row and `--group-by` with no value to print give the same note.
 
+With `--facet`, paths can match while none has the attribute KEY. In table and wide output, print one note for each such key:
+
+| KEY | Note |
+|---|---|
+| A tag key of a matching path | `no matching path has the attribute "KEY", which is a tag key`, with the step `to count its values: varve find TARGET FLAGS --group-by KEY` |
+| Any other key | `no matching path has the attribute "KEY"` |
+
+The step counts the same paths.
+It has the TARGET of the command, `--in` for `search`, and each flag that says which paths match.
+The words of a `search` are in its `--query`.
+
 ## Report hidden automatic registrations
 
 Find, search and paths list no automatic registration unless --include-automatic is given or the query reads `registration_method` or `automatic`, whatever TARGET names ([`PathFilter`](../../api/schemas/PathFilter.md)).
@@ -157,7 +168,7 @@ With the same bound and `--refresh-status truncated`, find returns the folder.
 ## Choose the size to filter or sort by
 
 `--min-size`, `--max-size` and `--sort size` use the figure the row shows (the field `size` of [`PathFilter.query`](../../api/schemas/PathFilter.md#query) and [`PathSort`](../../api/schemas/PathSort.md)).
-For a Filesystem path that figure is space on disk. For a Bucket path it is size.
+For a path of a machine's Filesystem that figure is space on disk. For a path of any other storage it is size.
 
 `--sort on_disk` is the space on disk alone, so a Bucket's paths, which have none, come last.
 `--min-file-size`, `--max-file-size` and `--sort file_size` use the length (`file_size`) on every storage.
@@ -165,7 +176,7 @@ For a Filesystem path that figure is space on disk. For a Bucket path it is size
 `varve find --min-size 1GiB --sort size` prints the paths that take at least 1 GiB on disk and the objects and key prefixes of at least 1 GiB.
 It prints the smallest first.
 
-A path of a Filesystem whose space on disk is not known is found by no size flag, and `--sort size` puts it last, either way round.
+A path of a machine's Filesystem whose space on disk is not known is found by no size flag, and `--sort size` puts it last, either way round.
 
 ## Write the filter flags as a query
 

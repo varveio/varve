@@ -1,0 +1,43 @@
+# A listing of an HDFS Filesystem that cannot be made says why and what to
+# do: with no NameNode set, with a NameNode that nothing answers for, and
+# with a server that is no NameNode, whose answer Varve has no word for and
+# which the lister's log holds.
+
+varve storage add hdfs://analytics --slug lake
+
+! varve inventory create lake
+status 1
+stdout '^inv_[0-9a-v]{19}[0g] failed$'
+cmp stderr want/no-namenode.txt
+varve inventory list lake -o json
+stdin stdout
+exec jq -e '.items[0].error.details == {"reason": "configuration", "setting": "VARVE_HDFS_NAMENODES"}'
+
+# Nothing listens on this port.
+freeport CLOSED
+env VARVE_HDFS_NAMENODES=http://127.0.0.1:$CLOSED
+! varve inventory create lake
+status 1
+capture ID stdout '\A(inv_[0-9a-v]{19}[0g]) interrupted\n\z'
+cmpvars stderr want/unreachable.txt ID
+varve inventory show $ID
+stdout '^Interrupted because: +network$'
+
+freeport OTHER
+exec python3 -m http.server $OTHER --bind 127.0.0.1 &
+waitfor tcp 127.0.0.1:$OTHER
+env VARVE_HDFS_NAMENODES=http://127.0.0.1:$OTHER
+! varve inventory create lake
+status 1
+capture ID stdout '\A(inv_[0-9a-v]{19}[0g]) interrupted\n\z'
+stderr '^error: the listing of lake was interrupted: Varve could not tell why$'
+stderr '^  the lister.s log: .*[/\\]'$ID'\.1\.log$'
+stderr '^  to carry it on: varve inventory resume '$ID'$'
+
+-- want/no-namenode.txt --
+error: the listing of lake failed: VARVE_HDFS_NAMENODES is not set or does not give the listing what it needs, so set it for the Varve server (or for the command when no server is used)
+  to see what it takes: varve help environment
+-- want/unreachable.txt --
+error: the listing of lake was interrupted: it could not reach a NameNode that VARVE_HDFS_NAMENODES names
+  to carry it on once that NameNode answers: varve inventory resume @ID@
+  to list it again after changing the setting: varve inventory create lake

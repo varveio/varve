@@ -14,12 +14,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 func TestInventoryImportReportFlagValidation(t *testing.T) {
@@ -33,11 +35,13 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 		{"no-wait without endpoint", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--no-wait"}, "--no-wait needs a server"},
 		{"expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest", "sha256:" + strings.Repeat("a", 64)}, "--expected-digest cannot be used with --format"},
 		{"empty expected-digest with format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--expected-digest="}, "--expected-digest needs DIGEST"},
-		{"unknown format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "bogus"}, "unknown report format"},
+		{"unknown format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "bogus"}, `--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing, got "bogus"`},
+		{"empty format", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", ""}, `--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing, got ""`},
+		{"format without a value", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format"}, "--format needs s3-inventory, s3-metadata, gcs-insights, gcs-inventory, hdfs-fsimage or listing"},
 		{"option missing equals", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region"}, "KEY=VALUE"},
 		{"option empty key", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "=us-east-1"}, "KEY=VALUE"},
 		{"duplicate option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "s3_region=us-east-1", "--option", "s3_region=us-west-2"}, "more than once"},
-		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, "unknown option"},
+		{"unknown option", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "nope=1"}, `unknown option "nope" for report format s3-inventory, which takes anonymous, duckdb, endpoint_url, mode, s3_profile, s3_region or seed_from`},
 		{"all_versions option hidden", []string{"inventory", "import", "archive", "s3://inv/m.json", "--format", "s3-inventory", "--option", "all_versions=true"}, "unknown option"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +56,51 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 				t.Fatalf("got err=%q stderr=%q, want %q", err.Error(), stderr.String(), tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestReportFailureHidesSecretsOfURIs takes the user information and the whole
+// query out of every URI of a conversion's text, whatever is around it.
+func TestReportFailureHidesSecretsOfURIs(t *testing.T) {
+	for _, tc := range []struct{ name, text, want string }{
+		{"one URI begins another", "GET https://acct.example/c?comp=list then https://acct.example/c?comp=list&sig=SECRET", "GET https://acct.example/c?[redacted] then https://acct.example/c?[redacted]"},
+		{"the longer URI first", "https://h/c?a=1&sig=SECRET then https://h/c?a=1", "https://h/c?[redacted] then https://h/c?[redacted]"},
+		{"one URI twice", "https://h/c?sig=SECRET https://h/c?sig=SECRET", "https://h/c?[redacted] https://h/c?[redacted]"},
+		{"user information in a value", "endpoint=https://user:SECRET@h/x failed", "endpoint=https://[redacted]@h/x failed"},
+		{"user information and a query in a value", "endpoint=https://user:SECRET@h/x?sig=SECRET, retrying", "endpoint=https://[redacted]@h/x?[redacted], retrying"},
+		{"two URIs in one word", "from=https://h/x,to=https://user:SECRET@h/y?sig=SECRET", "from=https://h/x,to=https://[redacted]@h/y?[redacted]"},
+		{"a user with an at sign", "https://user@example.com:SECRET@h/x", "https://[redacted]@h/x"},
+		{"in quotes", `Get "https://h/c?sig=SECRET": connection refused`, `Get "https://h/c?[redacted]": connection refused`},
+		{"a quote in the query", `https://h/c?a='1'&sig=SECRET.`, `https://h/c?[redacted].`},
+		{"nothing to hide", "no object at s3://b/a@b.csv", "no object at s3://b/a@b.csv"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newRedactingWriter(nil, nil).scrub(tc.text); got != tc.want {
+				t.Errorf("scrub = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The help of inventory import names each report format and its options, those
+// of the catalog that listReportFormats answers.
+func TestInventoryImportHelpNamesTheReportFormats(t *testing.T) {
+	_, options, found := strings.Cut(helpPages["inventory import"], "Give a format its options")
+	if !found {
+		t.Fatal("the help has no list of options")
+	}
+	options, _, _ = strings.Cut(options, "Varve takes")
+	formats := storage.ReportFormats()
+	fields := strings.Fields(strings.ReplaceAll(strings.SplitN(options, "\n\n", 2)[1], ",", ""))
+	var want []string
+	for _, format := range formats {
+		want = append(want, format.Name)
+		for _, option := range format.Options {
+			want = append(want, option.Name)
+		}
+	}
+	if !slices.Equal(fields, want) {
+		t.Errorf("the help lists %q, want %q", fields, want)
 	}
 }
 
@@ -332,12 +381,13 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		})
 	}
 
-	// Also verify generic unmapped errors never echo raw err.Error().
-	t.Run("unmapped error does not leak raw string", func(t *testing.T) {
+	// An error Varve has no words for gives the cause, redacted as the
+	// verbose log is.
+	t.Run("unmapped error gives its cause without its secrets", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd := New(nil, nil, &stdout, &stderr, BuildInfo{Version: developmentVersion}, Runners{
 			ImportReport: func(_ context.Context, _ swath.ImportOptions) (swath.ImportResult, error) {
-				return swath.ImportResult{}, errors.New("raw internal failure mentioning " + credCanary)
+				return swath.ImportResult{}, errors.New("no .parquet file at https://inv-bucket.example/data?X-Goog-Signature=canary with " + credCanary)
 			},
 		})
 		cmd.SetArgs([]string{
@@ -350,9 +400,9 @@ func TestInventoryImportReportRedactsCredentialPaths(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected failure")
 		}
-		combined := stdout.String() + "\n" + stderr.String() + "\n" + err.Error()
-		if strings.Contains(combined, credCanary) {
-			t.Errorf("credential path canary leaked: %s", combined)
+		const want = "error: failed to convert gcs-inventory report: no .parquet file at https://inv-bucket.example/data?[redacted] with [redacted]\n"
+		if combined := stdout.String() + stderr.String(); combined != want {
+			t.Errorf("the failure says %q, want %q", combined, want)
 		}
 	})
 }

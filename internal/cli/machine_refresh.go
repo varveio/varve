@@ -195,7 +195,7 @@ func (s *session) writeMachineRefreshTSV(ctx context.Context, writer io.Writer, 
 // or "error: " and the sentence of its error.
 func (s *session) machineRefreshLine(ctx context.Context, item apiv1.MachineRefreshItem, madeItems map[apiv1.StorageID]string) string {
 	if item.Inventory != nil {
-		return inventoryLine(*item.Inventory)
+		return inventoryLine(*item.Inventory, s.onDisk(ctx, item.Inventory.StorageID))
 	}
 	if item.Error == nil {
 		return "error"

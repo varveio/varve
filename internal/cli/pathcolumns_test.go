@@ -13,12 +13,22 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
+// standInDisk is a machine's Filesystem and standInRemote an HDFS one, which
+// has no machine.
+const (
+	standInDisk   = "fs_d6jc2s8fctc5g3p2m7g0"
+	standInRemote = "fs_d6jc2s8fctc5g3p2m7gg"
+)
+
+// remoteStorage is getStorage's answer of standInRemote.
+const remoteStorage = `{"id": "` + standInRemote + `", "slug": "hd", "kind": "filesystem", "protocol": "hdfs", "uri": "hdfs://hd", "filesystem": null}`
+
 // figureItem is a registered file of the storage with ID id whose length is
-// 1 B and whose space on disk is 4 KiB, or none for a Bucket's.
+// 1 B and whose space on disk is 4 KiB, or none for any but standInDisk's.
 func figureItem(id string) string {
-	allocated := "4096"
-	if !onDisk(id) {
-		allocated = "null"
+	allocated := "null"
+	if id == standInDisk {
+		allocated = "4096"
 	}
 
 	return `{"storage_id": "` + id + `", "path": "a", "registered_at": "2026-11-20T10:00:00Z", "tags": {}, ` +
@@ -29,13 +39,15 @@ func figureItem(id string) string {
 // TestFindFigureColumns checks the size columns of a list of registered
 // paths: a Filesystem's list heads its space on disk ON DISK and, in wide,
 // its length SIZE; a Bucket's heads its length SIZE and its space on disk
-// ON DISK; a list of both heads SIZE, each row's own figure under it, and
+// ON DISK, and so does an HDFS Filesystem's, which records no space on disk;
+// a list of both figures heads SIZE, each row's own figure under it, and
 // prints the note, but in wide has every row's length under SIZE, its
 // space on disk under ON DISK, — for a Bucket's, and no note. tsv keeps
 // size_bytes and allocated_bytes.
 func TestFindFigureColumns(t *testing.T) {
-	const disk, bucket = "fs_d6jc2s8fctc5g3p2m7g0", "bk_d6jc2u0fctc5g3p2m7hg"
+	const disk, bucket, remote = standInDisk, "bk_d6jc2u0fctc5g3p2m7hg", standInRemote
 	const note = "note: Filesystem rows show space on disk. Bucket rows show size.\n"
+	const remoteNote = "note: Rows of a machine's Filesystem show space on disk. The other rows show size.\n"
 	for _, tc := range []struct {
 		name   string
 		ids    []string
@@ -47,6 +59,11 @@ func TestFindFigureColumns(t *testing.T) {
 		{"a Filesystem", []string{disk}, "table", "PATH KIND FILES ON DISK REFRESHED", []string{"file 1 4.0 KiB"}, ""},
 		{"a Filesystem wide", []string{disk}, "wide", "FILES ON DISK REFRESHED SIZE MODIFIED", []string{"file 1 4.0 KiB", " ago 1 B —"}, ""},
 		{"a Bucket wide", []string{bucket}, "wide", "FILES SIZE REFRESHED ON DISK MODIFIED", []string{"file 1 1 B", " ago — —"}, ""},
+		{"HDFS", []string{remote}, "table", "PATH KIND FILES SIZE REFRESHED", []string{"hd:a file 1 1 B"}, ""},
+		{"HDFS wide", []string{remote}, "wide", "FILES SIZE REFRESHED ON DISK MODIFIED", []string{"file 1 1 B", " ago — —"}, ""},
+		{"HDFS and a Bucket", []string{remote, bucket}, "table", "PATH KIND FILES SIZE REFRESHED", []string{"hd:a file 1 1 B", bucket + ":a file 1 1 B"}, ""},
+		{"HDFS and a machine's Filesystem", []string{disk, remote}, "table", "PATH KIND FILES SIZE REFRESHED", []string{"file 1 4.0 KiB", "hd:a file 1 1 B"}, remoteNote},
+		{"HDFS and a machine's Filesystem wide", []string{disk, remote}, "wide", "FILES SIZE REFRESHED ON DISK MODIFIED", []string{disk + ":a file 1 1 B ", " ago 4.0 KiB — full", "hd:a file 1 1 B ", " ago — — full"}, ""},
 		{"both", []string{disk, bucket}, "table", "PATH KIND FILES SIZE REFRESHED", []string{"file 1 4.0 KiB", "file 1 1 B"}, note},
 		{"both wide", []string{disk, bucket}, "wide", "FILES SIZE REFRESHED ON DISK MODIFIED", []string{disk + ":a file 1 1 B ", " ago 4.0 KiB — full", bucket + ":a file 1 1 B ", " ago — — full"}, ""},
 		{"both tsv", []string{disk, bucket}, "tsv", "storage_id path kind file_count size_bytes observed_at allocated_bytes", []string{"file 1 1 2026-11-20T10:00:00.000000000Z 4096", "file 1 1 2026-11-20T10:00:00.000000000Z \\N"}, ""},
@@ -57,7 +74,8 @@ func TestFindFigureColumns(t *testing.T) {
 				items[i] = figureItem(id)
 			}
 			server, _ := serveRoutes(t, map[string][]standInAnswer{
-				"POST /api/v1/paths/query": {ok(`{"items": [` + strings.Join(items, ", ") + `], "total": 2, "next_cursor": null, "groups": {}}`)},
+				"POST /api/v1/paths/query":      {ok(`{"items": [` + strings.Join(items, ", ") + `], "total": 2, "next_cursor": null, "groups": {}}`)},
+				"GET /api/v1/storage/" + remote: {ok(remoteStorage)},
 			})
 
 			got := runAgainst(t, server, "find", "-o", tc.format)
@@ -77,9 +95,10 @@ func TestFindFigureColumns(t *testing.T) {
 // TestRegisteredPathFiguresWithUnreadEntries checks the count and disk
 // cells of a registered folder whose only shortfall is counted unread entries.
 func TestRegisteredPathFiguresWithUnreadEntries(t *testing.T) {
-	s := session{app: &app{host: thisHost()}}
+	disk := apiv1.Storage{ID: standInDisk, Kind: apiv1.StorageKindFilesystem, Filesystem: &apiv1.FilesystemSettings{}}
+	s := session{app: &app{host: thisHost()}, target: &resolved{storage: disk}}
 	row := pathRow{
-		storageID: "fs_d6jc2s8fctc5g3p2m7g0",
+		storageID: standInDisk,
 		observation: &apiv1.Observation{
 			Kind:              apiv1.ObservedKindDirectory,
 			Coverage:          apiv1.CoverageTruncated,
@@ -88,7 +107,7 @@ func TestRegisteredPathFiguresWithUnreadEntries(t *testing.T) {
 		},
 	}
 	want := map[string]string{"FILES": "0", "ON DISK": "12.0 KiB"}
-	for _, col := range s.registeredPathColumns(t.Context(), storageFigures(row.storageID)) {
+	for _, col := range s.registeredPathColumns(t.Context(), listFigures{disk: true}) {
 		if expected, ok := want[col.header]; ok {
 			if got := col.text(row); got != expected {
 				t.Errorf("%s = %q, want %q", col.header, got, expected)
@@ -159,13 +178,14 @@ func TestInventoryFiguresOnDisk(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		storage   string
+		disk      bool
 		allocated *int64
 		line      string
 		lines     string
 	}{
-		{"a Filesystem", "fs_d6jc2s8fctc5g3p2m7g0", &allocated, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, 8.0 KiB on disk)", "On disk: 8.0 KiB|Size: 5 B"},
-		{"no space on disk", "fs_d6jc2s8fctc5g3p2m7g0", nil, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, — on disk)", "On disk: —|Size: 5 B"},
-		{"a Bucket", "bk_d6jc2u0fctc5g3p2m7hg", nil, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, 5 B)", "Size: 5 B"},
+		{"a Filesystem", "fs_d6jc2s8fctc5g3p2m7g0", true, &allocated, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, 8.0 KiB on disk)", "On disk: 8.0 KiB|Size: 5 B"},
+		{"no space on disk", "fs_d6jc2s8fctc5g3p2m7g0", true, nil, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, — on disk)", "On disk: —|Size: 5 B"},
+		{"a Bucket", "bk_d6jc2u0fctc5g3p2m7hg", false, nil, "inv_d6jf8q0fctc5g3p2m7k0 completed (2 files, 5 B)", "Size: 5 B"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inventory := apiv1.Inventory{
@@ -174,11 +194,11 @@ func TestInventoryFiguresOnDisk(t *testing.T) {
 				Status:    apiv1.InventoryStatusCompleted,
 				Result:    &apiv1.InventoryResult{Coverage: apiv1.CoverageFull, FileCount: 2, SizeBytes: &size, AllocatedBytes: tc.allocated},
 			}
-			if got := inventoryLine(inventory); got != tc.line {
+			if got := inventoryLine(inventory, tc.disk); got != tc.line {
 				t.Errorf("line %q, want %q", got, tc.line)
 			}
 			var lines []string
-			for _, line := range resultFields(inventory.Result, onDisk(tc.storage)) {
+			for _, line := range resultFields(inventory.Result, tc.disk) {
 				if line.label == "On disk" || line.label == "Size" {
 					lines = append(lines, line.label+": "+line.value)
 				}
@@ -197,26 +217,26 @@ func TestInventoryFiguresOnDisk(t *testing.T) {
 func TestFrameFigure(t *testing.T) {
 	allocated, none := int64(8192), int64(0)
 	for _, tc := range []struct {
-		storage   string
+		disk      bool
 		progress  bool
 		size      int64
 		allocated *int64
 		want      string
 	}{
-		{"bk_d6jc2u0fctc5g3p2m7hg", true, 2048, nil, "2.00 KiB"},
-		{"bk_d6jc2u0fctc5g3p2m7hg", true, 0, nil, ""},
-		{"bk_d6jc2u0fctc5g3p2m7hg", false, 0, nil, ""},
-		{"fs_d6jc2s8fctc5g3p2m7g0", true, 2048, &allocated, "8.00 KiB on disk"},
-		{"fs_d6jc2s8fctc5g3p2m7g0", true, 2048, nil, "— on disk"},
-		{"fs_d6jc2s8fctc5g3p2m7g0", true, 0, &none, "0 B on disk"},
-		{"fs_d6jc2s8fctc5g3p2m7g0", false, 0, nil, "— on disk"},
+		{false, true, 2048, nil, "2.00 KiB"},
+		{false, true, 0, nil, ""},
+		{false, false, 0, nil, ""},
+		{true, true, 2048, &allocated, "8.00 KiB on disk"},
+		{true, true, 2048, nil, "— on disk"},
+		{true, true, 0, &none, "0 B on disk"},
+		{true, false, 0, nil, "— on disk"},
 	} {
 		var progress *apiv1.InventoryProgress
 		if tc.progress {
 			progress = &apiv1.InventoryProgress{EntryCount: 3, SizeBytes: tc.size, AllocatedBytes: tc.allocated}
 		}
-		if got := frameFigure(tc.storage, progress); got != tc.want {
-			t.Errorf("%s, progress %t, %d B: %q, want %q", tc.storage, tc.progress, tc.size, got, tc.want)
+		if got := frameFigure(tc.disk, progress); got != tc.want {
+			t.Errorf("on disk %t, progress %t, %d B: %q, want %q", tc.disk, tc.progress, tc.size, got, tc.want)
 		}
 	}
 }

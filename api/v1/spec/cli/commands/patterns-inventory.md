@@ -4,6 +4,9 @@ The report rules apply alike to the inventory in use and to a temporary listing 
 
 ## Count files and space on a Filesystem
 
+This section's rules of space on disk are a machine's Filesystem's.
+The report of a [Filesystem of no machine](../output-human.md#a-filesystem-of-no-machine) prints sizes as a Bucket's does.
+
 For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getPathPatterns`](../../api/getPathPatterns.md).
 A file with several names is in one row or outside them, under its first name in the order of the listing's keys inside TARGET.
 

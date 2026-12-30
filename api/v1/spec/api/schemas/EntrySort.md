@@ -14,8 +14,9 @@ either direction.
 `file_size` uses the length: an entry of a Bucket, which takes no
 space on disk, has no value, nor has an entry of a Filesystem whose
 space on disk is null. `size` uses the figure an entry is shown by:
-the space on disk in a Filesystem, with no value where it is null,
-and the length in a Bucket.
+the space on disk in a machine's Filesystem, with no value where it is
+null, and the length in a Bucket and in a Filesystem of no machine
+(`Storage.filesystem` is null), whose listings record no space on disk.
 `registered` is `registration.registered_at`: an
 entry that is no registered path has no value. `issue` follows
 the order of `EntryIssue`'s list: an entry with no issue has no

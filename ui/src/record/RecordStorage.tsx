@@ -2,7 +2,7 @@ import { queryOptions, useQueries, useQuery, type UseQueryResult } from "@tansta
 import { useId, useState } from "react";
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import { getPath, observationOf, type Path, subtreeOf } from "../api/v1/paths";
-import { type Bucket, isBucket, storageListQuery } from "../api/v1/storage";
+import { isBucket, isRemoteFilesystem, type Storage, storageListQuery } from "../api/v1/storage";
 import { AppError } from "../app/App";
 import { LocationLink } from "../components/LocationLink";
 import { SizeText } from "../components/PathRowParts";
@@ -11,6 +11,7 @@ import { useMediaQuery } from "../lib/use-mobile";
 import { machineHref, resourceHref } from "../navigation";
 import { Bar } from "../overview/charts";
 import { formatBytes } from "../paths/metrics";
+import { storageRef } from "../storage/storageLabels";
 import { useSeen, useUnfailed } from "../storage/volumes";
 import { useRecordMachine } from "../storage/machines";
 import { countOf } from "../lib/count";
@@ -18,11 +19,11 @@ import { countOf } from "../lib/count";
 /** SHOWN_ROWS is how many rows the section shows before it opens as one summary line. */
 const SHOWN_ROWS = 6;
 
-/** visits counts the record home's visits, which key its Bucket root reads. */
+/** visits counts the record home's visits, which key its root reads. */
 let visits = 0;
 
 /**
- * rootQuery is the record home's read of one Bucket's root for its size: once per visit to the
+ * rootQuery is the record home's read of one storage's root for its size: once per visit to the
  * page, so a row that leaves and comes back reads nothing again.
  */
 const rootQuery = (visit: number, storageID: string) => queryOptions({
@@ -41,13 +42,14 @@ type MachineEntry = { label: string; machine: Machine; own: boolean };
 
 /**
  * RecordStorage is the record home's short view of what the record holds: one row per machine
- * (`listMachines`), its slug opening its page and its count of filesystems, and one row per Bucket
- * (`listStorage`), its slug opening it and its size in the header line's words, with a bar against
- * the largest Bucket read. Nothing is added up and a machine has no size: Filesystems of one
- * machine can overlap. Each Bucket's root is read once per visit, once its row is on screen.
+ * (`listMachines`), its slug opening its page and its count of filesystems, one row per Bucket
+ * and one per Filesystem of no machine (`listStorage`), its slug opening it and its size in the
+ * header line's words, with a bar against the largest of them read. Nothing is added up and a
+ * machine has no size: Filesystems of one machine can overlap. Each root is read once per visit,
+ * once its row is on screen.
  * Above SHOWN_ROWS rows, and on a phone, the section opens as one summary line with *Show*, and
  * keeps the choice while the page is open; unfolded, it is always open. With no machine and no
- * Bucket it is absent; a list that could not be read says why.
+ * such storage it is absent; a list that could not be read says why.
  */
 export function RecordStorage() {
   const [visit] = useState(() => ++visits);
@@ -57,9 +59,12 @@ export function RecordStorage() {
   const storage = useQuery(storageListQuery);
   const machines = useQuery(machineListQuery);
   const own = useRecordMachine();
-  const bucketItems = (storage.data ?? []).filter(isBucket).sort((left, right) => left.slug.localeCompare(right.slug));
+  const bySlug = (items: Storage[]) => items.sort((left, right) => storageRef(left).localeCompare(storageRef(right)));
+  const bucketItems = bySlug((storage.data ?? []).filter(isBucket));
+  const filesystemItems = bySlug((storage.data ?? []).filter(isRemoteFilesystem));
+  const sized = [...bucketItems, ...filesystemItems];
   // Rows read their own roots; these observers only follow what was read, for the bar's scale.
-  const roots = useQueries({ queries: bucketItems.map((bucket) => ({ ...rootQuery(visit, bucket.id), enabled: false })) });
+  const roots = useQueries({ queries: sized.map((item) => ({ ...rootQuery(visit, item.id), enabled: false })) });
 
   if (storage.isPending || machines.isPending || own.pending) return null;
 
@@ -67,7 +72,7 @@ export function RecordStorage() {
     .sort((left, right) => Number(right.id === own.machine?.id) - Number(left.id === own.machine?.id) || left.slug.localeCompare(right.slug))
     .map((machine) => ({ label: machine.id === own.machine?.id ? `${machine.slug} (the record’s own machine)` : machine.slug, machine, own: machine.id === own.machine?.id }));
   const failure = storage.error ?? machines.error;
-  const rows = entries.length + bucketItems.length;
+  const rows = entries.length + sized.length;
   if (rows === 0 && !failure) return null;
 
   const folds = rows > SHOWN_ROWS || phone;
@@ -77,7 +82,7 @@ export function RecordStorage() {
     const bytes = root.data ? subtreeOf(root.data)?.size_bytes : null;
     return bytes == null ? [] : [bytes];
   }));
-  const summary = [entries.length > 0 && countOf(entries.length, "machine", "machines"), bucketItems.length > 0 && countOf(bucketItems.length, "bucket", "buckets")].filter(Boolean).join(" · ");
+  const summary = [entries.length > 0 && countOf(entries.length, "machine", "machines"), bucketItems.length > 0 && countOf(bucketItems.length, "bucket", "buckets"), filesystemItems.length > 0 && countOf(filesystemItems.length, "other filesystem", "other filesystems")].filter(Boolean).join(" · ");
 
   return <section aria-labelledby={`${listID}-heading`} className="record-storage">
     <div className="record-storage-head">
@@ -90,7 +95,7 @@ export function RecordStorage() {
     {failure && <AppError error={failure} />}
     {open && rows > 0 && <ul aria-label="Storage" className="record-storage-list" id={listID}>
       {entries.map((entry) => <MachineRow entry={entry} key={entry.machine.id} />)}
-      {bucketItems.map((bucket) => <BucketRow bucket={bucket} key={bucket.id} largest={largest} visit={visit} />)}
+      {sized.map((item) => <StorageRow item={item} key={item.id} largest={largest} visit={visit} />)}
     </ul>}
   </section>;
 }
@@ -109,15 +114,15 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
   </li>;
 }
 
-/** BucketRow is one Bucket: its slug opening it, a bar of its size against the largest Bucket read, and that size, read once its row is on screen. */
-function BucketRow({ bucket, largest, visit }: { bucket: Bucket; largest: number; visit: number }) {
+/** StorageRow is one Bucket or Filesystem of no machine: its slug opening it, a bar of its size against the largest read, and that size, read once its row is on screen. */
+function StorageRow({ item, largest, visit }: { item: Storage; largest: number; visit: number }) {
   const [rowRef, seen] = useSeen<HTMLLIElement>();
   const unfailed = useUnfailed();
-  const root = useQuery({ ...rootQuery(visit, bucket.id), enabled: seen && unfailed(rootQuery(visit, bucket.id).queryKey) });
+  const root = useQuery({ ...rootQuery(visit, item.id), enabled: seen && unfailed(rootQuery(visit, item.id).queryKey) });
   const bytes = root.data ? subtreeOf(root.data)?.size_bytes : undefined;
 
   return <li className="record-storage-row" ref={rowRef}>
-    <span className="record-storage-name"><LocationLink aria-label={`Open bucket ${bucket.slug}`} href={resourceHref("bucket", bucket.slug, "")}>{bucket.slug}</LocationLink></span>
+    <span className="record-storage-name"><LocationLink aria-label={`Open ${item.kind} ${storageRef(item)}`} href={resourceHref(item.kind, storageRef(item), "")}>{storageRef(item)}</LocationLink></span>
     <span className="record-storage-bar">{bytes != null && <Bar value={bytes} whole={largest} />}</span>
     <span className="record-storage-fact"><RootSize root={root} /></span>
   </li>;

@@ -8,7 +8,7 @@ import type { RecordSearch } from "../navigation";
 import { Bar } from "../overview/charts";
 import { keyLeaf } from "./fields";
 import { GroupNotes } from "./groupNotes";
-import { additive, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, groupBasis, type Grouping, type ListKind, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
+import { additive, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, groupBasis, type Grouping, type ListBasis, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
 import type { PathGroupValue } from "./model";
 
 /** GroupSort is the table's order: by value, by the measure, or by paths, each either way. */
@@ -52,14 +52,14 @@ function ariaSort(by: GroupSort["by"], sort: GroupSort) {
  * paths, each once, for a storage measure; the registered paths themselves otherwise. It names
  * the values a table leaves out, by the order the server chose them in, and the columns.
  */
-function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAnswer, shownColumns: number, other: boolean, kind: ListKind) {
+function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAnswer, shownColumns: number, other: boolean, listBasis: ListBasis) {
   const { measure } = group;
   const parts = [storageMeasure(measure)
-    ? `${measureLabel(measure, kind)} counts the objects under these paths, each once, ${rows.basis === "partition" ? "under the nearest registered path, from the inventory" : "from each outermost path's last refresh"}; Paths counts registered paths.`
+    ? `${measureLabel(measure, listBasis)} counts the objects under these paths, each once, ${rows.basis === "partition" ? "under the nearest registered path, from the inventory" : "from each outermost path's last refresh"}; Paths counts registered paths.`
     : measure.kind === "attribute"
     ? `Counts registered paths; ${measure.key} adds each path's own number once, nested or not.`
     : "Counts registered paths, by each one's effective value."];
-  if (measure.kind === "size" && kind === undefined) parts.push("It is the length of the files, on Filesystems too, whose space on disk can differ.");
+  if (measure.kind === "size" && listBasis === undefined) parts.push("It is the length of the files, on Filesystems too, whose space on disk can differ.");
   if (rows.overlaps && storageMeasure(measure)) parts.push("Paths with different values nest here, so an object can count under two values.");
   // The figures still hold their objects, so hiding them in Paths changes no total.
   if (omittedAutomatic) parts.push(`Paths hides ${omittedAutomatic.toLocaleString()} automatic ${omittedAutomatic === 1 ? "registration" : "registrations"}; their objects still count in the figures.`);
@@ -80,13 +80,13 @@ function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAns
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
  * rows. A value, or a cell, opens the list of its paths. Notes under it say what its figures leave out.
  */
-export function GroupTable({ answer, group, hrefFor, kind, loading, search }: {
+export function GroupTable({ answer, basis: listBasis, group, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
   answer: UseQueryResult<GroupAnswer | null>;
+  /** The one size the paths' storages show, which a size measure adds up. */
+  basis: ListBasis;
   group: Grouping;
   hrefFor(next: RecordSearch): string;
-  /** The one kind of storage the paths are on, whose size a size measure adds up. */
-  kind: ListKind;
   /** The answer is being read and none is held to show: the rows are placeholders. */
   loading: boolean;
   search: RecordSearch;
@@ -95,7 +95,7 @@ export function GroupTable({ answer, group, hrefFor, kind, loading, search }: {
   const scrolls = useOverflowsX(scroller);
   const [chosen, setSort] = useState<GroupSort>({ by: "measure", desc: true });
   const { measure } = group;
-  const basis = groupBasis(kind);
+  const basis = groupBasis(listBasis);
   // With Paths as the measure there is no Paths column, and the measure's is the same order.
   const sort: GroupSort = chosen.by === "paths" && measure.kind === "paths" ? { ...chosen, by: "measure" } : chosen;
   const figure = (value: PathGroupValue | undefined) => measureValue(value, measure, basis);
@@ -134,7 +134,7 @@ export function GroupTable({ answer, group, hrefFor, kind, loading, search }: {
       <table className="group-table" aria-busy={loading || stale}>
         <thead><tr>
           <th scope="col" aria-sort={ariaSort("value", sort)} title={pivot ? `Rows: ${group.rows}; columns: ${group.columns}` : undefined}><SortButton by="value" label={pivot ? `${keyLeaf(group.rows)} \u2193 · ${keyLeaf(group.columns!)} \u2192` : group.rows} onSort={setSort} sort={sort} /></th>
-          <th scope="col" aria-sort={ariaSort("measure", sort)} className={measure.kind === "paths" ? leadEnd("numeric-cell group-total") : "numeric-cell group-total"}><SortButton by="measure" label={pivot ? `All · ${measureLabel(measure, kind)}` : measureLabel(measure, kind)} onSort={setSort} sort={sort} /></th>
+          <th scope="col" aria-sort={ariaSort("measure", sort)} className={measure.kind === "paths" ? leadEnd("numeric-cell group-total") : "numeric-cell group-total"}><SortButton by="measure" label={pivot ? `All · ${measureLabel(measure, listBasis)}` : measureLabel(measure, listBasis)} onSort={setSort} sort={sort} /></th>
           {!pivot && <th aria-hidden className="group-bar-cell" />}
           {measure.kind !== "paths" && <th scope="col" aria-sort={ariaSort("paths", sort)} className={leadEnd("numeric-cell")}><SortButton by="paths" label="Paths" onSort={setSort} sort={sort} /></th>}
           {columnValues.map((column) => <th key={valueKey(column.value)} scope="col" className="numeric-cell" title={column.value ?? NO_VALUE}>{column.value ?? NO_VALUE}</th>)}
@@ -167,7 +167,7 @@ export function GroupTable({ answer, group, hrefFor, kind, loading, search }: {
         </tbody>
       </table>
     </div>
-    <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other, kind) : ""}</p>
-    {!loading && data && <GroupNotes answer={data} group={group} kind={kind} />}
+    <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other, listBasis) : ""}</p>
+    {!loading && data && <GroupNotes answer={data} basis={listBasis} group={group} />}
   </section>;
 }

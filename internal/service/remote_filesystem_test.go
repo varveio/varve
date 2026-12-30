@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -170,6 +171,28 @@ func TestRemoteFilesystemExternalEndToEnd(t *testing.T) {
 		sub := usageResp.JSON200.Subtree
 		if sub.FileCount == nil || *sub.FileCount != 4 || sub.SizeBytes == nil || *sub.SizeBytes != 35 || sub.UnsizedFiles != 1 || sub.AllocatedBytes != nil {
 			t.Fatalf("du root subtree = %+v, want 4 files, 35 bytes, 1 unsized, nil allocated", sub)
+		}
+
+		// The listing records no space on disk, so size is the length, in
+		// ls and in du.
+		bySize, descending := apiv1.EntrySortSize, apiv1.DirectionDesc
+		sorted, err := rec.Client.ListEntriesWithResponse(ctx, st.ID, &apiv1.ListEntriesParams{Sort: &bySize, Direction: &descending})
+		if err != nil || sorted.JSON200 == nil {
+			t.Fatalf("ListEntries(sort=size) = (%+v, %v)", sorted, err)
+		}
+		var order []string
+		for _, item := range sorted.JSON200.Items {
+			order = append(order, string(item.Kind)+" "+*item.Path)
+		}
+		if len(order) < 3 || !slices.Equal(order[:3], []string{"directory a", "file a", "directory implicit"}) {
+			t.Errorf("ls by size = %q, want the 20-byte directory a, the 10-byte file a and the 5-byte implicit first", order)
+		}
+		var folders []string
+		for _, child := range usageResp.JSON200.Children {
+			folders = append(folders, *child.Path)
+		}
+		if len(folders) < 2 || !slices.Equal(folders[:2], []string{"a", "implicit"}) {
+			t.Errorf("du by size = %q, want a and implicit first", folders)
 		}
 
 		patResp, err := rec.Client.GetPathPatternsWithResponse(ctx, st.ID, nil)

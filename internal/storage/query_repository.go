@@ -51,8 +51,8 @@ type PathFilter struct {
 	// never match.
 	AllocatedBytes ByteRange
 	// ShownBytes bounds the figure a path is shown by: its space on disk
-	// on a Filesystem and its length on a Bucket; rows without one never
-	// match.
+	// on a machine's Filesystem, and its length on a Bucket and on a remote
+	// or imported Filesystem; rows without one never match.
 	ShownBytes ByteRange
 	// FileCount bounds the number of files: 1 for a file or object and
 	// the subtree's count otherwise; rows without one never match.

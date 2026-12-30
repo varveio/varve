@@ -1,5 +1,5 @@
   - code: REGISTRATION_LIMIT
     sentence: the message
     steps:
-      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory analyze STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --pattern-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`'
-      - 'then always: `to allow more automatic registrations: varve inventory analyze STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --pattern-counts as it was given after it, and L twice `register_limit`'
+      - 'always: `to allow that many: varve inventory analyze STORAGE --register-limit L`, with STORAGE as it was typed, --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before the limit, --pattern-counts as it was given after it, and L `automatic_path_count`'
+      - 'then, when `register_min_objects` in the details is not null: `to register fewer folders: give --register-min-objects more than N`, N `register_min_objects`'

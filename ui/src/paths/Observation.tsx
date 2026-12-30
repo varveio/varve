@@ -3,7 +3,7 @@ import { vocabulary } from "../api/vocabulary.gen";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { PathRow } from "../explorer/legacyRows";
-import { FilesystemSizeText, resourceKind } from "../components/PathList";
+import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import type { RefreshSource } from "../inventories/model";
 import { Button } from "../components/ui/button";
@@ -11,7 +11,7 @@ import { LocationLink } from "../components/LocationLink";
 import type { components } from "../api/v1.gen";
 import { readGaps } from "./coverage";
 import { sizeLabel } from "../overview/cost";
-import { formatBytes, lengthLabel, ON_DISK, savedSizeBound, swathRunSuffix } from "./metrics";
+import { formatBytes, idSizeBasis, lengthLabel, ON_DISK, savedSizeBound, type SizeBasis, swathRunSuffix } from "./metrics";
 import { ExactTime, isAfter, RelativeTime, utcDate, utcTime } from "./RelativeTime";
 
 function label(value: string) {
@@ -19,7 +19,7 @@ function label(value: string) {
 }
 
 /** observationFacts lists a path's nullable measurements and refresh age, each with its contract field. */
-export function observationFacts(row: PathRow) {
+export function observationFacts(row: PathRow, basis: SizeBasis = idSizeBasis(row.storage_id)) {
   const inclusive = row.kind === "directory" || row.kind === "prefix" || row.kind === "object_and_prefix";
   const bound = inclusive && savedSizeBound(row);
   const size = inclusive ? row.stats?.bytes : row.exact?.bytes;
@@ -30,8 +30,8 @@ export function observationFacts(row: PathRow) {
   const refreshed = row.observed_at ? <><RelativeTime value={row.observed_at} />{source}</> : row.kind === null ? "never refreshed" : null;
 
   return [
-    { contractLabel: inclusive ? "subtree.size_bytes" : "entry.size_bytes", label: lengthLabel(resourceKind(row.storage_id)), value: size === undefined || size === null ? null : <SizeText value={sizeLabel(size, bound)} /> },
-    { contractLabel: "allocated_bytes", label: ON_DISK, value: typeof allocated === "number" ? <SizeText value={sizeLabel(allocated, bound)} /> : resourceKind(row.storage_id) === "filesystem" && measured ? "unavailable" : null },
+    { contractLabel: inclusive ? "subtree.size_bytes" : "entry.size_bytes", label: lengthLabel(basis), value: size === undefined || size === null ? null : <SizeText value={sizeLabel(size, bound)} /> },
+    { contractLabel: "allocated_bytes", label: ON_DISK, value: typeof allocated === "number" ? <SizeText value={sizeLabel(allocated, bound)} /> : basis === "allocated" && measured ? "unavailable" : null },
     { contractLabel: "subtree.file_count", label: "Files", value: files === undefined || files === null ? null : files.toLocaleString() },
     { contractLabel: "observed_at", label: "Refreshed", value: refreshed },
   ];
@@ -128,6 +128,8 @@ type HeaderLineProps = {
   overviewHref?: string;
   /** The path's estimated monthly cost (headerCost), which ends the line; nothing where there is none. */
   cost?: ReactNode;
+  /** sizeBasis is the size the path's storage shows; without it, the kind in its ID says. */
+  sizeBasis?: SizeBasis;
 };
 
 /**
@@ -137,9 +139,9 @@ type HeaderLineProps = {
  * not refreshed. The line never mixes sources: when the attached run is newer than
  * the refresh, a second line says so. It reads the same on every view.
  */
-export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run }: HeaderLineProps) {
+export function HeaderLine({ cost, end, listing, machine, overviewHref, row, refresh, run, sizeBasis }: HeaderLineProps) {
   const newerRun = run && row?.current_through && isAfter(run.currentThrough, row.current_through) ? run : undefined;
-  const own = row ? lineParts({ listing, overviewHref, row, refresh, run }) : [];
+  const own = row ? lineParts({ listing, overviewHref, row, refresh, run, sizeBasis }) : [];
   // What another read says arrives later, so it ends the line and moves nothing already shown: the
   // estimate, for a path with figures to price, or one below the root never refreshed, as show prices it.
   const late = cost && row && (row.kind != null || row.path !== "") && own.length > 0 ? [cost] : [];
@@ -175,7 +177,7 @@ function lineParts(props: Omit<HeaderLineProps, "end" | "machine"> & { row: Path
   return parts;
 }
 
-function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {
+function stateParts({ listing, overviewHref, row, refresh, run, sizeBasis = idSizeBasis(row.storage_id) }: Omit<HeaderLineProps, "end" | "machine"> & { row: PathRow }): ReactNode[] {
   const fromRun = row.observation_source === "inventory";
   // The line says when, not from what: the source is in Refresh details. A storage's root, whose
   // figures are an inventory's, dates that inventory, "inventory of 6 Dec 2026"; where the attached
@@ -200,7 +202,7 @@ function stateParts({ listing, overviewHref, row, refresh, run }: Omit<HeaderLin
   const measured = inclusive ? row.stats : row.exact;
   const size = measured?.bytes ?? null;
   const allocated = measured?.allocated_bytes ?? null;
-  const filesystem = resourceKind(row.storage_id) === "filesystem";
+  const filesystem = sizeBasis === "allocated";
   const files = inclusive ? row.stats?.count : null;
   if (size === null && !(filesystem && allocated !== null)) return [<ListingWords listing={fromRun ? listing : undefined}>Refreshed <RelativeTime value={row.observed_at ?? ""} /></ListingWords>];
 

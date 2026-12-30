@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { parseRecordSearch, parseSearch, recordHref, type RecordSearch, stringifySearch } from "../navigation";
-import { archive, Failure, labbox, work } from "../test/v1";
+import { analytics, archive, Failure, labbox, work } from "../test/v1";
 import { directory, fakeRecordAPI, lab, recordStory, registered, type RecordAPIOptions } from "../test/v1-record";
 import type { Path } from "../api/v1/paths";
 import type { PathGroupValue } from "./model";
@@ -466,7 +466,7 @@ it("asks the server for the order chosen in the Sort menu", async () => {
   await recordList();
   const size = screen.getByRole("button", { name: "Sort by size, largest first" });
   expect(size.textContent).toBe("Size");
-  expect(size.getAttribute("title")).toBe("On-disk space for Filesystems, size for Buckets");
+  expect(size.getAttribute("title")).toBe("Space on disk for a machine’s Filesystems, size for other storage");
   const trigger = screen.getByRole("button", { name: "Sort: Location, A to Z" });
   expect(trigger.textContent).toBe("Sort: Location ↑");
   await user.click(trigger);
@@ -829,6 +829,13 @@ it("filters by machine with the machine's ID, by Buckets with their storage, and
   expect(buckets.listQueries().at(-1)?.filter).toEqual({ storage_ids: [archive.id] });
 
   cleanup();
+  const others = renderRecord({ search: { machine: "_filesystems" }, paths: [...recordStory, registered(analytics, "events")], storage: [analytics, archive, lab, work] });
+  await recordList();
+  expect(others.listQueries().at(-1)?.filter).toEqual({ storage_ids: [analytics.id] });
+  await user.click(await screen.findByRole("button", { name: "Edit filter machine: Other filesystems" }));
+  expect(within(await screen.findByRole("menu")).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["All", "devbox (this machine)", "labbox", "Buckets", "Other filesystems"]);
+
+  cleanup();
   const unknown = renderRecord({ search: { machine: "gone" } });
   expect(await screen.findByText(/No registered paths match/)).toBeTruthy();
   expect(unknown.listQueries()).toEqual([]);
@@ -880,6 +887,57 @@ it("merges mixed storage size order across server pages using the numbers shown"
   expect([...screen.getByRole("list", { name: "Registered path list" }).querySelectorAll('[data-label="Size"]')].map((cell) => cell.textContent))
     .toEqual(["300 B", "200 B", "100 B", "—"]);
   expect(listQueries().filter((query) => query.sort === "on_disk").map((query) => query.cursor)).toEqual([undefined, "c-1", "c-2"]);
+});
+
+it("shows the size of the files, never space on disk, for a Filesystem of no machine", async () => {
+  const observation = directory(200, 1);
+  const paths = [
+    registered(analytics, "events", { observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null } } }),
+    registered(archive, "object/", { observation: directory(100, 1) }),
+  ];
+  const sizes = () => [...screen.getByRole("list", { name: "Registered path list" }).querySelectorAll('[data-label="Size"]')].map((cell) => cell.textContent);
+  const { listQueries } = renderRecord({ paths, search: { sort: "-size" }, storage: [analytics, archive] });
+
+  await recordList();
+  expect(rowNames()).toEqual(["events", "object/"]);
+  expect(sizes()).toEqual(["200 B", "100 B"]);
+  expect(listQueries().map((query) => query.sort)).toEqual(["file_size"]);
+  expect(screen.getByRole("button", { name: /^Sort by size/ }).textContent).toBe("Size");
+  await waitFor(() => expect(screen.getByTestId("all-row").querySelector('[data-label="Size"]')?.textContent).toBe("300 B"));
+
+  // Beside a machine's Filesystem, each still shows its own size, in one order.
+  cleanup();
+  renderRecord({ paths: [...paths, registered(work, "local", { observation: directory(150, 1) })], search: { sort: "-size" }, storage: [analytics, archive, work] });
+  await recordList();
+  expect(rowNames()).toEqual(["events", "local", "object/"]);
+  expect(sizes()).toEqual(["200 B", "150 B", "100 B"]);
+});
+
+it("groups by the size of the files, named Size, for a Filesystem of no machine, and by the apparent size beside a machine's", async () => {
+  const observation = directory(4096, 1);
+  const paths = [registered(analytics, "events", { tags: { owner: "data" }, observation: { ...observation, subtree: { ...observation.subtree!, allocated_bytes: null } } })];
+  const total = () => screen.getByRole("rowheader", { name: "data" }).closest("tr")!.querySelector(".group-total")!.textContent;
+  const grouped = (queries: Array<{ group_by?: string[] | null; group_sort?: string | null }>) => queries.filter((query) => query.group_by?.includes("owner")).map((query) => query.group_sort);
+  const alone = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, archive] });
+
+  await screen.findByRole("rowheader", { name: "data" });
+  expect(total()).toBe("4.0 KiB");
+  expect(screen.getByRole("button", { name: /^Sort by size/ })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Measure" }).textContent).toContain("Size");
+  expect(grouped(alone.queries)).toEqual(["size"]);
+
+  cleanup();
+  const mixed = renderRecord({ paths, search: { group: "t:owner", measure: "size" }, storage: [analytics, work] });
+  await screen.findByRole("rowheader", { name: "data" });
+  expect(total()).toBe("4.0 KiB");
+  expect(screen.getByRole("button", { name: /^Sort by apparent size/ })).toBeTruthy();
+  expect(grouped(mixed.queries)).toEqual(["file_size"]);
+});
+
+it("says which rows show space on disk where a Filesystem of no machine is listed too", async () => {
+  renderRecord({ paths: [registered(analytics, "events"), registered(work, "local")], storage: [analytics, work] });
+  await recordList();
+  await waitFor(() => expect(screen.getByTestId("scope-strip").textContent).toMatch(/ · Size is on disk for Filesystems of a machine$/));
 });
 
 it("orders Filesystem picker values by allocated size and shows each group's own bound", async () => {

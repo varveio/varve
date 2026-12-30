@@ -16,7 +16,7 @@ Read `subtree.file_count`. Apply the [`≥` rule for `coverage` of `truncated` w
 
 ## The SIZE column
 
-Apply the [single-figure headings](../output-human.md#read-a-byte-figure): ON DISK for a Filesystem's `subtree.allocated_bytes`, SIZE for a Bucket's `subtree.size_bytes`.
+Apply the [single-figure headings](../output-human.md#read-a-byte-figure): ON DISK for the `subtree.allocated_bytes` of a machine's Filesystem, SIZE for the `subtree.size_bytes` of any other storage.
 For a known size, apply the [`≥` rule for `truncated` coverage without `unread_entries_only`](du.md#print-figures-from-an-incomplete-listing).
 A null size uses the [unknown-size form `—` whatever the coverage](../output-coverage.md#unknown-and-incomplete-sizes).
 In TSV, `size_bytes` gives `subtree.size_bytes`.
@@ -35,8 +35,8 @@ In TSV, always print the time itself.
 
 ## The ALLOCATED column
 
-In wide output use the [two-figure headings](../output-human.md#read-both-byte-figures). For a Filesystem, SIZE shows `subtree.size_bytes` with the same marks as ON DISK.
-For a Bucket, ALLOCATED shows `—`.
+In wide output use the [two-figure headings](../output-human.md#read-both-byte-figures). For a machine's Filesystem, SIZE shows `subtree.size_bytes` with the same marks as ON DISK.
+For any other storage, ALLOCATED shows `—`.
 In TSV, `allocated_bytes` gives `subtree.allocated_bytes`.
 
 ## The UNPRICED column

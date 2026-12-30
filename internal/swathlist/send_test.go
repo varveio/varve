@@ -93,6 +93,7 @@ func TestListFailureReason(t *testing.T) {
 		{&ListError{Class: "fatal", Cause: "not_found", Err: swath.ErrSourceNotFound}, "not_found"},
 		{&ListError{Class: "fatal", Cause: "region_redirect", Err: errors.New("the listing failed (fatal)")}, "region_redirect"},
 		{&ListError{Class: "stuck", Cause: "unreachable", Err: errors.New("the listing failed (stuck)")}, "network"},
+		{&ListError{Class: "fatal", Err: errors.New(`hdfs: "/": after 9 attempts: Get "http://127.0.0.1:1": dial tcp 127.0.0.1:1: connect: connection refused`)}, "network"},
 		{&ListError{Class: "disk_full", Err: errors.New("the listing failed (disk_full)")}, ""},
 		{errors.New("other"), ""},
 	} {

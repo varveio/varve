@@ -6,7 +6,8 @@ import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, use
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
 import { APIFailure } from "../api/v1/request";
-import { type Storage, storageListQuery } from "../api/v1/storage";
+import { isRemoteFilesystem, type Storage, storageListQuery, storageSizeBasis } from "../api/v1/storage";
+import { idSizeBasis, type SizeBasis } from "../paths/metrics";
 import { listColumnChoices, LoadingRows, PathListHeader, PathListRow, pathListStyle, promotedTags, resourceKind, rowColumns, useCompactList, useRowInspector } from "../components/PathList";
 import { useListDisplay } from "../components/ListDisplay";
 import { useLinkResolver } from "../attributes/format";
@@ -38,7 +39,7 @@ import { GroupByMenu, MeasureSelect } from "./GroupControls";
 import { GroupTable } from "./GroupTable";
 import { NEST_SHOWN, nestBlock, pathInside, useHeldColumns, useNestedList } from "./nest";
 import { NestControl, NestedRow, NestLine } from "./Nested";
-import { BUCKETS, machineFilesystems, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
+import { BUCKETS, machineFilesystems, OTHER_FILESYSTEMS, storageResource, THIS_MACHINE, useRecordMachine } from "../storage/machines";
 
 const LAST_VISIT_KEY = "varve.record.lastVisitAt";
 /** firstFilesystemCommand is the command an empty record offers. */
@@ -50,7 +51,7 @@ function rowKey(row: RowFields) {
 
 /**
  * recordQuerySort is the server's order for a sort of the URL: a tag by its field in the query, an
- * attribute as `@KEY`, and size as the space on disk where only Filesystems are listed.
+ * attribute as `@KEY`, and size as the space on disk where every storage listed shows it.
  */
 function recordQuerySort({ field, dir }: Sort, onDisk: boolean): RecordQuerySort {
   const on = sortOn(field);
@@ -58,56 +59,59 @@ function recordQuerySort({ field, dir }: Sort, onDisk: boolean): RecordQuerySort
   return { field: on === "builtin" && field === "size" ? onDisk ? "on_disk" : "file_size" : field, dir };
 }
 
-/** SizeStream is one kind of storage's rows read so far. */
+/** SizeStream is the rows read so far of the storages that show one of the two sizes. */
 type SizeStream = { items: PathQueryResult["items"]; cursor: string | null; total: number; omitted: number };
-type MixedSizeCursor = { filesystem: SizeStream; bucket: SizeStream };
+type MixedSizeCursor = Record<SizeBasis, SizeStream>;
 type RecordCursor = string | MixedSizeCursor;
 type RecordPageResult = Omit<PathQueryResult, "next_cursor"> & { next_cursor: RecordCursor | null };
 
+/** BasisOf is the size a storage shows, by its ID. */
+type BasisOf = (storageID: string) => SizeBasis;
+
 /** readMixedSizes merges two server-ordered streams, keeping unread rows for the next page. */
-async function readMixedSizes(filters: RecordFilters, storageIDs: string[], dir: RecordQuerySort["dir"], signal: AbortSignal, cursor?: MixedSizeCursor): Promise<RecordPageResult> {
-  const read = async (kind: "filesystem" | "bucket", next?: string) => {
-    const page = await recordPage({ ...filters, storageIDs: storageIDs.filter((id) => resourceKind(id) === kind) },
-      { field: kind === "filesystem" ? "on_disk" : "file_size", dir }, signal, next);
+async function readMixedSizes(filters: RecordFilters, storageIDs: string[], basisOf: BasisOf, dir: RecordQuerySort["dir"], signal: AbortSignal, cursor?: MixedSizeCursor): Promise<RecordPageResult> {
+  const read = async (basis: SizeBasis, next?: string) => {
+    const page = await recordPage({ ...filters, storageIDs: storageIDs.filter((id) => basisOf(id) === basis) },
+      { field: basis === "allocated" ? "on_disk" : "file_size", dir }, signal, next);
     if (next && next === page.next_cursor) throw new Error("record cursor did not advance");
     return { items: page.items, cursor: page.next_cursor, total: page.total, omitted: page.omitted_automatic_count };
   };
-  let [filesystem, bucket] = cursor ? [cursor.filesystem, cursor.bucket] : await Promise.all([read("filesystem"), read("bucket")]);
-  let fsIndex = 0;
-  let bkIndex = 0;
+  let [allocated, logical] = cursor ? [cursor.allocated, cursor.logical] : await Promise.all([read("allocated"), read("logical")]);
+  let allocatedIndex = 0;
+  let logicalIndex = 0;
   const items: PathQueryResult["items"] = [];
   while (items.length < RECORD_PAGE) {
-    if (fsIndex === filesystem.items.length && filesystem.cursor) {
-      const page = await read("filesystem", filesystem.cursor);
-      if (page.total !== filesystem.total) throw new Error("record changed while loading the next page");
-      filesystem = page;
-      fsIndex = 0;
+    if (allocatedIndex === allocated.items.length && allocated.cursor) {
+      const page = await read("allocated", allocated.cursor);
+      if (page.total !== allocated.total) throw new Error("record changed while loading the next page");
+      allocated = page;
+      allocatedIndex = 0;
       continue;
     }
-    if (bkIndex === bucket.items.length && bucket.cursor) {
-      const page = await read("bucket", bucket.cursor);
-      if (page.total !== bucket.total) throw new Error("record changed while loading the next page");
-      bucket = page;
-      bkIndex = 0;
+    if (logicalIndex === logical.items.length && logical.cursor) {
+      const page = await read("logical", logical.cursor);
+      if (page.total !== logical.total) throw new Error("record changed while loading the next page");
+      logical = page;
+      logicalIndex = 0;
       continue;
     }
-    const fs = filesystem.items[fsIndex];
-    const bk = bucket.items[bkIndex];
-    if (!fs && !bk) break;
-    if (fs && (!bk || compareDisplaySize(rowFields(fs), rowFields(bk), dir === "desc") <= 0)) {
-      items.push(fs);
-      fsIndex++;
+    const onDisk = allocated.items[allocatedIndex];
+    const byLength = logical.items[logicalIndex];
+    if (!onDisk && !byLength) break;
+    if (onDisk && (!byLength || compareDisplaySize({ ...rowFields(onDisk), sizeBasis: "allocated" }, { ...rowFields(byLength), sizeBasis: "logical" }, dir === "desc") <= 0)) {
+      items.push(onDisk);
+      allocatedIndex++;
     } else {
-      items.push(bk);
-      bkIndex++;
+      items.push(byLength);
+      logicalIndex++;
     }
   }
   const next = {
-    filesystem: { ...filesystem, items: filesystem.items.slice(fsIndex) },
-    bucket: { ...bucket, items: bucket.items.slice(bkIndex) },
+    allocated: { ...allocated, items: allocated.items.slice(allocatedIndex) },
+    logical: { ...logical, items: logical.items.slice(logicalIndex) },
   };
-  const more = next.filesystem.cursor || next.bucket.cursor || next.filesystem.items.length || next.bucket.items.length;
-  return { items, total: filesystem.total + bucket.total, omitted_automatic_count: filesystem.omitted + bucket.omitted, next_cursor: more ? next : null, groups: {} };
+  const more = next.allocated.cursor || next.logical.cursor || next.allocated.items.length || next.logical.items.length;
+  return { items, total: allocated.total + logical.total, omitted_automatic_count: allocated.omitted + logical.omitted, next_cursor: more ? next : null, groups: {} };
 }
 
 /** RecordMachineChoice is one choice of the Machine filter and what it narrows the list to. */
@@ -115,7 +119,7 @@ type RecordMachineChoice = MachineChoice & { machineID?: string; otherMachine: b
 
 /**
  * machineChoices orders this machine's Filesystems, then each other machine's by slug, then
- * Buckets, as the Machine filter offers them. A choice without storage is left out.
+ * Buckets, then Filesystems of no machine, as the Machine filter offers them. A choice without storage is left out.
  */
 function machineChoices(storage: Storage[], machines: Machine[], own: Machine | null | undefined): RecordMachineChoice[] {
   const filesystems = (machine: Machine) => storage.filter((item) => item.filesystem?.machine_id === machine.id).map((item) => item.id);
@@ -124,13 +128,14 @@ function machineChoices(storage: Storage[], machines: Machine[], own: Machine | 
     ...(own ? [{ label: `${own.slug} (this machine)`, machineID: own.id, otherMachine: false, storageIDs: filesystems(own), token: THIS_MACHINE }] : []),
     ...others.map((machine) => ({ label: machine.slug, machineID: machine.id, otherMachine: true, storageIDs: filesystems(machine), token: machine.slug })),
     { label: "Buckets", otherMachine: false, storageIDs: storage.filter((item) => item.kind === "bucket").map((item) => item.id), token: BUCKETS },
+    { label: "Other filesystems", otherMachine: false, storageIDs: storage.filter(isRemoteFilesystem).map((item) => item.id), token: OTHER_FILESYSTEMS },
   ];
 
   return choices.filter((choice) => choice.storageIDs.length > 0);
 }
 
 /** RowStorage is how a row names its storage: where it is, its name, and the address its links and selector use. */
-type RowStorage = Pick<RecordRow, "location" | "selectorRef" | "storageName" | "storageRef">;
+type RowStorage = Pick<RecordRow, "location" | "selectorRef" | "sizeBasis" | "storageName" | "storageRef">;
 
 /**
  * rowStorage names a row's storage by its slug, and a page reached by its storage's ID keeps
@@ -145,7 +150,7 @@ function rowStorage(storageID: string, storage: Storage | undefined, machines: M
   const ref = storage.slug ?? storage.id;
   const name = storage.slug ?? (machine && settings ? `${machine.slug}:${settings.path}` : storage.id);
   const storageRef: StorageAddress = byID ? storage.id : ref;
-  return { location: machine ? [machine.slug, name] : [name], selectorRef: ref, storageName: name, storageRef };
+  return { location: machine ? [machine.slug, name] : [name], selectorRef: ref, sizeBasis: storageSizeBasis(storage), storageName: name, storageRef };
 }
 
 /** withoutQuery is a list query's key less its query text, so a retyped search keeps the rows up. */
@@ -247,7 +252,7 @@ function RowInspector({ provider, row, ...sheet }: Omit<ComponentProps<typeof Pa
     locationHref={resourceHref(kind, row.storageRef, row.path)}
     path={row.path}
     row={row}
-    storage={{ id: row.storage_id, kind, name: row.storageName, provider, href: (path, search) => resourceHref(kind, row.storageRef, path, search) }}
+    storage={{ id: row.storage_id, kind, name: row.storageName, provider, sizeBasis: row.sizeBasis, href: (path, search) => resourceHref(kind, row.storageRef, path, search) }}
   />;
 }
 
@@ -353,14 +358,20 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const nestedOmitted = useQuery({ ...scopeCountQuery(nestedScope), select: (counts) => counts.omitted, enabled: machineReady && nested && !showAutomatic });
   const links = useLinkResolver();
   const listStorages = storageIDs ?? machineChoice?.storageIDs ?? storageItems.map((item) => item.id);
-  const hasFilesystems = listStorages.some((id) => resourceKind(id) === "filesystem");
-  const hasBuckets = listStorages.some((id) => resourceKind(id) === "bucket");
-  const listKind = hasFilesystems !== hasBuckets ? hasFilesystems ? "filesystem" as const : "bucket" as const : undefined;
+  const basisOf: BasisOf = (id) => {
+    const item = storageItems.find((candidate) => candidate.id === id);
+    return item ? storageSizeBasis(item) : idSizeBasis(id);
+  };
+  const showsOnDisk = listStorages.some((id) => basisOf(id) === "allocated");
+  const showsLength = listStorages.some((id) => basisOf(id) === "logical");
+  // The one size every row shows; undefined where the list holds both.
+  const listBasis: SizeBasis | undefined = showsOnDisk === showsLength ? undefined : showsOnDisk ? "allocated" : "logical";
+  const remoteListed = listStorages.some((id) => resourceKind(id) === "filesystem" && basisOf(id) === "logical");
   // A grouped list measures size by default where an inventory counts the objects under its paths.
   const group = grouping(search, listStorages.some((id) => storageItems.find((item) => item.id === id)?.inventory_id));
   const sizeSort = headerSort.field === "size";
-  const mixedSize = sizeSort && hasFilesystems && hasBuckets;
-  const serverSort = recordQuerySort(headerSort, hasFilesystems && !hasBuckets);
+  const mixedSize = sizeSort && showsOnDisk && showsLength;
+  const serverSort = recordQuerySort(headerSort, listBasis === "allocated");
   const baseKey = recordKeys.page(filters, serverSort);
   const queryKey = mixedSize ? [...baseKey.slice(0, -1), listStorages, baseKey.at(-1)] : baseKey;
   // Each page is read with the cursor and the total of the one before. A later page whose cursor
@@ -369,7 +380,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     queryKey,
     queryFn: async ({ pageParam, signal }): Promise<RecordPageResult> => {
       const cursor = pageParam?.cursor;
-      if (typeof cursor !== "string" && (cursor || mixedSize)) return readMixedSizes(filters, listStorages, serverSort.dir, signal, cursor);
+      if (typeof cursor !== "string" && (cursor || mixedSize)) return readMixedSizes(filters, listStorages, basisOf, serverSort.dir, signal, cursor);
       const page = await recordPage(filters, serverSort, signal, cursor);
       if (pageParam && (page.next_cursor === cursor || page.total !== pageParam.total)) throw new Error("record changed while loading the next page");
       return page;
@@ -380,8 +391,8 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     placeholderData: (previous, previousQuery) => previousQuery && withoutQuery(previousQuery.queryKey) === withoutQuery(queryKey) ? previous : undefined,
   });
 
-  const grouped = useQuery({ ...groupTableQuery(filters, group, listKind),
-    // The kinds of storage listed settle the size a table adds up, so it waits for them, as a list ordered by size does.
+  const grouped = useQuery({ ...groupTableQuery(filters, group, listBasis),
+    // The storages listed settle the size a table adds up, so it waits for them, as a list ordered by size does.
     enabled: machineReady && Boolean(group) && (group?.measure.kind !== "size" || storageIDs !== undefined || storage.isSuccess) });
   // A later page that fails is said under the list, which stays as read.
   const loadMoreError = record.isFetchNextPageError;
@@ -408,7 +419,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   });
   const rows = recordRows(rawRows);
   const promoted = useHeldColumns(promotedTags(rows), nested ? `${scope?.storageID}\u0000${scope?.path}` : undefined);
-  const columns = rowColumns(display, showsLocation, promoted, hasFilesystems, fields);
+  const columns = rowColumns(display, showsLocation, promoted, showsOnDisk, fields);
   const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (nestedCount.data ?? 0) : (record.data?.pages.at(-1)?.total ?? 0);
   // A placeholder page's cursor belongs to the previous search and would be rejected; the list's
   // read kept while nested is not shown.
@@ -526,8 +537,8 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   // The strip counts the whole population here and, under a query, how many of it match.
   const shown = fault ? "Showing the last results" : scopeCount.data === undefined || (query && !counted.isSuccess && !loadError) ? undefined : registeredCount(total, scopeCount.data, Boolean(query) && counted.isSuccess);
   const strip = <ScopeStrip
-    // A list of both kinds has one Size column, of each path's own size, as `varve find` notes under its table.
-    source={`from the record, each as last refreshed${!group && hasFilesystems && hasBuckets ? " · Size is on disk for Filesystems" : ""}`}
+    // A list that shows both sizes has one Size column, of each path's own size, as `varve find` notes under its table.
+    source={`from the record, each as last refreshed${!group && showsOnDisk && showsLength ? ` · Size is on disk for Filesystems${remoteListed ? " of a machine" : ""}` : ""}`}
     stale={staleRows}
     what={shown}
     where={where ?? { text: "In all storage", control: machineGroups && <MachineSelect groups={machineGroups} onNavigate={navigate} search={search} /> }}
@@ -543,12 +554,12 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
         viewControls={<>
           <GroupByMenu filters={filters} group={group} onChange={(rows, across) => void navigate(withGrouping(search, rows, across))} />
           {group
-            ? <MeasureSelect filters={filters} kind={listKind} measure={group.measure} onChange={(next) => void navigate({ ...search, measure: measureToken(next) })} />
+            ? <MeasureSelect basis={listBasis} filters={filters} measure={group.measure} onChange={(next) => void navigate({ ...search, measure: measureToken(next) })} />
             : <SortMenu fields={fields} filters={filters} onSort={selectSort} pathName={pathName} sort={sort} />}
         </>}
         rowKey={group ? undefined : valueRowKey}
         featureRowKey={canEdit && scope && storageDisplay.registered && valueRowKey.key !== featured[0] ? featureKey : undefined}
-        columnsMenu={group ? null : <ColumnsMenu builtins={listColumnChoices(promoted, hasFilesystems)} display={display} fields={chosenFields} filters={filters} onDisplayChange={setDisplay}
+        columnsMenu={group ? null : <ColumnsMenu builtins={listColumnChoices(promoted, showsOnDisk)} display={display} fields={chosenFields} filters={filters} onDisplayChange={setDisplay}
           onExport={rows.length ? () => downloadText("registered-paths.csv", rowsCSV(rows, fields)) : undefined}
           onFieldsChange={(next) => void navigate({ ...search, cols: columnsValue(next) })} />}
         layout={scope && <NestControl blocked={nestBlocked} nested={Boolean(search.nest)} onChange={(nest) => void navigate({ ...search, nest: nest ? "1" : undefined })} />}
@@ -561,17 +572,17 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
       />
     </div>
     {automaticLine}
-    {group ? groupedMessage ?? <GroupTable answer={grouped} group={group} hrefFor={(next) => recordHref(next, base)} kind={listKind} loading={view === "loading"} search={search} />
+    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={listBasis} group={group} hrefFor={(next) => recordHref(next, base)} loading={view === "loading"} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>
         <h2 className="visually-hidden" id="registered-paths-heading" ref={listHeading} tabIndex={-1}>Registered paths</h2>
-        <PathListHeader bandProps={{ "data-has-next-page": hasNextPage, "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} columns={columns} kind={listKind} sort={{ onSelect: selectSort, selected: sort }} />
+        <PathListHeader bandProps={{ "data-has-next-page": hasNextPage, "data-loaded-count": rows.length, "data-testid": "record-header-band", "data-total": total }} basis={listBasis} columns={columns} sort={{ onSelect: selectSort, selected: sort }} />
         {unreadable && !kept ? unreadable
           : pending && !kept ? <LoadingRows display={display} />
           : loadError && !kept ? failed
             : listed.length === 0 ? empty
-              : <><AllRow columns={columns} filters={filters} kind={listKind} total={listedTotal} />
+              : <><AllRow basis={listBasis} columns={columns} filters={filters} total={listedTotal} />
                 <ul aria-label="Registered path list" className="path-subgrid m-0 p-0">
                   {nested ? nestedList.items.map((item) => {
                     if (item.kind !== "row") return <NestLine item={item} key={`${item.kind}:${item.path}`} location={scope?.path ?? ""} onMore={() => nestedList.loadMore(item.path)} onRetry={() => nestedList.retry(item.path)} />;
