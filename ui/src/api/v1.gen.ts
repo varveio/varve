@@ -411,7 +411,7 @@ export interface paths {
         };
         /**
          * Read live patterns by public Bucket URI
-         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
+         * @description Read the prefix unsigned and save nothing. Apply recorded settings, reader and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service. It takes neither `exact` nor `read_large` of `getPathPatterns`: both are of a read of an inventory, and this read is live.
          */
         get: operations["getPublicBucketPathPatterns"];
         put?: never;
