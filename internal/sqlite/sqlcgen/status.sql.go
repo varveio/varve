@@ -30,7 +30,7 @@ WITH counted_paths AS (
 SELECT
   s.resource_kind,
   s.storage_id,
-  max(p.current_through) AS latest_current_through,
+  CAST(max(p.current_through) AS INTEGER) AS latest_current_through,
   i.observed_through,
   i.report_format
 FROM storage_resources AS s
@@ -55,8 +55,8 @@ ORDER BY
 type ListStatusLatestOtherObservationsRow struct {
 	ResourceKind         string         `db:"resource_kind"`
 	StorageID            []byte         `db:"storage_id"`
-	LatestCurrentThrough interface{}    `db:"latest_current_through"`
-	ObservedThrough      sql.NullString `db:"observed_through"`
+	LatestCurrentThrough int64          `db:"latest_current_through"`
+	ObservedThrough      sql.NullInt64  `db:"observed_through"`
 	ReportFormat         sql.NullString `db:"report_format"`
 }
 

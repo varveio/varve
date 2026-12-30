@@ -87,7 +87,7 @@ func TestABucketWithAnUnknownSettingIsReadFromItsInventory(t *testing.T) {
 	ctx := t.Context()
 	client, _ := bucketWithInventoryChanged(t,
 		`INSERT INTO cloud_accounts (cloud_account_id, slug, name, provider, tags, settings, created_at, updated_at)
-		VALUES (zeroblob(12), 'lab-aws', 'lab-aws', 'aws', '{}', '{"aws_profile": "lab", "role_session": "nightly"}', '2026-11-29T12:00:00Z', '2026-11-29T12:00:00Z')`,
+		VALUES (zeroblob(12), 'lab-aws', 'lab-aws', 'aws', '{}', '{"aws_profile": "lab", "role_session": "nightly"}', 0, 0)`,
 		`UPDATE bucket_bindings
 		SET cloud_account_pk = (SELECT cloud_account_pk FROM cloud_accounts),
 			settings = json_set(settings, '$.jurisdiction', 'eu')`,

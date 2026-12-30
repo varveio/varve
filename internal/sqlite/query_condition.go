@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/pathcond"
@@ -707,8 +706,8 @@ func appendConditionFacts(statement *strings.Builder) {
 // factColumns are the columns appendConditionFacts writes, as scanned.
 type factColumns struct {
 	shownBytes, sizeBytes, allocatedBytes, fileCount sql.NullInt64
-	modifiedAt, observedAt                           sql.NullString
-	registeredAt                                     string
+	modifiedAt, observedAt                           sql.NullInt64
+	registeredAt                                     int64
 	kind, coverage                                   sql.NullString
 	registrationMethod                               string
 }
@@ -731,28 +730,18 @@ func (columns *factColumns) destinations() []any {
 // pathFacts reads the columns as the row's facts, its refresh state from
 // observed_kind and observation_coverage as observedStateConditions tells the
 // four apart.
-func (columns *factColumns) pathFacts() (*storage.PathFacts, error) {
-	facts := &storage.PathFacts{
+func (columns *factColumns) pathFacts() *storage.PathFacts {
+	return &storage.PathFacts{
 		ShownBytes:         int64Pointer(columns.shownBytes),
 		SizeBytes:          int64Pointer(columns.sizeBytes),
 		AllocatedBytes:     int64Pointer(columns.allocatedBytes),
 		FileCount:          int64Pointer(columns.fileCount),
 		RegistrationMethod: storage.RegistrationMethod(columns.registrationMethod),
+		ModifiedAt:         nullTimeOf(columns.modifiedAt),
+		RefreshedAt:        nullTimeOf(columns.observedAt),
+		RegisteredAt:       timeOf(columns.registeredAt),
+		Refresh:            storage.ObservedStateOf(observation.Kind(columns.kind.String), observation.Coverage(columns.coverage.String)),
 	}
-	var err error
-	if facts.ModifiedAt, err = parseStoredTime(nullStringValue(columns.modifiedAt)); err != nil {
-		return nil, fmt.Errorf("parse modified time: %w", err)
-	}
-	if facts.RefreshedAt, err = parseStoredTime(nullStringValue(columns.observedAt)); err != nil {
-		return nil, fmt.Errorf("parse observed time: %w", err)
-	}
-	if facts.RegisteredAt, err = time.Parse(time.RFC3339Nano, columns.registeredAt); err != nil {
-		return nil, fmt.Errorf("parse registered time: %w", err)
-	}
-
-	facts.Refresh = storage.ObservedStateOf(observation.Kind(columns.kind.String), observation.Coverage(columns.coverage.String))
-
-	return facts, nil
 }
 
 // conditionHolds reports whether the row at path meets condition, given
@@ -812,11 +801,7 @@ func conditionRow(condition storage.PathCondition, path string, tags *storageTag
 		}
 	}
 	if condition.ReadsFacts() {
-		facts, err := values.facts.pathFacts()
-		if err != nil {
-			return storage.ConditionRow{}, fmt.Errorf("facts of %q: %w", path, err)
-		}
-		row.Facts = facts
+		row.Facts = values.facts.pathFacts()
 	}
 
 	return row, nil

@@ -39,8 +39,8 @@ func TestSchemaRefusesAParentThatIsNotAMachine(t *testing.T) {
   ?,
   ?,
   ?,
-  '2026-11-23T12:00:00.000000000Z',
-  '2026-11-23T12:00:00.000000000Z'
+  0,
+  0
 )`, locator, locator, parent)
 		if err == nil {
 			t.Fatalf("filesystem with missing parent %v was accepted", parent)
@@ -59,8 +59,8 @@ func TestSchemaRefusesAParentThatIsNotAMachine(t *testing.T) {
   'lake',
   'bucket',
   (SELECT machine_pk FROM record_machine),
-  '2026-11-23T12:00:00.000000000Z',
-  '2026-11-23T12:00:00.000000000Z'
+  0,
+  0
 )`)
 	if err == nil {
 		t.Fatal("a Bucket with a parent machine was accepted")
@@ -85,7 +85,7 @@ func TestRenamingTheMachineLeavesOtherTags(t *testing.T) {
 	write := func(id extid.StorageID, path, key, value string) {
 		t.Helper()
 		if _, err := store.db.ExecContext(ctx, `INSERT OR IGNORE INTO paths (storage_pk, path, registered_at, updated_at)
-VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, formatTime(now), formatTime(now)); err != nil {
+VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?)`, id.Payload[:], path, storedTime(now), storedTime(now)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (path_pk, key, value)
@@ -154,7 +154,7 @@ func TestAListingBindingNamesTheOtherMachineByID(t *testing.T) {
 	filesystem := testFilesystem(t, store)
 	machine := extid.NewMachineID(extid.Payload{0xc1})
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO machines (machine_id, name, created_at, updated_at)
-VALUES (?, 'rig', '2026-11-23T12:00:00.000000000Z', '2026-11-23T12:00:00.000000000Z')`, machine.Payload[:]); err != nil {
+VALUES (?, 'rig', 0, 0)`, machine.Payload[:]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx, `UPDATE storage_resources

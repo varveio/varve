@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -62,34 +61,20 @@ func refreshInventory(row sqlcgen.GetRefreshInventoryRow) (storage.InventoryInUs
 		return storage.InventoryInUse{}, errors.New("stored inventory ID has the wrong length")
 	}
 
-	inUse := storage.InventoryInUse{
-		ID:         extid.Payload(row.InventoryID),
-		Completed:  row.Status == "completed",
-		Truncated:  !row.Coverage.Valid || row.Coverage.String != "full",
-		FromReport: row.ReportFormat.Valid,
+	return storage.InventoryInUse{
+		ID:                extid.Payload(row.InventoryID),
+		Completed:         row.Status == "completed",
+		Truncated:         !row.Coverage.Valid || row.Coverage.String != "full",
+		FromReport:        row.ReportFormat.Valid,
+		ListingStartedAt:  nullTimeOf(row.ObservedFrom),
+		ListingFinishedAt: nullTimeOf(row.ObservedThrough),
 		Totals: storage.InventoryTotals{
 			ObjectCount:    int64Pointer(row.ObjectCount),
 			TotalBytes:     int64Pointer(row.TotalBytes),
 			AllocatedBytes: int64Pointer(row.AllocatedBytes),
 			LeftOut:        storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
 		},
-	}
-	var err error
-	if inUse.ListingStartedAt, err = parseStoredTime(nullStringValue(row.ObservedFrom)); err != nil {
-		return storage.InventoryInUse{}, fmt.Errorf("parse listing start: %w", err)
-	}
-	if inUse.ListingFinishedAt, err = parseStoredTime(nullStringValue(row.ObservedThrough)); err != nil {
-		return storage.InventoryInUse{}, fmt.Errorf("parse listing end: %w", err)
-	}
-	return inUse, nil
-}
-
-// nullStringValue is a nullable text column as parseStoredTime reads it.
-func nullStringValue(value sql.NullString) any {
-	if !value.Valid {
-		return nil
-	}
-	return value.String
+	}, nil
 }
 
 // RegisteredPathsUnder lists the path and every registered path it is
@@ -244,12 +229,12 @@ func writePathPublicationsWithLineage(ctx context.Context, queries *sqlcgen.Quer
 // observationLineageColumns returns the unified (observation_inventory_id,
 // observation_version_stamp_sha256) column values for record according to its
 // source.
-func observationLineageColumns(record storage.ObservationRecord) (inventoryID, stamp any) {
+func observationLineageColumns(record storage.ObservationRecord) (inventoryID any, stamp []byte) {
 	provenance := storage.EncodeObservationProvenance(record)
 	if provenance.InventoryID != nil {
 		inventoryID = provenance.InventoryID[:]
 	}
-	return inventoryID, nullableText(provenance.VersionStamp)
+	return inventoryID, storedDigest(provenance.VersionStamp)
 }
 
 // pathObservationParams is one publication's columns.
@@ -268,9 +253,9 @@ func pathObservationParams(storagePK int64, publication storage.PathPublication)
 	params := sqlcgen.PublishPathObservationParams{
 		ObservedKind:                  string(record.Kind),
 		ObservationCoverage:           string(record.Coverage),
-		EvidenceStartedAt:             nullableObservedFrom(record.ObservedFrom),
-		ObservedAt:                    formatTime(record.ObservedAt),
-		CurrentThrough:                formatTime(record.CurrentThrough()),
+		EvidenceStartedAt:             storedNullTime(record.ObservedFrom),
+		ObservedAt:                    storedNullTime(&record.ObservedAt),
+		CurrentThrough:                storedNullTime(new(record.CurrentThrough())),
 		ObservationSource:             string(record.Source),
 		ObservationInventoryID:        obsInvID,
 		ObservationVersionStampSha256: obsStamp,
@@ -281,13 +266,13 @@ func pathObservationParams(storagePK int64, publication storage.PathPublication)
 	if record.Exact != nil {
 		params.EntrySizeBytes = nullableInt64Value(record.Exact.SizeBytes)
 		params.EntryAllocatedBytes = nullableInt64Value(record.Exact.AllocatedBytes)
-		params.EntryModifiedAt = nullableFormattedTime(record.Exact.ModifiedAt)
+		params.EntryModifiedAt = storedNullTime(record.Exact.ModifiedAt)
 	}
 	if record.Stats != nil {
 		params.SubtreeFileCount = record.Stats.Count
 		params.SubtreeSizeBytes = nullableInt64Value(record.Stats.SizeBytes)
 		params.SubtreeAllocatedBytes = nullableInt64Value(record.Stats.AllocatedBytes)
-		params.SubtreeNewestModifiedAt = nullableFormattedTime(record.Stats.ModifiedAt)
+		params.SubtreeNewestModifiedAt = storedNullTime(record.Stats.ModifiedAt)
 	}
 	return params, nil
 }

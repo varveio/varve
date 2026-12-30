@@ -51,13 +51,13 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 			t.Fatal(err)
 		}
 	}
-	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, ''), coalesce(own_newest_files, -1) FROM paths WHERE own_coverage IS NOT NULL`, func(r *sql.Rows) (string, string) {
-		var path, newest string
-		var files, size, unsized, at int64
+	read(`SELECT path, coalesce(own_file_count, -1), coalesce(own_size_bytes, -1), coalesce(own_unsized_files, -1), coalesce(own_last_modified_at, 0), coalesce(own_newest_files, -1) FROM paths WHERE own_coverage IS NOT NULL`, func(r *sql.Rows) (string, string) {
+		var path string
+		var files, size, unsized, newest, at int64
 		if err := r.Scan(&path, &files, &size, &unsized, &newest, &at); err != nil {
 			t.Fatal(err)
 		}
-		return "own " + path, fmt.Sprintf("%d %d %d %s %d", files, size, unsized, newest, at)
+		return "own " + path, fmt.Sprintf("%d %d %d %d %d", files, size, unsized, newest, at)
 	})
 	read(`SELECT p.path, p.registration_method FROM paths AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`, func(r *sql.Rows) (string, string) {
 		var path, method string

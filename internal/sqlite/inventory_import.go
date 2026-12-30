@@ -87,7 +87,7 @@ func findExternalInventory(ctx context.Context, queries *sqlcgen.Queries, id ext
 	found, err := queries.GetImportedInventory(ctx, sqlcgen.GetImportedInventoryParams{
 		StoragePk:      storagePK,
 		Location:       nullString(location),
-		ManifestSha256: nullString(manifestSHA256),
+		ManifestSha256: storedDigest(manifestSHA256),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.InventoryRecord{}, false, nil
@@ -118,14 +118,14 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sq
 	return sqlcgen.InsertImportedInventoryParams{
 		InventoryID:           row.ID[:],
 		StoragePk:             storagePK,
-		ImportedAt:            nullTime(&row.ImportedAt),
+		ImportedAt:            storedNullTime(&row.ImportedAt),
 		Ownership:             string(storage.InventoryExternal),
 		Origin:                string(storage.OriginImported),
 		Location:              nullString(row.Location),
 		ScopePrefix:           nullString(row.ScopePrefix),
 		Snapshot:              append([]byte{}, row.Snapshot...),
 		StorageMatch:          nullString(string(row.StorageMatch)),
-		SettledAt:             nullTime(&row.ImportedAt),
+		SettledAt:             storedNullTime(&row.ImportedAt),
 		UnreadEntriesOnly:     nullInt64(result.UnreadEntriesOnly),
 		Coverage:              nullString(string(result.Coverage)),
 		ObjectCount:           nullInt64(result.FileCount),
@@ -133,11 +133,11 @@ func externalInventoryParams(storagePK int64, row storage.ExternalInventory) (sq
 		AllocatedBytes:        nullInt64(result.AllocatedBytes),
 		UnsizedFiles:          result.UnsizedFiles,
 		UnmeasuredEntries:     result.UnmeasuredEntries,
-		ObservedFrom:          nullTime(result.ListingStartedAt),
-		ObservedThrough:       nullTime(&result.ListingFinishedAt),
+		ObservedFrom:          storedNullTime(result.ListingStartedAt),
+		ObservedThrough:       storedNullTime(&result.ListingFinishedAt),
 		ReportFormat:          nullString(result.ReportFormat),
 		HierarchicalNamespace: nullBool(result.HierarchicalNamespace),
-		ManifestSha256:        nullString(result.ManifestSHA256),
+		ManifestSha256:        storedDigest(result.ManifestSHA256),
 		ArtifactState:         nullString("available"),
 		UseError:              useError,
 		UseErrorDetails:       useErrorDetails,

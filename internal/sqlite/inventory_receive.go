@@ -52,7 +52,7 @@ func (store *Store) InsertReceivedInventory(ctx context.Context, row storage.Ext
 	}
 	params.Ownership = string(storage.InventoryReceived)
 	params.Origin = string(row.Origin)
-	params.CommitKey = nullString(row.CommitKey)
+	params.CommitKey = storedDigest(row.CommitKey)
 	params.ImportedFrom = nullString(row.ImportedFrom)
 	params.Location = sql.NullString{}
 	inserted, err := queries.InsertImportedInventory(ctx, params)
@@ -85,7 +85,7 @@ func findCommittedInventory(ctx context.Context, queries *sqlcgen.Queries, id ex
 	}
 	found, err := queries.GetCommittedInventory(ctx, sqlcgen.GetCommittedInventoryParams{
 		StoragePk: storagePK,
-		CommitKey: nullString(commitKey),
+		CommitKey: storedDigest(commitKey),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.InventoryRecord{}, false, nil

@@ -73,7 +73,7 @@ WHERE h.storage_pk = ?;
 SELECT
   i.inventory_id,
   h.manifest_sha256,
-  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
+  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS BLOB) AS observation_lineage_sha256
 FROM inventory_handles AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk

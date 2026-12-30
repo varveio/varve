@@ -7,8 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -91,8 +89,8 @@ type filesystemRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
@@ -130,14 +128,7 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 		currentLocator, _ = nullableString(row.CurrentLocator)
 	}
 
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.FilesystemRecord{}, fmt.Errorf("parse filesystem creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.FilesystemRecord{}, fmt.Errorf("parse filesystem update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 	group, err := decodeBootVolumeGroup(row.BootVolumeGroup)
 	if err != nil {
 		return storage.FilesystemRecord{}, err
@@ -166,7 +157,7 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 		BootVolumeGroup:    group,
 		VolumeID:           volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
 		Attributes:         attributes,
-		CreatedAt:          createdAt,
+		CreatedAt:          timeOf(row.CreatedAt),
 		UpdatedAt:          updatedAt,
 	}, nil
 }

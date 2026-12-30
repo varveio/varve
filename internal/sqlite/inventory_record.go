@@ -56,7 +56,7 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 
 	params := sqlcgen.ListInventoryPageParams{StoragePk: storagePK, Status: status, PageLimit: int64(limit)}
 	if after != nil {
-		params.AfterCreatedAt = formatTime(after.CreatedAt)
+		params.AfterCreatedAt = storedTime(after.CreatedAt)
 		params.AfterID = after.ID[:]
 	}
 	rows, err := queries.ListInventoryPage(ctx, params)
@@ -103,11 +103,11 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload []byte
 		Attempt:            int64Pointer(row.Attempt),
 		ImportedFrom:       optionalString(row.ImportedFrom),
 
-		CommittedManifestSHA256: row.CommittedManifestSha256.String,
+		CommittedManifestSHA256: digestOf(row.CommittedManifestSha256),
 
 		StorageMatch:     storage.InventoryStorageMatch(row.StorageMatch.String),
 		ReportFormat:     row.ReportFormat.String,
-		ReportRequestKey: row.ReportRequestKey.String,
+		ReportRequestKey: digestOf(row.ReportRequestKey),
 	}
 	copy(record.ID[:], row.InventoryID)
 
@@ -135,21 +135,13 @@ func readInventoryTimes(row sqlcgen.Inventory, record *storage.InventoryRecord) 
 	if !created.Valid {
 		created = row.ImportedAt
 	}
-	createdAt, err := parseNullTime(created)
-	if err != nil || createdAt == nil {
-		return fmt.Errorf("database contains an inventory without a valid creation time: %v", err)
+	if !created.Valid {
+		return errors.New("database contains an inventory without a creation time")
 	}
-	record.CreatedAt = *createdAt
-
-	if record.AttemptStartedAt, err = parseNullTime(row.AttemptStartedAt); err != nil {
-		return fmt.Errorf("parse inventory attempt start: %w", err)
-	}
-	if record.FinishedAt, err = parseNullTime(row.SettledAt); err != nil {
-		return fmt.Errorf("parse inventory finish: %w", err)
-	}
-	if record.CancelRequestedAt, err = parseNullTime(row.CancelRequestedAt); err != nil {
-		return fmt.Errorf("parse inventory cancel request: %w", err)
-	}
+	record.CreatedAt = timeOf(created.Int64)
+	record.AttemptStartedAt = nullTimeOf(row.AttemptStartedAt)
+	record.FinishedAt = nullTimeOf(row.SettledAt)
+	record.CancelRequestedAt = nullTimeOf(row.CancelRequestedAt)
 	return nil
 }
 
@@ -158,13 +150,9 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		return nil, nil
 	}
 
-	started, err := parseNullTime(row.ObservedFrom)
-	if err != nil {
-		return nil, fmt.Errorf("parse inventory listing start: %w", err)
-	}
-	finished, err := parseNullTime(row.ObservedThrough)
-	if err != nil || finished == nil {
-		return nil, fmt.Errorf("database contains an inventory result without a valid listing end: %v", err)
+	finished := nullTimeOf(row.ObservedThrough)
+	if finished == nil {
+		return nil, errors.New("database contains an inventory result without a listing end")
 	}
 
 	return &storage.InventoryResult{
@@ -174,11 +162,11 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		SizeBytes:             int64Pointer(row.TotalBytes),
 		AllocatedBytes:        int64Pointer(row.AllocatedBytes),
 		LeftOut:               storage.LeftOut{UnsizedFiles: row.UnsizedFiles, UnmeasuredEntries: row.UnmeasuredEntries},
-		ListingStartedAt:      started,
+		ListingStartedAt:      nullTimeOf(row.ObservedFrom),
 		ListingFinishedAt:     *finished,
 		ReportFormat:          row.ReportFormat.String,
 		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
-		ManifestSHA256:        row.ManifestSha256.String,
+		ManifestSHA256:        digestOf(row.ManifestSha256),
 		VolumeID:              volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
 		ArtifactState:         storage.InventoryArtifactState(row.ArtifactState.String),
 	}, nil

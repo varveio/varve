@@ -57,11 +57,11 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 	// hold the same in every storage resource.
 	if filter.RegisteredAt.GTE != nil {
 		statement.WriteString(" AND registered_at >= ?")
-		*arguments = append(*arguments, formatTime(*filter.RegisteredAt.GTE))
+		*arguments = append(*arguments, storedBound(*filter.RegisteredAt.GTE))
 	}
 	if filter.RegisteredAt.LT != nil {
 		statement.WriteString(" AND registered_at < ?")
-		*arguments = append(*arguments, formatTime(*filter.RegisteredAt.LT))
+		*arguments = append(*arguments, storedBound(*filter.RegisteredAt.LT))
 	}
 	// A null size, refresh time, or modification time fails every comparison,
 	// so such rows never match a bound; a range given with both ends open
@@ -83,22 +83,22 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 	}
 	if filter.ObservedAt.GTE != nil {
 		statement.WriteString(" AND observed_at >= ?")
-		*arguments = append(*arguments, formatTime(*filter.ObservedAt.GTE))
+		*arguments = append(*arguments, storedBound(*filter.ObservedAt.GTE))
 	}
 	if filter.ObservedAt.LT != nil {
 		statement.WriteString(" AND observed_at < ?")
-		*arguments = append(*arguments, formatTime(*filter.ObservedAt.LT))
+		*arguments = append(*arguments, storedBound(*filter.ObservedAt.LT))
 	}
 	if filter.ModifiedAt.Given {
 		statement.WriteString(" AND " + modifiedSortExpression + " IS NOT NULL")
 	}
 	if filter.ModifiedAt.GTE != nil {
 		statement.WriteString(" AND " + modifiedSortExpression + " >= ?")
-		*arguments = append(*arguments, formatTime(*filter.ModifiedAt.GTE))
+		*arguments = append(*arguments, storedBound(*filter.ModifiedAt.GTE))
 	}
 	if filter.ModifiedAt.LT != nil {
 		statement.WriteString(" AND " + modifiedSortExpression + " < ?")
-		*arguments = append(*arguments, formatTime(*filter.ModifiedAt.LT))
+		*arguments = append(*arguments, storedBound(*filter.ModifiedAt.LT))
 	}
 	if len(filter.Observed) > 0 {
 		appendObservedCondition(statement, filter.Observed)

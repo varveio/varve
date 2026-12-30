@@ -7,6 +7,7 @@ package childsqlc
 
 import (
 	"context"
+	"database/sql"
 )
 
 const listAttributesForPaths = `-- name: ListAttributesForPaths :many
@@ -117,29 +118,29 @@ type ListRegistrationsForPathsParams struct {
 }
 
 type ListRegistrationsForPathsRow struct {
-	PathPk                        int64       `db:"path_pk"`
-	Path                          string      `db:"path"`
-	Description                   interface{} `db:"description"`
-	RegisteredAt                  string      `db:"registered_at"`
-	UpdatedAt                     string      `db:"updated_at"`
-	RefreshGeneration             int64       `db:"refresh_generation"`
-	ObservedKind                  interface{} `db:"observed_kind"`
-	ObservationCoverage           interface{} `db:"observation_coverage"`
-	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
-	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
-	EntryModifiedAt               interface{} `db:"entry_modified_at"`
-	SubtreeFileCount              interface{} `db:"subtree_file_count"`
-	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
-	ObservedAt                    interface{} `db:"observed_at"`
-	CurrentThrough                interface{} `db:"current_through"`
-	ObservationSource             interface{} `db:"observation_source"`
-	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
-	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
-	ObservationDetails            interface{} `db:"observation_details"`
-	RegistrationMethod            string      `db:"registration_method"`
+	PathPk                        int64         `db:"path_pk"`
+	Path                          string        `db:"path"`
+	Description                   interface{}   `db:"description"`
+	RegisteredAt                  int64         `db:"registered_at"`
+	UpdatedAt                     int64         `db:"updated_at"`
+	RefreshGeneration             int64         `db:"refresh_generation"`
+	ObservedKind                  interface{}   `db:"observed_kind"`
+	ObservationCoverage           interface{}   `db:"observation_coverage"`
+	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
+	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedAt                    sql.NullInt64 `db:"observed_at"`
+	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	ObservationSource             interface{}   `db:"observation_source"`
+	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{}   `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{}   `db:"observation_details"`
+	RegistrationMethod            string        `db:"registration_method"`
 }
 
 func (q *Queries) ListRegistrationsForPaths(ctx context.Context, arg ListRegistrationsForPathsParams) ([]ListRegistrationsForPathsRow, error) {

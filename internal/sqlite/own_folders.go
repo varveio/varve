@@ -225,7 +225,7 @@ func writeOwnFolderRow(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 
 	err = queries.SetVarveHomeDescription(ctx, sqlcgen.SetVarveHomeDescriptionParams{
 		Description: *row.Description,
-		UpdatedAt:   formatTime(now),
+		UpdatedAt:   storedTime(now),
 		StoragePk:   storagePK,
 		Path:        row.Path,
 	})

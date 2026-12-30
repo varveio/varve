@@ -119,8 +119,8 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		LiveListing:        sqliteBool(record.LiveListing),
 		InventoryRetention: string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
 		Attributes:         encodedAttrs,
-		CreatedAt:          formatTime(record.CreatedAt),
-		UpdatedAt:          formatTime(record.UpdatedAt),
+		CreatedAt:          storedTime(record.CreatedAt),
+		UpdatedAt:          storedTime(record.UpdatedAt),
 	})
 	if err != nil {
 		return classify(err)
@@ -154,8 +154,8 @@ func insertStorageRoot(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 	if err := queries.InsertEmptyRegisteredPath(ctx, sqlcgen.InsertEmptyRegisteredPathParams{
 		StoragePk:    storagePK,
 		Description:  desc,
-		RegisteredAt: formatTime(createdAt),
-		UpdatedAt:    formatTime(updatedAt),
+		RegisteredAt: storedTime(createdAt),
+		UpdatedAt:    storedTime(updatedAt),
 	}); err != nil {
 		return classify(err)
 	}

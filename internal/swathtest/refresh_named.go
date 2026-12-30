@@ -8,7 +8,6 @@ package swathtest
 import (
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -112,7 +111,7 @@ func (record NamedRecord) Scope(t *testing.T, prefix string) string {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(content)
-	record.Exec(t, `UPDATE inventories SET scope_prefix = ?, manifest_sha256 = ?, allocated_bytes = ?, coverage = 'full' WHERE inventory_id = ?`, prefix, hex.EncodeToString(sum[:]), NamedAllocated, record.Scoped)
+	record.Exec(t, `UPDATE inventories SET scope_prefix = ?, manifest_sha256 = ?, allocated_bytes = ?, coverage = 'full' WHERE inventory_id = ?`, prefix, sum[:], NamedAllocated, record.Scoped)
 	return location
 }
 

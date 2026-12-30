@@ -7,8 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -59,14 +57,7 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 		return storage.BucketRecord{}, errors.New("database contains invalid bucket ID")
 	}
 	bucketProvider := storage.BucketProvider(row.Provider)
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.BucketRecord{}, fmt.Errorf("parse bucket creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.BucketRecord{}, fmt.Errorf("parse bucket update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 
 	record := storage.BucketRecord{Provider: bucketProvider, Namespace: row.Namespace, Name: row.BucketName}
 	if err := storage.DecodeBucketSettings(&record, []byte(row.Settings)); err != nil {
@@ -95,13 +86,13 @@ func bucketRecord(row bucketRow) (storage.BucketRecord, error) {
 	record.Reader = storage.BucketReader(row.Reader)
 	record.InventoryRetention = storage.InventoryRetention(row.InventoryRetention)
 	record.Attributes = attributes
-	record.CreatedAt, record.UpdatedAt = createdAt, updatedAt
+	record.CreatedAt, record.UpdatedAt = timeOf(row.CreatedAt), updatedAt
 
 	return record, nil
 }
 
 // changeBucketBinding writes the Bucket's settings and advances its update time.
-func changeBucketBinding(ctx context.Context, queries *sqlcgen.Queries, changed storage.BucketRecord, stamp string) error {
+func changeBucketBinding(ctx context.Context, queries *sqlcgen.Queries, changed storage.BucketRecord, stamp int64) error {
 	if err := setBucketBinding(ctx, queries, changed); err != nil {
 		return err
 	}

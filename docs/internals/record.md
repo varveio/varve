@@ -313,9 +313,9 @@ That guide converts a record of versions 6..12, which the 0.4 release candidates
 
 From the baseline onward, an open that is not read-only applies newer numbered migrations under the migration lock, and the command reports the upgrade. A migration marked `NO TRANSACTION` commits its changes in one transaction of its own, and Goose writes the version row after that commit; a crash between the two leaves an upgraded record at the old version, so such a migration must be safe to apply again. Stop any server of an earlier release before opening a record with a newer release.
 
-Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond order. Every instant reaches the adapter cut to the microsecond ([storage.Instant](../../internal/storage/instant.go)). A record written by an earlier release may hold nanoseconds; the adapter reads, compares and answers them as stored, and the fixed width keeps them in order with newer values.
+Every time is an `INTEGER`, the microseconds since the Unix epoch in UTC, and every SHA-256 a `BLOB` of its 32 bytes; CHECKs refuse other types, a time outside the years 1 to 9999 and another length. Every instant reaches the adapter cut to the microsecond ([storage.Instant](../../internal/storage/instant.go)), and only the adapter converts these values. In a SQL shell, `datetime(observed_at / 1000000, 'unixepoch')` shows a time and `lower(hex(manifest_sha256))` a digest.
 [Schema checks](../../internal/sqlite/open_schema.go) ·
-[Timestamp writer](../../internal/sqlite/repository.go) ·
+[Encodings](../../internal/sqlite/stored_values.go) ·
 [Open refusal tests](../../internal/sqlite/open_existing_refusal_test.go) ·
 [Baseline upgrade refusal tests](../../internal/sqlite/open_upgrade_test.go)
 

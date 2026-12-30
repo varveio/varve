@@ -436,22 +436,18 @@ func wantOwnRows(t *testing.T, step string, objects map[string]testobjectstore.O
 				atNewest++
 			}
 		}
-		fields := strings.Fields(got["own "+path])
-		if len(fields) == 4 {
-			fields = slices.Insert(fields, 3, "")
-		}
 		var row [4]int64
-		if _, err := fmt.Sscan(strings.Join([]string{fields[0], fields[1], fields[2], fields[4]}, " "), &row[0], &row[1], &row[2], &row[3]); err != nil {
+		var told int64
+		if _, err := fmt.Sscan(got["own "+path], &row[0], &row[1], &row[2], &told, &row[3]); err != nil {
 			t.Fatalf("%s: own row of %q, %q: %v", step, path, got["own "+path], err)
 		}
-		told, err := time.Parse(time.RFC3339Nano, fields[3])
 		switch {
 		case row[0] != files || row[1] != size || row[2] != 0:
 			t.Errorf("%s: %q owns %q; its objects are %d of %d bytes", step, path, got["own "+path], files, size)
-		case files == 0 && (fields[3] != "" || row[3] > 0):
-			t.Errorf("%s: %q owns nothing and has newest time %q of %d objects", step, path, fields[3], row[3])
-		case files > 0 && (err != nil || !told.Equal(newest) || row[3] != atNewest):
-			t.Errorf("%s: %q has newest time %q of %d objects; want %v of %d", step, path, fields[3], row[3], newest, atNewest)
+		case files == 0 && (told != 0 || row[3] > 0):
+			t.Errorf("%s: %q owns nothing and has newest time %d of %d objects", step, path, told, row[3])
+		case files > 0 && (told != newest.UnixMicro() || row[3] != atNewest):
+			t.Errorf("%s: %q has newest time %d of %d objects; want %v of %d", step, path, told, row[3], newest, atNewest)
 		}
 
 		for label, lengths := range classes {

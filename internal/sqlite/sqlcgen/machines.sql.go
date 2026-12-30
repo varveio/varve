@@ -32,8 +32,8 @@ type GetMachineByIDRow struct {
 	Name            string         `db:"name"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
@@ -74,8 +74,8 @@ type GetMachineBySlugRow struct {
 	Name            string         `db:"name"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
@@ -162,8 +162,8 @@ type InsertMachineParams struct {
 	Name        string         `db:"name"`
 	Description sql.NullString `db:"description"`
 	Tags        string         `db:"tags"`
-	CreatedAt   string         `db:"created_at"`
-	UpdatedAt   string         `db:"updated_at"`
+	CreatedAt   int64          `db:"created_at"`
+	UpdatedAt   int64          `db:"updated_at"`
 }
 
 func (q *Queries) InsertMachine(ctx context.Context, arg InsertMachineParams) (sql.Result, error) {
@@ -246,8 +246,8 @@ type ListMachinesRow struct {
 	Name            string         `db:"name"`
 	Description     sql.NullString `db:"description"`
 	Tags            string         `db:"tags"`
-	CreatedAt       string         `db:"created_at"`
-	UpdatedAt       string         `db:"updated_at"`
+	CreatedAt       int64          `db:"created_at"`
+	UpdatedAt       int64          `db:"updated_at"`
 	FilesystemCount int64          `db:"filesystem_count"`
 }
 
@@ -293,7 +293,7 @@ WHERE machine_id = ?3
 
 type PatchMachineTagsParams struct {
 	Patch     string `db:"patch"`
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	MachineID []byte `db:"machine_id"`
 }
 
@@ -315,7 +315,7 @@ WHERE machine_pk = ?3
 
 type RenameMachineParams struct {
 	Name      string `db:"name"`
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	MachinePk int64  `db:"machine_pk"`
 }
 
@@ -353,7 +353,7 @@ WHERE machine_id = ?3
 
 type SetMachineDescriptionParams struct {
 	Description sql.NullString `db:"description"`
-	UpdatedAt   string         `db:"updated_at"`
+	UpdatedAt   int64          `db:"updated_at"`
 	MachineID   []byte         `db:"machine_id"`
 }
 
@@ -394,7 +394,7 @@ WHERE EXISTS (
 `
 
 type TouchMachineSlugTagPathsParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	OldSlug   string `db:"old_slug"`
 }
 

@@ -126,7 +126,7 @@ func TestPublishFiguresStoresEveryPath(t *testing.T) {
 	wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
 
 	got := queryLines(t, record.store.db, "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_unsized_files || ' ' || own_last_modified_at FROM paths WHERE path = 'a/'")
-	if want := "a/ 1 10 0 " + formatTime(record.listed); len(got) != 1 || got[0] != want {
+	if want := fmt.Sprint("a/ 1 10 0 ", storedTime(record.listed)); len(got) != 1 || got[0] != want {
 		t.Errorf("own totals of a/ = %q, want %q", got, want)
 	}
 	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || total_bytes FROM inventories"); !slices.Equal(got, []string{"10 100"}) {
@@ -287,7 +287,7 @@ func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantStored(t, record, test.kept, test.kept, test.kept, false)
-			if got := queryLines(t, record.store.db, "SELECT coalesce(profiles_manifest_sha256, 'null') FROM inventory_handles"); !slices.Equal(got, []string{test.profiles}) {
+			if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_handles"); !slices.Equal(got, []string{test.profiles}) {
 				t.Errorf("kept profiles are at %.8q, want %.8s", got, test.profiles)
 			}
 
@@ -330,7 +330,7 @@ func TestProfilesStayGoneWhenTheManifestReturns(t *testing.T) {
 		if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, update); err != nil {
 			t.Fatal(err)
 		}
-		if got := queryLines(t, record.store.db, "SELECT coalesce(profiles_manifest_sha256, 'null') FROM inventory_handles"); !slices.Equal(got, []string{"null"}) {
+		if got := queryLines(t, record.store.db, "SELECT iif(profiles_manifest_sha256 IS NULL, 'null', lower(hex(profiles_manifest_sha256))) FROM inventory_handles"); !slices.Equal(got, []string{"null"}) {
 			t.Errorf("after %.8s to %.8s the profiles are at %.8q, want no manifest", update.Expected.ManifestSHA256, update.ManifestSHA256, got)
 		}
 	}
@@ -440,10 +440,10 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_coverage = 'partial' WHERE path = 'a/'",
 		"INSERT INTO path_own_classes VALUES (999999, 'STANDARD', 1, 10, 0, 10, 0, 0)",
 		"INSERT INTO path_profiles VALUES (" + pk + ", X'A10000000000000000000000', 1, 'varve', '[]', NULL)",
-		"UPDATE inventory_handles SET figures_manifest_sha256 = '" + firstManifest + "'",
+		"UPDATE inventory_handles SET figures_manifest_sha256 = X'" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
 		"INSERT INTO path_profiles VALUES (" + pk + ", X'A10000000000000000000000', 1, 'varve', X'007B7D', X'025B5D')",
-		"UPDATE inventory_handles SET profiles_manifest_sha256 = 'short'",
+		"UPDATE inventory_handles SET profiles_manifest_sha256 = X'5511'",
 		"INSERT INTO path_pattern_rules VALUES (999999, 1, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 0, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (" + pk + ", 1, X'7275')",

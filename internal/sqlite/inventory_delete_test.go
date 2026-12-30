@@ -117,9 +117,9 @@ func TestDeleteInventoryAfterConcurrentSelectionIsRefused(t *testing.T) {
 		StoragePk:      pk,
 		InventoryID:    id[:],
 		Location:       "/listing",
-		PublishedAt:    formatTime(inventoryTestTime),
-		ManifestSha256: strings.Repeat("a", 64),
-		AttachedAt:     formatTime(inventoryTestTime),
+		PublishedAt:    storedTime(inventoryTestTime),
+		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
+		AttachedAt:     storedTime(inventoryTestTime),
 		Snapshot:       []byte{},
 	}); err != nil {
 		t.Fatal(err)

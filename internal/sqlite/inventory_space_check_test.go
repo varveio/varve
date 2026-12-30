@@ -25,7 +25,7 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	measuredAt := formatTime(inventoryTestTime)
+	measuredAt := storedTime(inventoryTestTime)
 	var invPK int64
 	if err := store.db.QueryRowContext(ctx, `
 		INSERT INTO inventories (
@@ -42,7 +42,7 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 			manifest_sha256
 		) VALUES (X'0102030405060708090a0b0c', ?, 'completed', ?, 'external', 'imported', '/listing', ?, 'full', ?, ?)
 		RETURNING inventory_pk
-	`, pk, measuredAt, measuredAt, measuredAt, strings.Repeat("a", 64)).Scan(&invPK); err != nil {
+	`, pk, measuredAt, measuredAt, measuredAt, storedDigest(strings.Repeat("a", 64))).Scan(&invPK); err != nil {
 		t.Fatal(err)
 	}
 	insert := func(total, free, available, measured any) error {
@@ -59,7 +59,7 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 				filesystem_available_bytes,
 				filesystem_measured_at
 			) VALUES (?, ?, '/listing', ?, ?, ?, ?, ?, ?, ?)
-		`, pk, invPK, measuredAt, strings.Repeat("a", 64), measuredAt, total, free, available, measured)
+		`, pk, invPK, measuredAt, storedDigest(strings.Repeat("a", 64)), measuredAt, total, free, available, measured)
 		return err
 	}
 

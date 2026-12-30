@@ -115,7 +115,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 
 	var stamped string
 	var generation int64
-	err = db.QueryRow("SELECT h.figures_manifest_sha256, h.figures_registration_generation - s.registration_generation FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)").Scan(&stamped, &generation)
+	err = db.QueryRow("SELECT lower(hex(h.figures_manifest_sha256)), h.figures_registration_generation - s.registration_generation FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)").Scan(&stamped, &generation)
 	if err != nil || "sha256:"+stamped != manifestDigest(t, location) || generation != 0 {
 		t.Errorf("stamp = %q, generation off by %d, %v", stamped, generation, err)
 	}

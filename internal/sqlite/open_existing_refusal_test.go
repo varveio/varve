@@ -108,7 +108,7 @@ func leaveCurrentWAL(t *testing.T, path string) {
 	source := freshRecord(t)
 	db := rawDatabase(t, source)
 	defer db.Close()
-	execAll(t, db, "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (zeroblob(12), 'wal-probe', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
+	execAll(t, db, "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (zeroblob(12), 'wal-probe', 0, 0)")
 	copyLiveWAL(t, source, path)
 }
 

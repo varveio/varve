@@ -294,7 +294,7 @@ func (store *Store) ApplyRegistrationsAtomically(ctx context.Context, id extid.S
 func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, write storage.RegistrationWrite, now time.Time) (storage.RegistrationWriteResult, error) {
 	path := write.Path
 	input := write.Input
-	stamp := formatTime(now)
+	stamp := storedTime(now)
 
 	created := false
 	var pathPK int64
@@ -381,7 +381,7 @@ func writeTags(ctx context.Context, queries *sqlcgen.Queries, pathPK int64, inpu
 
 // writeDescription removes or sets one path's description as input says,
 // and reports whether it changed.
-func writeDescription(ctx context.Context, queries *sqlcgen.Queries, pathPK int64, input storage.RegisterPathInput, stamp string) (bool, error) {
+func writeDescription(ctx context.Context, queries *sqlcgen.Queries, pathPK int64, input storage.RegisterPathInput, stamp int64) (bool, error) {
 	var result sql.Result
 	var err error
 	switch {
@@ -468,11 +468,11 @@ func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storage
 	if err != nil {
 		return false, err
 	}
-	stamp := formatTime(now)
+	stamp := storedTime(now)
 	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
 		StoragePk:    storagePK,
 		Path:         path,
-		RegisteredAt: formatTime(now),
+		RegisteredAt: storedTime(now),
 		UpdatedAt:    stamp,
 	})
 	if err != nil {
@@ -538,15 +538,12 @@ func nullableFloat64(raw any) (*float64, error) {
 }
 
 func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.GetRegisteredPathRow) (storage.PathRecord, error) {
-	record := storage.PathRecord{StorageID: id, Path: path, RegistrationMethod: storage.RegistrationMethod(row.RegistrationMethod)}
-
-	registeredAt, valid := nullableTime(row.RegisteredAt)
-	if !valid {
-		return storage.PathRecord{}, errors.New("database contains invalid prefix registration time")
-	}
-	record.RegisteredAt = registeredAt
-	if record.UpdatedAt, valid = nullableTime(row.UpdatedAt); !valid {
-		return storage.PathRecord{}, errors.New("database contains invalid prefix update time")
+	record := storage.PathRecord{
+		StorageID:          id,
+		Path:               path,
+		RegistrationMethod: storage.RegistrationMethod(row.RegistrationMethod),
+		RegisteredAt:       timeOf(row.RegisteredAt),
+		UpdatedAt:          timeOf(row.UpdatedAt),
 	}
 	if description, ok := nullableString(row.Description); ok {
 		record.Description = &description
@@ -557,41 +554,32 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 			row.ObservationCoverage,
 			row.EntrySizeBytes,
 			row.EntryAllocatedBytes,
-			row.EntryModifiedAt,
 			row.SubtreeFileCount,
 			row.SubtreeSizeBytes,
 			row.SubtreeAllocatedBytes,
-			row.SubtreeNewestModifiedAt,
-			row.EvidenceStartedAt,
-			row.ObservedAt,
-			row.CurrentThrough,
 			row.ObservationSource,
 			row.ObservationInventoryID,
 			row.ObservationVersionStampSha256,
 			row.ObservationDetails,
-		) {
+		) &&
+			!row.EntryModifiedAt.Valid && !row.SubtreeNewestModifiedAt.Valid &&
+			!row.EvidenceStartedAt.Valid && !row.ObservedAt.Valid && !row.CurrentThrough.Valid {
 			return record, nil
 		}
 		return storage.PathRecord{}, errors.New("database contains incomplete prefix observation")
 	}
 
-	observedFrom, err := parseStoredTime(row.EvidenceStartedAt)
-	if err != nil {
-		return storage.PathRecord{}, errors.New("database contains invalid prefix observation start time")
-	}
-	observedAt, observedOK := nullableTime(row.ObservedAt)
-	currentThrough, currentThroughOK := nullableTime(row.CurrentThrough)
 	coverage, coverageOK := nullableString(row.ObservationCoverage)
 
-	if !observedOK || !currentThroughOK || !coverageOK {
+	if !row.ObservedAt.Valid || !row.CurrentThrough.Valid || !coverageOK {
 		return storage.PathRecord{}, errors.New("database contains incomplete prefix observation")
 	}
 	obs := storage.ObservationRecord{
 		Kind:             reconcile.Kind(kind),
 		Coverage:         reconcile.Coverage(coverage),
-		ObservedFrom:     observedFrom,
-		ObservedAt:       observedAt,
-		CurrentThroughAt: currentThrough,
+		ObservedFrom:     nullTimeOf(row.EvidenceStartedAt),
+		ObservedAt:       timeOf(row.ObservedAt.Int64),
+		CurrentThroughAt: timeOf(row.CurrentThrough.Int64),
 	}
 	if row.EntrySizeBytes != nil || row.EntryAllocatedBytes != nil {
 		size, allocated, bytes, err := readSizes(row.EntrySizeBytes, row.EntryAllocatedBytes)
@@ -600,31 +588,25 @@ func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.Get
 		}
 		obs.Exact = &storage.ExactRecord{SizeBytes: size, AllocatedBytes: allocated, Bytes: bytes}
 	}
-	if row.EntryModifiedAt != nil {
-		exactModifiedAt, valid := nullableTime(row.EntryModifiedAt)
-		if !valid {
-			return storage.PathRecord{}, errors.New("database contains invalid exact prefix modification time")
-		}
+	if row.EntryModifiedAt.Valid {
 		if obs.Exact == nil {
 			return storage.PathRecord{}, errors.New("database contains incomplete exact prefix facts")
 		}
-		obs.Exact.ModifiedAt = &exactModifiedAt
+		obs.Exact.ModifiedAt = nullTimeOf(row.EntryModifiedAt)
 	}
-	if row.SubtreeFileCount != nil || row.SubtreeSizeBytes != nil || row.SubtreeNewestModifiedAt != nil {
+	if row.SubtreeFileCount != nil || row.SubtreeSizeBytes != nil || row.SubtreeNewestModifiedAt.Valid {
 		statsCount, countOK := nullableInt64(row.SubtreeFileCount)
 		size, allocated, statsBytes, err := readSizes(row.SubtreeSizeBytes, row.SubtreeAllocatedBytes)
 		if !countOK || err != nil {
 			return storage.PathRecord{}, errors.New("database contains incomplete prefix stats")
 		}
-		stats := storage.StatsRecord{Count: statsCount, Bytes: statsBytes, SizeBytes: size, AllocatedBytes: allocated}
-		if row.SubtreeNewestModifiedAt != nil {
-			modifiedAt, valid := nullableTime(row.SubtreeNewestModifiedAt)
-			if !valid {
-				return storage.PathRecord{}, errors.New("database contains invalid prefix stats modification time")
-			}
-			stats.ModifiedAt = &modifiedAt
+		obs.Stats = &storage.StatsRecord{
+			Count:          statsCount,
+			Bytes:          statsBytes,
+			SizeBytes:      size,
+			AllocatedBytes: allocated,
+			ModifiedAt:     nullTimeOf(row.SubtreeNewestModifiedAt),
 		}
-		obs.Stats = &stats
 	}
 
 	var rawDetails []byte
@@ -683,6 +665,7 @@ func optionalInventoryIDAny(raw any) (*extid.Payload, error) {
 }
 
 func observationProvenance(obs *storage.ObservationRecord, rawSource, rawInventoryID, rawStamp any) error {
+	stamp, _ := rawStamp.([]byte)
 	source, ok := nullableString(rawSource)
 	if !ok {
 		return errors.New("database contains invalid observation source")
@@ -691,15 +674,7 @@ func observationProvenance(obs *storage.ObservationRecord, rawSource, rawInvento
 	if err != nil {
 		return err
 	}
-	var stamp string
-	if rawStamp != nil {
-		s, stampOK := nullableString(rawStamp)
-		if !stampOK {
-			return errors.New("database contains invalid observation run")
-		}
-		stamp = s
-	}
-	return storage.DecodeObservationProvenance(obs, storage.ObservationSource(source), inventoryID, stamp)
+	return storage.DecodeObservationProvenance(obs, storage.ObservationSource(source), inventoryID, digestOf(stamp))
 }
 
 func allNull(values ...any) bool {

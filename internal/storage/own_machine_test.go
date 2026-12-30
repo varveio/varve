@@ -6,6 +6,7 @@ package storage_test
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -19,7 +20,7 @@ var testOwnMachine = storage.OwnMachine{ID: extid.Payload{0xfe, 0x01}, Name: "te
 // it as an importer does when the record has none.
 func ensureMachine(t *testing.T, db *sql.DB, name string) int64 {
 	t.Helper()
-	stamp := "2026-11-03T12:00:00.000000000Z"
+	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT INTO machines (
   machine_id,
   name,

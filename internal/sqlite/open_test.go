@@ -290,12 +290,12 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 	assertStamp := func(path string, want time.Time) {
 		t.Helper()
 
-		var got string
+		var got int64
 		if err := store.db.QueryRowContext(ctx, "SELECT registered_at FROM paths WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE storage_id = ?) AND path = ?", id.Payload[:], path).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
-		if got != formatTime(want) {
-			t.Fatalf("%q registered_at stamp = %q, want %q", path, got, formatTime(want))
+		if got != storedTime(want) {
+			t.Fatalf("%q registered_at stamp = %d, want %d", path, got, storedTime(want))
 		}
 	}
 
@@ -344,33 +344,6 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		t.Fatalf("re-registration registered_at = (%v, %v), want %v", reregistered.RegisteredAt, err, reregisteredAt)
 	}
 	assertStamp("explicit", reregisteredAt)
-}
-
-func TestGetRegisteredPathRejectsInvalidObservationDecode(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	var storagePK int64
-	if err := store.db.QueryRow("SELECT storage_pk FROM storage_resources WHERE storage_id = ?", id.Payload[:]).Scan(&storagePK); err != nil {
-		t.Fatal(err)
-	}
-	_, err := store.db.Exec(`UPDATE paths
-SET
-  observed_kind = 'directory',
-  observation_coverage = 'full',
-  observation_source = 'live',
-  subtree_file_count = 1,
-  subtree_size_bytes = 1,
-  subtree_allocated_bytes = 1,
-  observed_at = 'not-a-time',
-  current_through = 'not-a-time'
-WHERE storage_pk = ?
-  AND path = ''`, storagePK)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), ""); err == nil || err.Error() != "database contains incomplete prefix observation" {
-		t.Fatalf("corrupt observation error = %v", err)
-	}
 }
 
 func TestPathObservationRepositoryRejectsFileWithoutExactFacts(t *testing.T) {
@@ -453,7 +426,7 @@ WHERE storage_pk = (
   SELECT storage_pk
   FROM storage_resources
   WHERE resource_kind = ? AND storage_id = ?
-) AND path = ?`, invalidKind, invalidKind, formatTime(observedAt), formatTime(observedAt), resourceKind(id), id.Payload[:], path)
+) AND path = ?`, invalidKind, invalidKind, storedTime(observedAt), storedTime(observedAt), resourceKind(id), id.Payload[:], path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,8 +550,8 @@ func TestWriterContentionReturnsUnavailable(t *testing.T) {
   ?,
   'held',
   'bucket',
-  '2026-08-13T00:00:00.000000000Z',
-  '2026-08-13T00:00:00.000000000Z'
+  0,
+  0
 )`, make([]byte, 12)); err != nil {
 		t.Fatal(err)
 	}

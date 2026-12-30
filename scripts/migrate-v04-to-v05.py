@@ -59,6 +59,8 @@ MAX_ATTR_MEMBER_BYTES = 1024
 MAX_STORAGE_CLASS_BYTES = 256
 MAX_SAFE_INTEGER = 9007199254740991  # 2^53 - 1
 MAX_PREFLIGHT_ERRORS = 25
+# What a store report shows is current through 48 hours before its time; in microseconds.
+REPORT_LAG = 48 * 60 * 60 * 1_000_000
 
 GOOSE_VERSION_TABLE_SQL = (
     "CREATE TABLE goose_db_version (\n"
@@ -353,12 +355,49 @@ def decode_attribute_json(value_json: str) -> list[tuple[str, str, Optional[floa
     raise ValueError(f"unsupported attribute JSON type: {type(decoded).__name__}")
 
 
-def subtract_48h(ts: str) -> str:
-    """Subtract 48 hours from a fixed UTC RFC3339 timestamp, keeping subseconds."""
-    if len(ts) < 20 or ts[10] != "T" or not ts.endswith("Z"):
-        raise MigrationError(f"unexpected timestamp format: {ts!r}")
-    dt = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=48)
-    return dt.strftime("%Y-%m-%dT%H:%M:%S") + ts[19:]
+def instant(text: Optional[str]) -> Optional[int]:
+    """The microseconds since the Unix epoch of a UTC RFC 3339 timestamp.
+
+    Older records hold nanoseconds; Varve cuts an instant to the microsecond.
+    """
+    if text is None:
+        return None
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", text)
+    if match is None:
+        raise ValueError(f"unexpected timestamp format: {text!r}")
+    seconds = datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%S") - datetime(1970, 1, 1)
+    return seconds // timedelta(microseconds=1) + int((match[2] or "").ljust(6, "0")[:6])
+
+
+def digest(text: Optional[str]) -> Optional[bytes]:
+    """The 32 bytes of a SHA-256 in hexadecimal digits."""
+    if text is None:
+        return None
+    if re.fullmatch(r"[0-9a-f]{64}", text) is None:
+        raise ValueError(f"unexpected SHA-256 format: {text!r}")
+    return bytes.fromhex(text)
+
+
+def register_encodings(src: sqlite3.Connection) -> list[str]:
+    """Give src's queries instant() and digest(), and return what they refuse.
+
+    SQLite reports only that a function failed, not why.
+    """
+    refused: list[str] = []
+
+    def reporting(convert: Any) -> Any:
+        def converted(text: Any) -> Any:
+            try:
+                return convert(text)
+            except (TypeError, ValueError) as exc:
+                refused.append(str(exc))
+                raise
+
+        return converted
+
+    src.create_function("instant", 1, reporting(instant), deterministic=True)
+    src.create_function("digest", 1, reporting(digest), deterministic=True)
+    return refused
 
 
 def build_observation_details(
@@ -669,7 +708,13 @@ def migrate_database(
                 dst.execute(stmt)
             dst.execute(GOOSE_VERSION_TABLE_SQL)
 
-            counts = copy_all_tables(src, dst)
+            refused = register_encodings(src)
+            try:
+                counts = copy_all_tables(src, dst)
+            except sqlite3.OperationalError as exc:
+                if refused:
+                    raise MigrationError(f"{source_path}: {refused[0]}") from exc
+                raise
 
             # Initialize goose_db_version matching Goose's applied v1 state.
             dst.executemany(
@@ -759,7 +804,9 @@ def copy_all_tables(
     # 1. machines
     rows = src.execute(
         """
-        SELECT machine_pk, machine_id, name, description, tags, created_at, updated_at
+        SELECT
+          machine_pk, machine_id, name, description, tags,
+          instant(created_at), instant(updated_at)
         FROM machines
         ORDER BY machine_pk
         """
@@ -789,7 +836,7 @@ def copy_all_tables(
         """
         SELECT
           cloud_account_pk, cloud_account_id, slug, name, provider,
-          provider_account_id, description, tags, settings, created_at, updated_at
+          provider_account_id, description, tags, settings, instant(created_at), instant(updated_at)
         FROM cloud_accounts
         ORDER BY cloud_account_pk
         """
@@ -810,7 +857,7 @@ def copy_all_tables(
         """
         SELECT
           storage_pk, storage_id, slug, resource_kind, declared_locator,
-          current_locator, created_at, updated_at, machine_pk, live_listing,
+          current_locator, instant(created_at), instant(updated_at), machine_pk, live_listing,
           marker_expected, boot_volume_group, volume_id_kind, volume_id_value,
           inventory_retention, registration_generation
         FROM storage_resources
@@ -879,16 +926,16 @@ def copy_all_tables(
         f"""
         SELECT
           inventory_pk, id, storage_pk, interruption_reason, status, engine_phase,
-          scope_prefix, auth_mode, attempt, requested_at, imported_at, ownership,
-          location, snapshot, storage_match, attempt_started_at, settled_at,
-          cancel_requested_at, launch_options, resupply, listing_error, coverage,
+          scope_prefix, auth_mode, attempt, instant(requested_at), instant(imported_at), ownership,
+          location, snapshot, storage_match, instant(attempt_started_at), instant(settled_at),
+          instant(cancel_requested_at), launch_options, resupply, listing_error, coverage,
           object_count, total_bytes, allocated_bytes, unsized_files,
-          unmeasured_entries, observed_from, observed_through, unread_entries_only,
-          manifest_sha256, volume_id_kind, volume_id_value, artifact_state,
+          unmeasured_entries, instant(observed_from), instant(observed_through), unread_entries_only,
+          digest(manifest_sha256), volume_id_kind, volume_id_value, artifact_state,
           use_error, use_error_details,
           {origin_expr},
-          {commit_key_expr},
-          {committed_manifest_expr},
+          digest({commit_key_expr}),
+          digest({committed_manifest_expr}),
           {imported_from_expr},
           {report_format_expr},
           {hns_expr}
@@ -931,18 +978,18 @@ def copy_all_tables(
           h.storage_pk,
           i.inventory_pk,
           h.location,
-          h.published_at,
-          h.manifest_sha256,
-          h.attached_at,
+          instant(h.published_at),
+          digest(h.manifest_sha256),
+          instant(h.attached_at),
           h.snapshot,
           h.filesystem_total_bytes,
           h.filesystem_free_bytes,
           h.filesystem_available_bytes,
-          h.filesystem_measured_at,
-          h.figures_manifest_sha256,
+          instant(h.filesystem_measured_at),
+          digest(h.figures_manifest_sha256),
           h.figures_registration_generation,
-          h.profiles_manifest_sha256,
-          {lineage_expr}
+          digest(h.profiles_manifest_sha256),
+          digest({lineage_expr})
         FROM inventory_handles h
         JOIN storage_resources sr ON sr.storage_pk = h.storage_pk
         JOIN inventories i ON i.storage_pk = sr.storage_pk AND i.id = sr.inventory_id
@@ -997,17 +1044,17 @@ def copy_all_tables(
         f"""
         SELECT
           registration_pk, storage_pk, path, description, registration_method,
-          registered_at, updated_at, refresh_generation, varve_home,
+          instant(registered_at), instant(updated_at), refresh_generation, varve_home,
           own_file_count, own_size_bytes, own_unsized_files,
-          own_last_modified_at, own_newest_files, own_coverage,
+          instant(own_last_modified_at), own_newest_files, own_coverage,
           kind, coverage,
-          entry_size_bytes, entry_allocated_bytes, entry_last_modified_at,
+          entry_size_bytes, entry_allocated_bytes, instant(entry_last_modified_at),
           subtree_file_count, subtree_size_bytes, subtree_allocated_bytes,
-          subtree_last_modified_at,
-          {observed_from_expr}, observed_at, {from_report_expr},
+          instant(subtree_last_modified_at),
+          instant({observed_from_expr}), instant(observed_at), {from_report_expr},
           observation_source,
           coalesce(observation_inventory_id, version_inventory_id),
-          coalesce(observation_run, version_manifest_sha256),
+          digest(coalesce(observation_run, version_manifest_sha256)),
           permission_denied_count, nested_mount_count, symlink_count,
           over_budget_count, io_error_count, unread_entries_only,
           subtree_unsized_files, subtree_unmeasured_entries
@@ -1040,7 +1087,7 @@ def copy_all_tables(
             current_through = None
             obs_details = None
         else:
-            current_through = subtract_48h(obs_at) if from_report else obs_at
+            current_through = obs_at - REPORT_LAG if from_report else obs_at
             if has_observed_from:
                 evidence_started_at = obs_from
             else:

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
@@ -272,7 +273,7 @@ func sameEstimate(got, want objprice.Estimate) bool {
 // importer records a Filesystem on another machine.
 func moveToMachine(t *testing.T, db *sql.DB, id extid.Payload, name string) {
 	t.Helper()
-	stamp := "2026-11-03T12:00:00.000000000Z"
+	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT INTO machines (
   machine_id,
   name,

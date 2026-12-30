@@ -77,7 +77,7 @@ func insertOtherMachineFilesystem(t *testing.T, database, slug, machine, locator
 	}
 	defer db.Close()
 
-	stamp := "2026-11-03T12:00:00.000000000Z"
+	stamp := time.Now().UnixMicro()
 	machinePK := ensureMachine(t, db, machine)
 	result, err := db.Exec(`INSERT INTO storage_resources (
   storage_id,
@@ -125,7 +125,7 @@ func TestOtherMachineLocatorIsUniquePerMachine(t *testing.T) {
   machine_pk,
   created_at,
   updated_at
-) VALUES (randomblob(12), 'filesystem', ?, ?, ?, '2026-11-03T12:00:00.000000000Z', '2026-11-03T12:00:00.000000000Z')`, locator, locator, machinePK)
+) VALUES (randomblob(12), 'filesystem', ?, ?, ?, 0, 0)`, locator, locator, machinePK)
 		if err == nil {
 			t.Fatalf("second Filesystem at %s on machine %s was accepted", locator, machine)
 		}

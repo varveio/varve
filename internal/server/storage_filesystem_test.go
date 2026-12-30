@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	swathlocal "github.com/varveio/swath/source/local"
 
@@ -520,7 +521,7 @@ func TestWriteStorageMarker(t *testing.T) {
 func (record diskRecord) moveToOtherMachine(t *testing.T, id string) {
 	t.Helper()
 	db := record.db(t)
-	stamp := "2026-11-26T12:00:00.000000000Z"
+	stamp := time.Now().UnixMicro()
 	if _, err := db.Exec(`INSERT OR IGNORE INTO machines (
   machine_id,
   name,

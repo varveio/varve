@@ -132,8 +132,8 @@ type InsertCloudAccountParams struct {
 	Description       sql.NullString `db:"description"`
 	Tags              string         `db:"tags"`
 	Settings          string         `db:"settings"`
-	CreatedAt         string         `db:"created_at"`
-	UpdatedAt         string         `db:"updated_at"`
+	CreatedAt         int64          `db:"created_at"`
+	UpdatedAt         int64          `db:"updated_at"`
 }
 
 func (q *Queries) InsertCloudAccount(ctx context.Context, arg InsertCloudAccountParams) error {
@@ -225,7 +225,7 @@ type SetCloudAccountParams struct {
 	Tags              string         `db:"tags"`
 	ProviderAccountID interface{}    `db:"provider_account_id"`
 	Settings          string         `db:"settings"`
-	UpdatedAt         string         `db:"updated_at"`
+	UpdatedAt         int64          `db:"updated_at"`
 	CloudAccountID    []byte         `db:"cloud_account_id"`
 }
 

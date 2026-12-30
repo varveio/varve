@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -99,39 +98,6 @@ func nullableInt64Value(value *int64) any {
 	return *value
 }
 
-// nullableFormattedTime is value as the record's RFC 3339 text, or NULL when
-// value is nil or outside the years 1 to 9999, which RFC 3339 cannot carry:
-// the record keeps such a time as unknown.
-func nullableFormattedTime(value *time.Time) any {
-	if value == nil || !storage.WritableYear(value) {
-		return nil
-	}
-
-	return formatTime(*value)
-}
-
-// nullableObservedFrom is value as the record's RFC 3339 text, or NULL when
-// value is nil, zero, or outside the years RFC 3339 can carry.
-func nullableObservedFrom(value *time.Time) any {
-	if value == nil || value.IsZero() {
-		return nil
-	}
-
-	return nullableFormattedTime(value)
-}
-
-func nullableTime(value any) (time.Time, bool) {
-	raw, ok := nullableString(value)
-	if !ok {
-		return time.Time{}, false
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil || formatTime(parsed) != raw {
-		return time.Time{}, false
-	}
-	return parsed, true
-}
-
 // ownerID qualifies a stored payload by its resource kind, a machine
 // included.
 func ownerID(kind string, payload []byte) (extid.StorageOrMachineID, error) {
@@ -161,10 +127,6 @@ func resourceKind(id extid.StorageID) string {
 	default:
 		return ""
 	}
-}
-
-func formatTime(value time.Time) string {
-	return value.UTC().Format("2006-01-02T15:04:05.000000000Z")
 }
 
 func rowsChanged(result sql.Result) (bool, error) {

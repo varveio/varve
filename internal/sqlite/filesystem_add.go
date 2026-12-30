@@ -166,7 +166,7 @@ func recordRepeatedFilesystem(ctx context.Context, queries *sqlcgen.Queries, oth
 	_, err = queries.RecordRepeatedFilesystemAdd(ctx, sqlcgen.RecordRepeatedFilesystemAddParams{
 		BootVolumeGroup: group,
 		MarkerExpected:  sqliteBool(ownMarker),
-		UpdatedAt:       formatTime(addition.Now),
+		UpdatedAt:       storedTime(addition.Now),
 		StorageID:       id.Payload[:],
 		CurrentLocator:  recorded.Filesystem.CurrentLocator,
 	})
@@ -228,8 +228,8 @@ func insertNewFilesystem(ctx context.Context, queries *sqlcgen.Queries, other *i
 		VolumeIDKind:       kind,
 		VolumeIDValue:      value,
 		Attributes:         encodedAttrs,
-		CreatedAt:          formatTime(record.CreatedAt),
-		UpdatedAt:          formatTime(record.UpdatedAt),
+		CreatedAt:          storedTime(record.CreatedAt),
+		UpdatedAt:          storedTime(record.UpdatedAt),
 	})
 	if err != nil && record.Slug == nil {
 		return 0, classify(err)
@@ -255,8 +255,8 @@ func insertFilesystemRoot(ctx context.Context, queries *sqlcgen.Queries, storage
 	err := queries.InsertEmptyRegisteredPath(ctx, sqlcgen.InsertEmptyRegisteredPathParams{
 		StoragePk:    storagePK,
 		Description:  description,
-		RegisteredAt: formatTime(addition.Record.CreatedAt),
-		UpdatedAt:    formatTime(addition.Record.UpdatedAt),
+		RegisteredAt: storedTime(addition.Record.CreatedAt),
+		UpdatedAt:    storedTime(addition.Record.UpdatedAt),
 	})
 	if err != nil {
 		return classify(err)

@@ -67,7 +67,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		batch, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 			StoragePk:      storagePK,
 			InventoryID:    version.InventoryID[:],
-			ManifestSha256: nullString(version.ManifestSHA256),
+			ManifestSha256: storedDigest(version.ManifestSHA256),
 			Paths:          above[start:min(start+pathReadBatchSize, len(above))],
 		})
 		if err != nil {
@@ -146,11 +146,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 		if !row.OwnCoverage.Valid {
 			continue
 		}
-		own, err := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
-		if err != nil {
-			return nil, err
-		}
-		owns[row.Path] = own
+		owns[row.Path] = storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
 	}
 
 	lower, upper := prefixRange(prefix)
@@ -171,11 +167,12 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 
 // storedOwn is own totals, without their classes, from the columns that
 // store them.
-func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.NullString) (usage.OwnFigures, error) {
-	own := usage.OwnFigures{Measure: usage.Measure{Objects: objects.Int64, Bytes: bytes.Int64, Unsized: unsized.Int64}, NewestFiles: newestFiles.Int64}
-	var err error
-	own.Newest, err = parseNullTime(newest)
-	return own, err
+func storedOwn(objects, bytes, unsized, newestFiles, newest sql.NullInt64) usage.OwnFigures {
+	return usage.OwnFigures{
+		Measure:     usage.Measure{Objects: objects.Int64, Bytes: bytes.Int64, Unsized: unsized.Int64},
+		NewestFiles: newestFiles.Int64,
+		Newest:      nullTimeOf(newest),
+	}
 }
 
 // LevelFigures reads, in one read snapshot, what the record holds to size
@@ -218,7 +215,7 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	rows, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 		StoragePk:      storagePK,
 		InventoryID:    version.InventoryID[:],
-		ManifestSha256: nullString(version.ManifestSHA256),
+		ManifestSha256: storedDigest(version.ManifestSHA256),
 		Paths:          []string{path},
 	})
 	if err != nil {
@@ -266,7 +263,7 @@ func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    version.InventoryID[:],
-		ManifestSha256: nullString(version.ManifestSHA256),
+		ManifestSha256: storedDigest(version.ManifestSHA256),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return layouts, nil

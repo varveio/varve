@@ -28,11 +28,11 @@ func figuresStamp(row sqlcgen.GetFiguresStampRow) (storage.FiguresStamp, error) 
 	stamp := storage.FiguresStamp{
 		Generation:              row.RegistrationGeneration,
 		InventoryID:             inventory,
-		InventoryManifestSHA256: row.InventoryManifestSha256.String,
+		InventoryManifestSHA256: digestOf(row.InventoryManifestSha256),
 		Coverage:                storage.InventoryCoverage(row.Coverage.String),
-		HandleManifestSHA256:    row.HandleManifestSha256.String,
-		FiguresManifestSHA256:   row.FiguresManifestSha256.String,
-		ProfilesManifestSHA256:  row.ProfilesManifestSha256.String,
+		HandleManifestSHA256:    digestOf(row.HandleManifestSha256),
+		FiguresManifestSHA256:   digestOf(row.FiguresManifestSha256),
+		ProfilesManifestSHA256:  digestOf(row.ProfilesManifestSha256),
 	}
 	if row.FiguresRegistrationGeneration.Valid {
 		stamp.FiguresGeneration = &row.FiguresRegistrationGeneration.Int64
@@ -59,7 +59,7 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return classify(err)
 	}
 	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
-		FiguresManifestSha256:         nullString(manifest),
+		FiguresManifestSha256:         storedDigest(manifest),
 		FiguresRegistrationGeneration: sql.NullInt64{Int64: stamp.RegistrationGeneration, Valid: true},
 		StoragePk:                     storagePK,
 	})
@@ -350,10 +350,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if !row.OwnCoverage.Valid {
 		return usage.OwnFigures{}, false, nil
 	}
-	own, err := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
-	if err != nil {
-		return usage.OwnFigures{}, false, err
-	}
+	own := storedOwn(row.OwnFileCount, row.OwnSizeBytes, row.OwnUnsizedFiles, row.OwnNewestFiles, row.OwnLastModifiedAt)
 	classes, err := queries.ListPathOwnClasses(ctx, sqlcgen.ListPathOwnClassesParams{StoragePk: storagePK, Path: path})
 	if err != nil {
 		return usage.OwnFigures{}, false, classify(err)

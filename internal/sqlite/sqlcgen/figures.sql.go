@@ -20,9 +20,9 @@ WHERE storage_pk = ?2
 `
 
 type CarryProfilesToVersionParams struct {
-	ManifestSha256         sql.NullString `db:"manifest_sha256"`
-	StoragePk              int64          `db:"storage_pk"`
-	ExpectedManifestSha256 sql.NullString `db:"expected_manifest_sha256"`
+	ManifestSha256         []byte `db:"manifest_sha256"`
+	StoragePk              int64  `db:"storage_pk"`
+	ExpectedManifestSha256 []byte `db:"expected_manifest_sha256"`
 }
 
 // The stored profiles at expected_manifest_sha256 that a new version
@@ -282,12 +282,12 @@ WHERE storage_pk = ?4
 `
 
 type FillInventoryTotalsParams struct {
-	ObjectCount    sql.NullInt64  `db:"object_count"`
-	TotalBytes     sql.NullInt64  `db:"total_bytes"`
-	UnsizedFiles   int64          `db:"unsized_files"`
-	StoragePk      int64          `db:"storage_pk"`
-	InventoryID    []byte         `db:"inventory_id"`
-	ManifestSha256 sql.NullString `db:"manifest_sha256"`
+	ObjectCount    sql.NullInt64 `db:"object_count"`
+	TotalBytes     sql.NullInt64 `db:"total_bytes"`
+	UnsizedFiles   int64         `db:"unsized_files"`
+	StoragePk      int64         `db:"storage_pk"`
+	InventoryID    []byte        `db:"inventory_id"`
+	ManifestSha256 []byte        `db:"manifest_sha256"`
 }
 
 // The totals of an inventory that has no sum of lengths, from a count of
@@ -329,14 +329,14 @@ WHERE s.storage_pk = ?1
 type GetFiguresStampRow struct {
 	RegistrationGeneration        int64          `db:"registration_generation"`
 	InventoryID                   []byte         `db:"inventory_id"`
-	InventoryManifestSha256       sql.NullString `db:"inventory_manifest_sha256"`
+	InventoryManifestSha256       []byte         `db:"inventory_manifest_sha256"`
 	Coverage                      sql.NullString `db:"coverage"`
 	ScopePrefix                   sql.NullString `db:"scope_prefix"`
 	ObjectCount                   sql.NullInt64  `db:"object_count"`
-	HandleManifestSha256          sql.NullString `db:"handle_manifest_sha256"`
-	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
+	HandleManifestSha256          []byte         `db:"handle_manifest_sha256"`
+	FiguresManifestSha256         []byte         `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
-	ProfilesManifestSha256        sql.NullString `db:"profiles_manifest_sha256"`
+	ProfilesManifestSha256        []byte         `db:"profiles_manifest_sha256"`
 }
 
 // What stored totals of a storage are counted for and checked against:
@@ -418,7 +418,7 @@ type GetPathOwnFiguresRow struct {
 	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
 	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
 	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullString `db:"own_last_modified_at"`
+	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
 	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 }
@@ -452,10 +452,10 @@ WHERE p.storage_pk = ?1
 `
 
 type GetPathPatternsParams struct {
-	StoragePk      int64          `db:"storage_pk"`
-	Path           string         `db:"path"`
-	InventoryID    []byte         `db:"inventory_id"`
-	ManifestSha256 sql.NullString `db:"manifest_sha256"`
+	StoragePk      int64  `db:"storage_pk"`
+	Path           string `db:"path"`
+	InventoryID    []byte `db:"inventory_id"`
+	ManifestSha256 []byte `db:"manifest_sha256"`
 }
 
 // The stored patterns beside the profile of a path counted from an
@@ -513,7 +513,7 @@ ON CONFLICT(storage_pk, path) DO NOTHING
 type InsertAutomaticPathParams struct {
 	StoragePk          int64  `db:"storage_pk"`
 	Path               string `db:"path"`
-	RegisteredAt       string `db:"registered_at"`
+	RegisteredAt       int64  `db:"registered_at"`
 	RegistrationMethod string `db:"registration_method"`
 }
 
@@ -787,7 +787,7 @@ type ListOwnFiguresUnderRow struct {
 	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
 	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
 	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullString `db:"own_last_modified_at"`
+	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
 	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 }
@@ -906,10 +906,10 @@ WHERE p.storage_pk = ?1
 `
 
 type ListPathProfilesAtParams struct {
-	StoragePk      int64          `db:"storage_pk"`
-	InventoryID    []byte         `db:"inventory_id"`
-	ManifestSha256 sql.NullString `db:"manifest_sha256"`
-	Paths          []string       `db:"paths"`
+	StoragePk      int64    `db:"storage_pk"`
+	InventoryID    []byte   `db:"inventory_id"`
+	ManifestSha256 []byte   `db:"manifest_sha256"`
+	Paths          []string `db:"paths"`
 }
 
 type ListPathProfilesAtRow struct {
@@ -1043,9 +1043,9 @@ WHERE storage_pk = ?3
 `
 
 type SetHandleFiguresParams struct {
-	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
-	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
-	StoragePk                     int64          `db:"storage_pk"`
+	FiguresManifestSha256         []byte        `db:"figures_manifest_sha256"`
+	FiguresRegistrationGeneration sql.NullInt64 `db:"figures_registration_generation"`
+	StoragePk                     int64         `db:"storage_pk"`
 }
 
 func (q *Queries) SetHandleFigures(ctx context.Context, arg SetHandleFiguresParams) (int64, error) {
@@ -1064,8 +1064,8 @@ WHERE storage_pk = ?2
 `
 
 type SetHandleProfilesParams struct {
-	ProfilesManifestSha256 sql.NullString `db:"profiles_manifest_sha256"`
-	StoragePk              int64          `db:"storage_pk"`
+	ProfilesManifestSha256 []byte `db:"profiles_manifest_sha256"`
+	StoragePk              int64  `db:"storage_pk"`
 }
 
 // The manifest whose keys every stored profile of the storage holds, set
@@ -1092,7 +1092,7 @@ type SetPathOwnFiguresParams struct {
 	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
 	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
 	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
-	OwnLastModifiedAt sql.NullString `db:"own_last_modified_at"`
+	OwnLastModifiedAt sql.NullInt64  `db:"own_last_modified_at"`
 	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 	StoragePk         int64          `db:"storage_pk"`

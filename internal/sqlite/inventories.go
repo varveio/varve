@@ -6,7 +6,6 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
-	"time"
 
 	sqliteDriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -41,24 +40,6 @@ func boolOf(value sql.NullInt64) *bool {
 		return nil
 	}
 	return new(value.Int64 == 1)
-}
-
-func nullTime(value *time.Time) sql.NullString {
-	if value == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: formatTime(*value), Valid: true}
-}
-
-func parseNullTime(value sql.NullString) (*time.Time, error) {
-	if !value.Valid {
-		return nil, nil
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, value.String)
-	if err != nil {
-		return nil, err
-	}
-	return &parsed, nil
 }
 
 func int64Pointer(value sql.NullInt64) *int64 {

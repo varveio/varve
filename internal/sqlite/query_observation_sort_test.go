@@ -37,7 +37,7 @@ func TestQueryObservationSortsFollowKindWithNullsLastAcrossPages(t *testing.T) {
   subtree_allocated_bytes = ?,
   observed_at = ?,
   current_through = ?
-WHERE path = ?`, kind, exactBytes, exactBytes, statsCount, statsBytes, statsBytes, formatTime(observedAt), formatTime(observedAt), path); err != nil {
+WHERE path = ?`, kind, exactBytes, exactBytes, statsCount, statsBytes, statsBytes, storedTime(observedAt), storedTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestQueryObservedAtOrdersSubsecondTimesChronologically(t *testing.T) {
 	for path, observedAt := range map[string]time.Time{
 		"whole":    base,
 		"half":     base.Add(500 * time.Millisecond),
-		"next":     base.Add(time.Nanosecond),
+		"next":     base.Add(time.Microsecond),
 		"earliest": base.Add(-time.Millisecond),
 	} {
 		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, base)
@@ -91,7 +91,7 @@ func TestQueryObservedAtOrdersSubsecondTimesChronologically(t *testing.T) {
   subtree_allocated_bytes = 0,
   observed_at = ?,
   current_through = ?
-WHERE path = ?`, formatTime(observedAt), formatTime(observedAt), path); err != nil {
+WHERE path = ?`, storedTime(observedAt), storedTime(observedAt), path); err != nil {
 			t.Fatal(err)
 		}
 	}

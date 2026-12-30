@@ -123,8 +123,8 @@ func insertRemoteFilesystem(ctx context.Context, queries *sqlcgen.Queries, addit
 		LiveListing:        sqliteBool(record.LiveListing),
 		InventoryRetention: string(cmp.Or(record.InventoryRetention, storage.RetentionTwo)),
 		Attributes:         encodedAttrs,
-		CreatedAt:          formatTime(record.CreatedAt),
-		UpdatedAt:          formatTime(record.UpdatedAt),
+		CreatedAt:          storedTime(record.CreatedAt),
+		UpdatedAt:          storedTime(record.UpdatedAt),
 	})
 	if err != nil {
 		return nameConflict(ctx, queries, slug, err)
@@ -146,7 +146,7 @@ func insertRemoteFilesystem(ctx context.Context, queries *sqlcgen.Queries, addit
 	return insertStorageRoot(ctx, queries, storagePK, addition.Description, addition.Tags, record.CreatedAt, record.UpdatedAt)
 }
 
-func changeRemoteFilesystemBinding(ctx context.Context, queries *sqlcgen.Queries, changed storage.FilesystemRecord, stamp string) error {
+func changeRemoteFilesystemBinding(ctx context.Context, queries *sqlcgen.Queries, changed storage.FilesystemRecord, stamp int64) error {
 	settings, err := encodeRemoteFilesystemSettings(changed.Remote.Options)
 	if err != nil {
 		return err

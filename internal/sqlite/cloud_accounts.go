@@ -235,8 +235,8 @@ func insertCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record st
 		Settings:          settings,
 		Description:       accountDescription(record.Description),
 		Tags:              tags,
-		CreatedAt:         formatTime(record.CreatedAt),
-		UpdatedAt:         formatTime(record.UpdatedAt),
+		CreatedAt:         storedTime(record.CreatedAt),
+		UpdatedAt:         storedTime(record.UpdatedAt),
 	})
 	if isConstraint(err) {
 		return storage.ErrCloudAccountConflict
@@ -262,7 +262,7 @@ func setCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record stora
 		Tags:              tags,
 		ProviderAccountID: optionalText(record.ProviderAccountID),
 		Settings:          settings,
-		UpdatedAt:         formatTime(record.UpdatedAt),
+		UpdatedAt:         storedTime(record.UpdatedAt),
 		CloudAccountID:    record.ID[:],
 	})
 	if isConstraint(err) {
@@ -381,14 +381,7 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 	if row.Description.Valid {
 		description = &row.Description.String
 	}
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.CloudAccountRecord{}, fmt.Errorf("parse cloud account creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.CloudAccountRecord{}, fmt.Errorf("parse cloud account update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 
 	var id extid.Payload
 	copy(id[:], row.CloudAccountID)
@@ -403,7 +396,7 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 		ProviderAccountID: providerAccountID,
 		AWSProfile:        settings.AWSProfile,
 		UnreadSettings:    unread,
-		CreatedAt:         createdAt,
+		CreatedAt:         timeOf(row.CreatedAt),
 		UpdatedAt:         updatedAt,
 	}, nil
 }

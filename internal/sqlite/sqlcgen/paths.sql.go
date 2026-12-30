@@ -40,7 +40,7 @@ WHERE storage_pk = ?2
 `
 
 type ChooseRegistrationParams struct {
-	Now       string `db:"now"`
+	Now       int64  `db:"now"`
 	StoragePk int64  `db:"storage_pk"`
 	Path      string `db:"path"`
 }
@@ -65,8 +65,8 @@ WHERE path_pk = ?
 `
 
 type ClearDescriptionParams struct {
-	UpdatedAt string `db:"updated_at"`
-	PathPk    int64  `db:"path_pk"`
+	UpdatedAt int64 `db:"updated_at"`
+	PathPk    int64 `db:"path_pk"`
 }
 
 func (q *Queries) ClearDescription(ctx context.Context, arg ClearDescriptionParams) (sql.Result, error) {
@@ -137,8 +137,8 @@ SELECT
   source.storage_pk,
   CAST(?1 AS TEXT),
   source.description,
-  CAST(?2 AS TEXT),
-  CAST(?2 AS TEXT)
+  CAST(?2 AS INTEGER),
+  CAST(?2 AS INTEGER)
 FROM paths AS source
 WHERE source.storage_pk = ?3
   AND source.path = ?4
@@ -147,7 +147,7 @@ RETURNING path_pk
 
 type CopyRegisteredPathParams struct {
 	ToPath    string `db:"to_path"`
-	Now       string `db:"now"`
+	Now       int64  `db:"now"`
 	StoragePk int64  `db:"storage_pk"`
 	FromPath  string `db:"from_path"`
 }
@@ -369,28 +369,28 @@ type GetRegisteredPathParams struct {
 }
 
 type GetRegisteredPathRow struct {
-	PathPk                        int64       `db:"path_pk"`
-	Description                   interface{} `db:"description"`
-	RegisteredAt                  string      `db:"registered_at"`
-	UpdatedAt                     string      `db:"updated_at"`
-	RefreshGeneration             int64       `db:"refresh_generation"`
-	ObservedKind                  interface{} `db:"observed_kind"`
-	ObservationCoverage           interface{} `db:"observation_coverage"`
-	EntrySizeBytes                interface{} `db:"entry_size_bytes"`
-	EntryAllocatedBytes           interface{} `db:"entry_allocated_bytes"`
-	EntryModifiedAt               interface{} `db:"entry_modified_at"`
-	SubtreeFileCount              interface{} `db:"subtree_file_count"`
-	SubtreeSizeBytes              interface{} `db:"subtree_size_bytes"`
-	SubtreeAllocatedBytes         interface{} `db:"subtree_allocated_bytes"`
-	SubtreeNewestModifiedAt       interface{} `db:"subtree_newest_modified_at"`
-	EvidenceStartedAt             interface{} `db:"evidence_started_at"`
-	ObservedAt                    interface{} `db:"observed_at"`
-	CurrentThrough                interface{} `db:"current_through"`
-	ObservationSource             interface{} `db:"observation_source"`
-	ObservationInventoryID        interface{} `db:"observation_inventory_id"`
-	ObservationVersionStampSha256 interface{} `db:"observation_version_stamp_sha256"`
-	ObservationDetails            interface{} `db:"observation_details"`
-	RegistrationMethod            string      `db:"registration_method"`
+	PathPk                        int64         `db:"path_pk"`
+	Description                   interface{}   `db:"description"`
+	RegisteredAt                  int64         `db:"registered_at"`
+	UpdatedAt                     int64         `db:"updated_at"`
+	RefreshGeneration             int64         `db:"refresh_generation"`
+	ObservedKind                  interface{}   `db:"observed_kind"`
+	ObservationCoverage           interface{}   `db:"observation_coverage"`
+	EntrySizeBytes                interface{}   `db:"entry_size_bytes"`
+	EntryAllocatedBytes           interface{}   `db:"entry_allocated_bytes"`
+	EntryModifiedAt               sql.NullInt64 `db:"entry_modified_at"`
+	SubtreeFileCount              interface{}   `db:"subtree_file_count"`
+	SubtreeSizeBytes              interface{}   `db:"subtree_size_bytes"`
+	SubtreeAllocatedBytes         interface{}   `db:"subtree_allocated_bytes"`
+	SubtreeNewestModifiedAt       sql.NullInt64 `db:"subtree_newest_modified_at"`
+	EvidenceStartedAt             sql.NullInt64 `db:"evidence_started_at"`
+	ObservedAt                    sql.NullInt64 `db:"observed_at"`
+	CurrentThrough                sql.NullInt64 `db:"current_through"`
+	ObservationSource             interface{}   `db:"observation_source"`
+	ObservationInventoryID        interface{}   `db:"observation_inventory_id"`
+	ObservationVersionStampSha256 interface{}   `db:"observation_version_stamp_sha256"`
+	ObservationDetails            interface{}   `db:"observation_details"`
+	RegistrationMethod            string        `db:"registration_method"`
 }
 
 func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathParams) (GetRegisteredPathRow, error) {
@@ -492,8 +492,8 @@ INSERT INTO paths (
 type InsertEmptyRegisteredPathParams struct {
 	StoragePk    int64       `db:"storage_pk"`
 	Description  interface{} `db:"description"`
-	RegisteredAt string      `db:"registered_at"`
-	UpdatedAt    string      `db:"updated_at"`
+	RegisteredAt int64       `db:"registered_at"`
+	UpdatedAt    int64       `db:"updated_at"`
 }
 
 func (q *Queries) InsertEmptyRegisteredPath(ctx context.Context, arg InsertEmptyRegisteredPathParams) error {
@@ -964,7 +964,7 @@ WHERE path_pk = ?
 
 type SetDescriptionParams struct {
 	Description   interface{} `db:"description"`
-	UpdatedAt     string      `db:"updated_at"`
+	UpdatedAt     int64       `db:"updated_at"`
 	PathPk        int64       `db:"path_pk"`
 	Description_2 interface{} `db:"description_2"`
 }
@@ -990,7 +990,7 @@ WHERE storage_pk = ?3
 
 type SetVarveHomeDescriptionParams struct {
 	Description interface{} `db:"description"`
-	UpdatedAt   string      `db:"updated_at"`
+	UpdatedAt   int64       `db:"updated_at"`
 	StoragePk   int64       `db:"storage_pk"`
 	Path        string      `db:"path"`
 }
@@ -1014,8 +1014,8 @@ WHERE path_pk = ?
 `
 
 type TouchRegisteredPathParams struct {
-	UpdatedAt string `db:"updated_at"`
-	PathPk    int64  `db:"path_pk"`
+	UpdatedAt int64 `db:"updated_at"`
+	PathPk    int64 `db:"path_pk"`
 }
 
 func (q *Queries) TouchRegisteredPath(ctx context.Context, arg TouchRegisteredPathParams) error {
@@ -1041,8 +1041,8 @@ ON CONFLICT(storage_pk, path) DO NOTHING
 type UpsertRegistrationParams struct {
 	StoragePk    int64  `db:"storage_pk"`
 	Path         string `db:"path"`
-	RegisteredAt string `db:"registered_at"`
-	UpdatedAt    string `db:"updated_at"`
+	RegisteredAt int64  `db:"registered_at"`
+	UpdatedAt    int64  `db:"updated_at"`
 }
 
 func (q *Queries) UpsertRegistration(ctx context.Context, arg UpsertRegistrationParams) (sql.Result, error) {

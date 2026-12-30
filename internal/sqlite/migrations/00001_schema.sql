@@ -3,14 +3,19 @@
 PRAGMA application_id = 1448236593;
 PRAGMA user_version = 3;
 
+-- A column of type INTEGER whose name ends in _at, _from or _through is a time:
+-- the microseconds since the Unix epoch in UTC, in the years 1 to 9999. A
+-- column whose name ends in _sha256 or _key and has type BLOB is the 32 bytes
+-- of a SHA-256.
+
 CREATE TABLE machines (
   machine_pk INTEGER PRIMARY KEY,
   machine_id BLOB NOT NULL UNIQUE CONSTRAINT machines_machine_id CHECK (typeof(machine_id) = 'blob' AND length(machine_id) = 12),
   name TEXT NOT NULL UNIQUE,
   description TEXT CONSTRAINT machines_description CHECK (length(description) > 0),
   tags TEXT NOT NULL DEFAULT '{}' CONSTRAINT machines_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  created_at INTEGER NOT NULL CONSTRAINT machines_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT machines_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999)
 ) STRICT;
 
 CREATE TABLE storage_resources (
@@ -20,8 +25,8 @@ CREATE TABLE storage_resources (
   resource_kind TEXT NOT NULL CONSTRAINT storage_resources_resource_kind CHECK (resource_kind IN ('filesystem', 'bucket')),
   declared_locator TEXT NULL,
   current_locator TEXT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  created_at INTEGER NOT NULL CONSTRAINT storage_resources_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT storage_resources_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
   machine_pk INTEGER REFERENCES machines(machine_pk) ON DELETE RESTRICT,
   live_listing INTEGER NOT NULL DEFAULT 1 CONSTRAINT storage_resources_live_listing CHECK (live_listing IN (0, 1)),
   marker_expected INTEGER NOT NULL DEFAULT 0 CONSTRAINT storage_resources_marker_expected CHECK (marker_expected IN (0, 1)),
@@ -164,8 +169,8 @@ CREATE TABLE cloud_accounts (
   description TEXT,
   tags TEXT NOT NULL CONSTRAINT cloud_accounts_tags CHECK (json_valid(tags) AND json_type(tags) = 'object'),
   settings TEXT NOT NULL CONSTRAINT cloud_accounts_settings CHECK (json_valid(settings)),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  created_at INTEGER NOT NULL CONSTRAINT cloud_accounts_created_at CHECK (created_at BETWEEN -62135596800000000 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT cloud_accounts_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
   UNIQUE (provider, provider_account_id)
 ) STRICT;
 
@@ -224,8 +229,8 @@ CREATE TABLE inventories (
   scope_prefix TEXT,
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
   attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
-  requested_at TEXT,
-  imported_at TEXT,
+  requested_at INTEGER CONSTRAINT inventories_requested_at CHECK (requested_at BETWEEN -62135596800000000 AND 253402300799999999),
+  imported_at INTEGER CONSTRAINT inventories_imported_at CHECK (imported_at BETWEEN -62135596800000000 AND 253402300799999999),
   ownership TEXT NOT NULL CONSTRAINT inventories_ownership CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
@@ -235,9 +240,9 @@ CREATE TABLE inventories (
     storage_match IS NULL
     OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
-  attempt_started_at TEXT,
-  settled_at TEXT,
-  cancel_requested_at TEXT,
+  attempt_started_at INTEGER CONSTRAINT inventories_attempt_started_at CHECK (attempt_started_at BETWEEN -62135596800000000 AND 253402300799999999),
+  settled_at INTEGER CONSTRAINT inventories_settled_at CHECK (settled_at BETWEEN -62135596800000000 AND 253402300799999999),
+  cancel_requested_at INTEGER CONSTRAINT inventories_cancel_requested_at CHECK (cancel_requested_at BETWEEN -62135596800000000 AND 253402300799999999),
   launch_options TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_launch_options CHECK (json_valid(launch_options) AND json_type(launch_options) = 'array'),
   resupply TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_resupply CHECK (json_valid(resupply) AND json_type(resupply) = 'array'),
   listing_error TEXT CONSTRAINT inventories_listing_error CHECK (
@@ -258,10 +263,10 @@ CREATE TABLE inventories (
   -- disk, the listing does not record; 0 without a result.
   unsized_files INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unsized_files CHECK (unsized_files >= 0),
   unmeasured_entries INTEGER NOT NULL DEFAULT 0 CONSTRAINT inventories_unmeasured_entries CHECK (unmeasured_entries >= 0),
-  observed_from TEXT,
-  observed_through TEXT,
+  observed_from INTEGER CONSTRAINT inventories_observed_from CHECK (observed_from BETWEEN -62135596800000000 AND 253402300799999999),
+  observed_through INTEGER CONSTRAINT inventories_observed_through CHECK (observed_through BETWEEN -62135596800000000 AND 253402300799999999),
   unread_entries_only INTEGER CONSTRAINT inventories_unread_entries_only CHECK (unread_entries_only IS NULL OR (unread_entries_only > 0 AND coverage IS 'truncated')),
-  manifest_sha256 TEXT CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 64),
+  manifest_sha256 BLOB CONSTRAINT inventories_manifest_sha256 CHECK (manifest_sha256 IS NULL OR length(manifest_sha256) = 32),
   volume_id_kind TEXT NULL,
   volume_id_value TEXT NULL CONSTRAINT inventories_volume_id_pair CHECK (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
@@ -281,12 +286,12 @@ CREATE TABLE inventories (
   origin TEXT NOT NULL DEFAULT 'server' CONSTRAINT inventories_origin CHECK (origin IN ('server', 'client', 'imported')),
   -- What names the commit that recorded a listing Varve copied, one for
   -- each of a storage's; null for every other inventory.
-  commit_key TEXT CONSTRAINT inventories_commit_key CHECK (commit_key IS NULL OR length(commit_key) = 64),
+  commit_key BLOB CONSTRAINT inventories_commit_key CHECK (commit_key IS NULL OR length(commit_key) = 32),
   -- The manifest digest the listing was committed with, which stays when a
   -- refresh changes manifest_sha256; null for one the server made.
-  committed_manifest_sha256 TEXT CONSTRAINT inventories_committed_manifest_sha256 CHECK (
+  committed_manifest_sha256 BLOB CONSTRAINT inventories_committed_manifest_sha256 CHECK (
     committed_manifest_sha256 IS NULL
-    OR length(committed_manifest_sha256) = 64
+    OR length(committed_manifest_sha256) = 32
   ),
   -- Where an imported listing was before Varve copied it, as the client
   -- said; null when it did not say, and for every other inventory.
@@ -302,11 +307,10 @@ CREATE TABLE inventories (
   ),
   -- Canonical SHA-256 key of a pinned managed report conversion request
   -- while active; null for live listings, unpinned reports, and settled rows.
-  report_request_key TEXT CONSTRAINT inventories_report_request_key CHECK (
+  report_request_key BLOB CONSTRAINT inventories_report_request_key CHECK (
     report_request_key IS NULL
     OR (
-      length(report_request_key) = 64
-      AND report_request_key NOT GLOB '*[^0-9a-f]*'
+      length(report_request_key) = 32
       AND report_format IS NOT NULL
       AND origin = 'server'
       AND status IN ('pending', 'running', 'canceling')
@@ -378,34 +382,34 @@ CREATE TABLE inventory_handles (
   storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
   inventory_pk INTEGER NOT NULL UNIQUE,
   location TEXT NOT NULL CONSTRAINT inventory_handles_location CHECK (length(location) > 0),
-  published_at TEXT NOT NULL,
-  manifest_sha256 TEXT NOT NULL CONSTRAINT inventory_handles_manifest_sha256 CHECK (length(manifest_sha256) = 64),
-  attached_at TEXT NOT NULL,
+  published_at INTEGER NOT NULL CONSTRAINT inventory_handles_published_at CHECK (published_at BETWEEN -62135596800000000 AND 253402300799999999),
+  manifest_sha256 BLOB NOT NULL CONSTRAINT inventory_handles_manifest_sha256 CHECK (length(manifest_sha256) = 32),
+  attached_at INTEGER NOT NULL CONSTRAINT inventory_handles_attached_at CHECK (attached_at BETWEEN -62135596800000000 AND 253402300799999999),
   snapshot BLOB NOT NULL DEFAULT X'',
   filesystem_total_bytes INTEGER CONSTRAINT inventory_handles_filesystem_total_bytes CHECK (filesystem_total_bytes > 0),
   filesystem_free_bytes INTEGER CONSTRAINT inventory_handles_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
   filesystem_available_bytes INTEGER CONSTRAINT inventory_handles_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
-  filesystem_measured_at TEXT,
+  filesystem_measured_at INTEGER CONSTRAINT inventory_handles_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596800000000 AND 253402300799999999),
   -- The manifest and registration generation the stored totals of the
   -- storage were counted for; both or neither.
-  figures_manifest_sha256 TEXT CONSTRAINT inventory_handles_figures_manifest_sha256 CHECK (
+  figures_manifest_sha256 BLOB CONSTRAINT inventory_handles_figures_manifest_sha256 CHECK (
     figures_manifest_sha256 IS NULL
-    OR length(figures_manifest_sha256) = 64
+    OR length(figures_manifest_sha256) = 32
   ),
   figures_registration_generation INTEGER CONSTRAINT inventory_handles_figures_stamp CHECK (
     (figures_registration_generation IS NULL) = (figures_manifest_sha256 IS NULL)
     AND (figures_registration_generation IS NULL OR figures_registration_generation >= 0)
   ),
   -- The manifest of the inventory in use whose keys the stored profiles hold.
-  profiles_manifest_sha256 TEXT CONSTRAINT inventory_handles_profiles_manifest_sha256 CHECK (
+  profiles_manifest_sha256 BLOB CONSTRAINT inventory_handles_profiles_manifest_sha256 CHECK (
     profiles_manifest_sha256 IS NULL
-    OR length(profiles_manifest_sha256) = 64
+    OR length(profiles_manifest_sha256) = 32
   ),
   -- The manifest stamp written on path observations belonging to the current
   -- version of the storage's inventory in use.
-  observation_lineage_sha256 TEXT CONSTRAINT inventory_handles_observation_lineage_sha256 CHECK (
+  observation_lineage_sha256 BLOB CONSTRAINT inventory_handles_observation_lineage_sha256 CHECK (
     observation_lineage_sha256 IS NULL
-    OR length(observation_lineage_sha256) = 64
+    OR length(observation_lineage_sha256) = 32
   ),
   FOREIGN KEY (storage_pk, inventory_pk) REFERENCES inventories(storage_pk, inventory_pk) ON DELETE NO ACTION,
   CONSTRAINT inventory_handles_filesystem_space CHECK (
@@ -423,8 +427,8 @@ CREATE TABLE paths (
   registration_method TEXT NOT NULL DEFAULT 'manual' CONSTRAINT paths_registration_method CHECK (
     registration_method IN ('manual', 'object_count', 'parent')
   ),
-  registered_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  registered_at INTEGER NOT NULL CONSTRAINT paths_registered_at CHECK (registered_at BETWEEN -62135596800000000 AND 253402300799999999),
+  updated_at INTEGER NOT NULL CONSTRAINT paths_updated_at CHECK (updated_at BETWEEN -62135596800000000 AND 253402300799999999),
   refresh_generation INTEGER NOT NULL DEFAULT 0 CONSTRAINT paths_refresh_generation CHECK (refresh_generation >= 0),
   -- 1 on the varve home's row when Varve registered it; set only by the
   -- transaction that inserts the row, and never sent on the wire.
@@ -433,7 +437,7 @@ CREATE TABLE paths (
   own_file_count INTEGER CONSTRAINT paths_own_file_count CHECK (own_file_count >= 0),
   own_size_bytes INTEGER CONSTRAINT paths_own_size_bytes CHECK (own_size_bytes >= 0),
   own_unsized_files INTEGER CONSTRAINT paths_own_unsized_files CHECK (own_unsized_files >= 0),
-  own_last_modified_at TEXT,
+  own_last_modified_at INTEGER CONSTRAINT paths_own_last_modified_at CHECK (own_last_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
   own_newest_files INTEGER CONSTRAINT paths_own_newest_files CHECK (own_newest_files >= 0),
   own_coverage TEXT CONSTRAINT paths_own_figures_whole CHECK (
     (
@@ -472,23 +476,23 @@ CREATE TABLE paths (
   observation_coverage TEXT NULL CONSTRAINT paths_observation_coverage CHECK (observation_coverage IN ('full', 'truncated')),
   entry_size_bytes INTEGER NULL CONSTRAINT paths_entry_size_bytes CHECK (entry_size_bytes >= 0),
   entry_allocated_bytes INTEGER NULL CONSTRAINT paths_entry_allocated_bytes CHECK (entry_allocated_bytes >= 0),
-  entry_modified_at TEXT NULL,
+  entry_modified_at INTEGER CONSTRAINT paths_entry_modified_at CHECK (entry_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
   subtree_file_count INTEGER NULL CONSTRAINT paths_subtree_file_count CHECK (subtree_file_count >= 0),
   subtree_size_bytes INTEGER NULL CONSTRAINT paths_subtree_size_bytes CHECK (subtree_size_bytes >= 0),
   subtree_allocated_bytes INTEGER NULL CONSTRAINT paths_subtree_allocated_bytes CHECK (subtree_allocated_bytes >= 0),
-  subtree_newest_modified_at TEXT NULL,
-  evidence_started_at TEXT NULL,
-  observed_at TEXT NULL,
-  current_through TEXT NULL,
+  subtree_newest_modified_at INTEGER CONSTRAINT paths_subtree_newest_modified_at CHECK (subtree_newest_modified_at BETWEEN -62135596800000000 AND 253402300799999999),
+  evidence_started_at INTEGER CONSTRAINT paths_evidence_started_at CHECK (evidence_started_at BETWEEN -62135596800000000 AND 253402300799999999),
+  observed_at INTEGER CONSTRAINT paths_observed_at CHECK (observed_at BETWEEN -62135596800000000 AND 253402300799999999),
+  current_through INTEGER CONSTRAINT paths_current_through CHECK (current_through BETWEEN -62135596800000000 AND 253402300799999999),
   observation_source TEXT NULL CONSTRAINT paths_observation_source CHECK (observation_source IN ('live', 'inventory')),
   -- Historical provenance survives deletion of the inventory row.
   observation_inventory_id BLOB NULL CONSTRAINT paths_observation_inventory_id CHECK (
     observation_inventory_id IS NULL
     OR length(observation_inventory_id) = 12
   ),
-  observation_version_stamp_sha256 TEXT NULL CONSTRAINT paths_observation_version_stamp_sha256 CHECK (
+  observation_version_stamp_sha256 BLOB CONSTRAINT paths_observation_version_stamp_sha256 CHECK (
     observation_version_stamp_sha256 IS NULL
-    OR length(observation_version_stamp_sha256) = 64
+    OR length(observation_version_stamp_sha256) = 32
   ),
   observation_details TEXT NULL CONSTRAINT paths_observation_details CHECK (
     observation_details IS NULL

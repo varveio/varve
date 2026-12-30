@@ -26,9 +26,9 @@ type GetListingAttemptStateParams struct {
 }
 
 type GetListingAttemptStateRow struct {
-	Status            string         `db:"status"`
-	CancelRequestedAt sql.NullString `db:"cancel_requested_at"`
-	ObservedFrom      sql.NullString `db:"observed_from"`
+	Status            string        `db:"status"`
+	CancelRequestedAt sql.NullInt64 `db:"cancel_requested_at"`
+	ObservedFrom      sql.NullInt64 `db:"observed_from"`
 }
 
 // What the process that carries an attempt reads of it while it runs:
@@ -54,8 +54,8 @@ WHERE inventory_id = ?2
 `
 
 type RequestListingCancelParams struct {
-	CancelRequestedAt sql.NullString `db:"cancel_requested_at"`
-	InventoryID       []byte         `db:"inventory_id"`
+	CancelRequestedAt sql.NullInt64 `db:"cancel_requested_at"`
+	InventoryID       []byte        `db:"inventory_id"`
 }
 
 // A pending or running managed inventory is asked to stop: it becomes

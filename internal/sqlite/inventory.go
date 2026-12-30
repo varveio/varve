@@ -7,10 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -70,16 +68,16 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storage
 		StoragePk:      storagePK,
 		InventoryID:    inventoryIDBytes(handle.InventoryID),
 		Location:       handle.Location,
-		PublishedAt:    formatTime(handle.PublishedAt),
-		ManifestSha256: handle.ManifestSHA256,
-		AttachedAt:     formatTime(handle.AttachedAt),
+		PublishedAt:    storedTime(handle.PublishedAt),
+		ManifestSha256: storedDigest(handle.ManifestSHA256),
+		AttachedAt:     storedTime(handle.AttachedAt),
 		Snapshot:       append([]byte{}, handle.Snapshot...),
 	}
 	if space := handle.Space; space != nil {
 		params.FilesystemTotalBytes = sql.NullInt64{Int64: space.TotalBytes, Valid: true}
 		params.FilesystemFreeBytes = sql.NullInt64{Int64: space.FreeBytes, Valid: true}
 		params.FilesystemAvailableBytes = sql.NullInt64{Int64: space.AvailableBytes, Valid: true}
-		params.FilesystemMeasuredAt = sql.NullString{String: formatTime(space.MeasuredAt), Valid: true}
+		params.FilesystemMeasuredAt = sql.NullInt64{Int64: storedTime(space.MeasuredAt), Valid: true}
 	}
 	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
 		return err
@@ -136,21 +134,10 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		return storage.InventoryHandleRecord{}, err
 	}
 
-	publishedAt, err := time.Parse(time.RFC3339Nano, row.PublishedAt)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, fmt.Errorf("parse inventory publication time: %w", err)
-	}
-	attachedAt, err := time.Parse(time.RFC3339Nano, row.AttachedAt)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, fmt.Errorf("parse inventory attachment time: %w", err)
-	}
+	attachedAt := timeOf(row.AttachedAt)
 	space, err := inventorySpace(row)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
-	}
-	finishedAt, err := parseNullTime(row.ListingFinishedAt)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, fmt.Errorf("parse inventory listing end: %w", err)
 	}
 	managed := row.Managed != 0
 	received := row.Received != 0
@@ -172,14 +159,14 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		InventoryID:           id,
 		ScopePrefix:           scope,
 		Location:              location,
-		PublishedAt:           publishedAt,
-		ManifestSHA256:        row.ManifestSha256,
+		PublishedAt:           timeOf(row.PublishedAt),
+		ManifestSHA256:        digestOf(row.ManifestSha256),
 		AttachedAt:            attachedAt,
 		Snapshot:              row.Snapshot,
 		Space:                 space,
 		Managed:               managed,
 		Received:              received,
-		ListingFinishedAt:     finishedAt,
+		ListingFinishedAt:     nullTimeOf(row.ListingFinishedAt),
 		FromReport:            row.FromReport != 0,
 		HierarchicalNamespace: boolOf(row.HierarchicalNamespace),
 		UnreadEntriesOnly:     int64Pointer(row.UnreadEntriesOnly),
@@ -222,15 +209,11 @@ func inventorySpace(row sqlcgen.GetInventoryHandleRow) (*usage.FilesystemSpace, 
 		return nil, errors.New("database contains a partial inventory filesystem space")
 	}
 
-	measuredAt, err := time.Parse(time.RFC3339Nano, row.FilesystemMeasuredAt.String)
-	if err != nil {
-		return nil, fmt.Errorf("parse inventory filesystem measurement time: %w", err)
-	}
 	return &usage.FilesystemSpace{
 		TotalBytes:     row.FilesystemTotalBytes.Int64,
 		FreeBytes:      row.FilesystemFreeBytes.Int64,
 		AvailableBytes: row.FilesystemAvailableBytes.Int64,
-		MeasuredAt:     measuredAt,
+		MeasuredAt:     timeOf(row.FilesystemMeasuredAt.Int64),
 	}, nil
 }
 

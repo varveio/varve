@@ -170,18 +170,18 @@ func TestManagedReportPersistenceAndFreshnessGuard(t *testing.T) {
 		t.Fatalf("lagged report = (in_use=%t, use_error=%+v), want false and nil", laggedRow.InUse, laggedRow.UseError)
 	}
 
-	// 5. Tightened CHECK constraint refuses non-lowercase-hex report_request_key
+	// 5. Tightened CHECK constraint refuses a report_request_key that is no digest
 	// and refuses retaining report_request_key on settled rows.
 	if _, _, err := store.InsertPendingInventory(ctx, storage.PendingInventory{
 		ID:               extid.Payload{0xb1, 4},
 		StorageID:        bucket,
 		RequestedAt:      inventoryTestTime,
 		ReportFormat:     "s3-inventory",
-		ReportRequestKey: strings.Repeat("A", 64),
+		ReportRequestKey: strings.Repeat("z", 64),
 	}); err == nil {
-		t.Fatal("expected uppercase report_request_key to violate CHECK constraint")
+		t.Fatal("expected a report_request_key that is no digest to violate CHECK constraint")
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE inventories SET report_request_key = ? WHERE inventory_id = ?`, strings.Repeat("a", 64), reportID[:]); err == nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE inventories SET report_request_key = ? WHERE inventory_id = ?`, storedDigest(strings.Repeat("a", 64)), reportID[:]); err == nil {
 		t.Fatal("expected non-NULL report_request_key on settled row to violate CHECK constraint")
 	}
 }

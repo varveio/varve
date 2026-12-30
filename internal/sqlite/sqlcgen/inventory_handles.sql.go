@@ -38,15 +38,15 @@ WHERE h.storage_pk = ?
 type GetInventoryHandleRow struct {
 	InventoryID              []byte         `db:"inventory_id"`
 	Location                 string         `db:"location"`
-	PublishedAt              string         `db:"published_at"`
-	ManifestSha256           string         `db:"manifest_sha256"`
-	AttachedAt               string         `db:"attached_at"`
+	PublishedAt              int64          `db:"published_at"`
+	ManifestSha256           []byte         `db:"manifest_sha256"`
+	AttachedAt               int64          `db:"attached_at"`
 	Snapshot                 []byte         `db:"snapshot"`
 	FilesystemTotalBytes     sql.NullInt64  `db:"filesystem_total_bytes"`
 	FilesystemFreeBytes      sql.NullInt64  `db:"filesystem_free_bytes"`
 	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
-	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
-	ListingFinishedAt        sql.NullString `db:"listing_finished_at"`
+	FilesystemMeasuredAt     sql.NullInt64  `db:"filesystem_measured_at"`
+	ListingFinishedAt        sql.NullInt64  `db:"listing_finished_at"`
 	FromReport               int64          `db:"from_report"`
 	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
 	Coverage                 sql.NullString `db:"coverage"`
@@ -84,7 +84,7 @@ const getObservationLineage = `-- name: GetObservationLineage :one
 SELECT
   i.inventory_id,
   h.manifest_sha256,
-  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS TEXT) AS observation_lineage_sha256
+  CAST(coalesce(h.observation_lineage_sha256, h.manifest_sha256) AS BLOB) AS observation_lineage_sha256
 FROM inventory_handles AS h
 JOIN inventories AS i
   ON i.inventory_pk = h.inventory_pk
@@ -93,8 +93,8 @@ WHERE h.storage_pk = ?1
 
 type GetObservationLineageRow struct {
 	InventoryID              []byte `db:"inventory_id"`
-	ManifestSha256           string `db:"manifest_sha256"`
-	ObservationLineageSha256 string `db:"observation_lineage_sha256"`
+	ManifestSha256           []byte `db:"manifest_sha256"`
+	ObservationLineageSha256 []byte `db:"observation_lineage_sha256"`
 }
 
 func (q *Queries) GetObservationLineage(ctx context.Context, storagePk int64) (GetObservationLineageRow, error) {
@@ -153,17 +153,17 @@ ON CONFLICT(storage_pk) DO UPDATE SET
 `
 
 type UpsertInventoryHandleParams struct {
-	StoragePk                int64          `db:"storage_pk"`
-	InventoryID              []byte         `db:"inventory_id"`
-	Location                 string         `db:"location"`
-	PublishedAt              string         `db:"published_at"`
-	ManifestSha256           string         `db:"manifest_sha256"`
-	AttachedAt               string         `db:"attached_at"`
-	Snapshot                 []byte         `db:"snapshot"`
-	FilesystemTotalBytes     sql.NullInt64  `db:"filesystem_total_bytes"`
-	FilesystemFreeBytes      sql.NullInt64  `db:"filesystem_free_bytes"`
-	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
-	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
+	StoragePk                int64         `db:"storage_pk"`
+	InventoryID              []byte        `db:"inventory_id"`
+	Location                 string        `db:"location"`
+	PublishedAt              int64         `db:"published_at"`
+	ManifestSha256           []byte        `db:"manifest_sha256"`
+	AttachedAt               int64         `db:"attached_at"`
+	Snapshot                 []byte        `db:"snapshot"`
+	FilesystemTotalBytes     sql.NullInt64 `db:"filesystem_total_bytes"`
+	FilesystemFreeBytes      sql.NullInt64 `db:"filesystem_free_bytes"`
+	FilesystemAvailableBytes sql.NullInt64 `db:"filesystem_available_bytes"`
+	FilesystemMeasuredAt     sql.NullInt64 `db:"filesystem_measured_at"`
 }
 
 func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventoryHandleParams) error {

@@ -72,7 +72,7 @@ func TestObservationPublicationsRequireSource(t *testing.T) {
 		}
 	}
 
-	stamp := formatTime(inventoryTestTime)
+	stamp := storedNullTime(&inventoryTestTime)
 	first := sqlcgen.PublishFirstObservationParams{
 		StoragePk: pk, ObservedKind: "absent", ObservationCoverage: "full", ObservedAt: stamp, CurrentThrough: stamp,
 	}

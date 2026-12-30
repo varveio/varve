@@ -15,7 +15,7 @@ import (
 )
 
 // baselineSHA256 is the digest of 00001_schema.sql.
-const baselineSHA256 = "db6f9286707c93d420d53c2591b7b9c8b4056fa40107e6ff6b3fd47862e9270b"
+const baselineSHA256 = "abd03d425cd735b98aeb548ea1f28284cab126dc06b810693d9bdf0666622cd1"
 
 // TestBaselineNeverChanges pins the baseline. A record keeps the tables it
 // was made with, and an open applies only migrations it has not applied, so
@@ -90,7 +90,7 @@ func TestEveryCheckHasAName(t *testing.T) {
 // TestCheckChangesWithoutARebuild replaces an enumeration as a migration can.
 func TestCheckChangesWithoutARebuild(t *testing.T) {
 	db := migratedDatabase(t, migrations.Files)
-	insert := "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (zeroblob(13), 'long', 't', 't')"
+	insert := "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (zeroblob(13), 'long', 0, 0)"
 	if _, err := db.Exec(insert); err == nil || !isConstraint(err) {
 		t.Fatalf("insert = %v, want a constraint error", err)
 	}

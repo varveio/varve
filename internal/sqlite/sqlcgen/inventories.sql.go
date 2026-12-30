@@ -126,8 +126,8 @@ WHERE storage_pk = ?1
 `
 
 type GetCommittedInventoryParams struct {
-	StoragePk int64          `db:"storage_pk"`
-	CommitKey sql.NullString `db:"commit_key"`
+	StoragePk int64  `db:"storage_pk"`
+	CommitKey []byte `db:"commit_key"`
 }
 
 // The inventory of the storage that the commit with this key recorded.
@@ -195,7 +195,7 @@ WHERE storage_pk = ?1
 type GetImportedInventoryParams struct {
 	StoragePk      int64          `db:"storage_pk"`
 	Location       sql.NullString `db:"location"`
-	ManifestSha256 sql.NullString `db:"manifest_sha256"`
+	ManifestSha256 []byte         `db:"manifest_sha256"`
 }
 
 func (q *Queries) GetImportedInventory(ctx context.Context, arg GetImportedInventoryParams) (Inventory, error) {
@@ -401,16 +401,16 @@ type InsertImportedInventoryParams struct {
 	InventoryID           []byte         `db:"inventory_id"`
 	StoragePk             int64          `db:"storage_pk"`
 	ScopePrefix           sql.NullString `db:"scope_prefix"`
-	ImportedAt            sql.NullString `db:"imported_at"`
+	ImportedAt            sql.NullInt64  `db:"imported_at"`
 	Ownership             string         `db:"ownership"`
 	Origin                string         `db:"origin"`
-	CommitKey             sql.NullString `db:"commit_key"`
-	ManifestSha256        sql.NullString `db:"manifest_sha256"`
+	CommitKey             []byte         `db:"commit_key"`
+	ManifestSha256        []byte         `db:"manifest_sha256"`
 	ImportedFrom          sql.NullString `db:"imported_from"`
 	Location              sql.NullString `db:"location"`
 	Snapshot              []byte         `db:"snapshot"`
 	StorageMatch          sql.NullString `db:"storage_match"`
-	SettledAt             sql.NullString `db:"settled_at"`
+	SettledAt             sql.NullInt64  `db:"settled_at"`
 	Coverage              sql.NullString `db:"coverage"`
 	UnreadEntriesOnly     sql.NullInt64  `db:"unread_entries_only"`
 	ObjectCount           sql.NullInt64  `db:"object_count"`
@@ -418,8 +418,8 @@ type InsertImportedInventoryParams struct {
 	AllocatedBytes        sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles          int64          `db:"unsized_files"`
 	UnmeasuredEntries     int64          `db:"unmeasured_entries"`
-	ObservedFrom          sql.NullString `db:"observed_from"`
-	ObservedThrough       sql.NullString `db:"observed_through"`
+	ObservedFrom          sql.NullInt64  `db:"observed_from"`
+	ObservedThrough       sql.NullInt64  `db:"observed_through"`
 	ReportFormat          sql.NullString `db:"report_format"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 	ArtifactState         sql.NullString `db:"artifact_state"`
@@ -552,10 +552,10 @@ type InsertInventoryParams struct {
 	EnginePhase      sql.NullString `db:"engine_phase"`
 	Location         sql.NullString `db:"location"`
 	Attempt          sql.NullInt64  `db:"attempt"`
-	RequestedAt      sql.NullString `db:"requested_at"`
+	RequestedAt      sql.NullInt64  `db:"requested_at"`
 	AuthMode         sql.NullString `db:"auth_mode"`
 	ReportFormat     sql.NullString `db:"report_format"`
-	ReportRequestKey sql.NullString `db:"report_request_key"`
+	ReportRequestKey []byte         `db:"report_request_key"`
 	LaunchOptions    string         `db:"launch_options"`
 	Resupply         string         `db:"resupply"`
 }
@@ -737,7 +737,7 @@ ORDER BY inventory_pk DESC
 type ListCompletedManagedInventoriesRow struct {
 	InventoryID    []byte         `db:"inventory_id"`
 	Location       sql.NullString `db:"location"`
-	ManifestSha256 sql.NullString `db:"manifest_sha256"`
+	ManifestSha256 []byte         `db:"manifest_sha256"`
 }
 
 func (q *Queries) ListCompletedManagedInventories(ctx context.Context, storagePk int64) ([]ListCompletedManagedInventoriesRow, error) {
@@ -951,7 +951,7 @@ WHERE inventory_id = ?20
 
 type SettleListingParams struct {
 	Status                string         `db:"status"`
-	SettledAt             sql.NullString `db:"settled_at"`
+	SettledAt             sql.NullInt64  `db:"settled_at"`
 	InterruptionReason    sql.NullString `db:"interruption_reason"`
 	ListingError          sql.NullString `db:"listing_error"`
 	Coverage              sql.NullString `db:"coverage"`
@@ -961,11 +961,11 @@ type SettleListingParams struct {
 	AllocatedBytes        sql.NullInt64  `db:"allocated_bytes"`
 	UnsizedFiles          int64          `db:"unsized_files"`
 	UnmeasuredEntries     int64          `db:"unmeasured_entries"`
-	ObservedFrom          sql.NullString `db:"observed_from"`
-	ObservedThrough       sql.NullString `db:"observed_through"`
+	ObservedFrom          sql.NullInt64  `db:"observed_from"`
+	ObservedThrough       sql.NullInt64  `db:"observed_through"`
 	ReportFormat          sql.NullString `db:"report_format"`
 	StorageMatch          sql.NullString `db:"storage_match"`
-	ManifestSha256        sql.NullString `db:"manifest_sha256"`
+	ManifestSha256        []byte         `db:"manifest_sha256"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 	VolumeIDKind          interface{}    `db:"volume_id_kind"`
 	VolumeIDValue         interface{}    `db:"volume_id_value"`
@@ -1022,9 +1022,9 @@ WHERE inventory_id = ?2
 `
 
 type StartInventoryAttemptParams struct {
-	AttemptStartedAt sql.NullString `db:"attempt_started_at"`
-	InventoryID      []byte         `db:"inventory_id"`
-	Attempt          int64          `db:"attempt"`
+	AttemptStartedAt sql.NullInt64 `db:"attempt_started_at"`
+	InventoryID      []byte        `db:"inventory_id"`
+	Attempt          int64         `db:"attempt"`
 }
 
 // A pending inventory's attempt begins: it becomes running, once, and

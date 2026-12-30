@@ -239,12 +239,12 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 	}
 	checkObs("GetRegisteredPath", "undated/", undatedRow.Observation, nil)
 
-	var undatedRaw sql.NullString
+	var undatedRaw sql.NullInt64
 	if err := store.db.QueryRowContext(ctx, "SELECT evidence_started_at FROM paths WHERE path = 'undated/'").Scan(&undatedRaw); err != nil {
 		t.Fatal(err)
 	}
 	if undatedRaw.Valid {
-		t.Errorf("raw evidence_started_at for undated/ = %q, want NULL", undatedRaw.String)
+		t.Errorf("raw evidence_started_at for undated/ = %d, want NULL", undatedRaw.Int64)
 	}
 
 	children, err := store.ListRegistrationsForPaths(ctx, bucket, []string{"dated/", "undated/"})
@@ -338,8 +338,9 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 
 	// Promoting an automatic registration to manual (ChooseRegistration) clears all observation columns to NULL.
 	execAll(t, store.db,
-		"INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, observed_kind, observation_coverage, subtree_file_count, subtree_size_bytes, evidence_started_at, observed_at, current_through, observation_source) "+
-			"SELECT storage_pk, 'auto/', '"+formatTime(regAt)+"', '"+formatTime(regAt)+"', 'object_count', 'prefix', 'full', 3, 30, '"+formatTime(startAt)+"', '"+formatTime(endAt)+"', '"+formatTime(endAt)+"', 'live' FROM storage_resources WHERE resource_kind = 'bucket'",
+		fmt.Sprintf("INSERT INTO paths (storage_pk, path, registered_at, updated_at, registration_method, observed_kind, observation_coverage, subtree_file_count, subtree_size_bytes, evidence_started_at, observed_at, current_through, observation_source) "+
+			"SELECT storage_pk, 'auto/', %[1]d, %[1]d, 'object_count', 'prefix', 'full', 3, 30, %[2]d, %[3]d, %[3]d, 'live' FROM storage_resources WHERE resource_kind = 'bucket'",
+			storedTime(regAt), storedTime(startAt), storedTime(endAt)),
 	)
 	autoBefore, err := store.GetRegisteredPath(ctx, bucket.Owner(), "auto/")
 	if err != nil {
@@ -364,7 +365,7 @@ func TestObservedFromRoundTripAndChooseRegistrationClearsIt(t *testing.T) {
 	if !autoAfter.RegistrationMethod.Manual() || autoAfter.Observation != nil {
 		t.Fatalf("auto/ after ChooseRegistration = (method=%q, obs=%+v), want manual with nil observation", autoAfter.RegistrationMethod, autoAfter.Observation)
 	}
-	var autoRawFrom, autoRawAt, autoRawThrough sql.NullString
+	var autoRawFrom, autoRawAt, autoRawThrough sql.NullInt64
 	if err := store.db.QueryRowContext(ctx, "SELECT evidence_started_at, observed_at, current_through FROM paths WHERE path = 'auto/'").Scan(&autoRawFrom, &autoRawAt, &autoRawThrough); err != nil {
 		t.Fatal(err)
 	}

@@ -169,7 +169,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return 0, err
 	}
-	err = queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{ProfilesManifestSha256: nullString(publication.ManifestSHA256), StoragePk: storagePK})
+	err = queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{ProfilesManifestSha256: storedDigest(publication.ManifestSHA256), StoragePk: storagePK})
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -182,7 +182,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		return 0, err
 	}
 	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
-		FiguresManifestSha256:         nullString(publication.ManifestSHA256),
+		FiguresManifestSha256:         storedDigest(publication.ManifestSHA256),
 		FiguresRegistrationGeneration: sql.NullInt64{Int64: generation, Valid: true},
 		StoragePk:                     storagePK,
 	})
@@ -200,7 +200,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		UnsizedFiles:   root.UnsizedFiles,
 		StoragePk:      storagePK,
 		InventoryID:    publication.InventoryID[:],
-		ManifestSha256: nullString(publication.ManifestSHA256),
+		ManifestSha256: storedDigest(publication.ManifestSHA256),
 	})
 	if err != nil {
 		return 0, classify(err)
@@ -260,7 +260,7 @@ func applyAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 			return 0, changed
 		}
 	}
-	registeredAt := formatTime(publication.RegisteredAt)
+	registeredAt := storedTime(publication.RegisteredAt)
 	for _, path := range slices.Sorted(maps.Keys(publication.Register)) {
 		added, err := queries.InsertAutomaticPath(ctx, sqlcgen.InsertAutomaticPathParams{StoragePk: storagePK, Path: path, RegisteredAt: registeredAt, RegistrationMethod: string(publication.Register[path])})
 		if err != nil {
@@ -365,8 +365,8 @@ func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 		StoragePk:       storagePK,
 		Path:            path,
 	}
-	if own.Newest != nil {
-		params.OwnLastModifiedAt = nullString(formatTime(*own.Newest))
+	if params.OwnLastModifiedAt = storedNullTime(own.Newest); !params.OwnLastModifiedAt.Valid {
+		params.OwnNewestFiles.Int64 = 0
 	}
 	written, err := queries.SetPathOwnFigures(ctx, params)
 	if err != nil {
@@ -492,9 +492,9 @@ func clearReplacedRange(ctx context.Context, queries *sqlcgen.Queries, storagePK
 // the version changed.
 func carryProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) (int64, error) {
 	carried, err := queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
-		ManifestSha256:         nullString(update.ManifestSHA256),
+		ManifestSha256:         storedDigest(update.ManifestSHA256),
 		StoragePk:              storagePK,
-		ExpectedManifestSha256: nullString(update.Expected.ManifestSHA256),
+		ExpectedManifestSha256: storedDigest(update.Expected.ManifestSHA256),
 	})
 	return carried, classify(err)
 }

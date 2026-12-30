@@ -342,8 +342,8 @@ SELECT
   source.storage_pk,
   CAST(sqlc.arg(to_path) AS TEXT),
   source.description,
-  CAST(sqlc.arg(now) AS TEXT),
-  CAST(sqlc.arg(now) AS TEXT)
+  CAST(sqlc.arg(now) AS INTEGER),
+  CAST(sqlc.arg(now) AS INTEGER)
 FROM paths AS source
 WHERE source.storage_pk = sqlc.arg(storage_pk)
   AND source.path = sqlc.arg(from_path)

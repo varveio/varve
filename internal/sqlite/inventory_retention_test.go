@@ -76,7 +76,7 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 		StoragePk:     fixture.storagePK(t),
 		Status:        string(status),
 		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
-		RequestedAt:   sql.NullString{String: formatTime(inventoryTestTime), Valid: true},
+		RequestedAt:   sql.NullInt64{Int64: storedTime(inventoryTestTime), Valid: true},
 		AuthMode:      sql.NullString{String: "signed", Valid: true},
 		LaunchOptions: "[]",
 		Resupply:      "[]",
@@ -93,7 +93,7 @@ func (fixture settleFixture) managed(t *testing.T, value byte, status storage.In
 func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string, prefix *string, location string) extid.Payload {
 	t.Helper()
 	id := extid.Payload{0xb0, value}
-	stamp := sql.NullString{String: formatTime(inventoryTestTime), Valid: true}
+	stamp := sql.NullInt64{Int64: storedTime(inventoryTestTime), Valid: true}
 	params := sqlcgen.InsertImportedInventoryParams{
 		InventoryID: id[:],
 		StoragePk:   fixture.storagePK(t),
@@ -111,7 +111,7 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 		params.Location = sql.NullString{String: location, Valid: true}
 		params.Coverage = sql.NullString{String: "full", Valid: true}
 		params.ObservedThrough = stamp
-		params.ManifestSha256 = sql.NullString{String: strings.Repeat("a", 64), Valid: true}
+		params.ManifestSha256 = storedDigest(strings.Repeat("a", 64))
 	}
 	if _, err := sqlcgen.New(fixture.store.db).InsertImportedInventory(context.Background(), params); err != nil {
 		t.Fatal(err)
@@ -134,9 +134,9 @@ func (fixture settleFixture) inUse(t *testing.T, id extid.Payload) {
 		StoragePk:      fixture.storagePK(t),
 		InventoryID:    id[:],
 		Location:       "/listing",
-		PublishedAt:    formatTime(inventoryTestTime),
-		ManifestSha256: strings.Repeat("a", 64),
-		AttachedAt:     formatTime(inventoryTestTime),
+		PublishedAt:    storedTime(inventoryTestTime),
+		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
+		AttachedAt:     storedTime(inventoryTestTime),
 		Snapshot:       []byte{},
 	}); err != nil {
 		t.Fatal(err)
@@ -490,7 +490,7 @@ func (fixture settleFixture) listed(t *testing.T, id extid.Payload) {
 	// A test's shortcut past the lister: no query of the store sets only
 	// this column.
 	result := "UPDATE inventories SET coverage = 'full', observed_through = ?, manifest_sha256 = ? WHERE inventory_id = ?"
-	if _, err := fixture.store.db.Exec(result, formatTime(inventoryTestTime), strings.Repeat("b", 64), id[:]); err != nil {
+	if _, err := fixture.store.db.Exec(result, storedTime(inventoryTestTime), storedDigest(strings.Repeat("b", 64)), id[:]); err != nil {
 		t.Fatal(err)
 	}
 }

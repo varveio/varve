@@ -214,7 +214,7 @@ func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
 	execAll(t, store.db, `INSERT INTO inventories (inventory_id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
-SELECT X'000000000000000000000001', storage_pk, 'running', 't', 1, 'anonymous', 'managed'
+SELECT X'000000000000000000000001', storage_pk, 'running', 0, 1, 'anonymous', 'managed'
 FROM storage_resources`)
 
 	rows, err := store.db.Query("SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'")
@@ -320,7 +320,7 @@ FROM storage_resources`)
 	// Deleting an in-use inventory fails (ON DELETE NO ACTION), while deleting
 	// the owning storage cascades both inventory_handles and inventories.
 	execAll(t, store.db, `INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at)
-		SELECT storage_pk, inventory_pk, '/loc', 't', '`+strings.Repeat("a", 64)+`', 't' FROM inventories`)
+		SELECT storage_pk, inventory_pk, '/loc', 0, X'`+strings.Repeat("a", 64)+`', 0 FROM inventories`)
 	if err := acceptedThenUndone(context.Background(), store, `DELETE FROM inventories`); err == nil || !isConstraint(err) {
 		t.Fatalf("deleting in-use inventory err = %v, want FK constraint error", err)
 	}
@@ -399,16 +399,16 @@ func TestIDPayloadNamesOneMachineOrStorage(t *testing.T) {
 }
 
 func machineInsert(id, name string) string {
-	return "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (" + id + ", '" + name + "', 't', 't')"
+	return "INSERT INTO machines (machine_id, name, created_at, updated_at) VALUES (" + id + ", '" + name + "', 0, 0)"
 }
 
 func filesystemInsert(id, locator string) string {
 	return "INSERT INTO storage_resources (storage_id, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at) " +
-		"VALUES (" + id + ", 'filesystem', '" + locator + "', '" + locator + "', (SELECT machine_pk FROM machines WHERE name = 'host'), 't', 't')"
+		"VALUES (" + id + ", 'filesystem', '" + locator + "', '" + locator + "', (SELECT machine_pk FROM machines WHERE name = 'host'), 0, 0)"
 }
 
 func bucketInsert(id, slug string) string {
-	return "INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + id + ", '" + slug + "', 'bucket', 't', 't')"
+	return "INSERT INTO storage_resources (storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + id + ", '" + slug + "', 'bucket', 0, 0)"
 }
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes verifies SQLite uses the
@@ -527,7 +527,7 @@ func TestInventoryDirectoryMayRecordNoSize(t *testing.T) {
 	}
 
 	// Asymmetric lineage nullability: inventory observation allows NULL
-	// observation_inventory_id with 64-char stamp, while live requires both or neither.
+	// observation_inventory_id with a stamp, while live requires both or neither.
 	if err := acceptedThenUndone(ctx, store, `UPDATE paths SET observation_inventory_id = NULL WHERE path = ''`); err != nil {
 		t.Errorf("inventory obs with NULL inventory_id refused: %v", err)
 	}
@@ -1076,7 +1076,7 @@ func TestAttributeScalarSetExclusionAcrossMutations(t *testing.T) {
 func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
-	now := "2026-12-28T12:00:00.000000000Z"
+	now := storedTime(time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC))
 
 	badID := extid.Payload{3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1}
 	for _, tc := range []struct {
@@ -1125,13 +1125,13 @@ func TestRemoteFilesystemConstraintsAndRepeatInventoryHandle(t *testing.T) {
 	}
 	if _, err := store.db.ExecContext(ctx,
 		`INSERT INTO inventories (inventory_pk, inventory_id, storage_pk, status, imported_at, ownership, location, manifest_sha256, coverage, observed_from, observed_through, origin) VALUES (1, ?, ?, 'completed', ?, 'external', 'file:///tmp/hdfs-inv', ?, 'full', ?, ?, 'imported')`,
-		invID[:], storagePK, now, manifest, now, now,
+		invID[:], storagePK, now, storedDigest(manifest), now, now,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.ExecContext(ctx,
 		`INSERT INTO inventory_handles (storage_pk, inventory_pk, location, published_at, manifest_sha256, attached_at) VALUES (?, 1, 'file:///tmp/hdfs-inv', ?, ?, ?)`,
-		storagePK, now, manifest, now,
+		storagePK, now, storedDigest(manifest), now,
 	); err != nil {
 		t.Fatal(err)
 	}

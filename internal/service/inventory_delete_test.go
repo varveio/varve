@@ -304,8 +304,8 @@ func TestRemovalsSettleOnlyTheirTarget(t *testing.T) {
 
 // TestDeleteStorageReadsNoOtherStoragesListing removes work with force,
 // through the production backend, while the Filesystem other has a
-// pending listing whose row cannot be read, its request time being no
-// time: work goes with its inventory, and the row of other stays as it
+// pending listing whose row cannot be read, its listing error having no
+// code: work goes with its inventory, and the row of other stays as it
 // was.
 func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 	record := newListerRecord(t)
@@ -321,8 +321,13 @@ func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), `UPDATE inventories SET requested_at = 'no time' WHERE inventory_id = ?`, orphan[:]); err != nil {
+	// The schema refuses such a row, so only damage leaves one.
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(t.Context(), `PRAGMA ignore_check_constraints = ON; UPDATE inventories SET listing_error = '{}' WHERE inventory_id = ?`, orphan[:]); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := record.backend.Store.GetInventoryRecord(t.Context(), orphan); err == nil {
+		t.Fatal("the listing of other can be read")
 	}
 
 	status, answer := record.serve(http.MethodDelete, "/api/v1/storage/work?force=true", "")
@@ -336,12 +341,12 @@ func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 		t.Fatalf("files left = %q", got)
 	}
 
-	var left, requestedAt string
-	if err := db.QueryRowContext(t.Context(), `SELECT status, requested_at FROM inventories WHERE inventory_id = ?`, orphan[:]).Scan(&left, &requestedAt); err != nil {
+	var left, listingError string
+	if err := db.QueryRowContext(t.Context(), `SELECT status, listing_error FROM inventories WHERE inventory_id = ?`, orphan[:]).Scan(&left, &listingError); err != nil {
 		t.Fatal(err)
 	}
-	if left != "pending" || requestedAt != "no time" {
-		t.Fatalf("the listing of other = %s at %q, want pending at %q", left, requestedAt, "no time")
+	if left != "pending" || listingError != "{}" {
+		t.Fatalf("the listing of other = %s with error %s, want it pending as it was", left, listingError)
 	}
 }
 

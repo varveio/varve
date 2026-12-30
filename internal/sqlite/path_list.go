@@ -180,15 +180,14 @@ func pathsByScalar(ctx context.Context, tx *sql.Tx, storagePK int64, list storag
 	var positions []storage.PathPosition
 	for rows.Next() {
 		var position storage.PathPosition
-		var value any
+		var value sql.NullInt64
 		if err := rows.Scan(&position.Path, &value); err != nil {
 			return nil, classify(err)
 		}
-		switch value := value.(type) {
-		case int64:
-			position.Number = &value
-		case string:
-			position.Time = &value
+		if list.Sort.IsInstant() {
+			position.Time = nullTimeOf(value)
+		} else {
+			position.Number = int64Pointer(value)
 		}
 		positions = append(positions, position)
 	}

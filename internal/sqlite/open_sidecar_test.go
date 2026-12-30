@@ -60,7 +60,7 @@ func TestReadOfAReadOnlyRecordKeepsCommittedFrames(t *testing.T) {
 	defer writer.Close()
 	execAll(t, writer,
 		"PRAGMA wal_autocheckpoint = 0",
-		"INSERT INTO machines (machine_id, name, description, created_at, updated_at) VALUES (zeroblob(12), 'noted', 'committed', '', '')",
+		"INSERT INTO machines (machine_id, name, description, created_at, updated_at) VALUES (zeroblob(12), 'noted', 'committed', 0, 0)",
 	)
 
 	path := filepath.Join(t.TempDir(), "home", "varve.db")

@@ -43,7 +43,7 @@ WITH counted_paths AS (
 SELECT
   s.resource_kind,
   s.storage_id,
-  max(p.current_through) AS latest_current_through,
+  CAST(max(p.current_through) AS INTEGER) AS latest_current_through,
   i.observed_through,
   i.report_format
 FROM storage_resources AS s

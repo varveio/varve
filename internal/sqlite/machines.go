@@ -115,8 +115,8 @@ func insertMachine(ctx context.Context, queries *sqlcgen.Queries, record storage
 		MachineID: record.ID[:],
 		Name:      record.Name,
 		Tags:      string(encoded),
-		CreatedAt: formatTime(record.CreatedAt),
-		UpdatedAt: formatTime(record.UpdatedAt),
+		CreatedAt: storedTime(record.CreatedAt),
+		UpdatedAt: storedTime(record.UpdatedAt),
 	}
 	if record.Description != nil {
 		params.Description = sql.NullString{String: *record.Description, Valid: true}
@@ -178,7 +178,7 @@ func (store *Store) AddMachine(ctx context.Context, record storage.MachineRecord
 
 // renameMachine renames a machine. No Filesystem, row or tag changes.
 func renameMachine(ctx context.Context, queries *sqlcgen.Queries, current sqlcgen.GetRecordMachineRow, name string, now time.Time) error {
-	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Name: name, UpdatedAt: formatTime(now), MachinePk: current.MachinePk})
+	err := queries.RenameMachine(ctx, sqlcgen.RenameMachineParams{Name: name, UpdatedAt: storedTime(now), MachinePk: current.MachinePk})
 	if err != nil {
 		return nameConflict(ctx, queries, name, err)
 	}
@@ -213,14 +213,7 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 	}
 	var id extid.Payload
 	copy(id[:], row.MachineID)
-	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
-	if err != nil {
-		return storage.MachineRecord{}, fmt.Errorf("parse machine creation time: %w", err)
-	}
-	updatedAt, err := time.Parse(time.RFC3339Nano, row.UpdatedAt)
-	if err != nil {
-		return storage.MachineRecord{}, fmt.Errorf("parse machine update time: %w", err)
-	}
+	updatedAt := timeOf(row.UpdatedAt)
 
 	var tags map[string]string
 	if err := json.Unmarshal([]byte(row.Tags), &tags); err != nil {
@@ -237,7 +230,7 @@ func machineRecord(row sqlcgen.GetMachineByIDRow) (storage.MachineRecord, error)
 		ID:              id,
 		Name:            row.Name,
 		FilesystemCount: row.FilesystemCount,
-		CreatedAt:       createdAt,
+		CreatedAt:       timeOf(row.CreatedAt),
 		UpdatedAt:       updatedAt,
 	}, nil
 }
@@ -333,7 +326,7 @@ func commitMachineUpdate(ctx context.Context, tx *sql.Tx, queries *sqlcgen.Queri
 }
 
 func writeMachineUpdate(ctx context.Context, queries *sqlcgen.Queries, key sqlcgen.GetMachineKeyRow, update storage.MachineUpdate, now time.Time) error {
-	stamp := formatTime(now)
+	stamp := storedTime(now)
 	if update.Slug != nil && *update.Slug != key.Name {
 		if err := renameMachine(ctx, queries, sqlcgen.GetRecordMachineRow(key), *update.Slug, now); err != nil {
 			return err
@@ -364,7 +357,7 @@ func writeMachineUpdate(ctx context.Context, queries *sqlcgen.Queries, key sqlcg
 // rewriteMachineSlugTags gives every folder whose varve.machine_slug is the
 // old slug the new one, moving its updated_at, so that no reader sees the
 // old slug beside the new.
-func rewriteMachineSlugTags(ctx context.Context, queries *sqlcgen.Queries, old, slug, stamp string) error {
+func rewriteMachineSlugTags(ctx context.Context, queries *sqlcgen.Queries, old, slug string, stamp int64) error {
 	if err := queries.TouchMachineSlugTagPaths(ctx, sqlcgen.TouchMachineSlugTagPathsParams{UpdatedAt: stamp, OldSlug: old}); err != nil {
 		return classify(err)
 	}

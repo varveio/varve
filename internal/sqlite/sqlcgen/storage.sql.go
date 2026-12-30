@@ -126,8 +126,8 @@ type GetBucketByIDRow struct {
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
 	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
+	CreatedAt             int64          `db:"created_at"`
+	UpdatedAt             int64          `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
@@ -207,8 +207,8 @@ type GetBucketByIdentityRow struct {
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
 	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
+	CreatedAt             int64          `db:"created_at"`
+	UpdatedAt             int64          `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
@@ -280,8 +280,8 @@ type GetBucketBySlugRow struct {
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
 	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
+	CreatedAt             int64          `db:"created_at"`
+	UpdatedAt             int64          `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
@@ -361,8 +361,8 @@ type GetFilesystemByIDRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemByID(ctx context.Context, storageID []byte) (GetFilesystemByIDRow, error) {
@@ -447,8 +447,8 @@ type GetFilesystemByLocatorRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemByLocator(ctx context.Context, currentLocator string) (GetFilesystemByLocatorRow, error) {
@@ -538,8 +538,8 @@ type GetFilesystemByMachineLocatorRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemByMachineLocator(ctx context.Context, arg GetFilesystemByMachineLocatorParams) (GetFilesystemByMachineLocatorRow, error) {
@@ -623,8 +623,8 @@ type GetFilesystemBySlugRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func (q *Queries) GetFilesystemBySlug(ctx context.Context, slug interface{}) (GetFilesystemBySlugRow, error) {
@@ -742,7 +742,7 @@ type GetStorageRootParams struct {
 
 type GetStorageRootRow struct {
 	Description interface{} `db:"description"`
-	UpdatedAt   string      `db:"updated_at"`
+	UpdatedAt   int64       `db:"updated_at"`
 }
 
 func (q *Queries) GetStorageRoot(ctx context.Context, arg GetStorageRootParams) (GetStorageRootRow, error) {
@@ -827,8 +827,8 @@ type InsertBucketResourceParams struct {
 	LiveListing        int64       `db:"live_listing"`
 	InventoryRetention string      `db:"inventory_retention"`
 	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	CreatedAt          int64       `db:"created_at"`
+	UpdatedAt          int64       `db:"updated_at"`
 }
 
 func (q *Queries) InsertBucketResource(ctx context.Context, arg InsertBucketResourceParams) (sql.Result, error) {
@@ -892,8 +892,8 @@ type InsertFilesystemParams struct {
 	VolumeIDKind       interface{}   `db:"volume_id_kind"`
 	VolumeIDValue      interface{}   `db:"volume_id_value"`
 	Attributes         string        `db:"attributes"`
-	CreatedAt          string        `db:"created_at"`
-	UpdatedAt          string        `db:"updated_at"`
+	CreatedAt          int64         `db:"created_at"`
+	UpdatedAt          int64         `db:"updated_at"`
 }
 
 func (q *Queries) InsertFilesystem(ctx context.Context, arg InsertFilesystemParams) (sql.Result, error) {
@@ -986,8 +986,8 @@ type InsertRemoteFilesystemResourceParams struct {
 	LiveListing        int64       `db:"live_listing"`
 	InventoryRetention string      `db:"inventory_retention"`
 	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	CreatedAt          int64       `db:"created_at"`
+	UpdatedAt          int64       `db:"updated_at"`
 }
 
 func (q *Queries) InsertRemoteFilesystemResource(ctx context.Context, arg InsertRemoteFilesystemResourceParams) (sql.Result, error) {
@@ -1069,8 +1069,8 @@ type ListBucketsRow struct {
 	LiveListing           int64          `db:"live_listing"`
 	InventoryRetention    string         `db:"inventory_retention"`
 	Attributes            string         `db:"attributes"`
-	CreatedAt             string         `db:"created_at"`
-	UpdatedAt             string         `db:"updated_at"`
+	CreatedAt             int64          `db:"created_at"`
+	UpdatedAt             int64          `db:"updated_at"`
 	HierarchicalNamespace sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
@@ -1241,8 +1241,8 @@ type ListFilesystemsRow struct {
 	VolumeIDKind       interface{}    `db:"volume_id_kind"`
 	VolumeIDValue      interface{}    `db:"volume_id_value"`
 	Attributes         string         `db:"attributes"`
-	CreatedAt          string         `db:"created_at"`
-	UpdatedAt          string         `db:"updated_at"`
+	CreatedAt          int64          `db:"created_at"`
+	UpdatedAt          int64          `db:"updated_at"`
 }
 
 func (q *Queries) ListFilesystems(ctx context.Context) ([]ListFilesystemsRow, error) {
@@ -1653,7 +1653,7 @@ type ListStorageRootsRow struct {
 	ResourceKind string      `db:"resource_kind"`
 	StorageID    []byte      `db:"storage_id"`
 	Description  interface{} `db:"description"`
-	UpdatedAt    string      `db:"updated_at"`
+	UpdatedAt    int64       `db:"updated_at"`
 }
 
 func (q *Queries) ListStorageRoots(ctx context.Context) ([]ListStorageRootsRow, error) {
@@ -1702,7 +1702,7 @@ WHERE resource_kind = 'filesystem'
 type RecordRepeatedFilesystemAddParams struct {
 	BootVolumeGroup interface{} `db:"boot_volume_group"`
 	MarkerExpected  interface{} `db:"marker_expected"`
-	UpdatedAt       string      `db:"updated_at"`
+	UpdatedAt       int64       `db:"updated_at"`
 	StorageID       []byte      `db:"storage_id"`
 	CurrentLocator  interface{} `db:"current_locator"`
 }
@@ -1728,7 +1728,7 @@ WHERE resource_kind = ?3
 
 type RenameStorageParams struct {
 	Slug         interface{} `db:"slug"`
-	UpdatedAt    string      `db:"updated_at"`
+	UpdatedAt    int64       `db:"updated_at"`
 	ResourceKind string      `db:"resource_kind"`
 	StorageID    []byte      `db:"storage_id"`
 }
@@ -1827,7 +1827,7 @@ type SetFilesystemPlaceParams struct {
 	CurrentLocator  interface{} `db:"current_locator"`
 	MarkerExpected  int64       `db:"marker_expected"`
 	BootVolumeGroup interface{} `db:"boot_volume_group"`
-	UpdatedAt       string      `db:"updated_at"`
+	UpdatedAt       int64       `db:"updated_at"`
 	StorageID       []byte      `db:"storage_id"`
 	PreviousLocator interface{} `db:"previous_locator"`
 }
@@ -1887,7 +1887,7 @@ WHERE resource_kind = ?3
 
 type SetStorageAttributesParams struct {
 	Attributes   string `db:"attributes"`
-	UpdatedAt    string `db:"updated_at"`
+	UpdatedAt    int64  `db:"updated_at"`
 	ResourceKind string `db:"resource_kind"`
 	StorageID    []byte `db:"storage_id"`
 }
@@ -1914,7 +1914,7 @@ WHERE resource_kind = ?3
 
 type SetStorageInventoryRetentionParams struct {
 	InventoryRetention string `db:"inventory_retention"`
-	UpdatedAt          string `db:"updated_at"`
+	UpdatedAt          int64  `db:"updated_at"`
 	ResourceKind       string `db:"resource_kind"`
 	StorageID          []byte `db:"storage_id"`
 }
@@ -1941,7 +1941,7 @@ WHERE resource_kind = ?3
 
 type SetStorageLiveListingParams struct {
 	LiveListing  int64  `db:"live_listing"`
-	UpdatedAt    string `db:"updated_at"`
+	UpdatedAt    int64  `db:"updated_at"`
 	ResourceKind string `db:"resource_kind"`
 	StorageID    []byte `db:"storage_id"`
 }
@@ -1967,7 +1967,7 @@ WHERE storage_pk = ?3
 
 type SetStorageRootParams struct {
 	Description interface{} `db:"description"`
-	UpdatedAt   string      `db:"updated_at"`
+	UpdatedAt   int64       `db:"updated_at"`
 	StoragePk   int64       `db:"storage_pk"`
 }
 
@@ -2013,7 +2013,7 @@ WHERE resource_kind = 'bucket'
 `
 
 type TouchBucketParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	StorageID []byte `db:"storage_id"`
 }
 
@@ -2030,7 +2030,7 @@ WHERE resource_kind = 'filesystem'
 `
 
 type TouchFilesystemParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	StorageID []byte `db:"storage_id"`
 }
 
@@ -2060,7 +2060,7 @@ AND NOT EXISTS (
 `
 
 type TouchStorageSlugTagPathsParams struct {
-	UpdatedAt string `db:"updated_at"`
+	UpdatedAt int64  `db:"updated_at"`
 	StorageID string `db:"storage_id"`
 	NewSlug   string `db:"new_slug"`
 }
