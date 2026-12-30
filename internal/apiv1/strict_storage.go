@@ -37,6 +37,7 @@ var (
 		{name: "machine_id"},
 		{name: "mount_only"},
 		{name: "write_marker"},
+		{name: "marker_id"},
 		{name: "boot_volume_group", members: bootVolumeGroupMembers},
 	}
 	bootVolumeGroupMembers = []objectMember{
@@ -200,7 +201,7 @@ func (request *NewFilesystem) UnmarshalJSON(data []byte) error {
 	case !hasPath && !hasExternalURI:
 		return memberError("filesystem.path", "is required")
 	case hasExternalURI:
-		for _, name := range []string{"machine_id", "mount_only", "write_marker", "boot_volume_group"} {
+		for _, name := range []string{"machine_id", "mount_only", "write_marker", "marker_id", "boot_volume_group"} {
 			if _, given := members[name]; given {
 				return memberError("filesystem."+name, `is not taken beside "filesystem.external_uri"`)
 			}

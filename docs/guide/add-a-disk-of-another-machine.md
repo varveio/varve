@@ -35,11 +35,15 @@ and reads nothing. The machine the server runs on stays the record's own.
 
 The server records the disk and reads none of it. Varve on the machine with
 the disk writes a marker, `.varveio-fs`, at the top of the mount, and never
-replaces a file there. Varve recognizes the disk by that marker at that path:
-when you restore or attach the disk again, mount it at the same path.
+replaces a file there. From then on Varve reads the disk only where it finds
+that marker: when you restore or attach the disk again, mount it at the same path.
 
 On the machine with the disk, run
 `varve storage add /workspace --machine sandbox --slug scratch --write-marker`.
+
+`varve storage show scratch` then says `Marker: required`. Without
+`--write-marker`, Varve cannot tell the disk from the empty folder that is left
+when it is not mounted.
 
 To leave `--machine` out there, set `VARVE_MACHINE=sandbox`. See the
 [environment reference](../reference/environment.md). For who reads the disk
@@ -60,7 +64,8 @@ disk's [retention setting](../concepts/inventories.md#how-many-listings-varve-ke
 On the machine with the disk, run `varve inventory create scratch`.
 
 Varve first checks that `/workspace` is still the top of its mount and holds
-the marker of `scratch`. Run the command again whenever you want newer sizes,
+the marker of `scratch`. When it does not, Varve lists nothing and keeps the
+listing in use. Run the command again whenever you want newer sizes,
 for example before the sandbox is removed. `varve refresh scratch:` does the
 same.
 
@@ -73,6 +78,22 @@ the disk's listing is in use, a refresh also writes the folder into it.
 `varve ls` and `varve du` then read the new contents, and a folder that is
 not registered can be refreshed too
 ([Known limits](known-limits.md#a-refresh-does-not-update-every-inventory)).
+
+If you added the disk without `--write-marker`, Varve knows a missing disk
+only by its missing files. A refresh then removes files from the listing when
+the folder at `/workspace` holds a file of its own, or over 1,000 folders at
+its top and no file among the first 1,000. A marker prevents both. See
+[A disk that reads as empty](../concepts/inventories.md#a-disk-that-reads-as-empty).
+
+## Replace the disk
+
+When a new disk takes the place of the old one for good, Varve refuses it:
+it has no marker, and Varve never marks it by itself. Mount it at the same
+path, then on that machine:
+
+1. Run `varve storage show scratch` and copy the ID on its `ID:` line.
+2. Write that ID, alone on one line, into the file `/workspace/.varveio-fs`.
+3. Run `varve storage add /workspace --machine sandbox`, then `varve inventory create scratch`.
 
 ## Check it worked
 

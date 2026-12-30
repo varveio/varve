@@ -218,7 +218,7 @@ func (service *Refresher) completeWithPatch(ctx context.Context, id extid.Storag
 
 func (service *Refresher) publishClientVersion(publishCtx context.Context, id extid.StorageID, path string, version *InventoryVersionUpdate, anchor *ObservationRecord, foundAnchor bool, drop DropOff, setState func(PublicationState)) (ClientRefreshOutcome, error) {
 	setState(PublicationUncertain)
-	result, err := service.publishVersion(publishCtx, version)
+	result, err := service.publishRead(publishCtx, version.Read, version)
 	if err == nil {
 		if version.Read.UnregisteredTarget {
 			if !foundAnchor {
@@ -253,7 +253,7 @@ func (service *Refresher) publishClientVersion(publishCtx context.Context, id ex
 
 func (service *Refresher) publishClientFigures(ctx context.Context, id extid.StorageID, path string, read PathRead, drop DropOff, setState func(PublicationState)) (ClientRefreshOutcome, error) {
 	setState(PublicationUncertain)
-	result, err := service.repository.PublishPathRefresh(ctx, id, read)
+	result, err := service.publishRead(ctx, read, nil)
 	if err == nil {
 		result.Source = EntrySourceLive
 		setState(PublicationPublished)

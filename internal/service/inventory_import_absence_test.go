@@ -147,7 +147,7 @@ func (record *v1Record) inventoriesOf(t *testing.T, storage string) []apiv1.Inve
 }
 
 // TestImportPublishesAbsenceWithoutProvider puts in use a listing of a
-// Cloud Storage Bucket that holds nulls/, then a later one without it, then
+// Cloud Storage Bucket that holds nulls/, then a later empty one by name, then
 // a corrupt one, each begun after nulls/ was registered. The second marks
 // nulls/ absent at the second listing's end and keeps its description; the
 // corrupt one is refused and changes nothing. No live listing is read.
@@ -181,7 +181,19 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 		t.Fatalf("nulls/ after the first listing = (%+v, %v), want a prefix of one object", present, err)
 	}
 
-	if err := selected.ImportInUse(ctx, id, gcsListingAt(t, 0, second)); err != nil {
+	// An empty listing replaces one with files only when asked for by name.
+	empty, err := selected.ImportListing(ctx, id, swathtest.Import{Location: gcsListingAt(t, 0, second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refusal := empty.Inventory.UseError; empty.Inventory.InUse || refusal == nil || refusal.Details["reason"] != "empty_listing" {
+		t.Fatalf("the empty listing = %+v, want it not in use, for the reason empty_listing", empty.Inventory)
+	}
+	kept, err := selected.Path(ctx, id, "nulls/")
+	if err != nil || kept.Observation == nil || !kept.Observation.ObservedAt.Equal(present.Observation.ObservedAt.Time) {
+		t.Fatalf("nulls/ after the empty listing was refused = (%+v, %v), want its first observation", kept, err)
+	}
+	if _, err := selected.UpdateStorage(ctx, id, apiv1.StoragePatch{InventoryID: wire.Of(empty.Inventory.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	gone := checkAbsent(t, selected, id, description, second)

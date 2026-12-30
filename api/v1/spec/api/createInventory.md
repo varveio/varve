@@ -89,6 +89,7 @@ No reader or other request ever sees a partial settlement. A reader never sees t
    Putting it in use applies the five publication rules of `refreshPath` to every registered path of the storage. See [*What a read publishes*](refreshPath-publication.md#what-a-read-publishes).
    Read the figures from the listing before the transaction begins. Read the figures of a path registered since then before the transaction commits.
    Take the paths, the checks and the inventory the storage has in use from the record inside the transaction.
+   A listing of no files does not replace one that has some. See [*Automatic use of an empty listing*](#automatic-use-of-an-empty-listing).
    If putting it in use is refused, write the inventory `completed` and not in use, with `use_error` saying why.
    On refusal the storage keeps the inventory it had and the transaction skips step 3.
 3. If step 2 put the completed inventory in use and this settlement is not a read, apply retention.
@@ -105,6 +106,8 @@ Step 3 considers the listings of the whole storage whose [`origin`](schemas/Inve
 Retention never deletes an imported inventory, whatever the setting.
 Only `commitInventory` for a listing of `origin` `client` also triggers it, for the inventories of that origin, when it puts a listing in use. Neither `updateStorage` nor a commit of `origin` `imported` triggers it.
 A change of setting deletes nothing. The new setting applies from the next settlement on.
+
+The server that settled the inventory names those step 3 deleted in the inventory's `deleted_inventory_ids`, until it stops. The record does not keep them, so the member is null from then on.
 
 After the transaction commits, delete the files of inventories that retention deleted, as `deleteInventory` specifies.
 A command line that is its own server exits only after that deletion.
@@ -130,6 +133,15 @@ No reader sees as active an inventory that nothing is listing any more.
 No request receives `INVENTORY_ACTIVE` because of such an inventory.
 The server's method for detecting another process that still carries a listing is outside this contract.
 The server is never wrong about a process that has ended.
+
+## Automatic use of an empty listing
+
+The folder a disk was mounted over lists as an empty disk. So a listing whose `file_count` is 0 is never put in use by itself in place of an inventory that lists a file, or whose number of files is not known.
+This holds for a listing that completes and for one committed (`commitInventory`), of any storage, whatever its marker.
+A file inside one of the [folders that systems make at the top of a disk](refreshPath-publication.md#the-whole-storage-is-empty) does not count: a listing of a whole Filesystem that has no other file is held to this rule as one whose `file_count` is 0. It still records those files, and one like it in use is replaced.
+Write it `completed` and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing`. The storage keeps the inventory it had, and nothing is deleted.
+`updateStorage` with its `inventory_id` confirms it and puts it in use.
+A refresh of one path is held to the same rule ([*The whole storage is empty*](refreshPath-publication.md#the-whole-storage-is-empty)).
 
 ## What a read settles
 

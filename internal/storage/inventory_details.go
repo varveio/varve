@@ -47,9 +47,22 @@ func (phase InventoryProgressPhase) Valid() bool {
 	return false
 }
 
+// Deletions is what this lister's process remembers of the inventories it
+// deleted. The receiver of the same process shares it (NewInventoryReceiver).
+func (lister *InventoryLister) Deletions() *InventoryDeletions {
+	return lister.deletions
+}
+
 // WithDetails answers record with the workspace facts that its status
-// admits. These facts can change after the row was read.
+// admits, and with what its settlement deleted. These facts can change after
+// the row was read.
 func (lister *InventoryLister) WithDetails(ctx context.Context, record InventoryRecord) InventoryRecord {
+	switch {
+	case record.Ownership == InventoryExternal:
+		record.Deleted = []extid.Payload{} // Recording a listing kept in place deletes none.
+	case record.Status == InventoryCompleted && record.Deleted == nil:
+		record.Deleted = lister.deletions.of(ctx, record.ID)
+	}
 	if record.Ownership != InventoryManaged {
 		return record
 	}

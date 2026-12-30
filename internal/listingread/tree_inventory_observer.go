@@ -40,7 +40,13 @@ type treeInventoryObserver struct {
 var (
 	_ observation.MultiSource    = (*treeInventoryObserver)(nil)
 	_ storage.PathWindowObserver = (*treeInventoryObserver)(nil)
+	_ storage.FileLooker         = (*treeInventoryObserver)(nil)
 )
+
+// LookForFile looks through the listing as filesystemInventoryObserver's does.
+func (observer *treeInventoryObserver) LookForFile(ctx context.Context, limits observation.Limits) (storage.FileLook, error) {
+	return lookThroughListing(ctx, observer.inventory, observer.scopePrefix, limits)
+}
 
 type pendingTreeDir struct {
 	index      int

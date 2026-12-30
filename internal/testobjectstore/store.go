@@ -133,15 +133,16 @@ func cloneQuery(q url.Values) url.Values {
 
 // CheckR2FolderWalk fails unless at least one ListObjectsV2 request ran since
 // from, and every request stayed under wantPrefix, used delimiter "/", and
-// sent no start-after.
-func CheckR2FolderWalk(t *testing.T, store *Store, from int, wantPrefix string) {
+// sent no start-after. With emptied, wantPrefix holds no object any more, and
+// requests at the top of the bucket may also look whether it holds any.
+func CheckR2FolderWalk(t *testing.T, store *Store, from int, wantPrefix string, emptied bool) {
 	t.Helper()
 	queries := store.QueriesSince(from)
 	if len(queries) == 0 {
 		t.Fatalf("expected ListObjectsV2 requests under %q since %d, got none", wantPrefix, from)
 	}
 	for _, q := range queries {
-		if !strings.HasPrefix(q.Get("prefix"), wantPrefix) {
+		if !strings.HasPrefix(q.Get("prefix"), wantPrefix) && (!emptied || q.Get("prefix") != "") {
 			t.Errorf("R2 refresh query %v prefix %q is outside %q", q, q.Get("prefix"), wantPrefix)
 		}
 		if q.Get("delimiter") != "/" {

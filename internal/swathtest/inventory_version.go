@@ -90,6 +90,15 @@ func (record VersionedRecord) List(t *testing.T) string {
 	return id
 }
 
+// Use puts the inventory id in use by name, as a listing that counted no file
+// is not put in use by itself in place of one that did.
+func (record VersionedRecord) Use(t *testing.T, id string) {
+	t.Helper()
+	if status, answer := record.Lister.Serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+id+`"}`); status != http.StatusOK {
+		t.Fatalf("updateStorage with inventory_id = %d %v", status, answer)
+	}
+}
+
 // Handle returns the stored InventoryHandleRecord of the Filesystem work.
 func (record VersionedRecord) Handle(t *testing.T) storage.InventoryHandleRecord {
 	t.Helper()

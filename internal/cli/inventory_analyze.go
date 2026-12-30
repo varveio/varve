@@ -27,7 +27,7 @@ import (
 func (a *app) newInventoryAnalyze() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "analyze STORAGE",
-		Short: "Analyze a Bucket's inventory and store its totals",
+		Short: "Store a Bucket's totals and register its large and parent folders",
 		Args:  operands([]string{"STORAGE"}, 0, false),
 	}
 	operationCommand(command)
@@ -100,7 +100,20 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			if a.format == formatJSON {
 				return writeJSON(command.OutOrStdout(), response.Body)
 			}
-			return writeInventoryAnalysis(command.OutOrStdout(), storage, *build)
+			if err := writeInventoryAnalysis(command.OutOrStdout(), storage, *build); err != nil {
+				return err
+			}
+			if automatic := build.Automatic; automatic != nil {
+				if automatic.RegisteredCount > listedFolders {
+					a.note(command, "the folders above are the first "+FormatCount(listedFolders)+" registered",
+						step{"to list every automatic registration", a.commandLine(programName+" find", storage+":", "--query", "automatic:true")})
+				}
+				if automatic.RemovedCount > listedFolders {
+					a.note(command, "the folders above are the first "+FormatCount(listedFolders)+" unregistered",
+						step{"to have the next analysis name up to 1,000", "add -o json"})
+				}
+			}
+			return nil
 		})
 	}
 
@@ -172,9 +185,36 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 		if automatic.Truncated {
 			line += "; the inventory is truncated, so none was registered or unregistered by its objects"
 		}
-		_, err = fmt.Fprintln(writer, line)
+		if _, err := fmt.Fprintln(writer, line); err != nil {
+			return err
+		}
+		if err := writeFolders(writer, "registered", automatic.RegisteredPaths, automatic.RegisteredCount); err != nil {
+			return err
+		}
+		return writeFolders(writer, "unregistered", automatic.RemovedPaths, automatic.RemovedCount)
 	}
-	return err
+	return nil
+}
+
+// listedFolders is the most folders inventory analyze names of those it
+// registered, and of those it unregistered.
+const listedFolders = 10
+
+// writeFolders writes a line for each of the first listedFolders of paths,
+// which are the first of count folders that did, and one for the number left.
+func writeFolders(writer io.Writer, did string, paths []string, count int64) error {
+	shown := paths[:min(len(paths), listedFolders)]
+	for _, path := range shown {
+		if _, err := fmt.Fprintf(writer, "  %-12s  %s\n", did, printable(path)); err != nil {
+			return err
+		}
+	}
+	if more := count - int64(len(shown)); more > 0 {
+		if _, err := fmt.Fprintf(writer, "  %-12s  and %s more\n", did, FormatCount(more)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // registrationLimitSteps are the steps of a refusal at the limit of

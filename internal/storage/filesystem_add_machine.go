@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
@@ -24,6 +25,9 @@ type OtherMachineFilesystem struct {
 	// BootVolumeGroup is the group read on Machine when Path is the top of a
 	// Mac's boot disk. With none, a repeat keeps the recorded one.
 	BootVolumeGroup *BootVolumeGroup
+	// FoundMarker is the Filesystem that the marker names which the client read
+	// at Path, nil when it says of none.
+	FoundMarker *extid.Payload
 
 	Slug        *string
 	Description *string
@@ -53,6 +57,7 @@ func (s *Service) addOtherMachineFilesystemRequest(ctx context.Context, machine 
 		Machine:            machine,
 		Path:               request.Folder,
 		BootVolumeGroup:    request.BootVolumeGroup,
+		FoundMarker:        request.FoundMarker,
 		Slug:               request.Slug,
 		Description:        request.Description,
 		Tags:               request.Tags,
@@ -66,7 +71,8 @@ func (s *Service) addOtherMachineFilesystemRequest(ctx context.Context, machine 
 // one recorded there and compares the request with it, in one write transaction
 // (api/v1/spec/api/addStorage.md, A Filesystem of another machine). It reads no
 // disk, no mount table and no marker, and registers nothing but the new
-// Filesystem's root.
+// Filesystem's root. A Filesystem whose own marker the client found requires it
+// from then on.
 //
 // A path outside the accepted forms is refused before the other members are
 // checked. A machine the record does not hold is ErrMachineNotFound.
@@ -123,11 +129,12 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 		Attributes:  attributes,
 		Check:       placementCheck(current, request.BootVolumeGroup, false),
 		Now:         now,
-		Judge: func(recorded *Resource, _ FilesystemByID) (bool, error) {
-			if recorded == nil {
-				return false, nil
+		Judge: func(recorded *Resource, named FilesystemByID) (bool, error) {
+			own, err := request.ownMarker(recorded, named)
+			if err != nil || recorded == nil {
+				return false, err
 			}
-			return false, stated.repeatConflict(record, description, tags, attributes, *recorded)
+			return own, stated.repeatConflict(record, description, tags, attributes, *recorded)
 		},
 		Recheck: func(context.Context) error { return nil },
 	})
@@ -136,4 +143,30 @@ func (s *Service) AddOtherMachineFilesystem(ctx context.Context, request OtherMa
 	}
 
 	return added, nil
+}
+
+// ownMarker judges the marker the client found: true when it names the
+// Filesystem recorded at Path, false with no error when it found none, and
+// MARKER_CONFLICT otherwise.
+func (request OtherMachineFilesystem) ownMarker(recorded *Resource, named FilesystemByID) (bool, error) {
+	if request.FoundMarker == nil {
+		return false, nil
+	}
+	found := *request.FoundMarker
+	if recorded != nil && recorded.Filesystem.ID == found {
+		return true, nil
+	}
+
+	id := filesystemStorageID(found).ID
+	top := TopMarker{Directory: request.Path, State: MarkerNamed, ID: id.String()}
+	filesystem, err := named(found)
+	switch {
+	case errors.Is(err, ErrFilesystemNotFound):
+		return false, markerConflict(reasonUnknownID, top, &id, nil)
+	case err != nil:
+		return false, err
+	case filesystem.Machine.ID != request.Machine:
+		return false, markerConflict(reasonOtherMachine, top, &id, &filesystem)
+	}
+	return false, markerConflict(reasonRecordedElsewhere, top, &id, &filesystem)
 }

@@ -136,7 +136,7 @@ func TestImportRecordsACopy(t *testing.T) {
 		"in_use": false, "location": filepath.Join(record.home.InventoriesDirectory(), storageID, id), "scope_prefix": nil, "anonymous": false,
 		"created_at": inventory["created_at"], "attempt": nil, "attempt_started_at": nil,
 		"finished_at": inventory["created_at"], "cancel_requested_at": nil, "resumable": false,
-		"progress": nil, "error": nil, "use_error": nil,
+		"progress": nil, "error": nil, "use_error": nil, "deleted_inventory_ids": []any{},
 		"result": map[string]any{
 			"artifact_state":      "available",
 			"coverage":            "full",

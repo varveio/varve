@@ -52,6 +52,9 @@ type ListingInbox interface {
 type InventoryReceiveStore interface {
 	InventoryImportStore
 
+	// GetFilesystemByID is the Filesystem with the ID, or ErrFilesystemNotFound.
+	GetFilesystemByID(ctx context.Context, id extid.Payload) (FilesystemRecord, error)
+
 	// GetBucketByID is the Bucket with the ID, or ErrBucketNotFound.
 	GetBucketByID(ctx context.Context, id extid.Payload) (BucketRecord, error)
 
@@ -100,24 +103,27 @@ type InventoryReceiver struct {
 	store    InventoryReceiveStore
 	inbox    ListingInbox
 	remove   ListingFilesRemover
+	// deletions are what the commits of this process deleted.
+	deletions *InventoryDeletions
 
 	home       string
 	recordHome string
 }
 
 // NewInventoryReceiver returns the receiver over importer, store and inbox,
-// which removes what retention deletes with remove. home is the absolute folder
+// which removes what retention deletes with remove and remembers it in
+// deletions, its process's lister's. home is the absolute folder
 // whose inventories folder keeps the listings, as the store reads it.
 // recordHome is that home as it was given, by which the record finds the
 // Filesystem that holds it.
-func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, home, recordHome string) *InventoryReceiver {
-	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, home: home, recordHome: recordHome}
+func NewInventoryReceiver(importer *InventoryImporter, store InventoryReceiveStore, inbox ListingInbox, remove ListingFilesRemover, deletions *InventoryDeletions, home, recordHome string) *InventoryReceiver {
+	return &InventoryReceiver{importer: importer, store: store, inbox: inbox, remove: remove, deletions: deletions, home: home, recordHome: recordHome}
 }
 
 // keptUnusedReceived is the most received inventories not in use that a storage
-// keeps of each origin after a commit that records one. It keeps unused
-// listings from filling the record's disk. A write made after its commit ended
-// can leave one more until the next commit.
+// whose retention is not RetentionAll keeps of each origin after a commit that
+// records one. It keeps unused listings from filling the record's disk. A write
+// made after its commit ended can leave one more until the next commit.
 const keptUnusedReceived = 8
 
 // Received is what a call of Commit did. Created says whether the call recorded
@@ -149,10 +155,44 @@ func requestEnd(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// dropSurplus deletes the received inventories past keptUnusedReceived.
-func (receiver *InventoryReceiver) dropSurplus(ctx context.Context, id extid.StorageID) error {
+// dropSurplus deletes the received inventories past keptUnusedReceived, and
+// returns them. It deletes none of a storage whose retention is RetentionAll.
+func (receiver *InventoryReceiver) dropSurplus(ctx context.Context, id extid.StorageID) ([]extid.Payload, error) {
+	retention, err := receiver.retention(ctx, id)
+	if err != nil || retention == RetentionAll {
+		return nil, err
+	}
 	dropped, err := receiver.store.DeleteSurplusReceivedInventories(ctx, id, keptUnusedReceived)
-	return errors.Join(err, receiver.removeListings(ctx, dropped))
+	return inventoriesOf(dropped), errors.Join(err, receiver.removeListings(ctx, dropped))
+}
+
+// retention is the retention of the storage id, RetentionAll for one that is
+// gone, which has no inventory to delete.
+func (receiver *InventoryReceiver) retention(ctx context.Context, id extid.StorageID) (InventoryRetention, error) {
+	var retention InventoryRetention
+	var err error
+	if id.Type == extid.Bucket {
+		var bucket BucketRecord
+		bucket, err = receiver.store.GetBucketByID(ctx, id.Payload)
+		retention = bucket.InventoryRetention
+	} else {
+		var filesystem FilesystemRecord
+		filesystem, err = receiver.store.GetFilesystemByID(ctx, id.Payload)
+		retention = filesystem.InventoryRetention
+	}
+	if errors.Is(err, ErrBucketNotFound) || errors.Is(err, ErrFilesystemNotFound) {
+		return RetentionAll, nil
+	}
+	return retention, err
+}
+
+// inventoriesOf are the inventories whose files dropped are.
+func inventoriesOf(dropped []ListingFiles) []extid.Payload {
+	ids := make([]extid.Payload, len(dropped))
+	for index, files := range dropped {
+		ids[index] = files.InventoryID
+	}
+	return ids
 }
 
 func (receiver *InventoryReceiver) recorded(ctx context.Context, id extid.Payload) (bool, error) {
@@ -228,7 +268,8 @@ func (receiver *InventoryReceiver) record(ctx context.Context, copied CopiedList
 	recorded, created, err := receiver.store.InsertReceivedInventory(ctx, row)
 	switch {
 	case err != nil && rowUncertain(err):
-		return Received{Cleanup: receiver.afterFailedWrite(ctx, id, row.ID, removeKept, notRecorded)}, uncertainWrite{err}
+		deleted, cleanup := receiver.afterFailedWrite(ctx, id, row.ID, removeKept, notRecorded)
+		return Received{Inventory: InventoryRecord{Deleted: deleted}, Cleanup: cleanup}, uncertainWrite{err}
 	case err != nil:
 		return Received{Cleanup: errors.Join(removeKept(), notRecorded())}, err
 	}
@@ -332,27 +373,28 @@ type uncertainWrite struct{ error }
 func (write uncertainWrite) Unwrap() error { return write.error }
 
 // afterFailedWrite settles the files kept for the inventory id once its write
-// failed with its outcome open. An inventory recorded keeps them. Those of a
+// failed with its outcome open, and returns the inventories dropSurplus deleted.
+// An inventory recorded keeps them. Those of a
 // storage that is gone are removed, as no later commit to it sweeps them. The
 // others are left for ListingInbox.Sweep, as the write may still be made.
 //
 // The record is read by the inventory's ID, as a refresh can change its
 // manifest. When it can be read and does not name it, notRecorded tells the
 // drop-off.
-func (receiver *InventoryReceiver) afterFailedWrite(ctx context.Context, storageID extid.StorageID, id extid.Payload, remove, notRecorded func() error) error {
+func (receiver *InventoryReceiver) afterFailedWrite(ctx context.Context, storageID extid.StorageID, id extid.Payload, remove, notRecorded func() error) ([]extid.Payload, error) {
 	ctx = context.WithoutCancel(ctx)
 	recorded, err := receiver.recorded(ctx, id)
 	if err != nil {
-		return fmt.Errorf("leave the copy for the sweep: %w", err)
+		return nil, fmt.Errorf("leave the copy for the sweep: %w", err)
 	}
 	if recorded {
 		return receiver.dropSurplus(ctx, storageID)
 	}
 	unmarked := notRecorded()
 	if _, err := receiver.store.InventoryAttachmentBinding(ctx, storageID); errors.Is(err, ErrStorageNotFound) {
-		return errors.Join(unmarked, remove())
+		return nil, errors.Join(unmarked, remove())
 	}
-	return unmarked
+	return nil, unmarked
 }
 
 // putInUse puts the received inventory recorded in use (InventoryImporter.use).

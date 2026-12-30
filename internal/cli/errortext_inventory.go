@@ -180,6 +180,9 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 	if details.text("cause") == storage.ReasonClientReader {
 		return s.describeClientListing(ctx, details, slug, id)
 	}
+	if details.text("reason") == storage.UseRefusedEmptyListing {
+		return s.describeEmptied(ctx, details, slug)
+	}
 
 	if s.command.CommandPath() == programName+" refresh" && s.command.Flags().Changed("inventory") {
 		return s.describeNamedNotUsable(ctx, details, slug, id)
@@ -235,6 +238,35 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 			{"to read it again", "put its listing back where it was"},
 		},
 	}
+}
+
+// describeEmptied is INVENTORY_NOT_USABLE for a refresh that found no files,
+// where the inventory in use for slug has some. See
+// api/v1/spec/cli/errors-inventories.md#a-refresh-that-found-no-files.
+func (s *session) describeEmptied(ctx context.Context, details failureDetails, slug string) failureText {
+	target, unread := printableTarget(s.pathTarget(ctx, details)), ""
+	if path, ok := details["unread_path"].(string); ok {
+		unread = printableTarget(s.addressIn(ctx, details, path))
+	}
+	found := "no files were found"
+	if unread != "" {
+		found += " (" + unread + " could not be read)"
+	}
+	text := failureText{sentence: fmt.Sprintf("%s was not refreshed: %s, and the inventory in use for %s has some", target, found, slug)}
+	if named, err := s.getStorage(ctx, details.text("storage_id")); err == nil && named.Filesystem != nil {
+		text.steps = append(text.steps, mountStep(named.Filesystem.Path))
+	}
+	if unread != "" {
+		text.steps = append(text.steps, step{"if " + unread + " holds files", "run Varve as a user that can read it"})
+	}
+	text.steps = append(text.steps, step{"if its files are gone", s.app.commandLine(programName+" inventory create", slug)})
+	return text
+}
+
+// mountStep is the step for a Filesystem recorded at path that was found
+// without a file, as the folder its disk is mounted over is.
+func mountStep(path string) step {
+	return step{"if its disk is not mounted at " + printable(path), "mount it, then run the command again"}
 }
 
 // describeClientListing is INVENTORY_NOT_USABLE for a listing in a Bucket that

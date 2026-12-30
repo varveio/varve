@@ -171,3 +171,12 @@ func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID
 }
 
 var _ storage.RefreshObserverResolver = (*liveResolver)(nil)
+
+// LookForFile is the live observer's, of a Filesystem alone (storage.FileLooker).
+func (observer *versionObserver) LookForFile(ctx context.Context, limits observation.Limits) (storage.FileLook, error) {
+	looker, ok := observer.versionRanges.(storage.FileLooker)
+	if !ok {
+		return storage.FileLook{}, errors.New("refresh observer: only a Filesystem is looked through for a file")
+	}
+	return looker.LookForFile(ctx, limits)
+}

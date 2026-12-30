@@ -50,6 +50,7 @@ checked it.
 | Whole listing accepted for use | Publish its handle and observations together. Preserve independently newer observations. |
 | Automatic use of an imported prefix | Keep a selected whole-storage listing. Otherwise the prefix can supply the selected handle. |
 | Explicit use of an imported prefix | Settle registered paths within its scope. An ancestor query may have only partial evidence. |
+| Automatic use of a listing without a file | Keep a selected inventory that has files (`PrepareAutomaticUse`). |
 | Automatic use refused | Record the use error. Keep the completed inventory and the prior selection. |
 
 The [prefix read rules](../../api/v1/spec/api/commitInventory-prefix.md#what-is-read-while-it-is-in-use) specify what
@@ -68,11 +69,12 @@ origin `client` alone.
 |---|---|
 | `latest` | The newly selected listing. |
 | `two` (default) | That listing and the one it displaced, if any. |
-| `all` | All of them. The cap below still applies to those of origin `client`. |
+| `all` | All of them. |
 
 A manual selection and a retention-setting edit do not themselves discard inventories. An
 import applies no retention, but
-[the cap on unused copies](inventories.md#what-a-commit-keeps) can delete older ones.
+[the cap on unused copies](inventories.md#what-a-commit-keeps) can delete older ones, except
+under `all`.
 Recovery during a read deletes nothing.
 [Retention policy](../../internal/sqlite/inventory_retention.go) ·
 [TestAReadThatSettlesAListingDropsNothing](../../internal/service/inventory_retention_test.go)

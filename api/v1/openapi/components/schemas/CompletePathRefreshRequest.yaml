@@ -39,6 +39,22 @@ properties:
       `not_reached`, and the rest is published. Without it, such a path
       refuses the completion with `PATH_REFRESH_CONFLICT`. A client
       sends it on the last read it makes.
+  storage_empty:
+    type: boolean
+    default: false
+    description: >-
+      The read found no file at the path named, nor any by a look at the
+      whole storage from its top. While the inventory in use has files, it
+      refuses the completion with `INVENTORY_NOT_USABLE` and the reason
+      `empty_listing` (*The whole storage is empty* in
+      spec/api/refreshPath-publication.md). A client leaves it out when it
+      could not tell.
+  unread_path:
+    type: string
+    description: >-
+      With `storage_empty` `true` of a Filesystem, the first path that this
+      look could not read, empty for the whole of it. Left out when it read
+      everything.
   handle:
     allOf:
       - $ref: 'DropOffHandle.yaml'

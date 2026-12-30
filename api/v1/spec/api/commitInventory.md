@@ -166,6 +166,7 @@ On `varve serve`, an `in_place` listing inside a Bucket whose `reader` is now `c
 ## Its use
 
 Unless `use: false`, the commit attempts to put the inventory in use using [`StoragePatch.inventory_id`](schemas/StoragePatch.md#inventory_id) checks.
+An inventory of no files, or only of files in folders that systems make, does not replace one that has others: it stays recorded and not in use, with the `use_error` `INVENTORY_NOT_USABLE` and the reason `empty_listing` ([*Automatic use of an empty listing*](createInventory.md#automatic-use-of-an-empty-listing)).
 Exception: while the storage has a whole-storage inventory in use, a commit does not replace it with an imported listing that covers a single prefix, or whose [`current_through`](schemas/InventoryResult.md#current_through) is before that inventory's.
 Such a listing is recorded without attempting activation or altering `use_error`, and [`updateStorage`](updateStorage.md) can put it in use.
 A `location` repeat follows the same rules as the first commit; a `handle` repeat never changes state.
@@ -173,8 +174,10 @@ A `location` repeat follows the same rules as the first commit; a `handle` repea
 ## What is kept
 
 Putting an `origin: client` inventory in use applies [`Storage.inventory_retention`](schemas/Storage.md#inventory_retention) to that storage's `client`-origin inventories only (never deleting `server` or `imported` inventories).
-In addition, after recording and activating a new `in_record` copy, a storage retains at most 8 non-in-use copies per `origin`, deleting older ones and their files after the transaction commits.
+In addition, after recording and activating a new `in_record` copy, a storage whose setting is `latest` or `two` retains at most 8 non-in-use copies per `origin`, deleting older ones and their files after the transaction commits.
+With `all` no copy is deleted, however many there are: they take space in the record until `deleteInventory` deletes them. When the disk is full, the next commit is refused with `UNAVAILABLE` and records nothing.
 `in_place` inventories are never pruned by retention or the copy cap.
+The 201 answer names in `deleted_inventory_ids` those this commit deleted, by either rule.
 
 ## A repeat is safe
 

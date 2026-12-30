@@ -40,4 +40,5 @@ example:
     result: null
     error: null
     use_error: null
+    deleted_inventory_ids: null
   changed: true

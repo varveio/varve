@@ -64,6 +64,8 @@ func TestCompletionAccount(t *testing.T) {
 		{name: "plan_token of no plan", edit: func(_ *testing.T, body map[string]any) { body["plan_token"] = "x.y" }, status: 400, code: "INVALID_REQUEST", key: "field", value: "plan_token", reusable: true},
 		{name: "paths changed", edit: func(_ *testing.T, body map[string]any) { body["paths"] = []any{"a", "a/b"} }, status: 400, code: "INVALID_REQUEST", key: "field", value: "paths", reusable: true},
 		{name: "paths missing", edit: func(_ *testing.T, body map[string]any) { delete(body, "paths") }, status: 400, code: "INVALID_REQUEST", key: "field", value: "paths", reusable: true},
+		{name: "unread_path alone", edit: func(_ *testing.T, body map[string]any) { body["unread_path"] = "b" }, status: 400, code: "INVALID_REQUEST", key: "field", value: "unread_path", reusable: true},
+		{name: "unread_path no path", edit: func(_ *testing.T, body map[string]any) { body["storage_empty"], body["unread_path"] = true, "/b" }, status: 400, code: "INVALID_REQUEST", key: "field", value: "unread_path", reusable: true},
 		{name: "results missing", edit: func(_ *testing.T, body map[string]any) { delete(body, "results") }, status: 400, code: "INVALID_REQUEST", key: "field", value: "results", reusable: true},
 		{name: "results of another path", edit: func(_ *testing.T, body map[string]any) {
 			body["results"].([]any)[0].(map[string]any)["path"] = "b"

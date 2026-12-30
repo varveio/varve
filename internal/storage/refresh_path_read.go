@@ -488,7 +488,9 @@ func (service *Refresher) refreshLive(ctx context.Context, target pathStorage, p
 // when the observer's walk or listing did; it left something out when the
 // path named was not reached or is truncated. A Bucket's provider that
 // refuses or cannot be reached is STORAGE_UNREACHABLE, and a read its
-// lister cannot vouch for (ErrNotListable) STORAGE_NOT_LISTABLE.
+// lister cannot vouch for (ErrNotListable) STORAGE_NOT_LISTABLE. Beside a path
+// without a file, it looks whether the storage has one (FoundStorageEmpty), but
+// for a path's first observation, which replaces nothing.
 func (service *Refresher) readLive(ctx context.Context, target pathStorage, path string, request PathRefreshRequest, observer observation.MultiSource, deadline time.Time, scope readScope) (PathRead, error) {
 	id := target.id
 	read := PathRead{
@@ -497,11 +499,14 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 		Source:      ObservationSourceLive,
 		RequireFull: request.RequireFull != nil && *request.RequireFull,
 	}
-	limits := observation.Limits{}
-	if !deadline.IsZero() {
+	remaining := func() time.Duration {
+		if deadline.IsZero() {
+			return 0
+		}
 		// At least a nanosecond: a limit of zero would be none.
-		limits.MaxDuration = max(deadline.Sub(service.now()), time.Nanosecond)
+		return max(deadline.Sub(service.now()), time.Nanosecond)
 	}
+	limits := observation.Limits{MaxDuration: remaining()}
 	if request.MaxEntries != nil {
 		limits.MaxEntries = *request.MaxEntries
 	}
@@ -509,6 +514,9 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 	began := Instant(service.now())
 	results, err := service.observe(ctx, &read, observer, limits, scope)
 	ended := Instant(service.now())
+	if err == nil && scope != readAlone {
+		read.StorageEmpty, err = FoundStorageEmpty(ctx, id.Type, observer, results, remaining())
+	}
 	var failure *apierr.Error
 	switch {
 	case errors.As(err, &failure) && failure.Code() == apierr.CodeNoMeaningfulResult:
@@ -633,9 +641,15 @@ func (service *Refresher) publishAttempt(ctx context.Context, attempt readAttemp
 // publishOnce writes the attempt's version, or its read alone.
 func (service *Refresher) publishOnce(ctx context.Context, attempt readAttempt, source EntrySource) (PathRefreshResult, error) {
 	if attempt.version != nil {
-		return service.publishVersion(ctx, attempt.version)
+		// The answer is a live read's: the folder was read from storage.
+		return service.publishRead(ctx, attempt.version.Read, attempt.version)
 	}
-	return service.publish(ctx, attempt.read, source)
+	result, err := service.publishRead(ctx, attempt.read, nil)
+	if err != nil {
+		return PathRefreshResult{}, err
+	}
+	result.Source = source
+	return result, nil
 }
 
 // versionKeptChanging is err, or UNAVAILABLE when it is a version of the
@@ -832,14 +846,4 @@ func foundAt(results []observation.TargetResult) map[string]ObservationRecord {
 		}
 	}
 	return found
-}
-
-// publish writes the settled read and names its source.
-func (service *Refresher) publish(ctx context.Context, read PathRead, source EntrySource) (PathRefreshResult, error) {
-	result, err := service.repository.PublishPathRefresh(ctx, read.StorageID, read)
-	if err != nil {
-		return PathRefreshResult{}, err
-	}
-	result.Source = source
-	return result, nil
 }

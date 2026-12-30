@@ -169,6 +169,11 @@ func (a *app) newStorageAdd() *cobra.Command {
 				return err
 			}
 			answer := response.Body
+			if disk != nil {
+				if err := disk.refuseUnmarked(result.Storage, a.host, s.addressed(ctx, result.Storage, "").label()); err != nil {
+					return err
+				}
+			}
 			if folder.path != "" {
 				registration, registered, err := s.registerHere(ctx, result.Storage, folder)
 				if err != nil {
@@ -186,7 +191,13 @@ func (a *app) newStorageAdd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if answer, err = withMembers(answer, map[string]json.RawMessage{"marker": marker}); err != nil {
+				members := map[string]json.RawMessage{"marker": marker}
+				if outcome.Outcome != apiv1.MarkerOutcomeOutcomeFailed && !result.Storage.Filesystem.MarkerRequired {
+					if result.Storage, members["storage"], err = disk.recordMarker(ctx, s, result.Storage); err != nil {
+						return err
+					}
+				}
+				if answer, err = withMembers(answer, members); err != nil {
 					return err
 				}
 			}

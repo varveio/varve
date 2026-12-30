@@ -116,10 +116,11 @@ and is put in use. When an inventory a client listed is put in use
 (`commitInventory`), it applies to those of that origin alone: such a
 commit never deletes one the server made. An
 imported inventory (`origin` `imported`) is never deleted by
-it, whatever the value. Apart from it, a
+it, whatever the value. Apart from it, with `latest` or `two` a
 storage keeps at most 8 copies of the listings clients committed, for each
 `origin`, that are not in use
-([`commitInventory`](../commitInventory.md#what-is-kept)). A change of the setting deletes
+([`commitInventory`](../commitInventory.md#what-is-kept)). With `all` Varve
+deletes no inventory of the storage by itself. A change of the setting deletes
 nothing when it is made: it is followed from the next such
 listing that completes. `deleteInventory` and
 `removeStorage` delete what they say whatever the value.

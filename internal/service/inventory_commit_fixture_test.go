@@ -355,7 +355,7 @@ func (fixture commitFixture) receiver(store storage.InventoryReceiveStore, shape
 		listings = reads.Importer()
 	}
 	importer := storage.NewInventoryImporter(store, listings, backend.Refresher, nil, nil)
-	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.ListingHome, backend.Home)
+	return storage.NewInventoryReceiver(importer, store, inbox, files, backend.Lister.Deletions(), backend.ListingHome, backend.Home)
 }
 
 // eventStore is the record of a commit during which other things happen. insert

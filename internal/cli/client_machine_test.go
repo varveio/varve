@@ -318,9 +318,9 @@ func TestVarveMachineMountsAreThisMachines(t *testing.T) {
 	}
 }
 
-// TestVarveMachineCheckOfThisMachine checks that machine check finds no
-// Filesystem that requires its marker, and says so. A machine not recorded is
-// refused.
+// TestVarveMachineCheckOfThisMachine checks that machine check looks here for
+// the marker of each Filesystem that requires it, and says when none does. A
+// machine not recorded is refused.
 func TestVarveMachineCheckOfThisMachine(t *testing.T) {
 	disks, listener := newMachineRecord(t)
 	h := disksHost(disks)
@@ -328,7 +328,7 @@ func TestVarveMachineCheckOfThisMachine(t *testing.T) {
 	if absent := runAgainstOn(t, h, listener, "machine", "check"); absent.exit != 1 || !strings.Contains(absent.stderr, "not recorded yet") {
 		t.Errorf("machine check before devbox is recorded = %+v", absent)
 	}
-	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work", "--write-marker"})
+	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--slug", "work"})
 	devbox := decoded[apiv1.Machine](t, runAgainstOn(t, h, listener, "machine", "show", "-o", "json"))
 
 	checked := runAgainstOn(t, h, listener, "machine", "check")
@@ -336,10 +336,19 @@ func TestVarveMachineCheckOfThisMachine(t *testing.T) {
 		!strings.Contains(checked.stderr, "no Filesystem of devbox requires its marker") {
 		t.Errorf("machine check = %+v", checked)
 	}
+
+	mustRunOn(t, h, listener, []string{"storage", "add", disks[0], "--write-marker"})
+	if checked = runAgainstOn(t, h, listener, "machine", "check"); checked.exit != 0 || checked.stdout != "Every Filesystem that requires its marker is in place.\n" || checked.stderr != "" {
+		t.Errorf("machine check of a disk with its marker = %+v", checked)
+	}
+	if err := os.Remove(filepath.Join(disks[0], localfs.MarkerName)); err != nil {
+		t.Fatal(err)
+	}
 	var check apiv1.FilesystemMarkerCheck
 	asJSON := runAgainstOn(t, h, listener, "machine", "check", "-o", "json")
-	if err := json.Unmarshal([]byte(asJSON.stdout), &check); err != nil || check.MachineID != devbox.ID || check.EligibleCount != 0 {
-		t.Errorf("machine check -o json = %+v: %v", asJSON, err)
+	if err := json.Unmarshal([]byte(asJSON.stdout), &check); err != nil || asJSON.exit != 1 || check.MachineID != devbox.ID || check.EligibleCount != 1 ||
+		check.CheckedCount != 1 || len(check.Unreachable) != 1 || check.Unreachable[0].Reason != apiv1.UnreachableReasonMarkerMissing {
+		t.Errorf("machine check -o json of a disk that lost its marker = %+v: %v", asJSON, err)
 	}
 }
 

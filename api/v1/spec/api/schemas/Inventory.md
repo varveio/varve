@@ -18,7 +18,7 @@ Three members say three separate things.
 
 These pages call an inventory *managed* when its `origin` is `server`, and *imported* when it is `imported`.
 `origin` never changes. For an imported inventory, `imported_from` can say where the listing was before Varve had it.
-[`Storage.inventory_retention`](Storage.md#inventory_retention) never deletes an imported inventory. A [cap on copies](../commitInventory.md#what-is-kept) can.
+[`Storage.inventory_retention`](Storage.md#inventory_retention) never deletes an imported inventory. Unless the setting is `all`, a [cap on copies](../commitInventory.md#what-is-kept) can.
 
 ## files_kept
 

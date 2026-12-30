@@ -146,7 +146,7 @@ func (service *Refresher) publishUnregistered(measureCtx, publishCtx context.Con
 	}
 	anchor, found := version.Read.Found[path]
 	version.Subtree = refreshedSubtree(anchor)
-	result, err := service.publishVersion(publishCtx, version)
+	result, err := service.publishRead(publishCtx, version.Read, version)
 	if err != nil {
 		return PathRefreshResult{}, err
 	}

@@ -220,6 +220,7 @@ beta
       "attempt_started_at": "TIME-OR-NULL",
       "cancel_requested_at": null,
       "created_at": "TIME",
+      "deleted_inventory_ids": null,
       "error": {
         "code": "LISTING_FAILED",
         "details": {

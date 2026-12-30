@@ -6,6 +6,7 @@ package service
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"testing"
 
 	"github.com/varveio/varve/internal/swathtest"
@@ -100,7 +101,8 @@ func TestFilesystemUnfilteredGroupsCountInsidePathsOnce(t *testing.T) {
 // no figure there, as a member would not: it is truncated, and adds
 // nothing.
 func TestFilesystemInsidePathMeasuredAfterTheInventory(t *testing.T) {
-	record, inventory, _ := inventoryInUseRecord(t)
+	record, inventory, root := inventoryInUseRecord(t)
+	writeFile(t, filepath.Join(root, "other"), "The disk is not empty.")
 	for _, body := range []string{
 		`{"path": "dir", "attributes": {"kind": "product"}, "refresh": false}`,
 		`{"path": "dir/nested", "attributes": {"kind": "asset"}, "refresh": false}`,

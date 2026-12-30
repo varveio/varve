@@ -78,7 +78,7 @@ mkdir lab/locked
 deny lab/locked
 stdout '\Aclosed\n\z'
 varve inventory create work
-stdout ', in use\n$'
+stdout ', in use\nDeleted 1 older inventory, by the retention setting: '$FIRST'\n\z'
 allow lab/locked
 varve register lab/after --no-refresh
 varve refresh lab/after

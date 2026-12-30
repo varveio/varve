@@ -494,6 +494,25 @@ func (observer *filesystemInventoryObserver) ObserveMany(ctx context.Context, ta
 	return results, nil
 }
 
+// LookForFile looks through the listing of a whole Filesystem
+// (storage.FileLooker). Limits are not accepted: an inventory is read whole.
+func (observer *filesystemInventoryObserver) LookForFile(ctx context.Context, limits observation.Limits) (storage.FileLook, error) {
+	return lookThroughListing(ctx, observer.inventory.Lister, observer.scopePrefix, limits)
+}
+
+func lookThroughListing(ctx context.Context, lister swathsource.Lister, scope string, limits observation.Limits) (storage.FileLook, error) {
+	if lister == nil || scope != "" || limits != (observation.Limits{}) {
+		return storage.FileLook{}, errors.New("inventory observer: only the listing of a whole Filesystem is looked through, without limits")
+	}
+	found, err := localfs.ListsUsersFile(objfile.WithCacheMode(ctx, objfile.CacheBypass), lister)
+	if err != nil {
+		return storage.FileLook{}, inventoryRefreshError(ctx, err)
+	}
+	return storage.FileLook{Found: found}, nil
+}
+
+var _ storage.FileLooker = (*filesystemInventoryObserver)(nil)
+
 func relativeInventoryPath(folder, path string) string {
 	if path == folder {
 		return ""
