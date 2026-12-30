@@ -165,20 +165,18 @@ SELECT
   observation_details
 FROM paths
 WHERE storage_pk = ?1
+  AND path >= ?2
+  AND path < CASE
+    WHEN ?2 = '' THEN X''
+    WHEN ?3 = 'filesystem' THEN ?2 || '0'
+    WHEN substr(?2, -1) = '/' THEN substr(?2, 1, length(?2) - 1) || '0'
+    ELSE ?2 || char(0)
+  END
   AND (
-    path = ?2
-    OR ?3 = 'filesystem'
-      AND (
-        ?2 = ''
-        OR path >= ?2 || '/'
-          AND path < ?2 || '0'
-      )
-    OR ?3 = 'bucket'
-      AND (
-        ?2 = ''
-        OR substr(?2, -1) = '/'
-          AND substr(path, 1, length(?2)) = ?2
-      )
+    ?3 = 'bucket'
+    OR ?2 = ''
+    OR path = ?2
+    OR path >= ?2 || '/'
   )
 ORDER BY path COLLATE BINARY
 `
@@ -204,6 +202,9 @@ type ListRefreshTargetPathsRow struct {
 	ObservationDetails     interface{}   `db:"observation_details"`
 }
 
+// The path and what is under it: of a Filesystem, what begins with it and a
+// '/'; of a Bucket, what begins with a path that ends in '/'. Every one is in
+// one range of the index of paths. A BLOB is above every text.
 func (q *Queries) ListRefreshTargetPaths(ctx context.Context, arg ListRefreshTargetPathsParams) ([]ListRefreshTargetPathsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRefreshTargetPaths, arg.StoragePk, arg.Path, arg.ResourceKind)
 	if err != nil {

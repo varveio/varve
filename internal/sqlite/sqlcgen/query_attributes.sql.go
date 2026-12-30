@@ -154,16 +154,16 @@ SELECT
     ELSE min(attribute.value)
   END AS sort_key
 FROM paths AS p
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
-WHERE p.storage_pk = ?1
-  AND attribute.key = ?2
-GROUP BY p.path_pk, p.path
+  AND attribute.key = ?1
+WHERE p.storage_pk = ?2
+GROUP BY p.path, p.path_pk
 `
 
 type ListAttributeSortKeysParams struct {
-	StoragePk int64  `db:"storage_pk"`
 	Key       string `db:"key"`
+	StoragePk int64  `db:"storage_pk"`
 }
 
 type ListAttributeSortKeysRow struct {
@@ -172,7 +172,7 @@ type ListAttributeSortKeysRow struct {
 }
 
 func (q *Queries) ListAttributeSortKeys(ctx context.Context, arg ListAttributeSortKeysParams) ([]ListAttributeSortKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAttributeSortKeys, arg.StoragePk, arg.Key)
+	rows, err := q.db.QueryContext(ctx, listAttributeSortKeys, arg.Key, arg.StoragePk)
 	if err != nil {
 		return nil, err
 	}

@@ -321,11 +321,11 @@ DELETE FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND registration_method <> 'manual'
   AND path <> sqlc.arg(keep)
-  AND (
-    path = sqlc.arg(path)
-    OR substr(sqlc.arg(path), -1) = '/'
-    AND substr(path, 1, length(sqlc.arg(path))) = sqlc.arg(path)
-  )
+  AND path >= sqlc.arg(path)
+  AND path < CASE
+    WHEN substr(sqlc.arg(path), -1) = '/' THEN substr(sqlc.arg(path), 1, length(sqlc.arg(path)) - 1) || '0'
+    ELSE sqlc.arg(path) || char(0)
+  END
 RETURNING path;
 
 -- name: CopyRegisteredPath :one

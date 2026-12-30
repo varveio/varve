@@ -450,6 +450,11 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		{"query_attributes.sql", "CountAttributeKeys", "SCAN matched VIRTUAL TABLE INDEX 1:\nSEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=? AND path=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=?)"},
 		{"figures.sql", "ListAutomaticPaths", "USING COVERING INDEX paths_automatic_idx (storage_pk=?)"},
 		{"query_attributes.sql", "CountAttributeFacets", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
+		{"query_attributes.sql", "ListAttributeSortKeys", "SEARCH p USING COVERING INDEX paths_storage_path_idx (storage_pk=?)\nSEARCH attribute USING PRIMARY KEY (path_pk=? AND key=?)\n"},
+		{"refresh.sql", "ListRefreshTargetPaths", "SEARCH paths USING INDEX paths_storage_path_idx (storage_pk=? AND path>? AND path<?)"},
+		{"paths.sql", "DeleteAutomaticAtOrUnder", "(storage_pk=? AND path>? AND path<?)"},
+		{"inventories.sql", "ListInventoryPage", "SCAN inventories USING INDEX inventories_created_idx"},
+		{"inventories.sql", "ListStorageInventoryPage", "SEARCH inventories USING INDEX inventories_storage_created_idx (storage_pk=?)"},
 		{"query_attributes.sql", "ListAttributeSortKeysOfPaths", "SCAN matched VIRTUAL TABLE INDEX 1:\n" + attributesOfEachPath},
 	}
 	for _, lookup := range lookups {
@@ -459,6 +464,17 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 				t.Fatalf("plan of %s:\n%s\nwant %q", lookup.query, plan, lookup.want)
 			}
 		})
+	}
+
+	// A page is read in the order of its index, a sort key a path in the
+	// order of the paths, and the paths of a status once.
+	for query, file := range map[string]string{"ListInventoryPage": "inventories.sql", "ListStorageInventoryPage": "inventories.sql", "ListAttributeSortKeys": "query_attributes.sql"} {
+		if plan := queryPlan(t, store, namedQuery(t, file, query)); strings.Contains(plan, "TEMP B-TREE") {
+			t.Errorf("plan of %s sorts:\n%s", query, plan)
+		}
+	}
+	if plan := queryPlan(t, store, namedQuery(t, "status.sql", "ReadStatusCounts")); strings.Count(plan, "SCAN p\n")+strings.Count(plan, "SCAN p USING") != 1 {
+		t.Errorf("plan of ReadStatusCounts reads the paths more than once:\n%s", plan)
 	}
 }
 
@@ -476,7 +492,8 @@ func namedQuery(t *testing.T, file, query string) string {
 	statement, _, _ := strings.Cut(rest, "-- name: ")
 	_, statement, _ = strings.Cut(statement, "\n")
 
-	return regexp.MustCompile(`sqlc\.(arg\(\w+\)|slice\('\w+'\))`).ReplaceAllString(statement, "?")
+	statement = regexp.MustCompile(`sqlc\.embed\((\w+)\)`).ReplaceAllString(statement, "$1.*")
+	return regexp.MustCompile(`sqlc\.(n?arg\(\w+\)|slice\('\w+'\))`).ReplaceAllString(statement, "?")
 }
 
 func queryPlan(t *testing.T, store *Store, statement string) string {

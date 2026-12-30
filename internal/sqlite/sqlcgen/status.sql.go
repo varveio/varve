@@ -146,8 +146,9 @@ WITH counted_paths AS (
 SELECT
   (SELECT count(*) FROM storages WHERE kind <> 'bucket') AS filesystem_count,
   (SELECT count(*) FROM storages WHERE kind = 'bucket') AS bucket_count,
-  (SELECT count(*) FROM counted_paths) AS registered_path_count,
-  (SELECT count(*) FROM counted_paths WHERE observed_at IS NULL) AS never_refreshed_path_count
+  count(*) AS registered_path_count,
+  count(*) - count(counted_paths.observed_at) AS never_refreshed_path_count
+FROM counted_paths
 `
 
 type ReadStatusCountsRow struct {

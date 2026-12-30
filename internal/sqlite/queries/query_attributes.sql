@@ -60,11 +60,11 @@ SELECT
     ELSE min(attribute.value)
   END AS sort_key
 FROM paths AS p
-JOIN path_attributes AS attribute
+CROSS JOIN path_attributes AS attribute
   ON attribute.path_pk = p.path_pk
-WHERE p.storage_pk = sqlc.arg(storage_pk)
   AND attribute.key = sqlc.arg(key)
-GROUP BY p.path_pk, p.path;
+WHERE p.storage_pk = sqlc.arg(storage_pk)
+GROUP BY p.path, p.path_pk;
 
 -- name: ListAttributeSortKeysOfPaths :many
 SELECT

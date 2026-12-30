@@ -32,6 +32,9 @@ WHERE s.kind = 'bucket'
   AND s.storage_id = ?;
 
 -- name: ListRefreshTargetPaths :many
+-- The path and what is under it: of a Filesystem, what begins with it and a
+-- '/'; of a Bucket, what begins with a path that ends in '/'. Every one is in
+-- one range of the index of paths. A BLOB is above every text.
 SELECT
   path_pk,
   path,
@@ -47,20 +50,18 @@ SELECT
   observation_details
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(path)
+  AND path < CASE
+    WHEN sqlc.arg(path) = '' THEN X''
+    WHEN sqlc.arg(resource_kind) = 'filesystem' THEN sqlc.arg(path) || '0'
+    WHEN substr(sqlc.arg(path), -1) = '/' THEN substr(sqlc.arg(path), 1, length(sqlc.arg(path)) - 1) || '0'
+    ELSE sqlc.arg(path) || char(0)
+  END
   AND (
-    path = sqlc.arg(path)
-    OR sqlc.arg(resource_kind) = 'filesystem'
-      AND (
-        sqlc.arg(path) = ''
-        OR path >= sqlc.arg(path) || '/'
-          AND path < sqlc.arg(path) || '0'
-      )
-    OR sqlc.arg(resource_kind) = 'bucket'
-      AND (
-        sqlc.arg(path) = ''
-        OR substr(sqlc.arg(path), -1) = '/'
-          AND substr(path, 1, length(sqlc.arg(path))) = sqlc.arg(path)
-      )
+    sqlc.arg(resource_kind) = 'bucket'
+    OR sqlc.arg(path) = ''
+    OR path = sqlc.arg(path)
+    OR path >= sqlc.arg(path) || '/'
   )
 ORDER BY path COLLATE BINARY;
 

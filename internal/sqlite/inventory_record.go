@@ -54,12 +54,7 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 		status = string(filter.Status)
 	}
 
-	params := sqlcgen.ListInventoryPageParams{StoragePk: storagePK, Status: status, PageLimit: int64(limit)}
-	if after != nil {
-		params.AfterCreatedAt = storedTime(after.CreatedAt)
-		params.AfterID = after.ID[:]
-	}
-	rows, err := queries.ListInventoryPage(ctx, params)
+	rows, err := listInventoryPage(ctx, queries, storagePK, status, after, limit)
 	if err != nil {
 		return nil, 0, classify(err)
 	}
@@ -75,6 +70,32 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 		}
 	}
 	return records, total, nil
+}
+
+// listInventoryPage reads a page of the inventories of one storage, or of
+// every storage when storagePK is nil.
+func listInventoryPage(ctx context.Context, queries *sqlcgen.Queries, storagePK, status any, after *storage.InventoryKey, limit int) ([]sqlcgen.ListInventoryPageRow, error) {
+	params := sqlcgen.ListInventoryPageParams{Status: status, PageLimit: int64(limit)}
+	if after != nil {
+		params.AfterCreatedAt = storedTime(after.CreatedAt)
+		params.AfterID = after.ID[:]
+	}
+	pk, one := storagePK.(int64)
+	if !one {
+		return queries.ListInventoryPage(ctx, params)
+	}
+	ofStorage, err := queries.ListStorageInventoryPage(ctx, sqlcgen.ListStorageInventoryPageParams{
+		StoragePk:      pk,
+		Status:         params.Status,
+		AfterCreatedAt: params.AfterCreatedAt,
+		AfterID:        params.AfterID,
+		PageLimit:      params.PageLimit,
+	})
+	rows := make([]sqlcgen.ListInventoryPageRow, len(ofStorage))
+	for index, row := range ofStorage {
+		rows[index] = sqlcgen.ListInventoryPageRow(row)
+	}
+	return rows, err
 }
 
 // inventoryRecordOf maps a stored row, with its storage's kind and ID and

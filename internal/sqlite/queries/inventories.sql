@@ -150,9 +150,35 @@ JOIN storages
 LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE (
-    sqlc.narg(storage_pk) IS NULL
-    OR inventories.storage_pk = sqlc.narg(storage_pk)
+    sqlc.narg(status) IS NULL
+    OR instr(',' || sqlc.narg(status) || ',', ',' || inventories.status || ',') > 0
   )
+  AND (
+    sqlc.narg(after_created_at) IS NULL
+    OR inventories.created_at < sqlc.narg(after_created_at)
+    OR (
+      inventories.created_at = sqlc.narg(after_created_at)
+      AND inventories.inventory_id < sqlc.narg(after_id)
+    )
+  )
+ORDER BY
+  inventories.created_at DESC,
+  inventories.inventory_id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: ListStorageInventoryPage :many
+-- ListInventoryPage of one storage, by the index that begins with it.
+SELECT
+  sqlc.embed(inventories),
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
+FROM inventories
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
+  ON h.storage_pk = inventories.storage_pk
+WHERE inventories.storage_pk = sqlc.arg(storage_pk)
   AND (
     sqlc.narg(status) IS NULL
     OR instr(',' || sqlc.narg(status) || ',', ',' || inventories.status || ',') > 0

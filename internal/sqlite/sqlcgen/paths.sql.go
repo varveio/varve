@@ -171,11 +171,11 @@ DELETE FROM paths
 WHERE storage_pk = ?1
   AND registration_method <> 'manual'
   AND path <> ?2
-  AND (
-    path = ?3
-    OR substr(?3, -1) = '/'
-    AND substr(path, 1, length(?3)) = ?3
-  )
+  AND path >= ?3
+  AND path < CASE
+    WHEN substr(?3, -1) = '/' THEN substr(?3, 1, length(?3) - 1) || '0'
+    ELSE ?3 || char(0)
+  END
 RETURNING path
 `
 

@@ -759,28 +759,23 @@ LEFT JOIN inventory_selections AS h
   ON h.storage_pk = inventories.storage_pk
 WHERE (
     ?1 IS NULL
-    OR inventories.storage_pk = ?1
+    OR instr(',' || ?1 || ',', ',' || inventories.status || ',') > 0
   )
   AND (
     ?2 IS NULL
-    OR instr(',' || ?2 || ',', ',' || inventories.status || ',') > 0
-  )
-  AND (
-    ?3 IS NULL
-    OR inventories.created_at < ?3
+    OR inventories.created_at < ?2
     OR (
-      inventories.created_at = ?3
-      AND inventories.inventory_id < ?4
+      inventories.created_at = ?2
+      AND inventories.inventory_id < ?3
     )
   )
 ORDER BY
   inventories.created_at DESC,
   inventories.inventory_id DESC
-LIMIT ?5
+LIMIT ?4
 `
 
 type ListInventoryPageParams struct {
-	StoragePk      interface{} `db:"storage_pk"`
 	Status         interface{} `db:"status"`
 	AfterCreatedAt interface{} `db:"after_created_at"`
 	AfterID        []byte      `db:"after_id"`
@@ -799,7 +794,6 @@ type ListInventoryPageRow struct {
 // takes every inventory.
 func (q *Queries) ListInventoryPage(ctx context.Context, arg ListInventoryPageParams) ([]ListInventoryPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInventoryPage,
-		arg.StoragePk,
 		arg.Status,
 		arg.AfterCreatedAt,
 		arg.AfterID,
@@ -812,6 +806,129 @@ func (q *Queries) ListInventoryPage(ctx context.Context, arg ListInventoryPagePa
 	items := []ListInventoryPageRow{}
 	for rows.Next() {
 		var i ListInventoryPageRow
+		if err := rows.Scan(
+			&i.Inventory.InventoryPk,
+			&i.Inventory.InventoryID,
+			&i.Inventory.StoragePk,
+			&i.Inventory.InterruptionReason,
+			&i.Inventory.Status,
+			&i.Inventory.EnginePhase,
+			&i.Inventory.ScopePrefix,
+			&i.Inventory.AuthMode,
+			&i.Inventory.Attempt,
+			&i.Inventory.CreatedAt,
+			&i.Inventory.Ownership,
+			&i.Inventory.Location,
+			&i.Inventory.Snapshot,
+			&i.Inventory.StorageMatch,
+			&i.Inventory.AttemptStartedAt,
+			&i.Inventory.FinishedAt,
+			&i.Inventory.CancelRequestedAt,
+			&i.Inventory.ListingError,
+			&i.Inventory.Coverage,
+			&i.Inventory.FileCount,
+			&i.Inventory.SizeBytes,
+			&i.Inventory.AllocatedBytes,
+			&i.Inventory.UnsizedFiles,
+			&i.Inventory.UnmeasuredEntries,
+			&i.Inventory.ObservedFrom,
+			&i.Inventory.ObservedAt,
+			&i.Inventory.UnreadEntriesOnly,
+			&i.Inventory.ManifestSha256,
+			&i.Inventory.VolumeIDKind,
+			&i.Inventory.VolumeIDValue,
+			&i.Inventory.UseError,
+			&i.Inventory.UseErrorDetails,
+			&i.Inventory.Origin,
+			&i.Inventory.CommitKey,
+			&i.Inventory.CommittedManifestSha256,
+			&i.Inventory.ImportedFrom,
+			&i.Inventory.ReportFormat,
+			&i.Inventory.ReportRequestKey,
+			&i.Inventory.HierarchicalNamespace,
+			&i.Inventory.PublishedAt,
+			&i.Inventory.FilesystemTotalBytes,
+			&i.Inventory.FilesystemFreeBytes,
+			&i.Inventory.FilesystemAvailableBytes,
+			&i.Inventory.FilesystemMeasuredAt,
+			&i.ResourceKind,
+			&i.StorageID,
+			&i.InUse,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStorageInventoryPage = `-- name: ListStorageInventoryPage :many
+SELECT
+  inventories.inventory_pk, inventories.inventory_id, inventories.storage_pk, inventories.interruption_reason, inventories.status, inventories.engine_phase, inventories.scope_prefix, inventories.auth_mode, inventories.attempt, inventories.created_at, inventories.ownership, inventories.location, inventories.snapshot, inventories.storage_match, inventories.attempt_started_at, inventories.finished_at, inventories.cancel_requested_at, inventories.listing_error, inventories.coverage, inventories.file_count, inventories.size_bytes, inventories.allocated_bytes, inventories.unsized_files, inventories.unmeasured_entries, inventories.observed_from, inventories.observed_at, inventories.unread_entries_only, inventories.manifest_sha256, inventories.volume_id_kind, inventories.volume_id_value, inventories.use_error, inventories.use_error_details, inventories.origin, inventories.commit_key, inventories.committed_manifest_sha256, inventories.imported_from, inventories.report_format, inventories.report_request_key, inventories.hierarchical_namespace, inventories.published_at, inventories.filesystem_total_bytes, inventories.filesystem_free_bytes, inventories.filesystem_available_bytes, inventories.filesystem_measured_at,
+  CAST(storages.resource_kind AS TEXT) AS resource_kind,
+  storages.storage_id,
+  CAST(coalesce(h.inventory_pk = inventories.inventory_pk, 0) AS INTEGER) AS in_use
+FROM inventories
+JOIN storages
+  ON storages.storage_pk = inventories.storage_pk
+LEFT JOIN inventory_selections AS h
+  ON h.storage_pk = inventories.storage_pk
+WHERE inventories.storage_pk = ?1
+  AND (
+    ?2 IS NULL
+    OR instr(',' || ?2 || ',', ',' || inventories.status || ',') > 0
+  )
+  AND (
+    ?3 IS NULL
+    OR inventories.created_at < ?3
+    OR (
+      inventories.created_at = ?3
+      AND inventories.inventory_id < ?4
+    )
+  )
+ORDER BY
+  inventories.created_at DESC,
+  inventories.inventory_id DESC
+LIMIT ?5
+`
+
+type ListStorageInventoryPageParams struct {
+	StoragePk      int64       `db:"storage_pk"`
+	Status         interface{} `db:"status"`
+	AfterCreatedAt interface{} `db:"after_created_at"`
+	AfterID        []byte      `db:"after_id"`
+	PageLimit      int64       `db:"page_limit"`
+}
+
+type ListStorageInventoryPageRow struct {
+	Inventory    Inventory `db:"inventory"`
+	ResourceKind string    `db:"resource_kind"`
+	StorageID    []byte    `db:"storage_id"`
+	InUse        int64     `db:"in_use"`
+}
+
+// ListInventoryPage of one storage, by the index that begins with it.
+func (q *Queries) ListStorageInventoryPage(ctx context.Context, arg ListStorageInventoryPageParams) ([]ListStorageInventoryPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStorageInventoryPage,
+		arg.StoragePk,
+		arg.Status,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStorageInventoryPageRow{}
+	for rows.Next() {
+		var i ListStorageInventoryPageRow
 		if err := rows.Scan(
 			&i.Inventory.InventoryPk,
 			&i.Inventory.InventoryID,
