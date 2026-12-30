@@ -6,6 +6,7 @@ package listingread
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,113 +41,132 @@ func TestInventoryBrowserBlockedOpenAllowsOtherInventory(t *testing.T) {
 // Callers that ask at once for one inventory wait for one opening of it, and
 // each holds a lease of its own.
 func TestInventoryBrowserConcurrentCallersShareOneOpening(t *testing.T) {
-	browser, source, handle := browserOpenFixture(t)
-	id := browserBucketID(1)
-	first := startBrowserOpen(t, browser, source, id, handle)
-	listing := waitForBrowser(t, first.opened, "first open")
-	second := startBrowserOpen(t, browser, source, id, handle)
-	third := startBrowserOpen(t, browser, source, id, handle)
-	waitForBrowser(t, second.waiting, "second caller")
-	waitForBrowser(t, third.waiting, "third caller")
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		listing := <-first.opened
+		second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		synctest.Wait()
 
-	first.resume()
-	var leases []*inventoryLease
-	for _, pending := range []pendingBrowserOpen{first, second, third} {
-		result := waitForBrowser(t, pending.result, "acquisition")
-		if result.err != nil || result.lease.listing != listing {
-			t.Fatalf("acquisition = %+v, want the one opening's listing", result)
+		first.resume()
+		a, b := <-first.result, <-second.result
+		if a.err != nil || b.err != nil || a.lease.listing != listing || b.lease.listing != listing || browser.instances != 1 || browser.openCount() != 1 {
+			t.Fatalf("acquisitions = %+v and %+v by %d openings, want one opening's listing", a, b, browser.instances)
 		}
-		leases = append(leases, result.lease)
-	}
-	if len(second.opened)+len(third.opened) != 0 || browser.instances != 1 || browser.leases != 3 || browser.openCount() != 1 {
-		t.Fatalf("%d openings gave %d leases and %d current, want 1, 3 and 1", browser.instances, browser.leases, browser.openCount())
-	}
-	if err := browser.Close(); err != nil {
-		t.Fatal(err)
-	}
-	leases[0].release()
-	leases[2].release()
-	if _, err := listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); err != nil {
-		t.Fatalf("shared listing with one lease remaining: %v", err)
-	}
-	leases[1].release()
-	assertBrowserListingClosed(t, listing)
+		if err := browser.Close(); err != nil {
+			t.Fatal(err)
+		}
+		a.lease.release()
+		if _, err := listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); err != nil {
+			t.Fatalf("shared listing with one lease remaining: %v", err)
+		}
+		b.lease.release()
+		assertBrowserListingClosed(t, listing)
+	})
 }
 
-// The caller that began an opening leaves it to the one that still waits.
-func TestInventoryBrowserOpeningOutlivesItsFirstCaller(t *testing.T) {
-	browser, source, handle := browserOpenFixture(t)
-	first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	listing := waitForBrowser(t, first.opened, "first open")
-	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	waitForBrowser(t, second.waiting, "second caller")
+// An opening reads one handle: a caller whose handle differs in any field
+// the opening is checked or read by opens its own.
+func TestInventoryBrowserSharesNoOpeningOfAnotherHandle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		<-first.opened
 
-	first.cancel()
-	if result := waitForBrowser(t, first.result, "the canceled acquisition"); !errors.Is(result.err, context.Canceled) {
-		t.Fatalf("canceled acquisition = %+v, want its cancellation", result)
-	}
-	first.resume()
-	if result := waitForBrowser(t, second.result, "second acquisition"); result.err != nil || result.lease.listing != listing {
-		t.Fatalf("second acquisition = %+v, want the first's listing", result)
-	}
+		other := handle
+		other.PublishedAt = handle.PublishedAt.Add(time.Hour)
+		second := startBrowserOpen(t, browser, source, browserBucketID(1), other)
+		if result := <-second.result; !errors.Is(result.err, errRefusedInventory) {
+			t.Errorf("acquisition at another publication time = %+v, want a refusal", result)
+		}
+		other = handle
+		other.Received = true
+		third := startBrowserOpen(t, browser, source, browserBucketID(1), other)
+		<-third.opened
+	})
 }
 
-// Once every caller has left, the opening is ended, and the last to leave
-// returns with what it had read closed. The next call opens again.
-func TestInventoryBrowserEndsAnOpeningNobodyWaitsFor(t *testing.T) {
+// The caller that reads an opening can leave it to one that still waits. Once
+// every caller has left it ends, with what it read closed, and the next call
+// opens again.
+func TestInventoryBrowserOpeningEndsWithItsLastCaller(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		for _, stays := range []bool{false, true} {
+			first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+			listing := <-first.opened
+			second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+			synctest.Wait()
+
+			first.cancel()
+			synctest.Wait()
+			if stays {
+				first.resume()
+			} else {
+				second.cancel()
+			}
+			if result := <-first.result; !errors.Is(result.err, context.Canceled) || result.lease != nil {
+				t.Fatalf("canceled acquisition = %+v, want its cancellation", result)
+			}
+			result := <-second.result
+			if stays {
+				if result.err != nil || result.lease.listing != listing {
+					t.Fatalf("remaining acquisition = %+v, want the opening's listing", result)
+				}
+				continue
+			}
+			if !errors.Is(result.err, context.Canceled) || browser.openCount() != 0 {
+				t.Fatalf("canceled acquisition = %+v with %d open, want its cancellation and none", result, browser.openCount())
+			}
+			assertBrowserListingClosed(t, listing)
+		}
+	})
+}
+
+// A caller canceled as its opening succeeds has its cancellation, not a lease.
+func TestInventoryBrowserCanceledCallerGetsNoLease(t *testing.T) {
 	browser, source, handle := browserOpenFixture(t)
-	first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	listing := waitForBrowser(t, first.opened, "first open")
-	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	waitForBrowser(t, second.waiting, "second caller")
-
-	first.cancel()
-	waitForBrowser(t, first.result, "first acquisition")
-	second.cancel()
-	if result := waitForBrowser(t, second.result, "second acquisition"); !errors.Is(result.err, context.Canceled) {
-		t.Fatalf("canceled acquisition = %+v, want its cancellation", result)
+	ctx, cancel := context.WithCancel(t.Context())
+	lease, err := browser.acquireWith(ctx, source, browserBucketID(1), handle, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+		listing, err := browser.reopen(ctx, handle, source, cache)
+		cancel()
+		return listing, err
+	})
+	if !errors.Is(err, context.Canceled) || lease != nil {
+		t.Fatalf("acquisition = %+v, %v, want its cancellation", lease, err)
 	}
-	assertBrowserListingClosed(t, listing)
-	if len(browser.openings) != 0 || browser.openCount() != 0 {
-		t.Fatalf("%d openings and %d inventories remain, want none", len(browser.openings), browser.openCount())
-	}
-
-	lease, err := browser.acquireWith(t.Context(), source, browserBucketID(1), handle, openForTest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lease.release()
 }
 
 // Every caller of an opening that fails has its failure, and the next call
 // opens again.
 func TestInventoryBrowserFailedOpeningIsTriedAgain(t *testing.T) {
-	browser, source, handle := browserOpenFixture(t)
-	failure := errors.New("the store did not answer")
-	proceed := make(chan struct{})
-	results := make(chan error, 2)
-	for range cap(results) {
-		ctx, waiting := newWaitingContext(t.Context())
-		go func() {
-			_, err := browser.acquireWith(ctx, source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
-				<-proceed
-				return nil, failure
-			})
-			results <- err
-		}()
-		waitForBrowser(t, waiting, "a caller")
-	}
-	close(proceed)
-	for range cap(results) {
-		if err := waitForBrowser(t, results, "a failed acquisition"); !errors.Is(err, failure) {
-			t.Fatalf("acquisition = %v, want %v", err, failure)
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		failure := errors.New("the store did not answer")
+		proceed := make(chan struct{})
+		results := make(chan error, 2)
+		for range cap(results) {
+			go func() {
+				_, err := browser.acquireWith(t.Context(), source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
+					<-proceed
+					return nil, failure
+				})
+				results <- err
+			}()
 		}
-	}
-	lease, err := browser.acquireWith(t.Context(), source, browserBucketID(1), handle, openForTest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lease.release()
+		synctest.Wait()
+		close(proceed)
+		for range cap(results) {
+			if err := <-results; !errors.Is(err, failure) {
+				t.Fatalf("acquisition = %v, want %v", err, failure)
+			}
+		}
+		lease, err := browser.acquire(t.Context(), source, browserBucketID(1), handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease.release()
+	})
 }
 
 // An inventory forgotten while it is opened is read by the caller that
@@ -166,8 +186,7 @@ func TestInventoryBrowserForgetDuringOpen(t *testing.T) {
 }
 
 // An opening of the inventory a storage had before, which ends after the
-// opening of the one it has now, does not take its place, nor does a caller
-// that joins it.
+// opening of the one it has now, does not take its place.
 func TestInventoryBrowserLateOpeningKeepsTheNewerInventory(t *testing.T) {
 	browser, source, older := browserOpenFixture(t)
 	id := browserBucketID(1)
@@ -179,16 +198,12 @@ func TestInventoryBrowserLateOpeningKeepsTheNewerInventory(t *testing.T) {
 	second.resume()
 	waitForBrowser(t, second.result, "the newer inventory's acquisition").lease.release()
 
-	third := startBrowserOpen(t, browser, source, id, older)
-	waitForBrowser(t, third.waiting, "a caller of the older inventory")
 	first.resume()
-	for _, pending := range []pendingBrowserOpen{first, third} {
-		result := waitForBrowser(t, pending.result, "the older inventory's acquisition")
-		if result.err != nil || result.lease.listing != old {
-			t.Fatalf("the older inventory's acquisition = %+v, want its listing", result)
-		}
-		result.lease.release()
+	result := waitForBrowser(t, first.result, "the older inventory's acquisition")
+	if result.err != nil || result.lease.listing != old {
+		t.Fatalf("the older inventory's acquisition = %+v, want its listing", result)
 	}
+	result.lease.release()
 	assertBrowserListingClosed(t, old)
 	if entry := browser.open[id.String()]; entry == nil || entry.listing != current {
 		t.Fatalf("the storage's open inventory is %+v, want the newer one", entry)
@@ -198,116 +213,66 @@ func TestInventoryBrowserLateOpeningKeepsTheNewerInventory(t *testing.T) {
 // A caller that joins an opening checks the manifest again, which the
 // opening can have read before the call.
 func TestInventoryBrowserJoinedOpeningChecksTheManifest(t *testing.T) {
-	browser, source, _ := browserOpenFixture(t)
-	handle := fixtureHandle(t, swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)))
-	first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	waitForBrowser(t, first.opened, "first open")
-	if err := os.Remove(filepath.Join(handle.Location, seekparquet.ManifestName)); err != nil {
-		t.Fatal(err)
-	}
-	second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
-	waitForBrowser(t, second.waiting, "second caller")
-	first.resume()
-	if result := waitForBrowser(t, second.result, "second acquisition"); !errors.Is(result.err, errDatasetMissing) || result.lease != nil {
-		t.Fatalf("second acquisition = %+v, want a missing manifest", result)
-	}
-}
-
-// Each caller is refused for itself: one refused neither joins an opening
-// nor disturbs it.
-func TestInventoryBrowserRefusesBeforeJoining(t *testing.T) {
-	browser, source, handle := browserOpenFixture(t)
-	refused := errors.New("not this caller")
-	browser.limits = &settings{checkRemote: func(ctx context.Context, _ string) error {
-		if ctx.Value(refusedCaller{}) != nil {
-			return refused
-		}
-		return nil
-	}}
-	remote := handle
-	remote.Location = "s3://fixture-bucket/listing/"
-	open := func(ctx context.Context) error {
-		lease, err := browser.acquireWith(ctx, source, browserBucketID(1), remote, func(ctx context.Context, _ storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		})
-		lease.release()
-		return err
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	ctx, waiting := newWaitingContext(ctx)
-	first := make(chan error, 1)
-	go func() { first <- open(ctx) }()
-	waitForBrowser(t, waiting, "first caller")
-	if err := open(context.WithValue(t.Context(), refusedCaller{}, true)); !errors.Is(err, refused) {
-		t.Errorf("a refused caller = %v, want its refusal", err)
-	}
-	browser.mu.Lock()
-	if len(browser.openings) != 1 || browser.openings[0].waiting != 1 {
-		t.Errorf("openings = %+v, want one that the first caller waits for", browser.openings)
-	}
-	browser.mu.Unlock()
-	cancel()
-	if err := waitForBrowser(t, first, "first acquisition"); !errors.Is(err, context.Canceled) {
-		t.Errorf("first acquisition = %v, want its cancellation", err)
-	}
-}
-
-type refusedCaller struct{}
-
-// An opening the store never answers ends at its own limit, though its
-// caller has none.
-func TestInventoryBrowserOpeningEndsAtItsLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
-		began := time.Now()
-		_, err := browser.acquireWith(t.Context(), inventorySource{}, browserBucketID(1), storage.InventoryHandleRecord{}, func(ctx context.Context, _ storage.InventoryHandleRecord, _ inventorySource, _ *objfile.ByteCache) (*swathListing, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		})
-		if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) != inventoryOpenLimit {
-			t.Errorf("acquisition = %v after %v, want the limit's end after %v", err, time.Since(began), inventoryOpenLimit)
+		browser, source, _ := browserOpenFixture(t)
+		handle := fixtureHandle(t, swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects)))
+		first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		<-first.opened
+		if err := os.Remove(filepath.Join(handle.Location, seekparquet.ManifestName)); err != nil {
+			t.Fatal(err)
+		}
+		second := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		synctest.Wait()
+		first.resume()
+		if result := <-second.result; !errors.Is(result.err, errDatasetMissing) || result.lease != nil {
+			t.Fatalf("second acquisition = %+v, want a missing manifest", result)
 		}
 	})
 }
 
-// A panic of an opening is its caller's, which a server answers for that
-// request alone.
+// Each caller is refused for itself: one that is refused joins no opening.
+func TestInventoryBrowserRefusesBeforeJoining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		first := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		<-first.opened
+		refused := errors.New("not this caller")
+		browser.limits = &settings{checkRemote: func(context.Context, string) error { return refused }}
+		remote := handle
+		remote.Location = "s3://fixture-bucket/listing/"
+		browser.openings[browserBucketID(1).String()].handle = remote
+		second := startBrowserOpen(t, browser, source, browserBucketID(1), remote)
+		if result := <-second.result; !errors.Is(result.err, refused) {
+			t.Errorf("a refused caller = %+v, want its refusal", result)
+		}
+	})
+}
+
+// A panic of an opening is that of the caller that read it, as it was, which
+// a server answers by its value. One that joined it fails.
 func TestInventoryBrowserOpeningPanicsInItsCaller(t *testing.T) {
-	browser, source, handle := browserOpenFixture(t)
-	defer func() {
-		if value, ok := recover().(string); !ok || !strings.HasPrefix(value, "a broken reader\n") {
-			t.Errorf("recovered %v, want the opening's panic", value)
+	synctest.Test(t, func(t *testing.T) {
+		browser, source, handle := browserOpenFixture(t)
+		proceed := make(chan struct{})
+		recovered := make(chan any, 1)
+		go func() {
+			defer func() { recovered <- recover() }()
+			_, _ = browser.acquireWith(t.Context(), source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
+				<-proceed
+				panic(http.ErrAbortHandler)
+			})
+		}()
+		synctest.Wait()
+		joined := startBrowserOpen(t, browser, source, browserBucketID(1), handle)
+		synctest.Wait()
+		close(proceed)
+		if value := <-recovered; value != http.ErrAbortHandler {
+			t.Errorf("recovered %v, want the opening's own panic", value)
 		}
-		if len(browser.openings) != 0 {
-			t.Error("the opening is still under way")
+		if result := <-joined.result; !errors.Is(result.err, errOpeningStopped) || result.lease != nil {
+			t.Errorf("joined acquisition = %+v, want errOpeningStopped", result)
 		}
-	}()
-	_, _ = browser.acquireWith(t.Context(), source, browserBucketID(1), handle, func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error) {
-		panic("a broken reader")
 	})
-}
-
-// openForTest opens handle as inventoryBrowser.reopen does.
-func openForTest(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-	return reopenSwathListing(ctx, handle, source, cache, DatasetReads{})
-}
-
-// waitingContext says when a call first waits for its end, which a caller of
-// acquireWith does once an opening counts it.
-type waitingContext struct {
-	context.Context
-	waits func()
-}
-
-func (ctx waitingContext) Done() <-chan struct{} {
-	ctx.waits()
-	return ctx.Context.Done()
-}
-
-func newWaitingContext(ctx context.Context) (context.Context, <-chan struct{}) {
-	waiting := make(chan struct{})
-	return waitingContext{ctx, sync.OnceFunc(func() { close(waiting) })}, waiting
 }
 
 func TestInventoryBrowserCloseDuringOpenDiscardsListing(t *testing.T) {
@@ -330,7 +295,7 @@ func TestInventoryBrowserCloseDuringOpenDiscardsListing(t *testing.T) {
 
 func browserOpenFixture(t *testing.T) (*inventoryBrowser, inventorySource, storage.InventoryHandleRecord) {
 	t.Helper()
-	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	browser := newInventoryBrowser(noHandles{})
 	t.Cleanup(func() { _ = browser.Close() })
 	source := bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket")
 	return browser, source, fixtureHandle(t, swathtest.Dataset(t, swathtest.S3Objects))
@@ -350,8 +315,6 @@ type pendingBrowserOpen struct {
 	result <-chan browserOpenResult
 	resume func()
 	cancel func()
-	// waiting is closed once the caller waits for an opening.
-	waiting <-chan struct{}
 }
 
 func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord) pendingBrowserOpen {
@@ -363,7 +326,6 @@ func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventoryS
 	done := make(chan struct{})
 	var lease *inventoryLease
 	ctx, cancel := context.WithCancel(context.Background())
-	ctx, waiting := newWaitingContext(ctx)
 
 	t.Cleanup(func() {
 		cancel()
@@ -389,7 +351,7 @@ func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventoryS
 		})
 		result <- browserOpenResult{lease, err}
 	}()
-	return pendingBrowserOpen{opened, result, resume, cancel, waiting}
+	return pendingBrowserOpen{opened, result, resume, cancel}
 }
 
 func waitForBrowser[T any](t *testing.T, ready <-chan T, operation string) T {
@@ -573,7 +535,7 @@ func TestInventoryBrowserReadsEachStoragesOwnBytes(t *testing.T) {
 	remote.ServeAlso(t, "copy", directory)
 	first := remoteFixtureHandle(ctx, t, "s3://datasets/run/")
 	second := remoteFixtureHandle(ctx, t, "s3://datasets/copy/")
-	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	browser := newInventoryBrowser(noHandles{})
 	defer func() { _ = browser.Close() }()
 	source := bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket")
 	list := func(id byte, handle storage.InventoryHandleRecord) error {

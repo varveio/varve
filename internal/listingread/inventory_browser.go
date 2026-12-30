@@ -6,12 +6,9 @@ package listingread
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"runtime/debug"
-	"slices"
+	"reflect"
 	"sync"
-	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
@@ -30,7 +27,7 @@ func (e errInventoryDeleted) Unwrap() error { return e.err }
 
 var errBrowserClosed = errors.New("inventory browser is closed")
 
-// errOpeningStopped is an opening that ended without returning.
+// errOpeningStopped is an opening that panicked, to the callers that joined it.
 var errOpeningStopped = errors.New("the opening of the inventory stopped")
 
 // inventoryBrowser serves Bucket contents and inventory refreshes from attached
@@ -60,7 +57,7 @@ type inventoryBrowser struct {
 
 	mu        sync.Mutex
 	open      map[string]*inventoryEntry
-	openings  []*inventoryOpening
+	openings  map[string]*inventoryOpening
 	cache     *objfile.ByteCache
 	instances uint64
 	leases    uint64
@@ -81,10 +78,6 @@ const inventoryCacheBytes = 64 << 20
 // most, and more only while reads lease them.
 const maxOpenInventories = 4
 
-// inventoryOpenLimit is the longest one opening may take, whatever time
-// its callers have, so that one the store never answers ends.
-const inventoryOpenLimit = 10 * time.Minute
-
 // openInventory is one admitted inventory and the handle identity it was
 // opened for. The listing owns the opened dataset and its source. instance
 // numbers the browser's inventory openings within the process, so log
@@ -100,10 +93,12 @@ type openInventory struct {
 
 // inventoryEntry is one opened inventory and its lease state, guarded by the
 // browser's mutex. A retired entry is no longer current and closes when refs
-// reaches zero. The root device has its own gate so a scan holds no browser lock.
+// reaches zero; cancel, set while it is being opened, then ends that. The root
+// device has its own gate so a scan holds no browser lock.
 type inventoryEntry struct {
 	openInventory
 	refs    int
+	cancel  context.CancelFunc
 	used    uint64
 	retired bool
 	cache   *objfile.ByteCache
@@ -165,7 +160,7 @@ func newInventoryBrowser(handles storage.InventoryRepository) *inventoryBrowser 
 	if handles == nil {
 		return nil
 	}
-	return &inventoryBrowser{handles: handles, open: make(map[string]*inventoryEntry)}
+	return &inventoryBrowser{handles: handles, open: make(map[string]*inventoryEntry), openings: make(map[string]*inventoryOpening)}
 }
 
 // private is a browser of its own over browser's handles, which shares no
@@ -289,10 +284,10 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 		browser.mu.Unlock()
 		return lease.rechecked(ctx, handle)
 	}
-	if opening := browser.openingLocked(key, source, handle); opening != nil {
-		opening.waiting++
+	if opening := browser.openings[key]; opening != nil && opening.entry.refs > 0 && opening.source == source && reflect.DeepEqual(opening.handle, handle) {
+		lease := browser.leaseLocked(opening.entry)
 		browser.mu.Unlock()
-		lease, err := opening.wait(ctx)
+		lease, err := opening.wait(ctx, lease)
 		if err != nil {
 			return nil, browser.admissionError(ctx, handle, err)
 		}
@@ -308,7 +303,18 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 		browser.mu.Unlock()
 		return nil, errors.Join(err, replaced.Close())
 	}
-	opening := browser.startLocked(ctx, key, source, handle, cache, reopen)
+	openCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	opening := &inventoryOpening{source: source, handle: handle, done: make(chan struct{}), entry: &inventoryEntry{
+		cache: cache, cancel: cancel,
+		openInventory: openInventory{
+			location:       handle.Location,
+			manifestSHA256: handle.ManifestSHA256,
+			snapshot:       string(handle.Snapshot),
+			scopePrefix:    handle.ScopePrefix,
+		},
+	}}
+	browser.openings[key] = opening
+	lease := browser.leaseLocked(opening.entry)
 	browser.mu.Unlock()
 	// The inventory replaced is closed as the new one is read, not held
 	// until the store answers, nor in the read's way.
@@ -316,167 +322,88 @@ func (browser *inventoryBrowser) acquireWith(ctx context.Context, source invento
 		go func() { _ = replaced.Close() }()
 	}
 
-	lease, err := opening.wait(ctx)
+	stop := context.AfterFunc(ctx, lease.release)
+	func() {
+		listing, err := (*swathListing)(nil), errOpeningStopped
+		defer func() { browser.finish(key, opening, listing, err) }()
+		listing, err = reopen(openCtx, handle, source, cache)
+	}()
+	stop()
+	lease, err = opening.wait(ctx, lease)
 	if err != nil {
 		return nil, browser.admissionError(ctx, handle, err)
 	}
-	// This call's opening read the manifest, which is the request's check.
-	return lease, storage.CheckInventoryOnce(ctx, handle, func() error { return nil })
+	storage.InventoryChecked(ctx, handle)
+	return lease, nil
 }
 
-// inventoryOpening is one opening of an inventory, which every caller that
-// asks for it meanwhile waits for. It runs under a context of its own, with
-// the values of the call that began it, that ends at inventoryOpenLimit,
-// when the last caller leaves, or when the browser closes. The browser's
-// mutex guards it.
+// inventoryOpening is one opening of an inventory. The first caller reads
+// it, on a context that ends when every caller has left or the browser
+// closes; those that ask for the same handle meanwhile lease entry and wait.
+// It is the storage's while browser.openings holds it: another opening or
+// forget takes its place, and then it does not become the storage's open
+// inventory.
 type inventoryOpening struct {
-	browser *inventoryBrowser
-	key     string
-	source  inventorySource
-	// entry is what is opened: its listing is set when the opening ends
-	// with one.
+	source inventorySource
+	handle storage.InventoryHandleRecord
 	entry  *inventoryEntry
-	cancel context.CancelFunc
-
-	// waiting is how many callers wait. Each takes a lease of its own when
-	// the opening ends, which counts them all at once, so none finds the
-	// inventory closed by another's release.
-	waiting int
-
-	// superseded keeps what is opened from becoming the storage's current
-	// inventory: another was asked for since, or the storage's was
-	// forgotten. Its callers read it, and the last release closes it.
-	superseded bool
-
-	// done is closed once the opening is over, and nothing it opened but
-	// entry's listing remains; err is then why there is none. A panic of
-	// the opening is panicked, and each caller panics with it, as one that
-	// opened the inventory itself would.
-	done     chan struct{}
-	err      error
-	panicked any
+	done   chan struct{} // closed once err, or entry's listing, is set
+	err    error
 }
 
-// openingLocked is the opening under way of the inventory handle names for
-// key's storage, read as source; nil when there is none a caller can wait
-// for. The caller holds the mutex.
-func (browser *inventoryBrowser) openingLocked(key string, source inventorySource, handle storage.InventoryHandleRecord) *inventoryOpening {
-	for _, opening := range browser.openings {
-		if opening.key == key && opening.waiting > 0 && opening.source == source && opening.entry.matches(handle) {
-			return opening
-		}
-	}
-	return nil
-}
-
-// startLocked begins an opening of the inventory handle names, with one
-// caller waiting, which supersedes the storage's others. The caller holds
-// the mutex.
-func (browser *inventoryBrowser) startLocked(ctx context.Context, key string, source inventorySource, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reopen func(context.Context, storage.InventoryHandleRecord, inventorySource, *objfile.ByteCache) (*swathListing, error)) *inventoryOpening {
-	browser.supersedeLocked(key)
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inventoryOpenLimit)
-	opening := &inventoryOpening{
-		browser: browser, key: key, source: source, cancel: cancel, waiting: 1, done: make(chan struct{}),
-		entry: &inventoryEntry{cache: cache, openInventory: openInventory{
-			location:       handle.Location,
-			manifestSHA256: handle.ManifestSHA256,
-			snapshot:       string(handle.Snapshot),
-			scopePrefix:    handle.ScopePrefix,
-		}},
-	}
-	browser.openings = append(browser.openings, opening)
-	go func() {
-		listing, err := (*swathListing)(nil), errOpeningStopped
-		defer func() {
-			if value := recover(); value != nil {
-				opening.panicked = fmt.Sprintf("%v\n\n%s", value, debug.Stack())
-			}
-			opening.finish(listing, err)
-		}()
-		listing, err = reopen(ctx, handle, source, cache)
-	}()
-	return opening
-}
-
-// supersedeLocked keeps every opening under way for key's storage from
-// becoming its current inventory; the caller holds the mutex.
-func (browser *inventoryBrowser) supersedeLocked(key string) {
-	for _, opening := range browser.openings {
-		opening.superseded = opening.superseded || opening.key == key
-	}
-}
-
-// finish ends the opening with listing, or with err: the listing is the
-// storage's current inventory unless it is superseded, is leased to every
-// caller that waits, and is closed when none does or the browser is closed.
-func (opening *inventoryOpening) finish(listing *swathListing, err error) {
-	opening.cancel()
-	browser, entry := opening.browser, opening.entry
-	var retired []*swathListing
-
-	browser.mu.Lock()
-	browser.openings = slices.DeleteFunc(browser.openings, func(other *inventoryOpening) bool { return other == opening })
-	if browser.closed {
-		err = errBrowserClosed
-	}
-	if opening.err = err; err == nil && opening.waiting > 0 {
-		browser.instances++
-		entry.listing, entry.instance = listing, browser.instances
-		entry.refs = opening.waiting
-		entry.retired = opening.superseded
-		if !opening.superseded {
-			if current := browser.open[opening.key]; current != nil {
-				retired = append(retired, browser.retireLocked(opening.key, current))
-			}
-			browser.open[opening.key] = entry
-			retired = append(retired, browser.trimLocked()...)
-		}
-		listing = nil
-	}
-	browser.mu.Unlock()
-
-	_ = listing.Close()
-	closeAll(retired)
-	close(opening.done)
-}
-
-// wait waits for the opening to end and returns the caller's lease on what
-// it opened. A caller whose ctx ends first leaves it to the others, and the
-// last to leave ends it and waits until it has let go of what it read, so
-// that no opening outlives the turn its callers read in (Options.Admit).
-func (opening *inventoryOpening) wait(ctx context.Context) (*inventoryLease, error) {
-	browser := opening.browser
+// wait returns lease, taken on the opening's entry, once the opening is
+// over, or releases it and returns why there is none.
+func (opening *inventoryOpening) wait(ctx context.Context, lease *inventoryLease) (*inventoryLease, error) {
 	select {
 	case <-opening.done:
 	case <-ctx.Done():
-		browser.mu.Lock()
-		under := slices.Contains(browser.openings, opening)
-		if under {
-			opening.waiting--
-		}
-		last := under && opening.waiting == 0
-		browser.mu.Unlock()
-		if last {
-			opening.cancel()
-		}
-		if last || !under {
-			<-opening.done
-		}
-		if under {
-			return nil, ctx.Err()
-		}
-		// It ended first, and counted a lease for this caller.
 	}
-	if opening.panicked != nil {
-		panic(opening.panicked)
+	err := ctx.Err()
+	if err == nil {
+		err = opening.err
 	}
-	if opening.err != nil {
-		return nil, opening.err
+	if err != nil {
+		lease.release()
+		return nil, err
 	}
+	lease.openInventory = opening.entry.openInventory
+	return lease, nil
+}
+
+// finish ends opening with listing or err. The listing is closed when no
+// caller is left or the browser is closed.
+func (browser *inventoryBrowser) finish(key string, opening *inventoryOpening, listing *swathListing, err error) {
+	entry := opening.entry
+	var unused []*swathListing
 
 	browser.mu.Lock()
-	defer browser.mu.Unlock()
-	return browser.leaseCountedLocked(opening.entry), nil
+	entry.cancel()
+	entry.cancel = nil
+	current := browser.openings[key] == opening
+	if current {
+		delete(browser.openings, key)
+	}
+	if browser.closed {
+		err = errBrowserClosed
+	}
+	if err != nil || entry.refs == 0 {
+		unused = append(unused, listing)
+	} else {
+		browser.instances++
+		entry.listing, entry.instance, entry.retired = listing, browser.instances, !current
+		if current {
+			if replaced := browser.open[key]; replaced != nil {
+				unused = append(unused, browser.retireLocked(key, replaced))
+			}
+			browser.open[key] = entry
+			unused = append(unused, browser.trimLocked()...)
+		}
+	}
+	browser.mu.Unlock()
+
+	closeAll(unused)
+	opening.err = err
+	close(opening.done)
 }
 
 // trimLocked retires, least recently leased first, the open inventories no
@@ -548,15 +475,9 @@ func (browser *inventoryBrowser) cacheLocked() (*objfile.ByteCache, error) {
 
 // leaseLocked takes one lease on entry; the caller holds the mutex.
 func (browser *inventoryBrowser) leaseLocked(entry *inventoryEntry) *inventoryLease {
-	entry.refs++
-	return browser.leaseCountedLocked(entry)
-}
-
-// leaseCountedLocked is a lease that entry's refs count already; the caller
-// holds the mutex.
-func (browser *inventoryBrowser) leaseCountedLocked(entry *inventoryEntry) *inventoryLease {
 	browser.leases++
 	entry.used = browser.leases
+	entry.refs++
 	return &inventoryLease{openInventory: entry.openInventory, browser: browser, entry: entry}
 }
 
@@ -572,7 +493,8 @@ func (browser *inventoryBrowser) retireLocked(key string, entry *inventoryEntry)
 	return entry.listing
 }
 
-// release returns the lease; the last release of a retired entry closes it.
+// release returns the lease; the last release of a retired entry closes it,
+// and that of one still being opened ends its opening.
 func (lease *inventoryLease) release() {
 	if lease == nil {
 		return
@@ -582,6 +504,9 @@ func (lease *inventoryLease) release() {
 		browser.mu.Lock()
 		lease.entry.refs--
 		closeNow := lease.entry.retired && lease.entry.refs == 0
+		if lease.entry.refs == 0 && lease.entry.cancel != nil {
+			lease.entry.cancel()
+		}
 		idle := browser.trimLocked()
 		browser.mu.Unlock()
 
@@ -593,8 +518,7 @@ func (lease *inventoryLease) release() {
 }
 
 // rechecked returns the lease once the manifest at handle's location is
-// still the one it records, or releases it and returns why not. It is
-// checked once in a client request (storage.CheckInventoryOnce). The entry
+// still the one it records, or releases it and returns why not. The entry
 // stays current, so a read after the listing is back is served from it.
 func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
 	if err := storage.CheckInventoryOnce(ctx, handle, func() error {
@@ -630,9 +554,8 @@ func (listing *swathListing) recheck(ctx context.Context, handle storage.Invento
 // recheck proves the manifest of the inventory handle names, the one id
 // has in use, is still the one it records: through the open inventory
 // when the browser holds it (swathListing.recheck), else as
-// recheckManifest does, once in a client request
-// (storage.CheckInventoryOnce). An inventory the browser does not read
-// (refusal) is refused first.
+// recheckManifest does. An inventory the browser does not read (refusal) is
+// refused first.
 func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
 	if err := browser.refusal(ctx, id, handle); err != nil {
 		return err
@@ -680,7 +603,7 @@ func (browser *inventoryBrowser) forget(id extid.StorageID) {
 	key := id.String()
 	browser.mu.Lock()
 	var retired *swathListing
-	browser.supersedeLocked(key)
+	delete(browser.openings, key)
 	if current, ok := browser.open[key]; ok {
 		retired = browser.retireLocked(key, current)
 	}
@@ -692,7 +615,7 @@ func (browser *inventoryBrowser) forget(id extid.StorageID) {
 }
 
 // Close retires every open inventory, closing those no lease holds, and ends
-// every opening under way; those acquisitions, and later ones, fail.
+// each storage's opening; acquisitions still opening, and later ones, fail.
 func (browser *inventoryBrowser) Close() error {
 	if browser == nil {
 		return nil
@@ -700,7 +623,7 @@ func (browser *inventoryBrowser) Close() error {
 	browser.mu.Lock()
 	browser.closed = true
 	for _, opening := range browser.openings {
-		opening.cancel()
+		opening.entry.cancel()
 	}
 	retired := make([]*swathListing, 0, len(browser.open))
 	for key, current := range browser.open {

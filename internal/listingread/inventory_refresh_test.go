@@ -192,7 +192,7 @@ func TestInventoryRefreshLeaseOutlivesHandleReplacement(t *testing.T) {
 	ctx := context.Background()
 	directory := swathtest.Dataset(t, swathtest.S3Objects)
 	first, second := swathtest.Copy(t, directory), swathtest.Copy(t, directory)
-	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	browser := newInventoryBrowser(noHandles{})
 	t.Cleanup(func() { _ = browser.Close() })
 	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
@@ -247,7 +247,7 @@ func summarizeRoot(ctx context.Context, dataset *reader.Dataset) error {
 }
 
 func TestInventoryRefreshOpenFailuresAreUnavailable(t *testing.T) {
-	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	browser := newInventoryBrowser(noHandles{})
 	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "fixture-bucket"})

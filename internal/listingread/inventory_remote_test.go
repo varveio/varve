@@ -32,7 +32,7 @@ func TestInventoryReplacementPreservesLeasedRemoteRead(t *testing.T) {
 
 	handle := remoteFixtureHandle(ctx, t, "s3://datasets/run/")
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
+	browser := newInventoryBrowser(noHandles{})
 	defer func() { _ = browser.Close() }()
 	lease, err := browser.acquire(ctx, bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), id, handle)
 	if err != nil {

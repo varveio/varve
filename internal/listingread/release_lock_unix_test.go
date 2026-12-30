@@ -61,7 +61,8 @@ func TestACaptureLetsGoOfItsVersionsWhenItsAdmissionPanics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser := &inventoryBrowser{open: map[string]*inventoryEntry{}, closed: true}
+	browser := newInventoryBrowser(noHandles{})
+	browser.closed = true
 	limits := &settings{admission: storage.ReadAdmission(func(ctx context.Context) (context.Context, func(), error) {
 		return ctx, func() { panic(admissionPanic("the host failed to take the read back")) }, nil
 	})}
