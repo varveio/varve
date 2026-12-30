@@ -66,10 +66,12 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	assertPragma(t, store.db, "user_version", "3")
 
 	dropped := map[string][]string{
-		"machines": {"name"},
-		"storages": {"inventory_id", "declared_locator", "current_locator", "marker_expected"},
+		"machines":       {"name"},
+		"cloud_accounts": {"display_name", "cloud_provider"},
+		"storages":       {"inventory_id", "declared_locator", "current_locator", "marker_expected"},
 		"inventories": {
 			"id",
+			"engine_phase",
 			"progress_phase",
 			"progress_entries_listed",
 			"progress_entries_retained",
@@ -88,8 +90,8 @@ func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 			"registration_pk",
 			"kind",
 			"coverage",
-			"entry_last_modified_at",
-			"subtree_last_modified_at",
+			"entry_modified_at",
+			"subtree_newest_modified_at",
 			"subtree_unsized_files",
 			"subtree_unmeasured_entries",
 			"evidence_started_at",
