@@ -277,9 +277,9 @@ func TestAWriteThatFailed(t *testing.T) {
 				} else {
 					store.usable = read
 				}
-				began := time.Now()
-				refused(t, fixture.over(t, store, nil), at, nil, test.status, test.code, nil)
-				if took := time.Since(began); test.timedOut && took != 2*time.Hour {
+				handler := fixture.over(t, store, nil)
+				took := timed(func() { refused(t, handler, at, nil, test.status, test.code, nil) })
+				if test.timedOut && took != 2*time.Hour {
 					t.Errorf("the commit took %s, want 2h", took)
 				}
 				if ids := fixture.inventories(t, at.storage); len(ids) != 0 {
