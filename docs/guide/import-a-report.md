@@ -42,6 +42,7 @@ Give the options of a format with `--option KEY=VALUE`, such as `--option s3_reg
 `varve inventory import --help` lists the options of each format.
 
 The new inventory goes into use unless a newer one is, or you add `--no-use`.
+A `listing` imported with `--option partial=true` is recorded with [truncated coverage](../concepts/coverage.md) and is not put in use.
 
 ### In the browser
 

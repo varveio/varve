@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -137,6 +138,74 @@ func TestReportImportEndToEndThroughBackend(t *testing.T) {
 	handler.ServeHTTP(rec2, req)
 	if rec2.Code != http.StatusBadRequest {
 		t.Fatalf("disallowed location = %d %s, want 400", rec2.Code, rec2.Body)
+	}
+}
+
+// listingParquet is a Parquet listing of five files, 1,500 bytes in all, as the
+// report format listing reads it.
+const listingParquet = "" +
+	"UEFSMRUAFZgBFVosFQoVABUGFQYAAExMAgAAAAoBCgAAAGRpci9mMS50eHQVDgAyMg4AADMyDgAA" +
+	"NDIOABA1LnR4dBUAFVwVTiwVChUAFQYVBgAALhwCAAAACgFkAAkBAMgJBwgALAEJCTyQAQAAAAAA" +
+	"APQBAAAAAAAAFQQVEBUUTBUCFQAAAAgcAGDe7KlgBgAVABUSFRYsFQoVBBUGFQYAAAkgAgAAAAoB" +
+	"AQoAFUAcHAAAHBwAABwcAAAAABAAAAAAAEAAIAAABAAAAAAAEAAAIAAAAAAgAAAAAAgVAhlMNQAY" +
+	"DWR1Y2tkYl9zY2hlbWEVBgAVDCUCGANrZXklAAAVBCUCGARzaXplJSQAFQQlAhgNbGFzdF9tb2Rp" +
+	"ZmllZCUUTIwSHCwAAAAAABYKGRwZPCYAHBUMGRUAGRgDa2V5FQIWCha8ARZ+Jgg8GApkaXIvZjUu" +
+	"dHh0GApkaXIvZjEudHh0FgAoCmRpci9mNS50eHQYCmRpci9mMS50eHQREQAAACYAHBUEGRUAGRgE" +
+	"c2l6ZRUCFgoWfhZwJoYBPBgI9AEAAAAAAAAYCGQAAAAAAAAAFgAoCPQBAAAAAAAAGAhkAAAAAAAA" +
+	"ABERAAAAJgAcFQQZFQQZGA1sYXN0X21vZGlmaWVkFQIWChZeFmYmpAIm9gEcGAgAYN7sqWAGABgI" +
+	"AGDe7KlgBgAWABYCGAgAYN7sqWAGABgIAGDe7KlgBgAREQAm3AIVXgAAFpgDFgomCBbUAgAoKER1" +
+	"Y2tEQiB2ZXJzaW9uIHYxLjUuMiAoYnVpbGQgOGE1ODUxOTcxZikZPBwAABwAABwAAACPAQAAUEFS" +
+	"MQ=="
+
+// TestReportImportKeepsAPartialListing imports a listing whose author says that
+// it lacks entries (the option partial). The conversion ends with an error beside
+// a final dataset. The inventory is recorded with truncated coverage, is not put
+// in use, and says why at both places that refuse the use.
+func TestReportImportKeepsAPartialListing(t *testing.T) {
+	backend, closeBackend, err := OpenBackend(t.Context(), Home(t.TempDir()), "0.5.0-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = closeBackend() }()
+	handler := server.NewHandler(backend)
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		client, err := apiclient.Local(handler)
+		return client, func() error { return nil }, err
+	}
+	varve := func(args ...string) (string, string, int) {
+		var stdout, stderr bytes.Buffer
+		exit := cli.Run(t.Context(), cli.New(connect, connect, &stdout, &stderr, cli.BuildInfo{Version: "0.5.0-test"}, cli.Runners{}), args)
+		return stdout.String(), stderr.String(), exit
+	}
+	if _, stderr, exit := varve("storage", "add", "--import-only", "https://data.example/", "--slug", "opendata"); exit != 0 {
+		t.Fatalf("storage add = %d %s", exit, stderr)
+	}
+	data, err := base64.StdEncoding.DecodeString(listingParquet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	location := filepath.Join(t.TempDir(), "listing.parquet")
+	if err := os.WriteFile(location, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, exit := varve("inventory", "import", "opendata", location, "--format", "listing", "--option", "partial=true", "--option", "listed_at=2026-12-01", "-o", "json")
+	var imported apiv1.CreateInventoryResult
+	if err := json.Unmarshal([]byte(stdout), &imported); err != nil {
+		t.Fatalf("inventory import = %d %s %s: %v", exit, stdout, stderr, err)
+	}
+	item := imported.Inventory
+	if exit != 1 || item.Status != apiv1.InventoryStatusCompleted || item.InUse || item.Result == nil ||
+		item.Result.Coverage != "truncated" || item.Result.FileCount != 5 || item.UseError == nil {
+		t.Fatalf("inventory import = %d %s, want exit 1 with 5 files recorded, truncated and not in use", exit, stdout)
+	}
+	if got := item.UseError; got.Message != "the listing ended before it covered the storage" || got.Details["reason"] != "unreadable" || got.Details["cause"] != "incomplete" {
+		t.Errorf("use_error = %+v, want unreadable with the cause incomplete", got)
+	}
+
+	_, stderr, exit = varve("inventory", "use", item.ID)
+	if want := "error: " + item.ID + " cannot be put in use: its listing ended before it covered the storage\n"; exit != 1 || stderr != want {
+		t.Errorf("inventory use = %d %q, want 1 %q", exit, stderr, want)
 	}
 }
 

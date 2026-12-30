@@ -69,6 +69,11 @@ it("has a sentence for every reason the contract gives a refused use", () => {
   }
 });
 
+it("says that an incomplete listing is one, and offers no use to retry", () => {
+  const use_error = { ...workNamesRefused.use_error, details: { reason: "unreadable", cause: "incomplete" } };
+  expect(inventoryState({ ...archiveExternal, use_error })).toMatchObject({ status: "Not in use", detail: "Its listing ended without covering the storage.", actions: ["start"] });
+});
+
 it("browses an inventory in use, and offers List again", () => {
   expect(inventoryState(archiveInUse)).toMatchObject({ status: "In use", actions: ["browse", "start"], startLabel: "List again" });
 });

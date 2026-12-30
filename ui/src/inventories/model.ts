@@ -374,8 +374,9 @@ function completedState(inventory: Inventory): InventoryState {
   const usable = (inventory.scope_prefix ?? null) === null || inventory.origin === "imported";
   const refusal = inventory.use_error;
   if (refusal) {
-    const { sentence, code } = reasonOf(refusal, "INVENTORY_NOT_USABLE", unusableReasons);
-    const retried = usable && refusal.details.reason !== "other_storage" && refusal.details.reason !== "scoped";
+    const incomplete = refusal.details.reason === "unreadable" && refusal.details.cause === "incomplete";
+    const { sentence, code } = incomplete ? { sentence: "Its listing ended without covering the storage.", code: refusal.code } : reasonOf(refusal, "INVENTORY_NOT_USABLE", unusableReasons);
+    const retried = usable && !incomplete && refusal.details.reason !== "other_storage" && refusal.details.reason !== "scoped";
     return { ...completed, status: "Not in use", tone: "warning", shown: "Varve could not put this inventory in use.", detail: sentence ?? code, actions: retried ? ["use", "start"] : ["start"], useLabel: "Retry use" };
   }
 

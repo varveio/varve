@@ -111,6 +111,11 @@ const (
 	UseRefusedNotFinished = "use_not_finished"
 )
 
+// UseCauseIncomplete is the cause, beside the reason UseRefusedUnreadable, of a
+// listing refused for ErrListingIncomplete. LISTING_FAILED gives the same word
+// as the reason of a listing Varve made that ended so.
+const UseCauseIncomplete = "incomplete"
+
 // useNotFinished is the use_error an inventory to be put in use is
 // recorded with, until it is or is refused.
 func useNotFinished() *InventoryError {
@@ -490,13 +495,17 @@ func internalFailure(err error) bool {
 
 // readRefusal is the reason of INVENTORY_NOT_USABLE for a listing that
 // could not be opened or read for err, with any further details: the cause, for
-// one inside a Bucket that only clients read (ClientBucketError).
+// one inside a Bucket that only clients read (ClientBucketError) and for one
+// that is incomplete (ErrListingIncomplete).
 func readRefusal(err error) (reason string, more map[string]any) {
 	if errors.Is(err, ErrIndexLimit) {
 		return UseRefusedIndexLimit, nil
 	}
 	if inside, ok := errors.AsType[*ClientBucketError](err); ok {
 		return UseRefusedUnreadable, map[string]any{"cause": ReasonClientReader, "bucket_storage_id": inside.bucketID()}
+	}
+	if errors.Is(err, ErrListingIncomplete) {
+		return UseRefusedUnreadable, map[string]any{"cause": UseCauseIncomplete}
 	}
 	return UseRefusedUnreadable, nil
 }

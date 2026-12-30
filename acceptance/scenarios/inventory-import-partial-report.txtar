@@ -1,0 +1,41 @@
+# A report known to lack entries is recorded for what it lists: its coverage is
+# truncated, its count is a lower bound, and it is not put in use.
+# The prepared report is a Parquet listing of 5 files and 1500 bytes.
+
+cp $SCENARIO_HELPERS/listing.parquet.b64 listing.parquet.b64
+
+stdin listing.parquet.b64
+exec python3 -m base64 -d
+cp stdout listing.parquet
+
+varve storage add --import-only https://data.example/ --slug opendata
+
+! varve inventory import opendata listing.parquet --format listing --option partial=true --option listed_at=2026-12-01
+capture ID stdout '^(inv_[0-9a-v]{19}[0g]) '
+stdout 'completed \(at least 5 files, 1.5 KiB\)$'
+stdout '^In use: +no$'
+stdout '^Coverage: +truncated$'
+stdout '^Files: +at least 5$'
+stdout '^Listed: +2026-12-01 00:00 UTC to 2026-12-01 00:00 UTC$'
+stdout '^Not in use because: +the listing ended before it covered the storage$'
+cmpvars stderr want/not-in-use.txt ID
+
+# The record has it, and still does not put it in use.
+varve inventory show $ID -o json
+stdin stdout
+exec jq -c '[.status, .in_use, .result.coverage, .result.file_count, .use_error.details.reason, .use_error.details.cause]'
+cmp stdout want/recorded.json
+! varve inventory use $ID
+cmpvars stderr want/refused.txt ID
+
+# Asked not to use it, the import succeeds.
+varve inventory import opendata listing.parquet --format listing --option partial=true --no-use
+stdout 'completed \(at least 5 files, 1.5 KiB\)$'
+! stderr .
+
+-- want/not-in-use.txt --
+error: @ID@ was not put in use: the listing ended before it covered the storage
+-- want/recorded.json --
+["completed",false,"truncated",5,"unreadable","incomplete"]
+-- want/refused.txt --
+error: @ID@ cannot be put in use: its listing ended before it covered the storage

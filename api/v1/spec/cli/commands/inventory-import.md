@@ -45,6 +45,7 @@ Without the flag, any manifest is taken.
 
 Each gives exit 1, and records nothing.
 A report given with `--format` that the command cannot convert is refused with `failed to convert FORMAT report: ` and the cause. The cause names no credentials file, no user of an address and no query of one.
+A conversion that ended with a listing known to lack entries, as with `--option partial=true`, is no refusal: the listing is sent and recorded, and [not put in use](../../api/commitInventory.md#its-use).
 An answer `UNAVAILABLE` or `INTERNAL` that [cannot tell whether the inventory was recorded](../../api/commitInventory.md#when-the-server-cannot-tell-whether-it-recorded-the-inventory) is not a refusal.
 
 | Refusal | Code and reason | Sentence |

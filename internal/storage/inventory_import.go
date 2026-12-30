@@ -31,6 +31,11 @@ var ErrNotAListing = errors.New("no listing can be read at the location")
 // with it.
 var ErrIndexLimit = errors.New("the listing's key indexes need more memory than a read keeps")
 
+// ErrListingIncomplete reports a listing that says it did not reach the end of
+// its scope, as one converted from a source known to lack entries does. It is
+// recorded with truncated coverage and not put in use.
+var ErrListingIncomplete = errors.New("the listing ended before it covered the storage")
+
 // ListingRefusal is a ListingReader's refusal of a listing for Reason. Like
 // ErrNotAListing it carries no cause.
 type ListingRefusal struct {

@@ -376,7 +376,7 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 	if s.app.flags.verbose {
 		logOut = redactor
 	}
-	_, err = importFn(ctx, swath.ImportOptions{
+	result, err := importFn(ctx, swath.ImportOptions{
 		Format:  args.format.Name,
 		Source:  validated.Source,
 		Output:  outDir,
@@ -385,7 +385,10 @@ func (s *session) importReportOnClient(ctx context.Context, command *cobra.Comma
 		Stderr:  logOut,
 	})
 	_ = redactor.Flush()
-	if err != nil {
+	// A partial conversion ends with an error too, and its listing is final. It
+	// says that it is incomplete, and is recorded as such.
+	partial := result.Committed && errors.Is(err, swath.ErrIncomplete)
+	if err != nil && !partial {
 		return classifyClientImportError(ctx, named, args.format.Name, err, redactor.scrub)
 	}
 

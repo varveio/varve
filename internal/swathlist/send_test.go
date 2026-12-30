@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/swath/reader"
 
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -65,6 +67,41 @@ func TestListDiskListsOnlyTheDirectoryFoundThere(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(parent); err != nil || len(entries) != 0 {
 		t.Errorf("the refused listing left %d entries: %v", len(entries), err)
+	}
+}
+
+// TestListDiskKeepsWhatItCouldRead lists a disk with a folder that cannot be
+// read. The listing is final and returned, and its manifest counts the folder,
+// as one the server's lister makes does.
+func TestListDiskKeepsWhatItCouldRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the superuser reads every folder")
+	}
+	disk := filepath.Join(testDir(t), "disk")
+	locked := filepath.Join(disk, "locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(disk, "a.bin"), make([]byte, 5), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	listed, err := ListDisk(t.Context(), disk, directoryFound(t, disk), t.TempDir(), io.Discard)
+	if err != nil {
+		t.Fatalf("ListDisk = %v, want the listing of what could be read", err)
+	}
+	dataset, err := reader.OpenDir(t.Context(), listed, seekparquet.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dataset.Close() }()
+	coverage := dataset.Metadata().Coverage
+	if coverage == nil || coverage.StopReason == nil || *coverage.StopReason != "end_of_scope" || coverage.Unreadable == nil || *coverage.Unreadable != 1 {
+		t.Errorf("coverage = %+v, want the end of the scope and 1 unread entry", coverage)
 	}
 }
 

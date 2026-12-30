@@ -271,7 +271,7 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 	case coverage.StopReason == nil:
 		return missingMember("coverage.stop_reason")
 	case *coverage.StopReason != "end_of_scope":
-		return refuseInventory("coverage.stop_reason %q", *coverage.StopReason)
+		return refuseInventory("%w: coverage.stop_reason %q", storage.ErrListingIncomplete, *coverage.StopReason)
 	case coverage.Unreadable == nil:
 		return missingMember("coverage.unreadable")
 	case *coverage.Unreadable < 0:
@@ -281,7 +281,7 @@ func (source inventorySource) acceptCoverage(metadata reader.Metadata) error {
 		// listing as one that could read every key.
 		return refuseInventory("coverage.unreadable: %d entries could not be read", unreadEntries(metadata))
 	case !*coverage.Complete && *coverage.Unreadable == 0:
-		return refuseInventory("coverage.complete false: the listing did not reach the end of its scope")
+		return refuseInventory("%w: coverage.complete false", storage.ErrListingIncomplete)
 	case coverage.Filters == nil:
 		return missingMember("coverage.filters")
 	case !source.acceptsFilters(coverage.Filters):

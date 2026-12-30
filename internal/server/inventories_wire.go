@@ -259,7 +259,7 @@ var listingErrorSlot = inventoryErrorSlot{
 		"timeout":         "the listing timed out",
 		"disk":            "the disk ran out of space while writing the listing",
 		"memory":          "the listing ran out of memory",
-		"incomplete":      "the listing ended before it covered the storage",
+		"incomplete":      storage.ErrListingIncomplete.Error(),
 		"not_listable":    "the lister cannot list this storage",
 		"host_not_found":  "the host of the storage was not found",
 		"unknown":         "the listing failed for an unknown reason",
@@ -324,6 +324,9 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	}
 	if cause := recorded.Details["cause"]; cause == storage.ReasonClientReader && reason == storage.UseRefusedUnreadable {
 		details["cause"], details["bucket_storage_id"] = cause, recorded.Details["bucket_storage_id"]
+	} else if cause == storage.UseCauseIncomplete && reason == storage.UseRefusedUnreadable {
+		details["cause"] = cause
+		message = storage.ErrListingIncomplete.Error()
 	}
 	if slot.ids {
 		details["storage_id"] = record.StorageID.String()

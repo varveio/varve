@@ -24,8 +24,9 @@ import (
 // root and checked. Another put there since is localfs.ErrRootChanged, and
 // nothing is listed. It writes the listing into a new folder of parent, which
 // should be on another disk, and returns its path. swath's log goes to log. A
-// listing that did not complete is an error naming how it ended. The caller
-// removes parent, and what is in it.
+// listing that passed over what it could not read is returned as any other: its
+// manifest says how many (listed). One that did not reach its end is an error
+// naming how it ended. The caller removes parent, and what is in it.
 func ListDisk(ctx context.Context, root string, top storage.TopMarker, parent string, log io.Writer) (string, error) {
 	output := filepath.Join(parent, "listing")
 	options := swath.ListOptions{
@@ -44,14 +45,24 @@ func ListDisk(ctx context.Context, root string, top storage.TopMarker, parent st
 	if err := localfs.CheckRoot(ctx, held, top); err != nil {
 		return "", fmt.Errorf("list %s: %w", root, err)
 	}
-	result, err := swath.List(ctx, options)
-	if err != nil {
+	if _, err := listed(swath.List(ctx, options)); err != nil {
 		return "", fmt.Errorf("list %s: %w", root, err)
 	}
-	if result.Status != swath.ListCompleted {
-		return "", fmt.Errorf("list %s: the listing %s (%s)", root, result.Status, result.Class)
-	}
 	return output, nil
+}
+
+// listed is the result of a listing swath.List ended with, and nil for one
+// whose dataset is final: a complete one, and one that lacks part of its scope
+// (swath.ErrIncomplete), whose manifest says so. The server judges that manifest
+// as it does the one of a listing it made.
+func listed(result swath.ListResult, err error) (swath.ListResult, error) {
+	switch {
+	case errors.Is(err, swath.ErrIncomplete):
+		return result, nil
+	case err == nil && result.Status != swath.ListCompleted:
+		return result, fmt.Errorf("the listing %s (%s)", result.Status, result.Class)
+	}
+	return result, err
 }
 
 // ListBucket lists the whole Bucket listing names (BucketListing)
@@ -61,10 +72,7 @@ func ListDisk(ctx context.Context, root string, top storage.TopMarker, parent st
 func ListBucket(ctx context.Context, listing Listing, parent string, log io.Writer) (string, error) {
 	output := filepath.Join(parent, "listing")
 	listing.Output = output
-	result, err := swath.List(ctx, listing.options(log, nil))
-	if err == nil && result.Status != swath.ListCompleted {
-		err = fmt.Errorf("the listing %s (%s)", result.Status, result.Class)
-	}
+	result, err := listed(swath.List(ctx, listing.options(log, nil)))
 	if err != nil {
 		return "", &ListError{Source: listing.Source, Class: result.Class, Cause: result.Cause, Err: err}
 	}

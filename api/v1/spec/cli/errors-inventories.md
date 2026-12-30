@@ -12,6 +12,7 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Incomplete inventory | `it is not completed` | `it is not completed` |
 | Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
 | Unreadable listing with `cause` `client_reader` | `its listing is in BUCKET, which only the client reads` | `its listing is in BUCKET, which only the client reads` |
+| Unreadable listing with `cause` `incomplete` | `its listing ended before it covered the storage` | |
 | `not_one_filesystem` | `its listing was not kept to one filesystem` | |
 | `index_too_large` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
 | `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |

@@ -202,6 +202,9 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		if !known {
 			reason = details.text("reason")
 		}
+		if details.text("cause") == storage.UseCauseIncomplete {
+			reason = "its listing ended before it covered the storage"
+		}
 		return failureText{sentence: id + " cannot be put in use: " + reason}
 	}
 
