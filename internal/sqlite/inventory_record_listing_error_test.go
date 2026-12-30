@@ -47,9 +47,12 @@ func TestAFailedInventoryReadsOnlyItsListingError(t *testing.T) {
 		t.Fatalf("listing error = %+v", got)
 	}
 
-	if _, err := store.db.ExecContext(ctx, "UPDATE inventories SET listing_error = NULL"); err != nil {
-		t.Fatalf("clear listing error: %v", err)
+	if _, err := store.db.ExecContext(ctx, "UPDATE inventories SET listing_error = NULL"); err == nil || !isConstraint(err) {
+		t.Fatalf("clear listing error = %v, want the schema to refuse it", err)
 	}
+	// Only damage leaves such a row, and a reader refuses it.
+	store.db.SetMaxOpenConns(1)
+	execAll(t, store.db, "PRAGMA ignore_check_constraints = ON", "UPDATE inventories SET listing_error = NULL")
 	if record, err := store.GetInventoryRecord(ctx, id); err == nil {
 		t.Fatalf("a failed inventory without a listing error read as %+v", record.ListingError)
 	}

@@ -81,8 +81,6 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		AuthMode:         sql.NullString{String: storage.InventoryAuthMode(row.Anonymous), Valid: true},
 		ReportFormat:     nullString(row.ReportFormat),
 		ReportRequestKey: storedDigest(row.ReportRequestKey),
-		LaunchOptions:    "[]",
-		Resupply:         "[]",
 	})
 	if isUniqueViolation(err) {
 		active, found, findErr := activeInventory(ctx, queries, storagePK)

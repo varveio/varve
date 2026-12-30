@@ -254,7 +254,7 @@ func changeClosedRecord(t *testing.T, database string, statements []string) stri
 
 	teststorage.ChangeIdentity(t, db, statements...)
 	var location string
-	if err := db.QueryRowContext(t.Context(), `SELECT location FROM inventory_handles`).Scan(&location); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT location FROM inventories JOIN inventory_handles USING (inventory_pk)`).Scan(&location); err != nil {
 		t.Fatal(err)
 	}
 

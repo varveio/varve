@@ -388,10 +388,10 @@ func unupdatedAroundReplaced(
 	return unupdated, nil
 }
 
-// writeInventoryVersion sets update's manifest, coverage, unread entries
-// and totals on the inventory and its manifest, with its observation
-// lineage and when that manifest was published, on the storage's handle,
-// which reads the unread entries from the inventory.
+// writeInventoryVersion sets update's manifest, when it was published,
+// coverage, unread entries and totals on the inventory, whose manifest the
+// storage's handle takes by its foreign key, and the observation lineage on
+// the handle.
 func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate, lineage string) error {
 	totals := update.Totals
 	err := queries.SetInventoryVersion(ctx, sqlcgen.SetInventoryVersionParams{
@@ -403,6 +403,7 @@ func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storag
 		AllocatedBytes:    nullInt64(totals.AllocatedBytes),
 		UnsizedFiles:      totals.UnsizedFiles,
 		UnmeasuredEntries: totals.UnmeasuredEntries,
+		PublishedAt:       sql.NullInt64{Int64: storedTime(update.PublishedAt), Valid: true},
 		StoragePk:         storagePK,
 		InventoryID:       update.Expected.InventoryID[:],
 	})
@@ -410,10 +411,8 @@ func writeInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storag
 		return classify(err)
 	}
 
-	err = queries.SetInventoryHandleVersion(ctx, sqlcgen.SetInventoryHandleVersionParams{
-		ManifestSha256:           storedDigest(update.ManifestSHA256),
+	err = queries.SetObservationLineage(ctx, sqlcgen.SetObservationLineageParams{
 		ObservationLineageSha256: storedDigest(lineage),
-		PublishedAt:              storedTime(update.PublishedAt),
 		StoragePk:                storagePK,
 	})
 	return classify(err)

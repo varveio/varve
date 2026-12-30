@@ -11,9 +11,7 @@ INSERT INTO inventories (
   ownership,
   origin,
   report_format,
-  report_request_key,
-  launch_options,
-  resupply
+  report_request_key
 ) VALUES (
   sqlc.arg(inventory_id),
   sqlc.arg(storage_pk),
@@ -26,9 +24,7 @@ INSERT INTO inventories (
   'managed',
   'server',
   sqlc.narg(report_format),
-  sqlc.narg(report_request_key),
-  sqlc.arg(launch_options),
-  sqlc.arg(resupply)
+  sqlc.narg(report_request_key)
 )
 RETURNING
   *;
@@ -51,8 +47,6 @@ INSERT INTO inventories (
   snapshot,
   storage_match,
   settled_at,
-  launch_options,
-  resupply,
   coverage,
   unread_entries_only,
   object_count,
@@ -83,8 +77,6 @@ INSERT INTO inventories (
   sqlc.arg(snapshot),
   sqlc.narg(storage_match),
   sqlc.arg(settled_at),
-  '[]',
-  '[]',
   sqlc.arg(coverage),
   sqlc.narg(unread_entries_only),
   sqlc.arg(object_count),
@@ -129,7 +121,6 @@ FROM inventories
 WHERE storage_pk = ?
   AND status = 'completed'
   AND ownership = 'managed'
-  AND manifest_sha256 IS NOT NULL
 ORDER BY inventory_pk DESC;
 
 -- name: GetInventoryByID :one
@@ -235,8 +226,7 @@ SET engine_phase = 'starting'
 WHERE inventory_id = sqlc.arg(inventory_id)
   AND attempt = CAST(sqlc.arg(attempt) AS INTEGER)
   AND ownership = 'managed'
-  AND status = 'pending'
-  AND (engine_phase IS NULL OR engine_phase = 'requested');
+  AND status = 'pending';
 
 -- name: StartInventoryAttempt :execrows
 -- A pending inventory's attempt begins: it becomes running, once, and

@@ -596,49 +596,25 @@ func (q *Queries) RebasePathFiguresOutsideReplaced(ctx context.Context, arg Reba
 	return err
 }
 
-const setInventoryHandleVersion = `-- name: SetInventoryHandleVersion :exec
-UPDATE inventory_handles
-SET
-  manifest_sha256 = ?1,
-  observation_lineage_sha256 = ?2,
-  published_at = ?3
-WHERE storage_pk = ?4
-`
-
-type SetInventoryHandleVersionParams struct {
-	ManifestSha256           []byte `db:"manifest_sha256"`
-	ObservationLineageSha256 []byte `db:"observation_lineage_sha256"`
-	PublishedAt              int64  `db:"published_at"`
-	StoragePk                int64  `db:"storage_pk"`
-}
-
-func (q *Queries) SetInventoryHandleVersion(ctx context.Context, arg SetInventoryHandleVersionParams) error {
-	_, err := q.db.ExecContext(ctx, setInventoryHandleVersion,
-		arg.ManifestSha256,
-		arg.ObservationLineageSha256,
-		arg.PublishedAt,
-		arg.StoragePk,
-	)
-	return err
-}
-
 const setInventoryVersion = `-- name: SetInventoryVersion :exec
 UPDATE inventories
 SET
   manifest_sha256 = ?1,
-  coverage = ?2,
-  unread_entries_only = ?3,
-  object_count = ?4,
-  total_bytes = ?5,
-  allocated_bytes = ?6,
-  unsized_files = ?7,
-  unmeasured_entries = ?8
-WHERE storage_pk = ?9
-  AND inventory_id = ?10
+  published_at = ?2,
+  coverage = ?3,
+  unread_entries_only = ?4,
+  object_count = ?5,
+  total_bytes = ?6,
+  allocated_bytes = ?7,
+  unsized_files = ?8,
+  unmeasured_entries = ?9
+WHERE storage_pk = ?10
+  AND inventory_id = ?11
 `
 
 type SetInventoryVersionParams struct {
 	ManifestSha256    []byte         `db:"manifest_sha256"`
+	PublishedAt       sql.NullInt64  `db:"published_at"`
 	Coverage          sql.NullString `db:"coverage"`
 	UnreadEntriesOnly sql.NullInt64  `db:"unread_entries_only"`
 	ObjectCount       sql.NullInt64  `db:"object_count"`
@@ -650,9 +626,12 @@ type SetInventoryVersionParams struct {
 	InventoryID       []byte         `db:"inventory_id"`
 }
 
+// Publishes a version of the inventory. The storage's inventory_handles row
+// that has it in use takes the new manifest with it, by its foreign key.
 func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersionParams) error {
 	_, err := q.db.ExecContext(ctx, setInventoryVersion,
 		arg.ManifestSha256,
+		arg.PublishedAt,
 		arg.Coverage,
 		arg.UnreadEntriesOnly,
 		arg.ObjectCount,
@@ -663,5 +642,22 @@ func (q *Queries) SetInventoryVersion(ctx context.Context, arg SetInventoryVersi
 		arg.StoragePk,
 		arg.InventoryID,
 	)
+	return err
+}
+
+const setObservationLineage = `-- name: SetObservationLineage :exec
+UPDATE inventory_handles
+SET
+  observation_lineage_sha256 = ?1
+WHERE storage_pk = ?2
+`
+
+type SetObservationLineageParams struct {
+	ObservationLineageSha256 []byte `db:"observation_lineage_sha256"`
+	StoragePk                int64  `db:"storage_pk"`
+}
+
+func (q *Queries) SetObservationLineage(ctx context.Context, arg SetObservationLineageParams) error {
+	_, err := q.db.ExecContext(ctx, setObservationLineage, arg.ObservationLineageSha256, arg.StoragePk)
 	return err
 }

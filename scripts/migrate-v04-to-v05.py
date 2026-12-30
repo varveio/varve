@@ -579,6 +579,22 @@ def preflight_source(src: sqlite3.Connection, source_path: Path) -> int:
             f"(storage_pk={spk}) has no matching inventories row for storage_resources.inventory_id"
         )
 
+    # An inventory in use is completed, at the manifest it is in use at.
+    for (spk,) in src.execute(
+        """
+        SELECT h.storage_pk
+        FROM inventory_handles h
+        JOIN storage_resources sr ON sr.storage_pk = h.storage_pk
+        JOIN inventories i ON i.storage_pk = sr.storage_pk AND i.id = sr.inventory_id
+        WHERE i.status <> 'completed' OR i.manifest_sha256 IS NOT h.manifest_sha256
+        """
+    ):
+        add_error(
+            f"inventory_handles: storage {storage_labels.get(spk, spk)} "
+            f"(storage_pk={spk}) has an inventory in use that is not completed "
+            "or is at another manifest"
+        )
+
     # Check path_tags lengths (key <= 128 B, value <= 2048 B).
     for spk, path, key, value in src.execute(
         "SELECT storage_pk, path, key, value FROM path_tags"
@@ -914,20 +930,20 @@ def copy_all_tables(
     # 5. inventories (id -> inventory_id; drops 7 dead progress_*/dataset_bytes cols)
     inv_cols = table_columns(src, "inventories")
     origin_expr = (
-        "origin"
+        "i.origin"
         if "origin" in inv_cols
-        else "CASE ownership WHEN 'external' THEN 'imported' ELSE 'server' END"
+        else "CASE i.ownership WHEN 'external' THEN 'imported' ELSE 'server' END"
     )
-    commit_key_expr = "commit_key" if "commit_key" in inv_cols else "NULL"
+    commit_key_expr = "i.commit_key" if "commit_key" in inv_cols else "NULL"
     committed_manifest_expr = (
-        "committed_manifest_sha256"
+        "i.committed_manifest_sha256"
         if "committed_manifest_sha256" in inv_cols
-        else "CASE ownership WHEN 'external' THEN manifest_sha256 END"
+        else "CASE i.ownership WHEN 'external' THEN i.manifest_sha256 END"
     )
-    imported_from_expr = "imported_from" if "imported_from" in inv_cols else "NULL"
-    report_format_expr = "report_format" if "report_format" in inv_cols else "NULL"
+    imported_from_expr = "i.imported_from" if "imported_from" in inv_cols else "NULL"
+    report_format_expr = "i.report_format" if "report_format" in inv_cols else "NULL"
     hns_expr = (
-        "hierarchical_namespace"
+        "i.hierarchical_namespace"
         if "hierarchical_namespace" in inv_cols
         else "NULL"
     )
@@ -935,22 +951,30 @@ def copy_all_tables(
     rows = src.execute(
         f"""
         SELECT
-          inventory_pk, id, storage_pk, interruption_reason, status, engine_phase,
-          scope_prefix, auth_mode, attempt, instant(requested_at), instant(imported_at), ownership,
-          location, snapshot, storage_match, instant(attempt_started_at), instant(settled_at),
-          instant(cancel_requested_at), launch_options, resupply, listing_error, coverage,
-          object_count, total_bytes, allocated_bytes, unsized_files,
-          unmeasured_entries, instant(observed_from), instant(observed_through), unread_entries_only,
-          digest(manifest_sha256), volume_id_kind, volume_id_value, artifact_state,
-          use_error, use_error_details,
+          i.inventory_pk, i.id, i.storage_pk, i.interruption_reason, i.status,
+          CASE i.engine_phase WHEN 'starting' THEN 'starting' END,
+          i.scope_prefix, i.auth_mode, i.attempt, instant(i.requested_at), instant(i.imported_at), i.ownership,
+          i.location, i.snapshot, i.storage_match, instant(i.attempt_started_at), instant(i.settled_at),
+          instant(i.cancel_requested_at), i.listing_error, i.coverage,
+          i.object_count, i.total_bytes, i.allocated_bytes, i.unsized_files,
+          i.unmeasured_entries, instant(i.observed_from), instant(i.observed_through), i.unread_entries_only,
+          digest(i.manifest_sha256), i.volume_id_kind, i.volume_id_value,
+          CASE i.status WHEN 'completed' THEN 'available' END,
+          i.use_error, i.use_error_details,
           {origin_expr},
           digest({commit_key_expr}),
           digest({committed_manifest_expr}),
           {imported_from_expr},
           {report_format_expr},
-          {hns_expr}
-        FROM inventories
-        ORDER BY inventory_pk
+          {hns_expr},
+          instant(h.published_at),
+          h.filesystem_total_bytes, h.filesystem_free_bytes,
+          h.filesystem_available_bytes, instant(h.filesystem_measured_at)
+        FROM inventories AS i
+        JOIN storage_resources AS s ON s.storage_pk = i.storage_pk
+        LEFT JOIN inventory_handles AS h
+          ON h.storage_pk = i.storage_pk AND s.inventory_id = i.id
+        ORDER BY i.inventory_pk
         """
     ).fetchall()
     dst.executemany(
@@ -959,16 +983,17 @@ def copy_all_tables(
           inventory_pk, inventory_id, storage_pk, interruption_reason, status,
           engine_phase, scope_prefix, auth_mode, attempt, requested_at,
           imported_at, ownership, location, snapshot, storage_match,
-          attempt_started_at, settled_at, cancel_requested_at, launch_options,
-          resupply, listing_error, coverage, object_count, total_bytes,
+          attempt_started_at, settled_at, cancel_requested_at,
+          listing_error, coverage, object_count, total_bytes,
           allocated_bytes, unsized_files, unmeasured_entries, observed_from,
           observed_through, unread_entries_only, manifest_sha256, volume_id_kind,
           volume_id_value, artifact_state, use_error, use_error_details, origin,
           commit_key, committed_manifest_sha256, imported_from, report_format,
-          hierarchical_namespace
+          hierarchical_namespace, published_at, filesystem_total_bytes,
+          filesystem_free_bytes, filesystem_available_bytes, filesystem_measured_at
         ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         rows,
@@ -987,15 +1012,8 @@ def copy_all_tables(
         SELECT
           h.storage_pk,
           i.inventory_pk,
-          h.location,
-          instant(h.published_at),
           digest(h.manifest_sha256),
           instant(h.attached_at),
-          h.snapshot,
-          h.filesystem_total_bytes,
-          h.filesystem_free_bytes,
-          h.filesystem_available_bytes,
-          instant(h.filesystem_measured_at),
           digest(h.figures_manifest_sha256),
           h.figures_registration_generation,
           digest(h.profiles_manifest_sha256),
@@ -1009,13 +1027,10 @@ def copy_all_tables(
     dst.executemany(
         """
         INSERT INTO inventory_handles (
-          storage_pk, inventory_pk, location, published_at, manifest_sha256,
-          attached_at, snapshot, filesystem_total_bytes,
-          filesystem_free_bytes, filesystem_available_bytes,
-          filesystem_measured_at, figures_manifest_sha256,
-          figures_registration_generation, profiles_manifest_sha256,
-          observation_lineage_sha256
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          storage_pk, inventory_pk, manifest_sha256, attached_at,
+          figures_manifest_sha256, figures_registration_generation,
+          profiles_manifest_sha256, observation_lineage_sha256
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )

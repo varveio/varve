@@ -30,64 +30,59 @@ type GooseDbVersion struct {
 }
 
 type Inventory struct {
-	InventoryPk             int64          `db:"inventory_pk"`
-	InventoryID             []byte         `db:"inventory_id"`
-	StoragePk               int64          `db:"storage_pk"`
-	InterruptionReason      sql.NullString `db:"interruption_reason"`
-	Status                  string         `db:"status"`
-	EnginePhase             sql.NullString `db:"engine_phase"`
-	EngineStatus            string         `db:"engine_status"`
-	ScopePrefix             sql.NullString `db:"scope_prefix"`
-	AuthMode                sql.NullString `db:"auth_mode"`
-	Attempt                 sql.NullInt64  `db:"attempt"`
-	RequestedAt             sql.NullInt64  `db:"requested_at"`
-	ImportedAt              sql.NullInt64  `db:"imported_at"`
-	Ownership               string         `db:"ownership"`
-	Location                sql.NullString `db:"location"`
-	Snapshot                []byte         `db:"snapshot"`
-	StorageMatch            sql.NullString `db:"storage_match"`
-	AttemptStartedAt        sql.NullInt64  `db:"attempt_started_at"`
-	SettledAt               sql.NullInt64  `db:"settled_at"`
-	CancelRequestedAt       sql.NullInt64  `db:"cancel_requested_at"`
-	LaunchOptions           string         `db:"launch_options"`
-	Resupply                string         `db:"resupply"`
-	ListingError            sql.NullString `db:"listing_error"`
-	Coverage                sql.NullString `db:"coverage"`
-	ObjectCount             sql.NullInt64  `db:"object_count"`
-	TotalBytes              sql.NullInt64  `db:"total_bytes"`
-	AllocatedBytes          sql.NullInt64  `db:"allocated_bytes"`
-	UnsizedFiles            int64          `db:"unsized_files"`
-	UnmeasuredEntries       int64          `db:"unmeasured_entries"`
-	ObservedFrom            sql.NullInt64  `db:"observed_from"`
-	ObservedThrough         sql.NullInt64  `db:"observed_through"`
-	UnreadEntriesOnly       sql.NullInt64  `db:"unread_entries_only"`
-	ManifestSha256          []byte         `db:"manifest_sha256"`
-	VolumeIDKind            sql.NullString `db:"volume_id_kind"`
-	VolumeIDValue           sql.NullString `db:"volume_id_value"`
-	ArtifactState           sql.NullString `db:"artifact_state"`
-	UseError                sql.NullString `db:"use_error"`
-	UseErrorDetails         sql.NullString `db:"use_error_details"`
-	Origin                  string         `db:"origin"`
-	CommitKey               []byte         `db:"commit_key"`
-	CommittedManifestSha256 []byte         `db:"committed_manifest_sha256"`
-	ImportedFrom            sql.NullString `db:"imported_from"`
-	ReportFormat            sql.NullString `db:"report_format"`
-	ReportRequestKey        []byte         `db:"report_request_key"`
-	HierarchicalNamespace   sql.NullInt64  `db:"hierarchical_namespace"`
+	InventoryPk              int64          `db:"inventory_pk"`
+	InventoryID              []byte         `db:"inventory_id"`
+	StoragePk                int64          `db:"storage_pk"`
+	InterruptionReason       sql.NullString `db:"interruption_reason"`
+	Status                   string         `db:"status"`
+	EnginePhase              sql.NullString `db:"engine_phase"`
+	ScopePrefix              sql.NullString `db:"scope_prefix"`
+	AuthMode                 sql.NullString `db:"auth_mode"`
+	Attempt                  sql.NullInt64  `db:"attempt"`
+	RequestedAt              sql.NullInt64  `db:"requested_at"`
+	ImportedAt               sql.NullInt64  `db:"imported_at"`
+	Ownership                string         `db:"ownership"`
+	Location                 sql.NullString `db:"location"`
+	Snapshot                 []byte         `db:"snapshot"`
+	StorageMatch             sql.NullString `db:"storage_match"`
+	AttemptStartedAt         sql.NullInt64  `db:"attempt_started_at"`
+	SettledAt                sql.NullInt64  `db:"settled_at"`
+	CancelRequestedAt        sql.NullInt64  `db:"cancel_requested_at"`
+	ListingError             sql.NullString `db:"listing_error"`
+	Coverage                 sql.NullString `db:"coverage"`
+	ObjectCount              sql.NullInt64  `db:"object_count"`
+	TotalBytes               sql.NullInt64  `db:"total_bytes"`
+	AllocatedBytes           sql.NullInt64  `db:"allocated_bytes"`
+	UnsizedFiles             int64          `db:"unsized_files"`
+	UnmeasuredEntries        int64          `db:"unmeasured_entries"`
+	ObservedFrom             sql.NullInt64  `db:"observed_from"`
+	ObservedThrough          sql.NullInt64  `db:"observed_through"`
+	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
+	ManifestSha256           []byte         `db:"manifest_sha256"`
+	VolumeIDKind             sql.NullString `db:"volume_id_kind"`
+	VolumeIDValue            sql.NullString `db:"volume_id_value"`
+	ArtifactState            sql.NullString `db:"artifact_state"`
+	UseError                 sql.NullString `db:"use_error"`
+	UseErrorDetails          sql.NullString `db:"use_error_details"`
+	Origin                   string         `db:"origin"`
+	CommitKey                []byte         `db:"commit_key"`
+	CommittedManifestSha256  []byte         `db:"committed_manifest_sha256"`
+	ImportedFrom             sql.NullString `db:"imported_from"`
+	ReportFormat             sql.NullString `db:"report_format"`
+	ReportRequestKey         []byte         `db:"report_request_key"`
+	HierarchicalNamespace    sql.NullInt64  `db:"hierarchical_namespace"`
+	PublishedAt              sql.NullInt64  `db:"published_at"`
+	FilesystemTotalBytes     sql.NullInt64  `db:"filesystem_total_bytes"`
+	FilesystemFreeBytes      sql.NullInt64  `db:"filesystem_free_bytes"`
+	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
+	FilesystemMeasuredAt     sql.NullInt64  `db:"filesystem_measured_at"`
 }
 
 type InventoryHandle struct {
 	StoragePk                     int64         `db:"storage_pk"`
 	InventoryPk                   int64         `db:"inventory_pk"`
-	Location                      string        `db:"location"`
-	PublishedAt                   int64         `db:"published_at"`
 	ManifestSha256                []byte        `db:"manifest_sha256"`
 	AttachedAt                    int64         `db:"attached_at"`
-	Snapshot                      []byte        `db:"snapshot"`
-	FilesystemTotalBytes          sql.NullInt64 `db:"filesystem_total_bytes"`
-	FilesystemFreeBytes           sql.NullInt64 `db:"filesystem_free_bytes"`
-	FilesystemAvailableBytes      sql.NullInt64 `db:"filesystem_available_bytes"`
-	FilesystemMeasuredAt          sql.NullInt64 `db:"filesystem_measured_at"`
 	FiguresManifestSha256         []byte        `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64 `db:"figures_registration_generation"`
 	ProfilesManifestSha256        []byte        `db:"profiles_manifest_sha256"`

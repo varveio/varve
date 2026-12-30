@@ -19,7 +19,8 @@ var listingSettlementRules = []rule{
 }
 
 // testSettlementArguments settles a completed listing with both a use and a
-// use refusal. It is refused and nothing is written.
+// use refusal, and one without a result. Each is refused and nothing is
+// written.
 func testSettlementArguments(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
@@ -60,6 +61,12 @@ func testSettlementArguments(t *testing.T, s *suite) {
 		t.Errorf("SettleListing with a use and a use refusal = (%t, %v), want a refusal", settled, err)
 	}
 	wantHeld(t, "after the refusal", r.everything(), before)
+
+	settled, _, err = r.settle(storage.ListingSettlement{ID: listing.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(3)})
+	if err == nil || settled {
+		t.Errorf("SettleListing of a completed listing without a result = (%t, %v), want a refusal", settled, err)
+	}
+	wantHeld(t, "after the refusal of no result", r.everything(), before)
 }
 
 // externalInventoryRules are the rules of the external inventories no

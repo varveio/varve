@@ -328,7 +328,7 @@ func TestPublishInventoryVersionSettlesEveryFigureAtTheNewVersion(t *testing.T) 
 	}
 
 	var manifest, handleManifest []byte
-	var handlePublished int64
+	var published int64
 	var objects, bytes any
 	err := record.store.db.QueryRowContext(ctx, `
 SELECT
@@ -336,17 +336,17 @@ SELECT
   i.object_count,
   i.total_bytes,
   h.manifest_sha256,
-  h.published_at
+  i.published_at
 FROM inventories AS i
 JOIN inventory_handles AS h
   ON h.storage_pk = i.storage_pk
  AND h.inventory_pk = i.inventory_pk
-WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &handlePublished)
+WHERE i.inventory_id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &handleManifest, &published)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if handlePublished != storedTime(record.walked) {
-		t.Errorf("the handle's published_at = %d, want the new manifest's, %d", handlePublished, storedTime(record.walked))
+	if published != storedTime(record.walked) {
+		t.Errorf("published_at = %d, want the new manifest's, %d", published, storedTime(record.walked))
 	}
 	if digestOf(manifest) != secondManifest || digestOf(handleManifest) != secondManifest {
 		t.Errorf("manifest = %s on the inventory and %s on its handle, want %s", manifest, handleManifest, secondManifest)

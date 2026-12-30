@@ -2,16 +2,9 @@
 INSERT INTO inventory_handles (
   storage_pk,
   inventory_pk,
-  location,
-  published_at,
   manifest_sha256,
   observation_lineage_sha256,
-  attached_at,
-  snapshot,
-  filesystem_total_bytes,
-  filesystem_free_bytes,
-  filesystem_available_bytes,
-  filesystem_measured_at
+  attached_at
 ) VALUES (
   sqlc.arg(storage_pk),
   (
@@ -20,43 +13,43 @@ INSERT INTO inventory_handles (
     WHERE storage_pk = sqlc.arg(storage_pk)
       AND inventory_id = sqlc.arg(inventory_id)
   ),
-  sqlc.arg(location),
-  sqlc.arg(published_at),
   sqlc.arg(manifest_sha256),
   sqlc.arg(manifest_sha256),
-  sqlc.arg(attached_at),
-  sqlc.arg(snapshot),
-  sqlc.narg(filesystem_total_bytes),
-  sqlc.narg(filesystem_free_bytes),
-  sqlc.narg(filesystem_available_bytes),
-  sqlc.narg(filesystem_measured_at)
+  sqlc.arg(attached_at)
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
   inventory_pk = excluded.inventory_pk,
-  location = excluded.location,
-  published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
   observation_lineage_sha256 = excluded.manifest_sha256,
   attached_at = excluded.attached_at,
-  snapshot = excluded.snapshot,
-  filesystem_total_bytes = excluded.filesystem_total_bytes,
-  filesystem_free_bytes = excluded.filesystem_free_bytes,
-  filesystem_available_bytes = excluded.filesystem_available_bytes,
-  filesystem_measured_at = excluded.filesystem_measured_at,
   profiles_manifest_sha256 = NULL;
+
+-- name: SetInventoryPublication :exec
+-- What putting an inventory in use read from its listing: when the manifest
+-- was published, and the space of the filesystem that holds its root.
+UPDATE inventories
+SET
+  published_at = sqlc.arg(published_at),
+  filesystem_total_bytes = sqlc.narg(filesystem_total_bytes),
+  filesystem_free_bytes = sqlc.narg(filesystem_free_bytes),
+  filesystem_available_bytes = sqlc.narg(filesystem_available_bytes),
+  filesystem_measured_at = sqlc.narg(filesystem_measured_at)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND inventory_id = sqlc.arg(inventory_id)
+  AND manifest_sha256 = sqlc.arg(manifest_sha256);
 
 -- name: GetInventoryHandle :one
 SELECT
   i.inventory_id,
-  h.location,
-  h.published_at,
+  i.location,
+  i.published_at,
   h.manifest_sha256,
   h.attached_at,
-  h.snapshot,
-  h.filesystem_total_bytes,
-  h.filesystem_free_bytes,
-  h.filesystem_available_bytes,
-  h.filesystem_measured_at,
+  i.snapshot,
+  i.filesystem_total_bytes,
+  i.filesystem_free_bytes,
+  i.filesystem_available_bytes,
+  i.filesystem_measured_at,
   i.observed_through AS listing_finished_at,
   CAST(i.report_format IS NOT NULL AS INTEGER) AS from_report,
   i.unread_entries_only,

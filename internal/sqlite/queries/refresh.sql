@@ -210,9 +210,12 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   );
 
 -- name: SetInventoryVersion :exec
+-- Publishes a version of the inventory. The storage's inventory_handles row
+-- that has it in use takes the new manifest with it, by its foreign key.
 UPDATE inventories
 SET
   manifest_sha256 = sqlc.arg(manifest_sha256),
+  published_at = sqlc.arg(published_at),
   coverage = sqlc.arg(coverage),
   unread_entries_only = sqlc.narg(unread_entries_only),
   object_count = sqlc.narg(object_count),
@@ -223,10 +226,8 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND inventory_id = sqlc.arg(inventory_id);
 
--- name: SetInventoryHandleVersion :exec
+-- name: SetObservationLineage :exec
 UPDATE inventory_handles
 SET
-  manifest_sha256 = sqlc.arg(manifest_sha256),
-  observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256),
-  published_at = sqlc.arg(published_at)
+  observation_lineage_sha256 = sqlc.arg(observation_lineage_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk);

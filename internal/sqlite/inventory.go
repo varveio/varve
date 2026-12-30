@@ -62,27 +62,36 @@ func (store *Store) SetListingHome(home string) {
 
 // writeInventoryHandle replaces the handle of the resource storagePK
 // names, inside the caller's transaction, clearing the stored totals
-// counted from the one it replaces.
+// counted from the one it replaces. What the handle read from the listing,
+// its publication time and space, is written on the inventory; the rest
+// the inventory's row already holds. The schema refuses an inventory that is
+// not of the storage or is at another manifest.
 func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord) error {
-	params := sqlcgen.UpsertInventoryHandleParams{
+	published := sqlcgen.SetInventoryPublicationParams{
+		PublishedAt:    sql.NullInt64{Int64: storedTime(handle.PublishedAt), Valid: true},
 		StoragePk:      storagePK,
 		InventoryID:    inventoryIDBytes(handle.InventoryID),
-		Location:       handle.Location,
-		PublishedAt:    storedTime(handle.PublishedAt),
 		ManifestSha256: storedDigest(handle.ManifestSHA256),
-		AttachedAt:     storedTime(handle.AttachedAt),
-		Snapshot:       append([]byte{}, handle.Snapshot...),
 	}
 	if space := handle.Space; space != nil {
-		params.FilesystemTotalBytes = sql.NullInt64{Int64: space.TotalBytes, Valid: true}
-		params.FilesystemFreeBytes = sql.NullInt64{Int64: space.FreeBytes, Valid: true}
-		params.FilesystemAvailableBytes = sql.NullInt64{Int64: space.AvailableBytes, Valid: true}
-		params.FilesystemMeasuredAt = sql.NullInt64{Int64: storedTime(space.MeasuredAt), Valid: true}
+		published.FilesystemTotalBytes = sql.NullInt64{Int64: space.TotalBytes, Valid: true}
+		published.FilesystemFreeBytes = sql.NullInt64{Int64: space.FreeBytes, Valid: true}
+		published.FilesystemAvailableBytes = sql.NullInt64{Int64: space.AvailableBytes, Valid: true}
+		published.FilesystemMeasuredAt = sql.NullInt64{Int64: storedTime(space.MeasuredAt), Valid: true}
 	}
 	if err := materializeObservationLineage(ctx, queries, storagePK); err != nil {
 		return err
 	}
-	if err := queries.UpsertInventoryHandle(ctx, params); err != nil {
+	if err := queries.SetInventoryPublication(ctx, published); err != nil {
+		return classify(err)
+	}
+	err := queries.UpsertInventoryHandle(ctx, sqlcgen.UpsertInventoryHandleParams{
+		StoragePk:      storagePK,
+		InventoryID:    published.InventoryID,
+		ManifestSha256: published.ManifestSha256,
+		AttachedAt:     storedTime(handle.AttachedAt),
+	})
+	if err != nil {
 		return classify(err)
 	}
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
@@ -122,8 +131,8 @@ func (store *Store) GetInventoryHandle(ctx context.Context, id extid.StorageID) 
 }
 
 // inventoryHandleRecord is the handle row holds for resource storageID,
-// with a managed listing's location, stored relative to the home, read in
-// listingHome (handleLocation).
+// with the location of a listing in the home read in listingHome
+// (handleLocation).
 func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.GetInventoryHandleRow, storageID extid.StorageID, listingHome string) (storage.InventoryHandleRecord, error) {
 	id, err := optionalInventoryID(row.InventoryID)
 	if err != nil {
@@ -134,7 +143,10 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		return storage.InventoryHandleRecord{}, err
 	}
 
-	attachedAt := timeOf(row.AttachedAt)
+	published := nullTimeOf(row.PublishedAt)
+	if published == nil {
+		return storage.InventoryHandleRecord{}, errors.New("database contains an inventory in use without a publication time")
+	}
 	space, err := inventorySpace(row)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
@@ -159,9 +171,9 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		InventoryID:           id,
 		ScopePrefix:           scope,
 		Location:              location,
-		PublishedAt:           timeOf(row.PublishedAt),
+		PublishedAt:           *published,
 		ManifestSHA256:        digestOf(row.ManifestSha256),
-		AttachedAt:            attachedAt,
+		AttachedAt:            timeOf(row.AttachedAt),
 		Snapshot:              row.Snapshot,
 		Space:                 space,
 		Managed:               managed,
@@ -175,30 +187,26 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 }
 
 // handleLocation is the location of the handle row holds for resource
-// storageID and inventory id. A managed or received listing's must be
-// storage.ManagedListingLocation of both, which keeps it inside the home's
-// inventories folder, and is read in listingHome, which must be absolute. Any
-// other location is returned as stored.
+// storageID and inventory id. A managed or received listing's is
+// storage.ManagedListingLocation of both, in listingHome, which must be
+// absolute. An external one's is as its inventory records it.
 func handleLocation(row sqlcgen.GetInventoryHandleRow, storageID extid.StorageID, id *extid.Payload, listingHome string) (string, error) {
 	if row.Managed == 0 && row.Received == 0 {
-		return row.Location, nil
+		if !row.Location.Valid {
+			return "", errors.New("database contains an external inventory without a location")
+		}
+		return row.Location.String, nil
 	}
-	if !isManagedLocation(row.Location, storageID, id) {
-		return "", errors.New("database contains invalid managed inventory location")
+	if id == nil {
+		return "", errors.New("database contains an inventory in use without an ID")
 	}
 	if !filepath.IsAbs(listingHome) {
 		return "", errors.New("managed inventory location needs an absolute listing home")
 	}
-	return filepath.Join(listingHome, row.Location), nil
+	return filepath.Join(listingHome, storage.ManagedListingLocation(storageID, *id)), nil
 }
 
-// isManagedLocation reports whether location is the one a managed listing
-// of resource storageID and inventory id is stored at.
-func isManagedLocation(location string, storageID extid.StorageID, id *extid.Payload) bool {
-	return id != nil && location == storage.ManagedListingLocation(storageID, *id)
-}
-
-// inventorySpace is the filesystem space stored with a handle: nil when
+// inventorySpace is the filesystem space stored with the inventory in use: nil when
 // none was, an error when only some of its columns are set.
 func inventorySpace(row sqlcgen.GetInventoryHandleRow) (*usage.FilesystemSpace, error) {
 	set := []bool{row.FilesystemTotalBytes.Valid, row.FilesystemFreeBytes.Valid, row.FilesystemAvailableBytes.Valid, row.FilesystemMeasuredAt.Valid}

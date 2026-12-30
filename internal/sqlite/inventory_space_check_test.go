@@ -5,64 +5,23 @@ package sqlite
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/sqlite/sqlcgen"
+	"github.com/varveio/varve/internal/storage"
 	sqliteDriver "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// TestInventoryHandleSpaceIsAllOrNone checks that the schema refuses a
-// handle whose filesystem space has only some of its four columns, which
-// the handle reader rejects, and accepts all four or none.
-func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
+// TestInventorySpaceIsAllOrNone checks that the schema refuses an inventory
+// whose filesystem space has only some of its four columns, which the handle
+// reader rejects, and accepts all four or none.
+func TestInventorySpaceIsAllOrNone(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
 	filesystem := testFilesystem(t, store)
-	pk, err := getStoragePK(ctx, sqlcgen.New(store.db), filesystem)
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := settleTestInventory(t, store, filesystem, insertTestInventory(t, store, filesystem, 1), storage.InventoryCompleted)
 
 	measuredAt := storedTime(inventoryTestTime)
-	var invPK int64
-	if err := store.db.QueryRowContext(ctx, `
-		INSERT INTO inventories (
-			inventory_id,
-			storage_pk,
-			status,
-			imported_at,
-			ownership,
-			origin,
-			location,
-			settled_at,
-			coverage,
-			observed_through,
-			manifest_sha256
-		) VALUES (X'0102030405060708090a0b0c', ?, 'completed', ?, 'external', 'imported', '/listing', ?, 'full', ?, ?)
-		RETURNING inventory_pk
-	`, pk, measuredAt, measuredAt, measuredAt, storedDigest(strings.Repeat("a", 64))).Scan(&invPK); err != nil {
-		t.Fatal(err)
-	}
-	insert := func(total, free, available, measured any) error {
-		_, err := store.db.ExecContext(ctx, `
-			INSERT INTO inventory_handles (
-				storage_pk,
-				inventory_pk,
-				location,
-				published_at,
-				manifest_sha256,
-				attached_at,
-				filesystem_total_bytes,
-				filesystem_free_bytes,
-				filesystem_available_bytes,
-				filesystem_measured_at
-			) VALUES (?, ?, '/listing', ?, ?, ?, ?, ?, ?, ?)
-		`, pk, invPK, measuredAt, storedDigest(strings.Repeat("a", 64)), measuredAt, total, free, available, measured)
-		return err
-	}
-
 	for _, test := range []struct {
 		name                            string
 		total, free, available, measure any
@@ -78,13 +37,15 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 		{"none", nil, nil, nil, nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			t.Cleanup(func() {
-				if _, err := store.db.ExecContext(ctx, "DELETE FROM inventory_handles WHERE storage_pk = ?", pk); err != nil {
-					t.Fatal(err)
-				}
-			})
-
-			err := insert(test.total, test.free, test.available, test.measure)
+			_, err := store.db.ExecContext(ctx, `
+				UPDATE inventories
+				SET
+					filesystem_total_bytes = ?,
+					filesystem_free_bytes = ?,
+					filesystem_available_bytes = ?,
+					filesystem_measured_at = ?
+				WHERE inventory_id = ?
+			`, test.total, test.free, test.available, test.measure, id[:])
 			if test.accepted {
 				if err != nil {
 					t.Fatal(err)
@@ -93,7 +54,7 @@ func TestInventoryHandleSpaceIsAllOrNone(t *testing.T) {
 			}
 			var failure *sqliteDriver.Error
 			if !errors.As(err, &failure) || failure.Code() != sqlite3.SQLITE_CONSTRAINT_CHECK {
-				t.Fatalf("insert = %v, want SQLITE_CONSTRAINT_CHECK", err)
+				t.Fatalf("update = %v, want SQLITE_CONSTRAINT_CHECK", err)
 			}
 		})
 	}

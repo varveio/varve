@@ -6,10 +6,13 @@ package storage
 import "errors"
 
 // Check refuses a settlement no store may write: one with both a use and a use
-// refusal.
+// refusal, or a completed one without a result.
 func (settlement ListingSettlement) Check() error {
 	if settlement.Use != nil && settlement.UseRefusal != nil {
 		return errors.New("inventory settlement: a use and a use refusal are both stated")
+	}
+	if settlement.Status == InventoryCompleted && settlement.Result == nil {
+		return errors.New("inventory settlement: a completed listing has no result")
 	}
 	return nil
 }

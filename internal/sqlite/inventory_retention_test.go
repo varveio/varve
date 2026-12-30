@@ -66,22 +66,44 @@ func newSettleFixtureNamed(t *testing.T, slug *string) settleFixture {
 	}
 }
 
-// managed records a managed listing of the whole Bucket in status, and
-// makes its folder with a manifest in it.
+// managed records a managed listing of the whole Bucket in status, with what
+// a listing in it has, and makes its folder with a manifest in it.
 func (fixture settleFixture) managed(t *testing.T, value byte, status storage.InventoryStatus) extid.Payload {
 	t.Helper()
 	id := extid.Payload{0xb0, value}
-	_, err := sqlcgen.New(fixture.store.db).InsertInventory(context.Background(), sqlcgen.InsertInventoryParams{
-		InventoryID:   id[:],
-		StoragePk:     fixture.storagePK(t),
-		Status:        string(status),
-		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
-		RequestedAt:   sql.NullInt64{Int64: storedTime(inventoryTestTime), Valid: true},
-		AuthMode:      sql.NullString{String: "signed", Valid: true},
-		LaunchOptions: "[]",
-		Resupply:      "[]",
-	})
-	if err != nil {
+	at := storedTime(inventoryTestTime)
+	columns := map[string]any{
+		"inventory_id": id[:],
+		"storage_pk":   fixture.storagePK(t),
+		"status":       string(status),
+		"ownership":    "managed",
+		"attempt":      1,
+		"requested_at": at,
+		"auth_mode":    "signed",
+	}
+	switch status {
+	case storage.InventoryPending:
+	case storage.InventoryRunning:
+		columns["attempt_started_at"] = at
+	case storage.InventoryCanceling:
+		columns["cancel_requested_at"] = at
+	default:
+		columns["settled_at"] = at
+	}
+	switch status {
+	case storage.InventoryCompleted:
+		columns["coverage"], columns["artifact_state"] = "full", "available"
+		columns["observed_through"], columns["manifest_sha256"] = at, storedDigest(strings.Repeat("a", 64))
+	case storage.InventoryFailed:
+		columns["listing_error"] = `{"code":"LISTING_FAILED","details":{"reason":"unknown"}}`
+	}
+	names := slices.Sorted(maps.Keys(columns))
+	values := make([]any, len(names))
+	for index, name := range names {
+		values[index] = columns[name]
+	}
+	statement := "INSERT INTO inventories (" + strings.Join(names, ", ") + ") VALUES (?" + strings.Repeat(", ?", len(names)-1) + ")"
+	if _, err := fixture.store.db.Exec(statement, values...); err != nil {
 		t.Fatal(err)
 	}
 	fixture.writeFile(t, filepath.Join(storage.InventoryFolder(fixture.home.Directory, fixture.bucket, id), "manifest.json"))
@@ -95,13 +117,17 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	id := extid.Payload{0xb0, value}
 	stamp := sql.NullInt64{Int64: storedTime(inventoryTestTime), Valid: true}
 	params := sqlcgen.InsertImportedInventoryParams{
-		InventoryID: id[:],
-		StoragePk:   fixture.storagePK(t),
-		ImportedAt:  stamp,
-		Ownership:   ownership,
-		Origin:      string(storage.OriginServer),
-		Snapshot:    []byte{},
-		SettledAt:   stamp,
+		InventoryID:     id[:],
+		StoragePk:       fixture.storagePK(t),
+		ImportedAt:      stamp,
+		Ownership:       ownership,
+		Origin:          string(storage.OriginServer),
+		Snapshot:        []byte{},
+		SettledAt:       stamp,
+		Coverage:        sql.NullString{String: "full", Valid: true},
+		ObservedThrough: stamp,
+		ManifestSha256:  storedDigest(strings.Repeat("a", 64)),
+		ArtifactState:   sql.NullString{String: "available", Valid: true},
 	}
 	if prefix != nil {
 		params.ScopePrefix = sql.NullString{String: *prefix, Valid: true}
@@ -109,9 +135,6 @@ func (fixture settleFixture) recorded(t *testing.T, value byte, ownership string
 	if location != "" {
 		params.Origin = string(storage.OriginImported)
 		params.Location = sql.NullString{String: location, Valid: true}
-		params.Coverage = sql.NullString{String: "full", Valid: true}
-		params.ObservedThrough = stamp
-		params.ManifestSha256 = storedDigest(strings.Repeat("a", 64))
 	}
 	if _, err := sqlcgen.New(fixture.store.db).InsertImportedInventory(context.Background(), params); err != nil {
 		t.Fatal(err)
@@ -133,11 +156,8 @@ func (fixture settleFixture) inUse(t *testing.T, id extid.Payload) {
 	if err := sqlcgen.New(fixture.store.db).UpsertInventoryHandle(context.Background(), sqlcgen.UpsertInventoryHandleParams{
 		StoragePk:      fixture.storagePK(t),
 		InventoryID:    id[:],
-		Location:       "/listing",
-		PublishedAt:    storedTime(inventoryTestTime),
 		ManifestSha256: storedDigest(strings.Repeat("a", 64)),
 		AttachedAt:     storedTime(inventoryTestTime),
-		Snapshot:       []byte{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -483,18 +503,6 @@ func TestRetentionKeepsAnAdoptedImport(t *testing.T) {
 	}
 }
 
-// listed marks a managed listing completed with a manifest, as a listing
-// that completed is recorded.
-func (fixture settleFixture) listed(t *testing.T, id extid.Payload) {
-	t.Helper()
-	// A test's shortcut past the lister: no query of the store sets only
-	// this column.
-	result := "UPDATE inventories SET coverage = 'full', observed_through = ?, manifest_sha256 = ? WHERE inventory_id = ?"
-	if _, err := fixture.store.db.Exec(result, storedTime(inventoryTestTime), storedDigest(strings.Repeat("b", 64)), id[:]); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestEveryWriterKeepsOneFolderInUse completes and selects a listing
 // before the holder is added, then adds it, as a server does: event writer
 // first, then the rows due. An adopted import is then selected and its
@@ -523,7 +531,6 @@ func TestEveryWriterKeepsOneFolderInUse(t *testing.T) {
 	}
 
 	first := fixture.managed(t, 1, storage.InventoryCompleted)
-	fixture.listed(t, first)
 	fixture.inUse(t, first)
 	events()
 	if _, err := service.WriteOwnFolders(ctx, fixture.home, fixture.holder); err != nil {

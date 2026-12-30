@@ -202,9 +202,6 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 	handle := use.Handle
 	handle.InventoryID = &use.InventoryID
 	handle.AttachedAt = now
-	if inventory.Record.Ownership.InRecord() {
-		handle.Location = storage.ManagedListingLocation(use.StorageID, use.InventoryID)
-	}
 	if err := writeInventoryHandle(ctx, queries, storagePK, handle); err != nil {
 		return storage.InventoryUseResult{}, err
 	}

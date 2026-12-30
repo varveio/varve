@@ -34,13 +34,12 @@ CREATE TABLE inventories (
       'completed'
     )
   ),
-  -- The existing lister uses these phases within the public statuses.
+  -- A step within the status that a reader is shown: the lister of a pending
+  -- attempt is starting.
   engine_phase TEXT CONSTRAINT inventories_engine_phase CHECK (
     engine_phase IS NULL
-    OR (engine_phase IN ('requested', 'starting') AND status = 'pending')
-    OR (engine_phase = 'importing' AND status IN ('running', 'canceling'))
+    OR (engine_phase = 'starting' AND status = 'pending')
   ),
-  engine_status TEXT GENERATED ALWAYS AS (coalesce(engine_phase, status)) VIRTUAL NOT NULL,
   scope_prefix TEXT,
   auth_mode TEXT CONSTRAINT inventories_auth_mode CHECK (auth_mode IN ('anonymous', 'signed')),
   attempt INTEGER CONSTRAINT inventories_attempt CHECK (attempt >= 1),
@@ -58,8 +57,6 @@ CREATE TABLE inventories (
   attempt_started_at INTEGER CONSTRAINT inventories_attempt_started_at CHECK (attempt_started_at BETWEEN -62135596800000000 AND 253402300799999999),
   settled_at INTEGER CONSTRAINT inventories_settled_at CHECK (settled_at BETWEEN -62135596800000000 AND 253402300799999999),
   cancel_requested_at INTEGER CONSTRAINT inventories_cancel_requested_at CHECK (cancel_requested_at BETWEEN -62135596800000000 AND 253402300799999999),
-  launch_options TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_launch_options CHECK (json_valid(launch_options) AND json_type(launch_options) = 'array'),
-  resupply TEXT NOT NULL DEFAULT '[]' CONSTRAINT inventories_resupply CHECK (json_valid(resupply) AND json_type(resupply) = 'array'),
   listing_error TEXT CONSTRAINT inventories_listing_error CHECK (
     CASE
       WHEN listing_error IS NULL THEN 1
@@ -87,7 +84,7 @@ CREATE TABLE inventories (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
     AND (volume_id_kind IS NULL OR (ownership = 'managed' AND coverage IS NOT NULL))
   ),
-  artifact_state TEXT CONSTRAINT inventories_artifact_state CHECK (artifact_state IN ('available', 'archived', 'deleted')),
+  artifact_state TEXT CONSTRAINT inventories_artifact_state CHECK (artifact_state = 'available'),
   use_error TEXT,
   use_error_details TEXT CONSTRAINT inventories_use_error_details CHECK (
     CASE
@@ -135,16 +132,56 @@ CREATE TABLE inventories (
   hierarchical_namespace INTEGER CONSTRAINT inventories_hierarchical_namespace CHECK (
     hierarchical_namespace IS NULL OR hierarchical_namespace IN (0, 1)
   ),
-  UNIQUE (storage_pk, inventory_pk),
-  UNIQUE (storage_pk, inventory_id),
-  CONSTRAINT inventories_coverage_with_observed_through CHECK ((coverage IS NULL) = (observed_through IS NULL)),
-  CONSTRAINT inventories_coverage_with_manifest CHECK ((coverage IS NULL) = (manifest_sha256 IS NULL)),
-  CONSTRAINT inventories_counts_need_result CHECK (
-    coverage IS NOT NULL
+  -- When the manifest was published, and the space of the filesystem that
+  -- holds the root as the listing measured it: read from the listing when
+  -- the inventory is put in use, and null until then.
+  published_at INTEGER CONSTRAINT inventories_published_at CHECK (published_at BETWEEN -62135596800000000 AND 253402300799999999),
+  filesystem_total_bytes INTEGER CONSTRAINT inventories_filesystem_total_bytes CHECK (filesystem_total_bytes > 0),
+  filesystem_free_bytes INTEGER CONSTRAINT inventories_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
+  filesystem_available_bytes INTEGER CONSTRAINT inventories_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
+  filesystem_measured_at INTEGER CONSTRAINT inventories_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596800000000 AND 253402300799999999),
+  -- What inventory_handles refers to: it can name no other version than the
+  -- one here, nor an inventory without a manifest, one not completed.
+  UNIQUE (storage_pk, inventory_pk, manifest_sha256),
+  -- A completed inventory has a result, and no other has any part of one.
+  CONSTRAINT inventories_completed_has_result CHECK (
+    (status = 'completed') = (coverage IS NOT NULL)
+    AND (status = 'completed') = (manifest_sha256 IS NOT NULL)
+    AND (status = 'completed') = (observed_through IS NOT NULL)
+    AND (status = 'completed') = (artifact_state IS NOT NULL)
+  ),
+  CONSTRAINT inventories_result_when_completed CHECK (
+    status = 'completed'
     OR (
-      unsized_files = 0
+      object_count IS NULL
+      AND total_bytes IS NULL
+      AND allocated_bytes IS NULL
+      AND unsized_files = 0
       AND unmeasured_entries = 0
+      AND hierarchical_namespace IS NULL
+      AND published_at IS NULL
+      AND filesystem_total_bytes IS NULL
+      AND use_error IS NULL
     )
+  ),
+  CONSTRAINT inventories_use_error_details_need_error CHECK (use_error_details IS NULL OR use_error IS NOT NULL),
+  CONSTRAINT inventories_interruption CHECK (interruption_reason IS NULL OR status = 'interrupted'),
+  CONSTRAINT inventories_failure CHECK ((status = 'failed') = (listing_error IS NOT NULL)),
+  CONSTRAINT inventories_settled CHECK (
+    (status IN ('pending', 'running', 'canceling')) = (settled_at IS NULL)
+  ),
+  CONSTRAINT inventories_attempt_started CHECK (
+    (status <> 'pending' OR attempt_started_at IS NULL)
+    AND (status <> 'running' OR attempt_started_at IS NOT NULL)
+  ),
+  CONSTRAINT inventories_cancel_requested CHECK (
+    (status NOT IN ('pending', 'running') OR cancel_requested_at IS NULL)
+    AND (status <> 'canceling' OR cancel_requested_at IS NOT NULL)
+  ),
+  CONSTRAINT inventories_filesystem_space CHECK (
+    (filesystem_total_bytes IS NULL) = (filesystem_free_bytes IS NULL)
+    AND (filesystem_total_bytes IS NULL) = (filesystem_available_bytes IS NULL)
+    AND (filesystem_total_bytes IS NULL) = (filesystem_measured_at IS NULL)
   ),
   CONSTRAINT inventories_imported_or_attempted CHECK (
     imported_at IS NOT NULL
@@ -161,7 +198,7 @@ CREATE TABLE inventories (
     ownership = 'managed'
     OR (
       imported_at IS NOT NULL
-      AND manifest_sha256 IS NOT NULL
+      AND status = 'completed'
       AND (location IS NOT NULL) = (ownership = 'external')
     )
   ),
@@ -173,16 +210,9 @@ CREATE TABLE inventories (
 
 CREATE TABLE inventory_handles (
   storage_pk INTEGER PRIMARY KEY REFERENCES storages(storage_pk) ON DELETE CASCADE,
-  inventory_pk INTEGER NOT NULL UNIQUE,
-  location TEXT NOT NULL CONSTRAINT inventory_handles_location CHECK (length(location) > 0),
-  published_at INTEGER NOT NULL CONSTRAINT inventory_handles_published_at CHECK (published_at BETWEEN -62135596800000000 AND 253402300799999999),
+  inventory_pk INTEGER NOT NULL,
   manifest_sha256 BLOB NOT NULL CONSTRAINT inventory_handles_manifest_sha256 CHECK (length(manifest_sha256) = 32),
   attached_at INTEGER NOT NULL CONSTRAINT inventory_handles_attached_at CHECK (attached_at BETWEEN -62135596800000000 AND 253402300799999999),
-  snapshot BLOB NOT NULL DEFAULT X'',
-  filesystem_total_bytes INTEGER CONSTRAINT inventory_handles_filesystem_total_bytes CHECK (filesystem_total_bytes > 0),
-  filesystem_free_bytes INTEGER CONSTRAINT inventory_handles_filesystem_free_bytes CHECK (filesystem_free_bytes >= 0),
-  filesystem_available_bytes INTEGER CONSTRAINT inventory_handles_filesystem_available_bytes CHECK (filesystem_available_bytes >= 0),
-  filesystem_measured_at INTEGER CONSTRAINT inventory_handles_filesystem_measured_at CHECK (filesystem_measured_at BETWEEN -62135596800000000 AND 253402300799999999),
   -- The manifest and registration generation the stored totals of the
   -- storage were counted for; both or neither.
   figures_manifest_sha256 BLOB CONSTRAINT inventory_handles_figures_manifest_sha256 CHECK (
@@ -204,12 +234,8 @@ CREATE TABLE inventory_handles (
     observation_lineage_sha256 IS NULL
     OR length(observation_lineage_sha256) = 32
   ),
-  FOREIGN KEY (storage_pk, inventory_pk) REFERENCES inventories(storage_pk, inventory_pk) ON DELETE NO ACTION,
-  CONSTRAINT inventory_handles_filesystem_space CHECK (
-    (filesystem_total_bytes IS NULL) = (filesystem_free_bytes IS NULL)
-    AND (filesystem_total_bytes IS NULL) = (filesystem_available_bytes IS NULL)
-    AND (filesystem_total_bytes IS NULL) = (filesystem_measured_at IS NULL)
-  )
+  FOREIGN KEY (storage_pk, inventory_pk, manifest_sha256)
+    REFERENCES inventories(storage_pk, inventory_pk, manifest_sha256) ON DELETE NO ACTION ON UPDATE CASCADE
 ) STRICT;
 
 CREATE TABLE machines (

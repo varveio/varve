@@ -13,15 +13,15 @@ import (
 const getInventoryHandle = `-- name: GetInventoryHandle :one
 SELECT
   i.inventory_id,
-  h.location,
-  h.published_at,
+  i.location,
+  i.published_at,
   h.manifest_sha256,
   h.attached_at,
-  h.snapshot,
-  h.filesystem_total_bytes,
-  h.filesystem_free_bytes,
-  h.filesystem_available_bytes,
-  h.filesystem_measured_at,
+  i.snapshot,
+  i.filesystem_total_bytes,
+  i.filesystem_free_bytes,
+  i.filesystem_available_bytes,
+  i.filesystem_measured_at,
   i.observed_through AS listing_finished_at,
   CAST(i.report_format IS NOT NULL AS INTEGER) AS from_report,
   i.unread_entries_only,
@@ -37,8 +37,8 @@ WHERE h.storage_pk = ?
 
 type GetInventoryHandleRow struct {
 	InventoryID              []byte         `db:"inventory_id"`
-	Location                 string         `db:"location"`
-	PublishedAt              int64          `db:"published_at"`
+	Location                 sql.NullString `db:"location"`
+	PublishedAt              sql.NullInt64  `db:"published_at"`
 	ManifestSha256           []byte         `db:"manifest_sha256"`
 	AttachedAt               int64          `db:"attached_at"`
 	Snapshot                 []byte         `db:"snapshot"`
@@ -104,20 +104,53 @@ func (q *Queries) GetObservationLineage(ctx context.Context, storagePk int64) (G
 	return i, err
 }
 
+const setInventoryPublication = `-- name: SetInventoryPublication :exec
+UPDATE inventories
+SET
+  published_at = ?1,
+  filesystem_total_bytes = ?2,
+  filesystem_free_bytes = ?3,
+  filesystem_available_bytes = ?4,
+  filesystem_measured_at = ?5
+WHERE storage_pk = ?6
+  AND inventory_id = ?7
+  AND manifest_sha256 = ?8
+`
+
+type SetInventoryPublicationParams struct {
+	PublishedAt              sql.NullInt64 `db:"published_at"`
+	FilesystemTotalBytes     sql.NullInt64 `db:"filesystem_total_bytes"`
+	FilesystemFreeBytes      sql.NullInt64 `db:"filesystem_free_bytes"`
+	FilesystemAvailableBytes sql.NullInt64 `db:"filesystem_available_bytes"`
+	FilesystemMeasuredAt     sql.NullInt64 `db:"filesystem_measured_at"`
+	StoragePk                int64         `db:"storage_pk"`
+	InventoryID              []byte        `db:"inventory_id"`
+	ManifestSha256           []byte        `db:"manifest_sha256"`
+}
+
+// What putting an inventory in use read from its listing: when the manifest
+// was published, and the space of the filesystem that holds its root.
+func (q *Queries) SetInventoryPublication(ctx context.Context, arg SetInventoryPublicationParams) error {
+	_, err := q.db.ExecContext(ctx, setInventoryPublication,
+		arg.PublishedAt,
+		arg.FilesystemTotalBytes,
+		arg.FilesystemFreeBytes,
+		arg.FilesystemAvailableBytes,
+		arg.FilesystemMeasuredAt,
+		arg.StoragePk,
+		arg.InventoryID,
+		arg.ManifestSha256,
+	)
+	return err
+}
+
 const upsertInventoryHandle = `-- name: UpsertInventoryHandle :exec
 INSERT INTO inventory_handles (
   storage_pk,
   inventory_pk,
-  location,
-  published_at,
   manifest_sha256,
   observation_lineage_sha256,
-  attached_at,
-  snapshot,
-  filesystem_total_bytes,
-  filesystem_free_bytes,
-  filesystem_available_bytes,
-  filesystem_measured_at
+  attached_at
 ) VALUES (
   ?1,
   (
@@ -127,58 +160,30 @@ INSERT INTO inventory_handles (
       AND inventory_id = ?2
   ),
   ?3,
-  ?4,
-  ?5,
-  ?5,
-  ?6,
-  ?7,
-  ?8,
-  ?9,
-  ?10,
-  ?11
+  ?3,
+  ?4
 )
 ON CONFLICT(storage_pk) DO UPDATE SET
   inventory_pk = excluded.inventory_pk,
-  location = excluded.location,
-  published_at = excluded.published_at,
   manifest_sha256 = excluded.manifest_sha256,
   observation_lineage_sha256 = excluded.manifest_sha256,
   attached_at = excluded.attached_at,
-  snapshot = excluded.snapshot,
-  filesystem_total_bytes = excluded.filesystem_total_bytes,
-  filesystem_free_bytes = excluded.filesystem_free_bytes,
-  filesystem_available_bytes = excluded.filesystem_available_bytes,
-  filesystem_measured_at = excluded.filesystem_measured_at,
   profiles_manifest_sha256 = NULL
 `
 
 type UpsertInventoryHandleParams struct {
-	StoragePk                int64         `db:"storage_pk"`
-	InventoryID              []byte        `db:"inventory_id"`
-	Location                 string        `db:"location"`
-	PublishedAt              int64         `db:"published_at"`
-	ManifestSha256           []byte        `db:"manifest_sha256"`
-	AttachedAt               int64         `db:"attached_at"`
-	Snapshot                 []byte        `db:"snapshot"`
-	FilesystemTotalBytes     sql.NullInt64 `db:"filesystem_total_bytes"`
-	FilesystemFreeBytes      sql.NullInt64 `db:"filesystem_free_bytes"`
-	FilesystemAvailableBytes sql.NullInt64 `db:"filesystem_available_bytes"`
-	FilesystemMeasuredAt     sql.NullInt64 `db:"filesystem_measured_at"`
+	StoragePk      int64  `db:"storage_pk"`
+	InventoryID    []byte `db:"inventory_id"`
+	ManifestSha256 []byte `db:"manifest_sha256"`
+	AttachedAt     int64  `db:"attached_at"`
 }
 
 func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventoryHandleParams) error {
 	_, err := q.db.ExecContext(ctx, upsertInventoryHandle,
 		arg.StoragePk,
 		arg.InventoryID,
-		arg.Location,
-		arg.PublishedAt,
 		arg.ManifestSha256,
 		arg.AttachedAt,
-		arg.Snapshot,
-		arg.FilesystemTotalBytes,
-		arg.FilesystemFreeBytes,
-		arg.FilesystemAvailableBytes,
-		arg.FilesystemMeasuredAt,
 	)
 	return err
 }
