@@ -59,7 +59,7 @@ const (
 )
 
 // AttributeRow is one zero-JSON row of path_attributes (Option C), shared by
-// SQLite and PostgreSQL store adapters.
+// store adapters.
 type AttributeRow struct {
 	Key   string
 	Kind  AttributeKind
@@ -486,7 +486,7 @@ func ApplyAttributeMutations(
 // may include internal varve.* keys and ClearAttributes alongside Attributes)
 // to existing, returning the next canonical attribute map and sorted changed
 // keys. Store adapters can share this helper to keep mutation semantics
-// identical across SQLite and PostgreSQL.
+// identical.
 func ApplyAttributeMutationsInput(existing map[string]AttributeValue, input RegisterPathInput) (next map[string]AttributeValue, changedKeys []string, err error) {
 	if input.ClearAttributes && (len(input.AddAttributes) > 0 || len(input.RemoveAttributeValues) > 0) {
 		field := "add_attributes"
