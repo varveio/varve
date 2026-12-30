@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -515,19 +516,17 @@ func (w *redactingWriter) scrub(text string) string {
 	for _, secret := range w.secrets {
 		text = strings.ReplaceAll(text, secret, "[redacted]")
 	}
-	// Scrub the userinfo credentials and the query, which can hold a
-	// signature, of any URI token.
-	if strings.Contains(text, "://") {
-		for _, field := range strings.Fields(text) {
-			trimmed := strings.Trim(field, `"'(),;:[]`)
-			shown, _ := redacted(trimmed)
-			if address, _, query := strings.Cut(shown, "?"); query && strings.Contains(address, "://") {
-				shown = address + "?[redacted]"
-			}
-			if shown != trimmed {
-				text = strings.ReplaceAll(text, trimmed, shown)
-			}
-		}
-	}
-	return text
+	text = uriQuery.ReplaceAllStringFunc(text, func(uri string) string {
+		address, query, _ := strings.Cut(uri, "?")
+		after := query[len(strings.TrimRight(query, `"'()[]{},;:.`)):]
+		return address + "?[redacted]" + after
+	})
+	return uriUserinfo.ReplaceAllString(text, "://[redacted]@")
 }
+
+// uriQuery is a URI in a text with its query, which can hold a signature. The
+// query runs to the next space: another URI or a quote inside it ends nothing.
+var uriQuery = regexp.MustCompile(`://[^\s?]*\?\S*`)
+
+// uriUserinfo is the user information of a URI, wherever in a word it begins.
+var uriUserinfo = regexp.MustCompile(`://[^\s/?#]*@`)

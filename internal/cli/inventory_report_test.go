@@ -59,6 +59,29 @@ func TestInventoryImportReportFlagValidation(t *testing.T) {
 	}
 }
 
+// TestReportFailureHidesSecretsOfURIs takes the user information and the whole
+// query out of every URI of a conversion's text, whatever is around it.
+func TestReportFailureHidesSecretsOfURIs(t *testing.T) {
+	for _, tc := range []struct{ name, text, want string }{
+		{"one URI begins another", "GET https://acct.example/c?comp=list then https://acct.example/c?comp=list&sig=SECRET", "GET https://acct.example/c?[redacted] then https://acct.example/c?[redacted]"},
+		{"the longer URI first", "https://h/c?a=1&sig=SECRET then https://h/c?a=1", "https://h/c?[redacted] then https://h/c?[redacted]"},
+		{"one URI twice", "https://h/c?sig=SECRET https://h/c?sig=SECRET", "https://h/c?[redacted] https://h/c?[redacted]"},
+		{"user information in a value", "endpoint=https://user:SECRET@h/x failed", "endpoint=https://[redacted]@h/x failed"},
+		{"user information and a query in a value", "endpoint=https://user:SECRET@h/x?sig=SECRET, retrying", "endpoint=https://[redacted]@h/x?[redacted], retrying"},
+		{"two URIs in one word", "from=https://h/x,to=https://user:SECRET@h/y?sig=SECRET", "from=https://h/x,to=https://[redacted]@h/y?[redacted]"},
+		{"a user with an at sign", "https://user@example.com:SECRET@h/x", "https://[redacted]@h/x"},
+		{"in quotes", `Get "https://h/c?sig=SECRET": connection refused`, `Get "https://h/c?[redacted]": connection refused`},
+		{"a quote in the query", `https://h/c?a='1'&sig=SECRET.`, `https://h/c?[redacted].`},
+		{"nothing to hide", "no object at s3://b/a@b.csv", "no object at s3://b/a@b.csv"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newRedactingWriter(nil, nil).scrub(tc.text); got != tc.want {
+				t.Errorf("scrub = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // The help of inventory import names each report format and its options, those
 // of the catalog that listReportFormats answers.
 func TestInventoryImportHelpNamesTheReportFormats(t *testing.T) {
