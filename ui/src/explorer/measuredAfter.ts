@@ -1,3 +1,4 @@
+import { printablePath } from "../lib/printable";
 import { isAfter } from "../paths/RelativeTime";
 import type { Child } from "./legacyRows";
 
@@ -25,7 +26,7 @@ export function newerInside(measurements: Child[], path: string, listedThrough: 
 
 /** newerInsideNote is what a page says of a path newerInside found, by the path's last name. */
 export function newerInsideNote(path: string) {
-  return `Newer refresh inside: ${finalComponent(path)}`;
+  return `Newer refresh inside: ${printablePath(finalComponent(path))}`;
 }
 
 /** finalComponent is a path's last name, without the slash that ends a folder's. */

@@ -50,6 +50,7 @@ import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
 import { type Attributes, type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
 import { finalComponent, measuredAfter, newerInside, newerInsideNote } from "./measuredAfter";
+import { printablePath } from "../lib/printable";
 
 /** StorageInventorySource explains who can create an inventory for a storage. */
 export type StorageInventorySource = "server" | "client" | "import_only" | "other_machine";
@@ -140,7 +141,7 @@ function storageReadNote(kind: "bucket" | "filesystem") {
 function refreshNote(kind: "filesystem" | "bucket", reads: RefreshSource, relativePath: string, resource: Pick<StorageResource, "clientOnly" | "machine" | "provider">) {
   const storage = storageNoun(kind, resource);
   if (relativePath === "") return `${rootRefreshNote(kind, resource)} It never runs on page load.`;
-  if (reads === "live") return `Reads storage live at ${relativePath} and refreshes the observation of that path and the registered paths under it. It never runs on page load.`;
+  if (reads === "live") return `Reads storage live at ${printablePath(relativePath)} and refreshes the observation of that path and the registered paths under it. It never runs on page load.`;
 
   return `Reads the inventory in use, not the ${storage}, for this path and the registered paths under it. ${readAgainNote(kind, resource)}`;
 }
@@ -540,7 +541,7 @@ function UnregisteredLocation(props: LocationProps) {
     </div>
     {props.below}
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
-    {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
+    {register.data && <Notice kind="success">{printablePath(registrationOf(register.data)?.path || "Root")} was {register.data.created ? "registered" : "already registered"}.</Notice>}
   </>;
 }
 
@@ -969,7 +970,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
 
   return <TableRow className="contents-row" data-inspectable={onOpen ? true : undefined} data-placeholder={placeholder || undefined} data-selected={selected || undefined} onClick={onOpen ? openFromRow : undefined}>
     <TableCell className="contents-icon"><PathKindIcon kind={folder ? "directory" : "file"} /></TableCell>
-    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link" title={shownName}><PathText value={shownName} /></LocationLink> : <span className="path-link" title={shownName}><PathText value={shownName} /></span>}
+    <TableCell className="contents-name">{href ? <LocationLink aria-label={`Open path ${name}`} href={href} className="path-link" title={printablePath(shownName)}><PathText value={shownName} /></LocationLink> : <span className="path-link" title={printablePath(shownName)}><PathText value={shownName} /></span>}
       {placeholder && <span className="contents-placeholder" title="A 0-byte object whose key ends in /: a placeholder a store writes so that an empty folder shows. Nothing is under it.">empty folder</span>}
       {share && child.registered && <span aria-hidden className="contents-mobile-mark">{mark}</span>}
       {recordOnly && <>{" "}<Badge title="Registered, and not in this listing. That alone does not say it is gone from storage.">Record only</Badge></>}
@@ -1018,7 +1019,7 @@ function rowBytes(sizeBasis: SizeBasis, child: Child) {
 function ShareBar({ max, name, part, whole }: { max: number | null; name: string; part: number | null; whole: number | null }) {
   if (part === null || !whole) return null;
   const percent = Math.min(100, part / whole * 100);
-  const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${name}`;
+  const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${printablePath(name)}`;
   const width = Math.min(100, part / (max || whole) * 100);
   return <span aria-label={words} className="share-bar" role="img" title={words}>{part > 0 && <span style={{ width: `${width}%` }} />}</span>;
 }
@@ -1486,7 +1487,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, le
 
   return <section aria-label="Files">
     {ownError(register.error) && <Notice kind="error">Registration failed: {register.error!.message}</Notice>}
-    {register.data && <Notice kind="success">{registrationOf(register.data)?.path || "Root"} was {register.data.created ? "registered" : "already registered"}.</Notice>}
+    {register.data && <Notice kind="success">{printablePath(registrationOf(register.data)?.path || "Root")} was {register.data.created ? "registered" : "already registered"}.</Notice>}
     {hasRun || live ? <ContentsList key={live ? "live" : "inventory"} canRegister={canEdit} controls={controls} here={here} inside={inside} kind={kind} lead={live ? undefined : lead} live={live} noInventory={noInventory} pinned={pinned} relativePath={relativePath} registered={collection.data?.items ?? []} recordLayer={collection.error || collection.data?.partial ? null : collection.data && browseLayer(kind, relativePath, collection.data.items)} register={register} resource={resource} sort={sort} sortTo={(to) => openLive(Boolean(live), to)} state={state} volumes={volumes} where={where} />
       : noInventory}
   </section>;

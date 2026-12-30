@@ -16,6 +16,7 @@ import { PathRecord, TagsPart } from "../paths/PathRecord";
 import { ShowCommand } from "./RecordLead";
 import { ExactTime } from "../paths/RelativeTime";
 import { locatorPath, storageName, storageRef } from "../storage/storageLabels";
+import { printablePath } from "../lib/printable";
 
 type StorageKind = "filesystem" | "bucket";
 
@@ -110,7 +111,7 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
       <div className="registered-body" id={bodyID}>
         <p className="registered-plain">
           This path has no description, tags or attributes of its own.
-          {above.row && <> It is inside <LocationLink href={storage.href(above.row.path)} title={above.row.path || storage.name}>{above.row.path ? middle(locationName(above.row.path, storage.name), 32) : "the root"}</LocationLink>, a registered path{Object.keys(tags).length > 0 && ", whose tags apply here"}.</>}
+          {above.row && <> It is inside <LocationLink href={storage.href(above.row.path)} title={printablePath(above.row.path || storage.name)}>{above.row.path ? middle(locationName(above.row.path, storage.name), 32) : "the root"}</LocationLink>, a registered path{Object.keys(tags).length > 0 && ", whose tags apply here"}.</>}
         </p>
         {above.pending
           ? <Skeleton className="registered-skeleton-row" style={{ width: "70%" }} />

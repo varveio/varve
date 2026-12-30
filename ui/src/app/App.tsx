@@ -19,6 +19,7 @@ import { dismissRefusedSave, RefusedSave } from "./RefusedSave";
 import { Sidebar, useSidebarCollapsed } from "./Sidebar";
 import { SiteFooter, SiteNotice, SiteTopBar } from "./SiteBars";
 import { VarveLogo } from "./VarveLogo";
+import { printable } from "../lib/printable";
 
 /** FAILED_READS selects the reads the page shows now that last failed; one of an earlier page is left alone. */
 const FAILED_READS = { type: "active", predicate: (query: Query) => query.state.status === "error" } as const;
@@ -116,7 +117,7 @@ export function App() {
   const sidebar = frame.kind === "sidebar";
 
   useEffect(() => { main.current?.focus(); dismissRefusedSave(); }, [page]);
-  useEffect(() => { document.title = title; }, [title]);
+  useEffect(() => { document.title = printable(title); }, [title]);
 
   return <SidebarProvider open={rail ? railOpen : !collapsed} onOpenChange={(open) => (rail ? setRailOpen(open) : setCollapsed(!open))}>
     {sidebar && <Sidebar />}

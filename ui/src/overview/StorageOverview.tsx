@@ -45,6 +45,7 @@ import { type FolderList, FolderLists } from "./WorthALook";
 import { linkAddress, rowAddress } from "../storage/addresses";
 import { namedStorage, storageRef } from "../storage/storageLabels";
 import { boundaryOf, type FilesystemStart, filesystemStarts, foldersHoldingVolumes, type PinnedVolume, pinnedVolumes, useSeen, useUnfailed, VolumesInside, volumesOf, volumeSize, type Volumes } from "../storage/volumes";
+import { printablePath } from "../lib/printable";
 
 
 type Kind = "filesystem" | "bucket";
@@ -323,11 +324,11 @@ function relativePath(kind: Kind, path: string, scope: string) {
   return path.slice(scope.length + 1);
 }
 
-/** PathText names a path, as a drill-down when the browser can address it. */
+/** PathText names a path, as printablePath writes it, and as a drill-down when the browser can address it. */
 function PathText({ href, text, title }: { href: string | undefined; text: string; title?: string }) {
   return href
-    ? <LocationLink className="overview-path font-mono" href={href} title={title}>{text}</LocationLink>
-    : <span className="overview-path font-mono" title={title}>{text}</span>;
+    ? <LocationLink className="overview-path font-mono" href={href} title={title && printablePath(title)}>{printablePath(text)}</LocationLink>
+    : <span className="overview-path font-mono" title={title && printablePath(title)}>{printablePath(text)}</span>;
 }
 
 /**
@@ -673,7 +674,7 @@ function FileTable({ files, sizeBasis }: { files: NonNullable<PathUsage["largest
     <tbody>
       {files.map((file) => <tr key={file.path ?? file.raw_key}>
         <td className="overview-name">
-          <div className="overview-name-line"><span className="overview-path font-mono" title={file.path ?? file.display_name}>{file.path ?? file.display_name}</span></div>
+          <div className="overview-name-line"><PathText href={undefined} text={file.path ?? file.display_name} title={file.path ?? file.display_name} /></div>
           {sizeBasis === "allocated" && <PhoneFacts facts={[apparentSizeFact(formatBytes(file.size_bytes))]} />}
         </td>
         <td className="overview-number" title={sizeBasis === "allocated" ? sizeFacts(sizeBasis, formatBytes(file.size_bytes), formatBytes(file.allocated_bytes ?? null)) : undefined}>{formatBytes(sizeBasis === "allocated" ? file.allocated_bytes ?? null : file.size_bytes)}</td>
@@ -1170,7 +1171,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
     <p className="meta">Inventory covers {scopeAddress(kind, resource, ancestorScope)}</p>
     <TotalsStrip filtered={filtered} kind={kind} measure={sizedMeasure(pageMeasure(search, result))} overview={result} panels={undefined} sizeBasis={basis} />
     {result.children.map((child) => child.path !== null && <p key={child.path}>
-      <LocationLink href={links.folder(child.path)}>{child.display_name}</LocationLink>
+      <LocationLink href={links.folder(child.path)}>{printablePath(child.display_name)}</LocationLink>
     </p>)}
   </div>);
 

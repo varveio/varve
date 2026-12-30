@@ -7,6 +7,7 @@ import { SIZE_BAND_TERMS, valueTerms } from "../record/query";
 import { Bar, basisName, boundCount, bytesOf, exactCount, measureText, PairedBands, Panel, type PanelToggle, shareLabel, sizeBasis, type StorageKind, Tabs, wholeOf } from "./charts";
 import { bounded, type Cost, descending, filesLabel, micros, type OverviewMeasure, sizeLabel, UsdText } from "./cost";
 import { type FilterLinks, NO_EXTENSION, readableLabel } from "./filters";
+import { printable } from "../lib/printable";
 
 type UsageRollup = NonNullable<PathUsage["types"]>;
 type UsageGroup = NonNullable<PathUsage["size_bands"]>[number];
@@ -148,7 +149,7 @@ function RollupRows({ bound, emptyLabel, field, heading, links, rollup, sizeBasi
 
         return <tr key={group.label} title={measureText(group.subtree, storageBasis, bound)}>
           <td className="overview-name">
-            <LocationLink className="overview-path font-mono" href={links.filter(field, valueTerms(field, group.label))} title={text}>{text}</LocationLink>
+            <LocationLink className="overview-path font-mono" href={links.filter(field, valueTerms(field, group.label))} title={printable(text)}>{printable(text)}</LocationLink>
           </td>
           <td className="overview-bar-cell"><Bar value={bytesOf(group.subtree, basis)} whole={largest} /></td>
           <td className="overview-number">{shareLabel(bytesOf(group.subtree, basis), whole)}</td>

@@ -32,6 +32,7 @@ import { useOfferAddTag } from "./addTag";
 import { bylineKeys, foldLayout, isCategorical, isLong, keyPrefix, recordLayout, shortKey, tagLayout } from "./recordRows";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsEditor, tagsSave } from "./TagsField";
+import { printable, printablePath } from "../lib/printable";
 
 /** PathStorage identifies the Filesystem or Bucket that holds a path, and addresses its paths. */
 export type PathStorage = {
@@ -230,7 +231,7 @@ function TagChip({ label, storage, tag }: { label: ReactNode; storage: PathStora
   const filter = valueFilter(storage, tag.key, tag.value);
   const name = tag.source === null ? filter.hint : `${filter.hint}. ${inheritedWords(tag.source)}`;
 
-  return <LocationLink aria-label={name} className={cn("tag-chip", tag.source !== null && "inherited")} href={filter.href} title={name}>
+  return <LocationLink aria-label={name} className={cn("tag-chip", tag.source !== null && "inherited")} href={filter.href} title={printable(name)}>
     <span className="tag-content"><span className="tag-key">{label}</span><span className="tag-value">{tag.value}</span>{tag.source !== null && <CornerLeftUp aria-hidden className="record-chip-mark" />}</span>
   </LocationLink>;
 }
@@ -239,7 +240,7 @@ function TagChip({ label, storage, tag }: { label: ReactNode; storage: PathStora
 function InheritedCaption({ source, storage }: { source: string; storage: PathStorage }) {
   return <p className="record-source">
     <CornerLeftUp aria-hidden />
-    <span>Inherited from <LocationLink href={storage.href(source)} title={source || storage.name}>{source ? middle(locationName(source, storage.name), 32) : "the root"}</LocationLink></span>
+    <span>Inherited from <LocationLink href={storage.href(source)} title={printablePath(source || storage.name)}>{source ? middle(locationName(source, storage.name), 32) : "the root"}</LocationLink></span>
   </p>;
 }
 
@@ -372,10 +373,11 @@ function LongValue({ name, row }: { name: string; row: ShownRow }) {
 
 /**
  * breakable lets a value wrap after its separators (`/ : , _ .`) rather than inside a word; a dot
- * before a digit is a decimal point, which keeps its number whole.
+ * before a digit is a decimal point, which keeps its number whole. A value keeps its lines, and
+ * is otherwise written as printable writes a name.
  */
 function breakable(text: string) {
-  return text.split(/(?<=[/:,_]|\.(?!\d))/).flatMap((part, index) => index ? [<wbr key={index} />, part] : [part]);
+  return text.split("\n").map(printable).join("\n").split(/(?<=[/:,_]|\.(?!\d))/).flatMap((part, index) => index ? [<wbr key={index} />, part] : [part]);
 }
 
 /** inheritedWords name where an inherited tag comes from. */

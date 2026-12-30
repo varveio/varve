@@ -21,6 +21,7 @@ import { savedSizeBound } from "../paths/metrics";
 import { aboutShare, Coverage, PatternMap } from "./PatternMap";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
+import { printablePath } from "../lib/printable";
 
 type PathPatterns = components["schemas"]["PathPatterns"];
 type StorageKind = "filesystem" | "bucket";
@@ -186,7 +187,7 @@ export function PatternsLens({ inventoryID, kind, offered, patterns, relativePat
       </>}
       {map(summary)}
       {view.view === "patterns" && <div className="inside-foot">
-        {view.dominant && <p>One file is {share(view.dominant.bytes, view.total.bytes)} of the bytes: <LocationLink className="font-mono inside-path" href={at([relativePath.replace(/\/$/, ""), view.dominant.path].filter(Boolean).join("/"), "files")}>{view.dominant.path}</LocationLink> ({sizeText(view.dominant.bytes)})</p>}
+        {view.dominant && <p>One file is {share(view.dominant.bytes, view.total.bytes)} of the bytes: <LocationLink className="font-mono inside-path" href={at([relativePath.replace(/\/$/, ""), view.dominant.path].filter(Boolean).join("/"), "files")}>{printablePath(view.dominant.path)}</LocationLink> ({sizeText(view.dominant.bytes)})</p>}
         {view.outsideUnnamed > 0 && <p>{view.outsideUnnamed.toLocaleString("en-US")} of the unmatched files {view.outsideUnnamed === 1 ? "has an empty, invalid or folder-marker name" : "have empty, invalid or folder-marker names"}.</p>}
         {summary.caps.includes("ambiguous_title") && <p>{vocabulary["ambiguous-title"].sentence}</p>}
         {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
@@ -326,7 +327,7 @@ function Folders({ view }: { view: FoldersView }) {
   return <div className="inside-foot">
     {view.allDirect && view.direct && <p>All {filesText(view.direct.files)} {view.direct.files === 1 ? "is" : "are"} directly in this folder, in no folder under it.</p>}
     {view.largest.length > 0 && <p>Largest files: {view.largest.map((file, index) => <Fragment key={file.path}>
-      {index > 0 && ", "}<span className="font-mono inside-path">{file.path}</span> ({sizeText(file.bytes)})
+      {index > 0 && ", "}<span className="font-mono inside-path">{printablePath(file.path)}</span> ({sizeText(file.bytes)})
     </Fragment>)}</p>}
   </div>;
 }

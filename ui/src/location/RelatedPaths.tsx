@@ -6,6 +6,7 @@ import { LocationLink } from "../components/LocationLink";
 import { MiddleText } from "../components/MiddleText";
 import { formatBytes } from "../paths/metrics";
 import { isReservedKey } from "../record/keyOrder";
+import { printable } from "../lib/printable";
 
 /** WORDS spells out the suffixes a key abbreviates. */
 const WORDS: Record<string, string> = { dir: "directory", dirs: "directories" };
@@ -75,8 +76,8 @@ export function RelatedPaths({ attributes, bare = false, listed = false, storage
         </>;
         return <li key={item.key}>
           {item.path !== undefined && gone.has(item.path)
-            ? <span className="related-row" data-gone data-kind={error ? "error" : undefined} title={`${item.title ?? item.text} (${item.key}) is not in the inventory in use: it may have been deleted since`}>{body}<span className="related-gone">not in this inventory</span></span>
-            : <LocationLink className="related-row" data-kind={error ? "error" : undefined} href={item.href!} title={`Open ${item.title ?? item.text} (${item.key})`}>{body}</LocationLink>}
+            ? <span className="related-row" data-gone data-kind={error ? "error" : undefined} title={`${printable(item.title ?? item.text)} (${item.key}) is not in the inventory in use: it may have been deleted since`}>{body}<span className="related-gone">not in this inventory</span></span>
+            : <LocationLink className="related-row" data-kind={error ? "error" : undefined} href={item.href!} title={`Open ${printable(item.title ?? item.text)} (${item.key})`}>{body}</LocationLink>}
         </li>;
       })}
     </ul>

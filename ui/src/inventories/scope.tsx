@@ -5,6 +5,7 @@ import { LocationLink } from "../components/LocationLink";
 import { pathSelector } from "../components/PathRowParts";
 import { Notice } from "../components/ui/region";
 import type { StorageResource } from "../explorer/StorageExplorer";
+import { printablePath } from "../lib/printable";
 import { cn } from "../lib/utils";
 import { resourceHref } from "../navigation";
 import { linkAddress, rowAddress } from "../storage/addresses";
@@ -33,7 +34,7 @@ export function ScopeNote({ className, inventory }: { className?: string; invent
   const scope = inventory.scope_prefix ?? null;
   if (scope === null) return null;
 
-  return <span className={cn("meta inventory-scope", className)}>only <code className="inventory-id">{scope}</code></span>;
+  return <span className={cn("meta inventory-scope", className)}>only <code className="inventory-id">{printablePath(scope)}</code></span>;
 }
 
 /** outsideInventoryScope extracts the scope from the refusal of this particular read. */
@@ -51,6 +52,6 @@ export function OutsideInventory({ kind, resource, scope }: { kind: "filesystem"
   const href = resourceHref(kind, linkAddress(resource, scope), scope, { view: "files" });
   return <Notice kind="info">
     <p>Not covered by this inventory</p>
-    <LocationLink href={href}>Open {scopeAddress(kind, resource, scope)}</LocationLink>
+    <LocationLink href={href}>Open {printablePath(scopeAddress(kind, resource, scope))}</LocationLink>
   </Notice>;
 }

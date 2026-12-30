@@ -6,6 +6,7 @@ import { LocationLink } from "../components/LocationLink";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { type Component, type Field, type PartLabel, partLabel, patternMap, type PatternFolder, type PatternLine, type PatternSection, type Piece } from "../overview/patternMap";
 import { type Amount, fieldDisplay, fieldLines, filesText, rowDisplay, share, sizeText } from "../overview/patternNotation";
+import { printable, printablePart, printablePath } from "../lib/printable";
 
 type Summary = components["schemas"]["PathPatterns"];
 
@@ -24,7 +25,8 @@ function partTitle({ more, text }: PartLabel) {
 
 /** Part is a varying part of a name, drawn as what stands there; one that repeats an earlier part says so. */
 function Part({ field, repeated = false, same }: { field: Field; repeated?: boolean; same: boolean }) {
-  const label = partLabel(field);
+  const raw = partLabel(field);
+  const label = { ...raw, text: printable(raw.text) };
   if (same) return <span className="pattern-part" data-same title={`Repeats an earlier part of the path: ${label.text}${label.more ? ` ${label.more}` : ""}`}>same</span>;
   return <span className="pattern-part" data-repeated={repeated || undefined} title={partTitle(label)}>{label.text}{label.more && <span className="pattern-more"> {label.more}</span>}</span>;
 }
@@ -33,7 +35,7 @@ function Part({ field, repeated = false, same }: { field: Field; repeated?: bool
 export function Pieces({ pieces, repeated }: { pieces: Piece[]; repeated?: Set<number> }) {
   return <>{pieces.map((piece, index) => {
     // A long name breaks at its dots, and inside a word only where nothing else fits.
-    if ("text" in piece) return <Fragment key={index}>{piece.text.split(/(?=\.[^.])/).map((run, at) => <Fragment key={at}>{(at > 0 || (index > 0 && run.startsWith("."))) && <wbr />}{run}</Fragment>)}{piece.text.endsWith(".") && <wbr />}</Fragment>;
+    if ("text" in piece) return <Fragment key={index}>{piece.text.split(/(?=\.[^.])/).map((run, at) => <Fragment key={at}>{(at > 0 || (index > 0 && run.startsWith("."))) && <wbr />}{printable(run)}</Fragment>)}{piece.text.endsWith(".") && <wbr />}</Fragment>;
     const before = pieces[index - 1];
     if (piece.same && before && "field" in before && before.same) return null;
     return <Part field={piece.field} key={index} repeated={repeated?.has(piece.field.placeholder)} same={piece.same} />;
@@ -97,7 +99,7 @@ function Values({ line }: { line: PatternLine }) {
     <dl>{fields.map((field, index) => <div key={index}>
       <dt title={field.detail.includes(", none missing") ? vocabulary["range-complete"].sentence : undefined}><Part field={varying[index]} same={false} /></dt>
       <dd><span className="pattern-kind">{field.kind}</span> {field.detail}</dd>
-      <dd className="pattern-common">{field.values.map((value) => <span key={value.value} title={filesText(value.files)}><code>{value.value}</code> {value.files.toLocaleString("en-US")}</span>)}</dd>
+      <dd className="pattern-common">{field.values.map((value) => <span key={value.value} title={filesText(value.files)}><code>{printable(value.value)}</code> {value.files.toLocaleString("en-US")}</span>)}</dd>
     </div>)}</dl>
   </div>;
 }
@@ -105,7 +107,7 @@ function Values({ line }: { line: PatternLine }) {
 /** Example is a file of a pattern, its folder quieter than its name. */
 function Example({ href, path }: { href: string; path: string }) {
   const slash = path.lastIndexOf("/") + 1;
-  return <LocationLink href={href}><span>{path.slice(0, slash)}</span>{path.slice(slash)}</LocationLink>;
+  return <LocationLink href={href}><span>{printablePart(path, 0, slash)}</span>{printablePart(path, slash, path.length)}</LocationLink>;
 }
 
 function Line({ fileHref, line, scale }: { fileHref(path: string): string; line: PatternLine; scale: Scale }) {
@@ -161,7 +163,7 @@ function Section({ alone, fileHref, inside, patterns, scale, section }: {
   return <section aria-label={bareHead ? "Files" : undefined} aria-labelledby={bareHead ? undefined : headingID} className="pattern-section">
     {!bareHead && <div className="pattern-head">
       <h3 id={headingID}><Folder aria-hidden />{section.folder !== undefined
-        ? <LocationLink href={patterns(section.folder)} title="See this folder's own patterns">{section.folder}/</LocationLink>
+        ? <LocationLink href={patterns(section.folder)} title="See this folder's own patterns">{printablePath(section.folder)}/</LocationLink>
         : section.name ? <span><Pieces pieces={section.name} />/</span> : <span className="pattern-here">Files directly here</span>}</h3>
       <Figures held={section.total && { amount: section.amount }} part={whole} scale={scale} />
     </div>}
@@ -217,7 +219,7 @@ export function PatternMap({ fileHref, here, inside, onDisk, patterns, summary }
     {bare.length > 0 && <section aria-label="Folders with no matches" className="pattern-section pattern-bare">
       <h3>Folders with no matches</h3>
       <ul>{shown.map((folder) => <li key={folder.name}>
-        <LocationLink href={patterns(folder.name)}><Folder aria-hidden />{folder.name}/</LocationLink>
+        <LocationLink href={patterns(folder.name)}><Folder aria-hidden />{printablePath(folder.name)}/</LocationLink>
         {estimated ? <span className="pattern-files">{filesText(folder.amount.files)}</span> : <Figures part={{ amount: folder.amount }} scale={scale} />}
       </li>)}</ul>
       {bare.length > BARE_SHOWN && <button aria-expanded={all} className="pattern-toggle" onClick={() => setAll(!all)} type="button">{all ? "Show fewer" : `Show ${bare.length - BARE_SHOWN} more ${bare.length - BARE_SHOWN === 1 ? "folder" : "folders"}`}</button>}
@@ -267,7 +269,7 @@ export function Coverage({ branch, children, count, covered, onDisk, others, out
     <span aria-hidden className="pattern-cover"><span style={{ width: `${portion * 100}%` }} /></span>
     <p className="pattern-legend">
       <span data-tone="held">Matched <b>{figures(covered)}</b></span>
-      {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{share(branch.bytes, none.bytes)} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{branch.name}/</LocationLink></span>}</span>}
+      {none.files > 0 && <span data-tone="none">Unmatched <b>{figures(none)}</b>{branch && <span>{share(branch.bytes, none.bytes)} of it in <LocationLink href={branch.href} title="See this folder's own patterns">{printablePath(branch.name)}/</LocationLink></span>}</span>}
       {others && ((others.allocated_bytes ?? 0) > 0 || others.unmeasured_entries > 0) && <span data-tone="others">Folders and other entries <b>{sizeText(others.allocated_bytes)} on disk</b></span>}
     </p>
     {children}

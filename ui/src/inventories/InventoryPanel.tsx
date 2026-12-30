@@ -16,6 +16,7 @@ import { LoadingRegion } from "../components/ui/region";
 import { rowKeys } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { recordHref, type RecordSearch, resourceHref } from "../navigation";
+import { printablePath } from "../lib/printable";
 import { cn } from "../lib/utils";
 import { sizeLabel } from "../overview/cost";
 import { apparentSizeFact, formatBytes, savedSizeBound, sizeFacts } from "../paths/metrics";
@@ -275,7 +276,7 @@ function InventoryBody({ base, browseHref, inUse, inventory: read, kind, recent:
     </p>}
     {state.shown && <p>{state.shown}</p>}
     {inventory && typeof inventory.scope_prefix === "string" && <p>
-      This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{scopeAddress(kind, resource, inventory.scope_prefix)}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"}.
+      This inventory covers only <LocationLink href={resourceHref(kind, linkAddress(resource, inventory.scope_prefix), inventory.scope_prefix)}><code className="inventory-id">{printablePath(scopeAddress(kind, resource, inventory.scope_prefix))}</code></LocationLink>, not the whole {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"}.
     </p>}
     {inventory && state.showProgress && <ProgressLine inventory={inventory} kind={kind} />}
     {inventory?.status === "completed" && <ResultLine inventory={inventory} kind={kind} />}

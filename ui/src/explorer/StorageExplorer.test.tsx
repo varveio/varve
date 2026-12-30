@@ -3313,6 +3313,20 @@ it("gives a name the width that bookmarks alone leave, and its whole text in its
   expect(screen.getByRole("row", { name: /notes-of/ }).querySelector<HTMLElement>(".path-link")?.title).toBe("notes-of-the-whole-season.txt");
 });
 
+it("shows a name with a direction override as the command line prints it, and links the name itself", async () => {
+  mockReads(pathRow(), [
+    child("run\u202egnp.d", { type: "directory", kind: "directory" }),
+    child("rtl\u202egnp.exe", { type: "file", kind: "file" }),
+  ]);
+  renderExplorer({ search: { view: "contents" } });
+
+  const folder = await screen.findByText("run\\u{202E}gnp.d/");
+  expect(folder.closest("a")?.getAttribute("href")).toContain("run%E2%80%AEgnp.d");
+  expect(folder.closest("a")?.title).toBe("run\\u{202E}gnp.d/");
+  expect(screen.getByText("rtl\\u{202E}gnp.exe")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("\u202e");
+});
+
 it("opens a loaded newer descendant beside its unchanged inventory figure", async () => {
   const measured = child("reports/daily", { registered: true, kind: "directory", coverage: "full", observed_at: "2026-09-19T09:00:00Z", current_through: "2026-09-19T09:00:00Z", stats: { count: 8, bytes: 2048, allocated_bytes: 8192, modified_at: null } });
   stubFetch(async (input) => {
