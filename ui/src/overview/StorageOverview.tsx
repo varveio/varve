@@ -1173,7 +1173,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const uncounted = combined?.uncounted_filesystems ?? [];
   const note = <UncountedFilesystems filesystems={resource.filesystems} uncounted={uncounted} />;
   const target = pathSelector(kind, rowAddress(resource, asked), asked, resource.id);
-  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", { value: target, missing: "TARGET" }, ...(applied ? ["-q", { value: filters.query, missing: "QUERY" }] : [])])} /> : undefined;
+  const duCommand = asks && !combined ? <CommandStrip className="record-command overview-command" command={varveCommand(["du", target, ...(applied ? ["-q", filters.query] : [])])} /> : undefined;
   const where = <WherePanel asked={asked} control={duCommand} filtered={filtered} hints={panels?.hints} kind={kind} links={links} measure={measure} note={note} overview={result} placed={placed} reportVolumeUnread={reportVolumeUnread} sizeBasis={basis} startOf={startOf} volumes={volumes} />;
   const scope = combined && machineTags(resource, page, search);
   const tags = scope

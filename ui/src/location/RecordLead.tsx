@@ -48,5 +48,5 @@ export function ShowCommand({ automatic = false, className, kind, relativePath, 
   if (relativePath === "") return null;
 
   const target = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
-  return <CommandStrip className={`inside-command ${className}`} command={varveCommand(["show", ...(automatic ? ["--include-automatic"] : []), { value: target, missing: "TARGET" }])} />;
+  return <CommandStrip className={`inside-command ${className}`} command={varveCommand(automatic ? ["show", "--include-automatic", target] : ["show", target])} />;
 }

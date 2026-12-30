@@ -22,7 +22,7 @@ import { absoluteAddress } from "../basePath";
 import { tagField, valuesTerm } from "../record/query";
 import { absolutePath, ADD_STORAGE_HREF, filesState, inventoriesHref, machineAddressPath, machineHref, pathComponents, recordHref, resourceHref, type MountedAt, type RecordSearch } from "../navigation";
 import type { LocationSegment, LocationSegmentPart } from "../paths/LocationBreadcrumb";
-import { APPARENT_SIZE, apparentSizeFact, formatBytes, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
+import { APPARENT_SIZE, apparentSizeFact, formatBytes, shareLabel, lengthLabel, ON_DISK, onDiskText, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { kindLabels } from "../paths/kindLabels";
 import { linkAddress, resolveMachinePath, rowAddress } from "../storage/addresses";
 import { locatorComponents } from "../storage/placement";
@@ -1018,8 +1018,7 @@ function rowBytes(sizeBasis: SizeBasis, child: Child) {
  */
 function ShareBar({ max, name, part, whole }: { max: number | null; name: string; part: number | null; whole: number | null }) {
   if (part === null || !whole) return null;
-  const percent = Math.min(100, part / whole * 100);
-  const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${printablePath(name)}`;
+  const words = `${shareLabel(Math.min(part, whole), whole)} of ${printablePath(name)}`;
   const width = Math.min(100, part / (max || whole) * 100);
   return <span aria-label={words} className="share-bar" role="img" title={words}>{part > 0 && <span style={{ width: `${width}%` }} />}</span>;
 }

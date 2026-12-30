@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReportFormat, ReportFormatOption } from "../api/v1/reportFormats";
+import { UNTYPABLE } from "../lib/command";
 import { reportFormats } from "../test/v1";
 import {
   emptyReportDraft,
@@ -272,13 +273,11 @@ describe("shell-quoted CLI commands (POSIX and Windows)", () => {
       'varve inventory import "@dwd" "@listing.parquet" --format listing --option partial=true',
     );
 
-    // Untypable/PowerShell-active option values fall back to quoted placeholder pairs.
+    // A value the shell cannot be given leaves no command to print, as on the command line.
     expect(reportImportCommand(hdfsFsimage, "analytics", {
       location: "/tmp/line\nbreak",
       options: { hdfs_version_file: "$HOME/VERSION" },
-    }, "windows").full).toBe(
-      "varve inventory import analytics LOCATION --format hdfs-fsimage --option hdfs_version_file=HDFS_VERSION_FILE",
-    );
+    }, "windows")).toMatchObject({ full: UNTYPABLE, untypable: true });
   });
 
   it("ignores invalid option names instead of emitting unquoted shell text", () => {

@@ -26,12 +26,12 @@ export function CommandLineOnly({ children, command }: { children: ReactNode; co
 
   return <div className="flex flex-col gap-1 text-sm" role="note">
     <p>{children}</p>
-    <pre className="font-mono whitespace-pre-wrap break-all"><code>{command.full}</code></pre>
+    {command.untypable ? <p className="meta">{command.full}</p> : <><pre className="font-mono whitespace-pre-wrap break-all"><code>{command.full}</code></pre>
     <div className="flex items-center gap-2">
       <Button onClick={() => void copy()} size="sm" type="button" variant="outline">Copy command</Button>
       <span aria-live="polite" className="meta">
         {copied === "copied" ? "Copied." : copied === "failed" ? "Could not copy; select the command and copy it." : ""}
       </span>
-    </div>
+    </div></>}
   </div>;
 }

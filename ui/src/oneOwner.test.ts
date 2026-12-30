@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { varveCommand } from "./lib/command";
 import { countOf } from "./lib/count";
 import { isSlug, SLUG_SHAPE } from "./lib/slug";
+import { aboutShare } from "./location/PatternMap";
 import { amountOf, sizeLabel } from "./overview/cost";
 import { formatBytes, shareLabel } from "./paths/metrics";
 import { bucketNoun, storageLabel } from "./storage/storageLabels";
@@ -42,11 +43,28 @@ it.each([
   [10, 1000, "1%"],
   [994, 1000, "99%"],
   [995, 1000, ">99%"],
+  [999, 1000, ">99%"],
+  [38501, 63657, "60%"],
   [1000, 1000, "100%"],
   [0, 0, "—"],
   [null, 10, "—"],
 ])("writes %s of %s as %s", (part, whole, text) => {
   expect(shareLabel(part, whole)).toBe(text);
+});
+
+// An estimated share is `estimatedShare` of internal/cli/summary_estimate.go: these are its answers.
+it.each([
+  [0, "~0%"],
+  [0.001, "<1%"],
+  [0.0049, "<1%"],
+  [0.005, "~1%"],
+  [0.41, "~41%"],
+  [0.75, "~75%"],
+  [0.994, "~99%"],
+  [0.996, "~100%"],
+  [1, "~100%"],
+])("writes an estimated share of %s as the command line does: %s", (share, text) => {
+  expect(aboutShare(share)).toBe(text);
 });
 
 it("reads a part's amount in the chosen measure", () => {
@@ -66,7 +84,6 @@ it.each([
   [["show", "work:my runs/it's"], "posix", `varve show 'work:my runs/it'\\''s'`],
   [["show", "work:my runs/"], "windows", `varve show "work:my runs/"`],
   [["storage", "add", "/explicit/path"], "posix", "varve storage add /explicit/path"],
-  [["du", "work:", "-q", { value: "a\nb", missing: "QUERY" }], "windows", "varve du work: -q QUERY"],
   [["inventory", "create", { value: "", missing: "SLUG" }], "posix", "varve inventory create SLUG"],
 ] as const)("writes the command %j for a %s shell, naming the server on another machine alone", (words, system, line) => {
   expect(varveCommand([...words], { location: here, system })).toEqual({ shown: line, full: line, remote: false });
@@ -97,6 +114,17 @@ it("counts things in words", () => {
     .toEqual(["0 paths", "1 path", "2,402 paths", "2 entries"]);
 });
 
+// The words of a share, and a rounded percentage put into words; a bar's width computed from other calls is not one.
+const SHARE_COPY = /under 1%["`]|["`](?:<1|>99)%["`]|\$\{Math\.round\((?:[^()`]|\([^()`]*\))*\)\}%/;
+
+it.each([
+  'const words = `${part === 0 ? "0%" : percent < 1 ? "under 1%" : `${Math.round(percent)}%`} of ${name}`;',
+  "const words = `${Math.round((part / whole) * 100)}% of ${name}`;",
+  'if (value > 0 && value < 1) return "<1%";',
+])("finds a second share rule in %s", (line) => {
+  expect(line).toMatch(SHARE_COPY);
+});
+
 const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./**/*.fixture.ts", "!./**/*Fixture.ts", "!./test/**", "!./api/*.gen.ts"], {
   eager: true,
   import: "default",
@@ -106,7 +134,7 @@ const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.{ts,t
 it.each<[string, RegExp, string[]]>([
   // record/query.ts writes a size as a query takes it, `10GiB`, which is not a figure to read.
   ["a size in binary units", /\}iB|[[,] *"KiB"|\/=? *1024\b.*toFixed/, ["./paths/metrics.ts", "./record/query.ts"]],
-  ["a share that never reads as all or none", />99%[`"]/, ["./paths/metrics.ts"]],
+  ["a share in words", SHARE_COPY, ["./location/PatternMap.tsx", "./paths/metrics.ts"]],
   // A literal that is a command, or one with a value put into it; a sentence that names a command is not a copy.
   ["a varve command", /"varve (?:storage|inventory|du|show|patterns|register|refresh|find|ls|search)\b|`varve (?:storage|inventory|du|show|patterns|register|refresh|find|ls|search)\b[^`\n]*\$\{|--endpoint \$\{/, ["./lib/command.ts"]],
   ["an age in words", /\} ago\b/, ["./paths/RelativeTime.tsx", "./record/model.ts"]],

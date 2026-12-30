@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { UNTYPABLE } from "../lib/command";
 import { CommandLineOnly } from "./CommandLineOnly";
 
 const written = (line: string) => ({ shown: line, full: line, remote: false });
@@ -25,6 +26,13 @@ describe("CommandLineOnly", () => {
     await userEvent.click(screen.getByRole("button", { name: "Copy command" }));
     expect(writeText).toHaveBeenLastCalledWith("varve storage add s3://lab --s3-region eu-west-1");
     expect(screen.getByText("Copied.")).toBeTruthy();
+  });
+
+  it("offers nothing to copy where no command can be printed", () => {
+    render(<CommandLineOnly command={{ ...written(UNTYPABLE), untypable: true }}>Why.</CommandLineOnly>);
+
+    expect(screen.getByText(UNTYPABLE)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("says when it could not copy, so the person copies the shown command", async () => {
