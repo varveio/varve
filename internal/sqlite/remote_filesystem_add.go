@@ -112,7 +112,7 @@ func insertRemoteFilesystem(ctx context.Context, queries *sqlcgen.Queries, addit
 	if err != nil {
 		return err
 	}
-	encodedAttrs, err := encodeStorageAttributes(record.Attributes)
+	encodedAttrs, err := storage.EncodeAttributesJSON(record.Attributes)
 	if err != nil {
 		return err
 	}

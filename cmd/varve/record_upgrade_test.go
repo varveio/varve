@@ -47,8 +47,8 @@ func TestV04RecordRefused(t *testing.T) {
 	home = v04LegacyHome(t)
 	t.Setenv("VARVE_HOME", string(home))
 	text := execute(ctx, connectLocal, "status")
-	if text.status != 1 || text.stdout != "" || !strings.Contains(strings.ToLower(text.stderr), "0.4") {
-		t.Fatalf("status on v0.4 record: exit %d, stdout %q, stderr %q; want exit 1 naming v0.4", text.status, text.stdout, text.stderr)
+	if text.status != 1 || text.stdout != "" || !strings.Contains(text.stderr, "a Varve 0.4 release candidate wrote this record") {
+		t.Fatalf("status on v0.4 record: exit %d, stdout %q, stderr %q; want exit 1 naming a 0.4 release candidate", text.status, text.stdout, text.stderr)
 	}
 	if version := recordUserVersion(t, home); version != 0 {
 		t.Fatalf("user_version = %d after text refusal, want 0", version)

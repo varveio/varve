@@ -476,7 +476,7 @@ func checkCloudAccountSlug(slug string) error {
 }
 
 func checkCloudAccountName(name string) error {
-	if !utf8.ValidString(name) || name == "" || utf8.RuneCountInString(name) > 255 {
+	if !utf8.ValidString(name) || name == "" || utf8.RuneCountInString(name) > 255 || strings.ContainsRune(name, '\x00') {
 		return cloudAccountMember("name", "is not 1 to 255 characters")
 	}
 
@@ -484,8 +484,8 @@ func checkCloudAccountName(name string) error {
 }
 
 func checkCloudAccountDescription(description *string) error {
-	if description != nil && (*description == "" || !utf8.ValidString(*description)) {
-		return cloudAccountMember("description", "is empty")
+	if description != nil && (*description == "" || !utf8.ValidString(*description) || strings.ContainsRune(*description, '\x00')) {
+		return cloudAccountMember("description", "is empty or holds U+0000")
 	}
 
 	return nil

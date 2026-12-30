@@ -6,8 +6,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -86,15 +84,7 @@ func countAttributeFacets(ctx context.Context, tx *sql.Tx, matched []pathPair, f
 		byStorage[pair.StoragePK] = append(byStorage[pair.StoragePK], pair.Path)
 	}
 
-	type bucketKey struct {
-		kind  string
-		value string
-	}
-	countsByKey := make(map[string]map[bucketKey]int64, len(facetKeys))
-	for _, key := range facetKeys {
-		countsByKey[key] = map[bucketKey]int64{}
-	}
-
+	acc := storage.NewFacetAccumulator(facetKeys)
 	queries := sqlcgen.New(tx)
 	for storagePK, paths := range byStorage {
 		rows, err := queries.CountAttributeFacets(ctx, sqlcgen.CountAttributeFacetsParams{
@@ -106,69 +96,16 @@ func countAttributeFacets(ctx context.Context, tx *sql.Tx, matched []pathPair, f
 			return classify(err)
 		}
 		for _, row := range rows {
-			counts := countsByKey[row.Key]
-			if counts == nil {
-				continue
-			}
-			counts[bucketKey{kind: row.BucketKind, value: row.Value}] += row.PathCount
+			acc.Add(row.Key, storage.AttributeKind(row.BucketKind), row.Value, row.PathCount)
 		}
 	}
 
-	result.Facets = make([]storage.PathAttributeFacet, len(facetKeys))
-	for i, key := range facetKeys {
-		counts := countsByKey[key]
-		buckets := make([]storage.PathFacetBucket, 0, len(counts))
-		for bk, count := range counts {
-			val, err := decodeFacetBucketValue(bk.kind, bk.value)
-			if err != nil {
-				return fmt.Errorf("facet %q: %w", key, err)
-			}
-			buckets = append(buckets, storage.PathFacetBucket{
-				Value:     val,
-				PathCount: count,
-			})
-		}
-		storage.SortFacetBuckets(buckets)
-		truncated := false
-		if len(buckets) > facetLimit {
-			truncated = true
-			buckets = buckets[:facetLimit]
-		}
-		result.Facets[i] = storage.PathAttributeFacet{
-			Key:       key,
-			Buckets:   buckets,
-			Truncated: truncated,
-		}
+	facets, err := acc.Build(facetLimit)
+	if err != nil {
+		return err
 	}
+	result.Facets = facets
 	return nil
-}
-
-func decodeFacetBucketValue(kind, value string) (storage.AttributeValue, error) {
-	switch storage.AttributeKind(kind) {
-	case storage.AttributeKindString:
-		return value, nil
-	case storage.AttributeKindBool:
-		switch value {
-		case "true":
-			return true, nil
-		case "false":
-			return false, nil
-		default:
-			return nil, fmt.Errorf("database contains invalid boolean facet value %q", value)
-		}
-	case storage.AttributeKindNumber:
-		decoded, err := storage.DecodeAttributeValue(value)
-		if err != nil {
-			return nil, err
-		}
-		num, ok := decoded.(json.Number)
-		if !ok {
-			return nil, fmt.Errorf("database contains non-numeric facet value %q", value)
-		}
-		return num, nil
-	default:
-		return nil, fmt.Errorf("database contains unknown facet bucket kind %q", kind)
-	}
 }
 
 // groupMatches is the group members that match the whole query and that

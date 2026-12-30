@@ -74,7 +74,6 @@ func (a *app) newInventoryCreate() *cobra.Command {
 func (s *session) listWholeStorage(ctx context.Context, writer io.Writer, name string, reader clientReader, request apiv1.CreateInventoryRequest, noWait bool) error {
 	if reader != nil {
 		inventory, body, err := s.listOnClient(ctx, reader, noWait)
-		s.noteClientRead(reader, err)
 		if err != nil {
 			return err
 		}

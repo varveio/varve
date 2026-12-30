@@ -176,11 +176,13 @@ the original selection afterwards. [Compare two inventories](compare-inventories
 scope before treating that amount as the cost of the path.
 [The source of a figure](../concepts/source-of-a-figure.md).
 
-## Varve imports only Swath listings
+## An imported report can be out of date
 
-If you have a native AWS S3 Inventory report, make a new listing with
-Swath. To save a listing of one folder, list it with Swath and import it.
-[Import a listing](import-a-listing.md).
+A store's own report, such as S3 Inventory, can lack changes made shortly
+before its time. Varve takes it to be current through 48 hours earlier.
+Varve reads the report formats that `varve inventory import --format`
+names, and no Azure Blob inventory. For any other store, list the storage or
+convert your listing to Parquet. [Import a report](import-a-report.md).
 
 ## An import address has an empty or dotted part
 

@@ -94,7 +94,6 @@ func (a *app) newRefresh() *cobra.Command {
 // refreshReadOnClient refreshes at, which is not a root, with reader.
 func (s *session) refreshReadOnClient(ctx context.Context, at resolved, reader clientReader, body apiv1.RefreshRequest) error {
 	refreshed, answer, err := s.refreshOnClient(ctx, at, reader, clientLimitsOf(body))
-	s.noteClientRead(reader, err)
 	if err != nil {
 		return err
 	}
@@ -139,13 +138,14 @@ func (s *session) refreshesOnClient(ctx context.Context, at resolved, body apiv1
 }
 
 // noteClientRead notes the plain HTTP endpoint that a read on the client sent
-// its credentials to. A read that failed after it sent them counts.
+// its credentials to. err is the read's own, so its caller notes it before the
+// server is sent what was read. A read that failed after it sent them counts.
 func (s *session) noteClientRead(reader clientReader, err error) {
 	bucket, ok := reader.(*clientBucket)
 	if !ok || bucket.binding.Anonymous {
 		return
 	}
-	if err == nil || liveReadFailed(err) || isCode(err, apierr.CodeIncompleteCoverage) || isCode(err, apierr.CodePathRefreshConflict) {
+	if err == nil || liveReadFailed(err) {
 		s.noteCredentialedUse(bucket.storage)
 	}
 }

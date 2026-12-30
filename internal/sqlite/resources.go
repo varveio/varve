@@ -566,11 +566,11 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 		}
 	}
 
-	currentAttrs, err := encodeStorageAttributes(current.Attributes)
+	currentAttrs, err := storage.EncodeAttributesJSON(current.Attributes)
 	if err != nil {
 		return err
 	}
-	changedAttrs, err := encodeStorageAttributes(changed.Attributes)
+	changedAttrs, err := storage.EncodeAttributesJSON(changed.Attributes)
 	if err != nil {
 		return err
 	}
@@ -587,17 +587,6 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 	}
 
 	return writeStorageRoot(ctx, queries, storagePK, current, changed, stamp)
-}
-
-func encodeStorageAttributes(attrs map[string]storage.AttributeValue) (string, error) {
-	if len(attrs) == 0 {
-		return "{}", nil
-	}
-	encoded, err := storage.CanonicalAttributesJSON(attrs)
-	if err != nil {
-		return "", err
-	}
-	return string(encoded), nil
 }
 
 func decodeStorageAttributes(raw string) (map[string]storage.AttributeValue, error) {

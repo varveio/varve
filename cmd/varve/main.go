@@ -223,8 +223,14 @@ func serveWith(ctx context.Context, options cli.ServeOptions, serviceOptions ser
 
 // bindServeListeners binds the socket and, when config is not nil, the TCP
 // address. On success the caller closes the socket and, unless it is given
-// a token, the address.
+// a token, the address. A socket whose path no client can connect to is
+// refused when it is the server's only address.
 func bindServeListeners(socketPath string, config *loopback.Config) (serveSocket func(context.Context, http.Handler) error, closeSocket func(), bound *loopback.Bound, err error) {
+	if config == nil {
+		if err := service.CheckSocketPath(socketPath); err != nil {
+			return nil, nil, nil, openSocketError(socketPath, err)
+		}
+	}
 	serveSocket, closeSocket, err = service.OpenSocket(socketPath)
 	if err != nil {
 		return nil, nil, nil, openSocketError(socketPath, err)

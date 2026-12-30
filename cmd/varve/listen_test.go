@@ -259,15 +259,10 @@ func TestServeRefusesASocketFolderOpenToOthers(t *testing.T) {
 }
 
 // TestServeRefusesASocketPathTooLong serves on a socket path longer than
-// a Unix socket address holds, where the socket is bound by its path: the
-// error names the path, its length and the limit, before anything
-// listens. Linux binds the socket through its folder and serves such a
-// path.
+// a Unix socket address holds, which no client can connect to: the error
+// names the path, its length and the limit, before anything listens.
 func TestServeRefusesASocketPathTooLong(t *testing.T) {
 	skipUnixSocket(t)
-	if runtime.GOOS == "linux" {
-		t.Skip("Linux binds a socket through its folder, whatever the length of its path")
-	}
 	isolateEndpointEnvironment(t)
 	folder := testtemp.SocketDirectory(t)
 	socketPath := filepath.Join(folder, strings.Repeat("s", 108-len(folder)-1))
@@ -282,6 +277,9 @@ $`)
 	if status != 1 || match == nil || match[1] != match[2] {
 		t.Fatalf("exit %d, stderr %q", status, stderr.String())
 	}
+	if _, err := os.Lstat(socketPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused socket was bound: %v", err)
+	}
 }
 
 // stderrProbe observes each command write before the command can continue.
@@ -292,16 +290,30 @@ func (observe stderrProbe) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// TestServeAnnounces checks that each address listens before serve names it.
+// On Linux, a server with a TCP address also starts when its socket's path is
+// too long for a client.
 func TestServeAnnounces(t *testing.T) {
 	skipUnixSocket(t)
 	socketDir := testtemp.SocketDirectory(t)
-	for _, mode := range []string{"socket", "tcp"} {
-		t.Run(mode, func(t *testing.T) {
+	longFolder := filepath.Join(socketDir, strings.Repeat("d", 108))
+	for _, mode := range []struct {
+		name, folder string
+		tcp, linux   bool
+	}{
+		{name: "socket", folder: socketDir},
+		{name: "tcp", folder: socketDir, tcp: true},
+		{name: "tcp beside a long socket path", folder: longFolder, tcp: true, linux: true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			if mode.linux && runtime.GOOS != "linux" {
+				t.Skip("only Linux binds a socket whose path is longer than its address")
+			}
 			home := isolateEndpointEnvironment(t)
-			socket := filepath.Join(socketDir, "s")
+			socket := filepath.Join(mode.folder, "s")
 			args := []string{"serve", "--socket", socket}
 			var address string
-			if mode == "tcp" {
+			if mode.tcp {
 				port, err := net.Listen("tcp", "127.0.0.1:0")
 				if err != nil {
 					t.Fatal(err)
@@ -317,7 +329,7 @@ func TestServeAnnounces(t *testing.T) {
 			defer cancel()
 			var output bytes.Buffer
 			want := "varve: listening on " + socket + "\n"
-			if mode == "tcp" {
+			if mode.tcp {
 				want += "varve: listening on http://" + address + "; token in " + filepath.Join(home, "serve-token") + "\n"
 			}
 
@@ -327,7 +339,7 @@ func TestServeAnnounces(t *testing.T) {
 					if err != nil || info.Mode()&os.ModeSocket == 0 {
 						t.Errorf("socket missing at first stderr write: %v", err)
 					}
-					if mode == "tcp" {
+					if mode.tcp {
 						conn, err := net.DialTimeout("tcp", address, time.Second)
 						if err != nil {
 							t.Errorf("TCP unbound at first stderr write: %v", err)

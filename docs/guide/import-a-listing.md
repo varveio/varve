@@ -80,18 +80,6 @@ Without `--no-use`, a usable import goes into use, unless a whole-storage
 listing is in use already and the import covers one folder or is older.
 For what `origin` and `files_kept` mean, see [Inventories](../concepts/inventories.md#who-made-the-listing).
 
-### A report the store made
-
-S3 Inventory and similar services write a report of a Bucket on a schedule. Convert and import
-one in a single step by naming its format: give LOCATION as the report's address, such as
-`s3://example-reports/archive/2026-11-24T01-00Z/manifest.json`, with `--format s3-inventory`.
-`varve inventory import --help` lists the formats, what each reads, and its options.
-
-A report can lack changes made shortly before its time. Varve takes it to be current through 48
-hours earlier, so it does not replace a newer measurement, and it does not call a path you
-registered since then missing. A live refresh does not write into it.
-[The rule](../../api/v1/spec/api/schemas/InventoryResult.md#current_through).
-
 ## 3. Put the imported listing in use
 
 This replaces the listing other readers see and updates measurements for
@@ -124,6 +112,7 @@ out.dat  file
 
 ## Next
 
+- [Import a report](import-a-report.md) that the store made, such as S3 Inventory
 - [Listings sent to a server](../concepts/sent-listings.md)
 - [Switch the inventory in use](switch-inventories.md)
 - [Troubleshoot an unusable import](troubleshooting.md#not-in-use-because)
