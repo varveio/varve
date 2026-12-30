@@ -118,6 +118,10 @@ func (boundOperations) UpdateRecordMachine(ctx context.Context, request apiv1.Up
 	return boundOps(ctx).UpdateRecordMachine(ctx, request)
 }
 
+func (boundOperations) ListReportFormats(ctx context.Context, request apiv1.ListReportFormatsRequestObject) (apiv1.ListReportFormatsResponseObject, error) {
+	return boundOps(ctx).ListReportFormats(ctx, request)
+}
+
 func (boundOperations) ListStorage(ctx context.Context, request apiv1.ListStorageRequestObject) (apiv1.ListStorageResponseObject, error) {
 	return boundOps(ctx).ListStorage(ctx, request)
 }

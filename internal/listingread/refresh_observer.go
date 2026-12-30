@@ -167,7 +167,7 @@ func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID
 		return nil, bucketProviderFailure(configuration.Provider, "configure", unloadableCredentials(configuration.Provider, err))
 	}
 
-	return &bucketObserver{lister: lister, version: resolver.version, provider: configuration.Provider, walkRefused: swathsource.WalkRefused(bucket)}, nil
+	return &bucketObserver{lister: lister, version: resolver.version, provider: configuration.Provider}, nil
 }
 
 var _ storage.RefreshObserverResolver = (*liveResolver)(nil)

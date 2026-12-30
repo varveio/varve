@@ -29,22 +29,22 @@ CREATE TABLE storage_resources (
   volume_id_kind TEXT NULL,
   volume_id_value TEXT NULL CHECK (
     (volume_id_kind IS NULL) = (volume_id_value IS NULL)
-    AND (volume_id_kind IS NULL OR resource_kind = 'filesystem')
+    AND (volume_id_kind IS NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL))
   ),
   inventory_retention TEXT NOT NULL DEFAULT 'two' CHECK (inventory_retention IN ('latest', 'two', 'all')),
   registration_generation INTEGER NOT NULL DEFAULT 0 CHECK (registration_generation >= 0),
   attributes TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(attributes) AND json_type(attributes) = 'object'),
   UNIQUE (storage_id),
-  CHECK (slug IS NOT NULL OR resource_kind = 'filesystem'),
-  CHECK ((machine_pk IS NOT NULL) = (resource_kind = 'filesystem')),
-  CHECK (resource_kind = 'filesystem' OR marker_expected = 0),
+  CHECK (slug IS NOT NULL OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL)),
+  CHECK (resource_kind = 'filesystem' OR machine_pk IS NULL),
+  CHECK ((resource_kind = 'filesystem' AND machine_pk IS NOT NULL) OR marker_expected = 0),
   CHECK (
     boot_volume_group IS NULL
-    OR (resource_kind = 'filesystem' AND json_valid(boot_volume_group))
+    OR (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND json_valid(boot_volume_group))
   ),
   CHECK (
-    (resource_kind = 'filesystem' AND declared_locator IS NOT NULL AND current_locator IS NOT NULL)
-    OR (resource_kind = 'bucket' AND declared_locator IS NULL AND current_locator IS NULL)
+    (resource_kind = 'filesystem' AND machine_pk IS NOT NULL AND declared_locator IS NOT NULL AND current_locator IS NOT NULL)
+    OR ((resource_kind = 'bucket' OR (resource_kind = 'filesystem' AND machine_pk IS NULL)) AND declared_locator IS NULL AND current_locator IS NULL)
   )
 ) STRICT;
 
@@ -185,6 +185,17 @@ CREATE TABLE bucket_bindings (
 CREATE INDEX bucket_bindings_cloud_account_idx
 ON bucket_bindings(cloud_account_pk);
 
+CREATE TABLE remote_filesystem_bindings (
+  storage_pk INTEGER PRIMARY KEY REFERENCES storage_resources(storage_pk) ON DELETE CASCADE,
+  protocol TEXT NOT NULL,
+  uri TEXT NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings) AND json_type(settings) = 'object'),
+  -- Who reads a listable remote Filesystem: the server, or the client
+  -- that runs the command. Import-only external Filesystems store 'server'.
+  reader TEXT NOT NULL DEFAULT 'server' CHECK (reader IN ('client', 'server')),
+  UNIQUE (protocol, uri)
+) STRICT;
+
 CREATE TABLE inventories (
   inventory_pk INTEGER PRIMARY KEY,
   inventory_id BLOB NOT NULL UNIQUE CHECK (length(inventory_id) = 12),
@@ -218,11 +229,11 @@ CREATE TABLE inventories (
   ownership TEXT NOT NULL CHECK (ownership IN ('managed', 'external', 'received')),
   location TEXT,
   snapshot BLOB NOT NULL DEFAULT X'',
-  -- How an imported listing was found to be of its storage, when that was
-  -- by less than its whole identity; null for every other inventory.
+  -- How an imported listing or managed report was found to be of its storage,
+  -- when that was by less than its whole identity; null for every other inventory.
   storage_match TEXT CHECK (
     storage_match IS NULL
-    OR (storage_match = 'name_only' AND ownership IN ('external', 'received'))
+    OR (storage_match = 'name_only' AND (ownership IN ('external', 'received') OR report_format IS NOT NULL))
   ),
   attempt_started_at TEXT,
   settled_at TEXT,
@@ -283,7 +294,23 @@ CREATE TABLE inventories (
   -- Kind of store report converted by swath import; null for a listing.
   report_format TEXT CHECK (
     report_format IS NULL
-    OR (length(report_format) > 0 AND origin = 'imported' AND observed_from IS observed_through)
+    OR (
+      length(report_format) > 0
+      AND origin IN ('server', 'imported')
+      AND (observed_through IS NULL OR observed_from IS observed_through)
+    )
+  ),
+  -- Canonical SHA-256 key of a pinned managed report conversion request
+  -- while active; null for live listings, unpinned reports, and settled rows.
+  report_request_key TEXT CHECK (
+    report_request_key IS NULL
+    OR (
+      length(report_request_key) = 64
+      AND report_request_key NOT GLOB '*[^0-9a-f]*'
+      AND report_format IS NOT NULL
+      AND origin = 'server'
+      AND status IN ('pending', 'running', 'canceling')
+    )
   ),
   -- Whether an Azure storage account has a hierarchical namespace; 1/0 or null.
   hierarchical_namespace INTEGER CHECK (

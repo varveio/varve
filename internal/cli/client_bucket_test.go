@@ -14,12 +14,30 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/varveio/swath/source/all"
+
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testobjectstore"
 )
+
+// clientPlacementServer serves a fresh record whose default Bucket reader is
+// the client, alongside a request log of everything sent to the server.
+func clientPlacementServer(t *testing.T) (served *httptest.Server, seen *requestLog) {
+	t.Helper()
+	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeRecord() })
+	backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
+	listener := httptest.NewServer(server.NewHandler(backend))
+	t.Cleanup(listener.Close)
+	return proxied(t, listener, nil)
+}
 
 // bucketHereRecord serves a record with two S3 Buckets on store: lake, which
 // the client reads, and kept, which the server reads. lake holds logs/a and
@@ -29,16 +47,7 @@ func bucketHereRecord(t *testing.T) (store *testobjectstore.Store, served *httpt
 	store = testobjectstore.New(t, "lake")
 	store.Put("logs/a", 3, "STANDARD")
 	store.Put("logs/b", 5, "STANDARD")
-
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeRecord() })
-	backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
-	listener := httptest.NewServer(server.NewHandler(backend))
-	t.Cleanup(listener.Close)
-	served, seen = proxied(t, listener, nil)
+	served, seen = clientPlacementServer(t)
 
 	for _, args := range [][]string{
 		{"storage", "add", "s3://lake", "--s3-region", "us-east-1", "--endpoint-url", store.URL, "--s3-path-style", "--anonymous"},
@@ -398,5 +407,84 @@ func TestRegisterInterruptedWhileItMeasuresHere(t *testing.T) {
 		if exit != exitInterrupted || !strings.HasPrefix(stderr.String(), want) {
 			t.Errorf("%v: exit %d, stderr %q; want exit %d and stderr beginning %q", args, exit, stderr.String(), exitInterrupted, want)
 		}
+	}
+}
+
+func startClientReadRecord(t *testing.T) *httptest.Server {
+	t.Helper()
+	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closeRecord() })
+	backend.Service.SetPlacement(storage.Placement{DefaultBucketReader: storage.ReaderClient, ClientsRead: true})
+	served := httptest.NewServer(server.NewHandler(backend))
+	t.Cleanup(served.Close)
+	return served
+}
+
+func startMockWebHDFS(t *testing.T) *httptest.Server {
+	t.Helper()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		op := r.URL.Query().Get("op")
+		if op == "GETFILESTATUS" {
+			_, _ = w.Write([]byte(`{"FileStatus":{"pathSuffix":"","type":"DIRECTORY","length":0,"modificationTime":1762938001000,"permission":"755","fileId":1,"owner":"hdfs","group":"supergroup","replication":0,"blockSize":0}}`))
+			return
+		}
+		if op != "LISTSTATUS_BATCH" {
+			http.Error(w, "unexpected op", http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Path {
+		case "/webhdfs/v1/", "/webhdfs/v1":
+			_, _ = w.Write([]byte(`{"DirectoryListing":{"partialListing":{"FileStatuses":{"FileStatus":[{"pathSuffix":"warehouse","type":"DIRECTORY","length":0,"modificationTime":1762938001000,"permission":"755","fileId":100,"owner":"hdfs","group":"supergroup","replication":0,"blockSize":0}]}},"remainingEntries":0}}`))
+		case "/webhdfs/v1/warehouse":
+			_, _ = w.Write([]byte(`{"DirectoryListing":{"partialListing":{"FileStatuses":{"FileStatus":[{"pathSuffix":"part-0.parquet","type":"FILE","length":1234,"modificationTime":1762938002000,"permission":"644","fileId":101,"owner":"hdfs","group":"supergroup","replication":3,"blockSize":134217728}]}},"remainingEntries":0}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(mock.Close)
+	return mock
+}
+
+// TestClientHDFSListingUploadAndImport verifies end-to-end client-read HDFS
+// inventory creation via drop-off upload and inventory import addressed by
+// hdfs:// URI.
+func TestClientHDFSListingUploadAndImport(t *testing.T) {
+	served := startClientReadRecord(t)
+	mockHDFS := startMockWebHDFS(t)
+
+	if run := runAgainst(t, served, "storage", "add", "hdfs://analytics", "--slug", "analytics", "--reader", "client"); run.exit != 0 {
+		t.Fatalf("add hdfs: %+v", run)
+	}
+
+	envWithHDFS := hostWithEnv(map[string]string{
+		"VARVE_HDFS_NAMENODES": `{"analytics":["` + mockHDFS.URL + `"]}`,
+	})
+	created := runAgainstOn(t, envWithHDFS, served, "--endpoint", served.URL, "inventory", "create", "hdfs://analytics", "-o", "json")
+	if created.exit != 0 {
+		t.Fatalf("inventory create client HDFS = %+v", created)
+	}
+	var invRes apiv1.CreateInventoryResult
+	if err := json.Unmarshal([]byte(created.stdout), &invRes); err != nil {
+		t.Fatal(err)
+	}
+	if invRes.Inventory.Origin != apiv1.InventoryOriginClient || !invRes.Inventory.InUse || invRes.Inventory.Result == nil || invRes.Inventory.Result.FileCount != 1 || invRes.Inventory.Result.SizeBytes == nil || *invRes.Inventory.Result.SizeBytes != 1234 {
+		t.Fatalf("client HDFS inventory = %+v, want origin=client in_use=true files=1 size=1234", invRes.Inventory)
+	}
+
+	if run := runAgainst(t, served, "ls", "hdfs://analytics/warehouse", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"warehouse/part-0.parquet"`) {
+		t.Fatalf("ls hdfs://analytics/warehouse = %+v", run)
+	}
+
+	ds := swathtest.Copy(t, swathtest.Dataset(t, swathtest.HDFSEntries))
+	ds, err := filepath.EvalSymlinks(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run := runAgainst(t, served, "inventory", "import", "hdfs://analytics", ds, "-o", "json"); run.exit != 0 {
+		t.Fatalf("inventory import hdfs://analytics = %+v", run)
 	}
 }

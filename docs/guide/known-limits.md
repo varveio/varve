@@ -260,12 +260,6 @@ If you listed through a custom alias, add the bucket again with a different
 slug and your R2 account's S3 endpoint. List the bucket using the new slug.
 [Add a bucket at an S3-compatible store](add-an-s3-compatible-bucket.md).
 
-## R2 prefix measurements can be newer than the inventory
-
-On R2 a live prefix refresh updates path measurements only. For new
-figures in inventory reports, list the Bucket again.
-[Refresh](../concepts/refresh.md).
-
 ## An older release refuses a storage setting
 
 If Varve does not know the Bucket's provider or a setting, check your

@@ -290,6 +290,7 @@ errors:
   - {$ref: errors/CLOUD_ACCOUNT_CONFLICT.yaml}
   - {$ref: errors/CLOUD_ACCOUNT_IN_USE.yaml}
   - {$ref: errors/INVENTORY_ACTIVE.yaml}
+  - {$ref: errors/INVENTORY_IN_PROGRESS.yaml}
   - {$ref: errors/INVENTORY_IN_USE.yaml}
   - {$ref: errors/INVENTORY_NOT_USABLE.yaml}
   - {$ref: errors/INVENTORY_NOT_RESUMABLE.yaml}

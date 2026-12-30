@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
@@ -37,6 +38,7 @@ func TestTheOwnFolderOfABucketNamesItsProtocol(t *testing.T) {
 func inventedProtocol() source.Protocol {
 	return source.Protocol{
 		Name: "paper_store", Label: "Paper", Scheme: "pp",
+		Capabilities: source.Capabilities{List: true, Live: true, Refresh: true},
 		Address: []source.AddressPart{
 			{Name: "region", Label: "Region"},
 			{Name: "tenancy", Label: "Tenancy", Pattern: "^t[0-9]+$"},
@@ -50,7 +52,7 @@ func inventedProtocol() source.Protocol {
 			{Name: "service_url", Type: source.OptionString, Class: source.ClassEndpoint, Identity: true},
 			{Name: "stamp", Type: source.OptionString, Class: "wax"},
 		},
-		SourceKind: "paper", Schema: "swath/paper-objects/v1",
+		SourceKind: "paper", Schema: reader.VercelObjectsV1,
 	}
 }
 
@@ -68,7 +70,11 @@ func withProtocols(t *testing.T, described ...source.Protocol) {
 // its stored code and its flags' prefix.
 func TestAProtocolWithoutRulesIsDescribedByItsOwnNames(t *testing.T) {
 	gcs, _ := ProtocolOf(BucketProviderGCS)
-	withProtocols(t, inventedProtocol(), source.Protocol{Name: gcs.Name, Label: gcs.Label, Scheme: gcs.Scheme, Address: gcs.Address})
+	withProtocols(t, inventedProtocol(), source.Protocol{
+		Name: gcs.Name, Label: gcs.Label, Scheme: gcs.Scheme, Address: gcs.Address,
+		Capabilities: source.Capabilities{List: true, Live: true, Refresh: true},
+		Schema:       gcs.Schema,
+	})
 
 	protocols := Protocols()
 	if len(protocols) != 2 || protocols[0].Provider != "gcs" {
@@ -76,7 +82,7 @@ func TestAProtocolWithoutRulesIsDescribedByItsOwnNames(t *testing.T) {
 	}
 	paper := protocols[1]
 	if paper.Provider != "paper_store" || paper.Account != "" || paper.Pricing != nil || !paper.NamespaceInAddress() ||
-		paper.SourceKind != "paper" || paper.Schema != "swath/paper-objects/v1" {
+		paper.SourceKind != "paper" || paper.Schema != reader.VercelObjectsV1 {
 		t.Errorf("paper_store = %+v", paper)
 	}
 
@@ -176,5 +182,81 @@ func TestAProtocolWithoutRulesIsAddressedByItsParts(t *testing.T) {
 	err = ValidateBucketCloudAccount(BucketRecord{Provider: "paper_store"}, CloudAccountRecord{Provider: CloudProviderAWS})
 	if !errors.Is(err, ErrCloudAccountMismatch) || err.Error() != "a Paper Bucket takes no cloud account" {
 		t.Errorf("cloud account of a Paper Bucket: %v", err)
+	}
+}
+
+// TestProtocolsExcludeNonBucketProtocols verifies that Protocols() includes
+// only live-readable object-store protocols, keeping tree and listing-only
+// protocols such as HDFS out of Bucket protocols.
+func TestProtocolsExcludeNonBucketProtocols(t *testing.T) {
+	gotNames := make([]string, 0, len(Protocols()))
+	for _, p := range Protocols() {
+		gotNames = append(gotNames, p.Name)
+	}
+	wantNames := []string{"s3", "gcs", "azure_blob", "vercel_blob"}
+	if !reflect.DeepEqual(gotNames, wantNames) {
+		t.Errorf("Protocols() names = %v, want %v", gotNames, wantNames)
+	}
+	if _, ok := ProtocolNamed("hdfs"); ok {
+		t.Errorf("ProtocolNamed(%q) = true, want false", "hdfs")
+	}
+	if _, ok := ProtocolOf("hdfs"); ok {
+		t.Errorf("ProtocolOf(%q) = true, want false", "hdfs")
+	}
+	if _, ok := ProtocolOfScheme("hdfs"); ok {
+		t.Errorf("ProtocolOfScheme(%q) = true, want false", "hdfs")
+	}
+
+	filtered := describeProtocols([]source.Protocol{
+		{
+			Name: "hdfs", Label: "HDFS", Scheme: "hdfs",
+			Capabilities: source.Capabilities{List: true, Live: false, Refresh: false},
+			SourceKind:   "hdfs", Schema: reader.HDFSEntriesV1,
+		},
+		{
+			Name: "live_tree", Label: "Live Tree", Scheme: "tree",
+			Capabilities: source.Capabilities{List: true, Live: true, Refresh: true},
+			SourceKind:   "hdfs", Schema: reader.HDFSEntriesV1,
+		},
+		{
+			Name: "live_local", Label: "Live Local", Scheme: "file",
+			Capabilities: source.Capabilities{List: true, Live: true, Refresh: true},
+			SourceKind:   "local", Schema: reader.LocalV1,
+		},
+		{
+			Name: "list_only_object", Label: "List Only Object", Scheme: "lo",
+			Capabilities: source.Capabilities{List: true, Live: false, Refresh: false},
+			SourceKind:   "s3", Schema: reader.S3ObjectsV1,
+		},
+		{
+			Name: "unknown_schema", Label: "Unknown Schema", Scheme: "uk",
+			Capabilities: source.Capabilities{List: true, Live: true, Refresh: true},
+			SourceKind:   "uk", Schema: "swath/unknown/v1",
+		},
+		inventedProtocol(),
+	})
+	if len(filtered) != 1 || filtered[0].Name != "paper_store" {
+		t.Errorf("describeProtocols() = %+v, want only paper_store", filtered)
+	}
+}
+
+func TestIsTreeSchema(t *testing.T) {
+	for _, tc := range []struct {
+		schema reader.SchemaID
+		want   bool
+	}{
+		{reader.HDFSEntriesV1, true},
+		{reader.ExternalV1, true},
+		{reader.LocalV1, false},
+		{reader.S3ObjectsV1, false},
+		{reader.S3VersionsV1, false},
+		{reader.GCSObjectsV1, false},
+		{reader.AzureObjectsV1, false},
+		{reader.VercelObjectsV1, false},
+		{"swath/unknown/v1", false},
+	} {
+		if got := IsTreeSchema(tc.schema); got != tc.want {
+			t.Errorf("IsTreeSchema(%q) = %t, want %t", tc.schema, got, tc.want)
+		}
 	}
 }

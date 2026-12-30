@@ -51,27 +51,45 @@ func (q *Queries) GetBucketRefreshTarget(ctx context.Context, storageID []byte) 
 const getFilesystemRefreshTarget = `-- name: GetFilesystemRefreshTarget :one
 SELECT
   s.storage_pk,
-  CAST(s.current_locator AS TEXT) AS current_locator,
+  s.current_locator,
   CASE
+    WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.machine_id, X'')
-  END AS other_machine_id
+  END AS other_machine_id,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader
 FROM storage_resources AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = s.storage_pk
 WHERE s.resource_kind = 'filesystem'
   AND s.storage_id = ?
 `
 
 type GetFilesystemRefreshTargetRow struct {
-	StoragePk      int64       `db:"storage_pk"`
-	CurrentLocator string      `db:"current_locator"`
-	OtherMachineID interface{} `db:"other_machine_id"`
+	StoragePk      int64          `db:"storage_pk"`
+	CurrentLocator interface{}    `db:"current_locator"`
+	OtherMachineID interface{}    `db:"other_machine_id"`
+	RemoteProtocol sql.NullString `db:"remote_protocol"`
+	RemoteUri      sql.NullString `db:"remote_uri"`
+	RemoteSettings sql.NullString `db:"remote_settings"`
+	RemoteReader   sql.NullString `db:"remote_reader"`
 }
 
 func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []byte) (GetFilesystemRefreshTargetRow, error) {
 	row := q.db.QueryRowContext(ctx, getFilesystemRefreshTarget, storageID)
 	var i GetFilesystemRefreshTargetRow
-	err := row.Scan(&i.StoragePk, &i.CurrentLocator, &i.OtherMachineID)
+	err := row.Scan(
+		&i.StoragePk,
+		&i.CurrentLocator,
+		&i.OtherMachineID,
+		&i.RemoteProtocol,
+		&i.RemoteUri,
+		&i.RemoteSettings,
+		&i.RemoteReader,
+	)
 	return i, err
 }
 

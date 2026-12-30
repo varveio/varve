@@ -17,11 +17,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -32,23 +36,28 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = (SELECT machine_pk FROM record_machine)
-  AND fs.current_locator = ?;
+  AND fs.current_locator = CAST(sqlc.arg(current_locator) AS TEXT);
 
 -- name: GetFilesystemByMachineLocator :one
 SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -59,23 +68,28 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.machine_pk = sqlc.arg(machine_pk)
-  AND fs.current_locator = sqlc.arg(current_locator);
+  AND fs.current_locator = CAST(sqlc.arg(current_locator) AS TEXT);
 
 -- name: GetFilesystemBySlug :one
 SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -86,7 +100,8 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
@@ -110,11 +125,15 @@ SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -125,22 +144,36 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
   AND fs.storage_id = ?;
+
+-- name: GetRemoteFilesystemIDByIdentity :one
+SELECT
+  fs.storage_id
+FROM remote_filesystem_bindings AS rfb
+JOIN storage_resources AS fs ON fs.storage_pk = rfb.storage_pk
+WHERE fs.resource_kind = 'filesystem'
+  AND rfb.protocol = CAST(sqlc.arg(protocol) AS TEXT)
+  AND rfb.uri = CAST(sqlc.arg(uri) AS TEXT);
 
 -- name: ListFilesystems :many
 SELECT
   fs.storage_id,
   in_use.inventory_id,
   fs.slug,
-  CAST(fs.declared_locator AS TEXT) AS declared_locator,
-  CAST(fs.current_locator AS TEXT) AS current_locator,
+  fs.declared_locator,
+  fs.current_locator,
   machines.machine_id,
   machines.name AS machine_name,
   CAST(COALESCE(fs.machine_pk = (SELECT machine_pk FROM record_machine), 0) AS INTEGER) AS on_record_machine,
+  rfb.protocol AS remote_protocol,
+  rfb.uri AS remote_uri,
+  rfb.settings AS remote_settings,
+  rfb.reader AS remote_reader,
   fs.live_listing,
   fs.inventory_retention,
   fs.marker_expected,
@@ -151,13 +184,76 @@ SELECT
   fs.created_at,
   fs.updated_at
 FROM storage_resources AS fs
-JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN machines ON machines.machine_pk = fs.machine_pk
+LEFT JOIN remote_filesystem_bindings AS rfb ON rfb.storage_pk = fs.storage_pk
 LEFT JOIN inventory_handles AS h ON h.storage_pk = fs.storage_pk
 LEFT JOIN inventories AS in_use ON in_use.inventory_pk = h.inventory_pk
 WHERE fs.resource_kind = 'filesystem'
 ORDER BY
   fs.slug,
   fs.storage_id;
+
+-- name: InsertRemoteFilesystemResource :execresult
+INSERT INTO storage_resources (
+  storage_id,
+  slug,
+  resource_kind,
+  declared_locator,
+  current_locator,
+  machine_pk,
+  live_listing,
+  inventory_retention,
+  marker_expected,
+  attributes,
+  created_at,
+  updated_at
+) VALUES (
+  sqlc.arg(storage_id),
+  sqlc.arg(slug),
+  'filesystem',
+  NULL,
+  NULL,
+  NULL,
+  sqlc.arg(live_listing),
+  sqlc.arg(inventory_retention),
+  0,
+  sqlc.arg(attributes),
+  sqlc.arg(created_at),
+  sqlc.arg(updated_at)
+);
+
+-- name: InsertRemoteFilesystemBinding :exec
+INSERT INTO remote_filesystem_bindings (
+  storage_pk,
+  protocol,
+  uri,
+  settings,
+  reader
+) VALUES (
+  sqlc.arg(storage_pk),
+  sqlc.arg(protocol),
+  sqlc.arg(uri),
+  sqlc.arg(settings),
+  sqlc.arg(reader)
+);
+
+-- name: SetRemoteFilesystemBinding :execrows
+UPDATE remote_filesystem_bindings
+SET
+  settings = sqlc.arg(settings),
+  reader = sqlc.arg(reader)
+WHERE storage_pk = (
+  SELECT storage_pk
+  FROM storage_resources
+  WHERE resource_kind = 'filesystem'
+    AND storage_id = sqlc.arg(storage_id)
+);
+
+-- name: TouchFilesystem :exec
+UPDATE storage_resources
+SET updated_at = sqlc.arg(updated_at)
+WHERE resource_kind = 'filesystem'
+  AND storage_id = sqlc.arg(storage_id);
 
 -- name: InsertFilesystem :execresult
 INSERT INTO storage_resources (

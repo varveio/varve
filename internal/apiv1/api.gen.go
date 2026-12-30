@@ -344,6 +344,7 @@ const (
 	ErrorCodeINVALIDREQUEST        ErrorCode = "INVALID_REQUEST"
 	ErrorCodeINVENTORYACTIVE       ErrorCode = "INVENTORY_ACTIVE"
 	ErrorCodeINVENTORYCONFLICT     ErrorCode = "INVENTORY_CONFLICT"
+	ErrorCodeINVENTORYINPROGRESS   ErrorCode = "INVENTORY_IN_PROGRESS"
 	ErrorCodeINVENTORYINUSE        ErrorCode = "INVENTORY_IN_USE"
 	ErrorCodeINVENTORYNOTFOUND     ErrorCode = "INVENTORY_NOT_FOUND"
 	ErrorCodeINVENTORYNOTRESUMABLE ErrorCode = "INVENTORY_NOT_RESUMABLE"
@@ -411,6 +412,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeINVENTORYACTIVE:
 		return true
 	case ErrorCodeINVENTORYCONFLICT:
+		return true
+	case ErrorCodeINVENTORYINPROGRESS:
 		return true
 	case ErrorCodeINVENTORYINUSE:
 		return true
@@ -1185,6 +1188,27 @@ func (e PriceBasis) Valid() bool {
 	}
 }
 
+// Defines values for ProtocolAliasResolution.
+const (
+	ProtocolAliasResolutionReaderEnv    ProtocolAliasResolution = "reader_env"
+	ProtocolAliasResolutionReaderLookup ProtocolAliasResolution = "reader_lookup"
+	ProtocolAliasResolutionStatic       ProtocolAliasResolution = "static"
+)
+
+// Valid indicates whether the value is a known member of the ProtocolAliasResolution enum.
+func (e ProtocolAliasResolution) Valid() bool {
+	switch e {
+	case ProtocolAliasResolutionReaderEnv:
+		return true
+	case ProtocolAliasResolutionReaderLookup:
+		return true
+	case ProtocolAliasResolutionStatic:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProtocolOptionType.
 const (
 	ProtocolOptionTypeBool   ProtocolOptionType = "bool"
@@ -1356,6 +1380,48 @@ func (e RegistrationRefreshOutcome) Valid() bool {
 	case RegistrationRefreshOutcomeSkipped:
 		return true
 	case RegistrationRefreshOutcomeSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportFormatOptionType.
+const (
+	ReportFormatOptionTypeBool   ReportFormatOptionType = "bool"
+	ReportFormatOptionTypeEnum   ReportFormatOptionType = "enum"
+	ReportFormatOptionTypeString ReportFormatOptionType = "string"
+)
+
+// Valid indicates whether the value is a known member of the ReportFormatOptionType enum.
+func (e ReportFormatOptionType) Valid() bool {
+	switch e {
+	case ReportFormatOptionTypeBool:
+		return true
+	case ReportFormatOptionTypeEnum:
+		return true
+	case ReportFormatOptionTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportFormatToolRequirement.
+const (
+	ReportFormatToolRequirementNone     ReportFormatToolRequirement = "none"
+	ReportFormatToolRequirementOptional ReportFormatToolRequirement = "optional"
+	ReportFormatToolRequirementRequired ReportFormatToolRequirement = "required"
+)
+
+// Valid indicates whether the value is a known member of the ReportFormatToolRequirement enum.
+func (e ReportFormatToolRequirement) Valid() bool {
+	switch e {
+	case ReportFormatToolRequirementNone:
+		return true
+	case ReportFormatToolRequirementOptional:
+		return true
+	case ReportFormatToolRequirementRequired:
 		return true
 	default:
 		return false
@@ -2101,7 +2167,7 @@ type BucketOptions = OptionValues
 // Example: {"profile":"lab-readonly","requester_pays":null}
 type BucketOptionsPatch = OptionValues
 
-// BucketReader Who reads a Bucket. `client`: the client that runs a command reads the Bucket, with its own credentials, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
+// BucketReader Who reads a Bucket or listable remote Filesystem. `client`: the client that runs a command reads the storage, with its own credentials or host configuration, and sends the server what it read; the server refuses to read it. `server`: only the server reads it. `Storage.reader` says what each value reads and refuses.
 //
 // Example: client
 type BucketReader string
@@ -2312,10 +2378,29 @@ type CreateCloudAccountResult struct {
 	Created bool `json:"created"`
 }
 
-// CreateInventoryRequest How to list a storage. Every member is optional, and so is the body.
+// CreateInventoryReportRequest Convert a remote provider report into a managed inventory on the server. Mutually exclusive with `anonymous`.
+//
+// Example: {"format":"s3-inventory","location":"s3://example-inventories/archive/2026-11-20/manifest.json","options":{"s3_region":"us-east-1"}}
+type CreateInventoryReportRequest struct {
+	// Format Report format name from `listReportFormats` (for example `s3-inventory`, `s3-metadata`, `gcs-insights`, `gcs-inventory`).
+	Format string `json:"format"`
+
+	// Location Remote report source URI accepted by `format` and permitted by the server's `--allow-import-from` configuration.
+	Location string `json:"location"`
+
+	// Options Format-specific options permitted under the fail-closed server policy (strings or booleans). Storage-implied options are derived from the target storage; conflicting caller values are refused.
+	Options *OptionValues `json:"options,omitempty"`
+}
+
+// CreateInventoryRequest How to create a managed inventory of a storage: either list the storage live (with optional `anonymous`) or convert a remote provider report (`report`). Every member is optional, and so is the body. `anonymous` and `report` are mutually exclusive.
 type CreateInventoryRequest struct {
-	// Anonymous List a Bucket without credentials, as a public bucket allows. A Bucket whose `Storage.anonymous` is true is listed so without it. Refused for a Filesystem, whichever value it has.
+	// Anonymous List a Bucket without credentials, as a public bucket allows. A Bucket whose `Storage.anonymous` is true is listed so without it. Refused for a Filesystem, whichever value it has, and mutually exclusive with `report`.
 	Anonymous *bool `json:"anonymous,omitempty"`
+
+	// Report Convert a remote provider report into a managed inventory on the server. Mutually exclusive with `anonymous`.
+	//
+	// Example: {"format":"s3-inventory","location":"s3://example-inventories/archive/2026-11-20/manifest.json","options":{"s3_region":"us-east-1"}}
+	Report *CreateInventoryReportRequest `json:"report,omitempty"`
 }
 
 // CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or commits a listing.
@@ -2387,12 +2472,15 @@ type CreatePathRequest struct {
 	Tags    wire.Field[map[string]*string] `json:"tags,omitzero"`
 }
 
-// CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
-// and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
-// (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
-// `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
-// and `refresh` only with `filesystem`. Any other member is refused with
-// `INVALID_REQUEST`.
+// CreateStorageRequest A Filesystem or a Bucket to add: exactly one of `filesystem`, for a
+// local disk or an import-only external filesystem (`filesystem.external_uri`),
+// and `uri`, for a Bucket or a remote Filesystem (such as
+// `hdfs://NAMESERVICE`). The scheme of `uri` says the storage's
+// protocol. `options`, `pricing_settings`, `cloud_account_id`,
+// `anonymous` and `lookup_location` are taken only with a Bucket `uri`,
+// `reader` with a Bucket or listable remote Filesystem `uri`, and
+// `refresh` only with a local disk `filesystem.path`. Any other member
+// is refused with `INVALID_REQUEST`.
 //
 // Example: {"options":{"region":"eu-west-1"},"slug":"archive","uri":"s3://example-archive"}
 type CreateStorageRequest struct {
@@ -2408,7 +2496,7 @@ type CreateStorageRequest struct {
 	// Description Free text about the storage.
 	Description *string `json:"description,omitempty"`
 
-	// Filesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+	// Filesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 	//
 	// Example: {"path":"/mnt/work/atlas"}
 	Filesystem *NewFilesystem `json:"filesystem,omitempty"`
@@ -2416,7 +2504,7 @@ type CreateStorageRequest struct {
 	// InventoryRetention Which of its inventories Varve keeps (`Storage.inventory_retention`). Absent, a new storage has `two`.
 	InventoryRetention *InventoryRetention `json:"inventory_retention,omitempty"`
 
-	// LiveListing Whether Varve may read it directly. New storage has it on by default.
+	// LiveListing Whether Varve may read it directly. New local disk Filesystems and Buckets have it on by default; non-live-capable remote and import-only external Filesystems have it off by default.
 	LiveListing *bool `json:"live_listing,omitempty"`
 
 	// LookupLocation Ask the provider for a Bucket's location when adding it.
@@ -2434,19 +2522,19 @@ type CreateStorageRequest struct {
 	// Example: {"location":"us","location_type":"multi-region"}
 	PricingSettings *PricingSettings `json:"pricing_settings,omitempty"`
 
-	// Reader Who reads the Bucket (`Storage.reader`). Absent, a new Bucket takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a Filesystem with `INVALID_REQUEST`.
+	// Reader Who reads the Bucket or listable remote Filesystem (`Storage.reader`). Absent, a new Bucket or listable remote Filesystem takes the server's default (`Server.default_bucket_reader`), which is `server` unless the server was started with another. Refused for a local disk or import-only external Filesystem with `INVALID_REQUEST`.
 	Reader *BucketReader `json:"reader,omitempty"`
 
 	// Refresh Whether the folder this call registers in a Filesystem gets a first observation, as `CreatePathRequest.refresh` says. False takes none, and the folder is registered unmeasured; the look at the folder that `registerPath` describes is not skipped. Adding a Bucket, or a Filesystem of another machine (`NewFilesystem.machine_id`), registers nothing, so the member is refused there with `INVALID_REQUEST`, whichever value it has.
 	Refresh *bool `json:"refresh,omitempty"`
 
-	// Slug The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket and sends null is refused with `INVALID_REQUEST`.
+	// Slug The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a local disk Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket or a remote/imported Filesystem and sends null is refused with `INVALID_REQUEST`.
 	Slug *Slug `json:"slug,omitempty"`
 
 	// Tags Tags to set on the storage, which every path in it inherits.
 	Tags *Tags `json:"tags,omitempty"`
 
-	// URI The Bucket's address, such as `s3://example-archive` or `az://mediastore/images`: a scheme of `Protocol.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused.
+	// URI The storage's address, such as `s3://example-archive`, `az://mediastore/images`, `hdfs://analytics`, or a Bucket alias listed in `Protocol.aliases` (such as `t3://example-tigris`, `tigris://example-tigris`, `b2://example-b2` or `r2://example-r2`): a protocol scheme (or `ProtocolAlias.scheme`) and its address parts. One `/` may end it. An address that goes on to name a key or path is refused. A Bucket alias expands offline to its canonical protocol URI and implied defaults (preserving explicit `options`) before identity, repeat, cloud-account and endpoint checks. An alias that still requires reader-side environment or network discovery on the API is refused with `INVALID_REQUEST` without overloading `lookup_location`.
 	URI *string `json:"uri,omitempty"`
 }
 
@@ -2778,9 +2866,10 @@ type ErrorBody struct {
 	// | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
+	// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
 	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
-	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
+	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion | `inventory_id`, `status`, `reason`: `status`, `workspace_missing` or `report_conversion` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 	// | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
 	// | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
@@ -2871,9 +2960,10 @@ type ErrorBody struct {
 // | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, resuming another, or making `client` the `reader` of a Bucket the server reads (*A new reader* in spec/api/updateStorage.md) | `storage_id`, `inventory_id` (the one that is active) |
+// | `INVENTORY_IN_PROGRESS` | 409 | `createInventory` cannot join the storage's active inventory because a live listing conflicts with a report conversion, an unpinned report conversion is already active, or another report conversion request is active | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
 // | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`commitInventory`, *What is read while it is in use* in spec/api/commitInventory-prefix.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_too_large` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (a Filesystem listing a client committed was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md), `use_not_finished` (in `use_error` alone: the commit that recorded the inventory ended before it was put in use; *Record it, then put it in use* in spec/api/commitInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path`; for `unreadable`, also `cause` `client_reader` and `bucket_storage_id` when the listing is kept in place inside a Bucket whose `reader` is `client` (*Reading it afterwards* in spec/api/commitInventory.md) |
-// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
+// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, whose folder is gone, or that is a report conversion | `inventory_id`, `status`, `reason`: `status`, `workspace_missing` or `report_conversion` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 // | `PATH_REFRESH_CONFLICT` | 409 | `reserveDropOff` (with `plan_token`) or `completePathRefresh` cannot use its refresh plan, and the client may refresh again from a new plan (`beginPathRefresh`): a path was registered at or under the path named after the refresh began and the request did not say `allow_new_registrations` (`path_registered`), the plan has expired (`expired`), a completion holds or used the plan already (`plan_used`), this handler does not know the plan (`plan_unknown`), or the inventory in use is no longer the plan's base (`inventory_changed`) (*The order of the checks* in spec/api/completePathRefresh.md) | `storage_id`, `path` (null on `reserveDropOff`), `reason`: `path_registered`, `expired`, `plan_used`, `plan_unknown` or `inventory_changed` |
 // | `STORAGE_NOT_LISTABLE` | 409 | A client would send a listing of a Bucket this server cannot take one of (`reserveDropOff` and `commitInventory`, *Who may send a listing* in spec/api/reserveDropOff.md). Or the operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account does not say whether its namespace is flat or hierarchical, without the option `assume_flat` (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
@@ -3154,10 +3244,10 @@ type Inventory struct {
 	// Result What the listing holds, once it is `completed`; null in every other status.
 	Result *InventoryResult `json:"result"`
 
-	// Resumable True when `resumeInventory` would be accepted for this inventory itself: it is `interrupted`, and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md).
+	// Resumable True when `resumeInventory` would be accepted for this inventory itself: it is an `interrupted` direct listing (never a managed report conversion), and its folder is there. Another attempt needs no more: it carries on from a checkpoint when the folder holds one it can use, and lists from the beginning otherwise (`createInventory`, *Attempts* in spec/api/createInventory.md).
 	Resumable bool `json:"resumable"`
 
-	// ResumeReason For an `interrupted` inventory, what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null.
+	// ResumeReason For an `interrupted` direct listing (omitted for managed report conversions, which cannot be resumed), what `resumeInventory` would do: `checkpoint_available`, carry on from the lister's checkpoint; `not_started`, list from the beginning, as nothing was listed; `restart_required`, list from the beginning, as the checkpoint cannot be used; `workspace_missing`, refuse, as the inventory's folder is gone. The member is left out in every other status: the server never sends it null.
 	ResumeReason *InventoryResumeReason `json:"resume_reason,omitempty"`
 
 	// ScopePrefix For an imported Filesystem folder, its path inside the Filesystem in the form of spec/api/wire-rules.md (*Paths*), never the root, in the spelling the disk returned at the commit. For an imported Bucket key prefix, that prefix to the letter, ending in `/` (`commitInventory`, *A listing of one prefix, imported* in spec/api/commitInventory-prefix.md). It never changes. Null for a listing of the whole storage, and for no other.
@@ -3891,12 +3981,15 @@ type NewAWSAccount struct {
 	Profile *AWSProfile `json:"profile,omitempty"`
 }
 
-// NewFilesystem A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
+// NewFilesystem A folder on the server's machine whose Filesystem is to be added; with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read; or, with `external_uri`, an import-only external filesystem identified by its canonical URI. Exactly one of `path` and `external_uri` is required.
 //
 // Example: {"path":"/mnt/work/atlas"}
 type NewFilesystem struct {
 	// BootVolumeGroup The boot volume group the client read on another machine, when `path` is the top of a Mac's boot disk. The server records it. For a folder of the server's machine, where the server reads the group itself, it is refused with `INVALID_REQUEST`.
 	BootVolumeGroup *BootVolumeGroup `json:"boot_volume_group,omitempty"`
+
+	// ExternalURI The canonical URI of an import-only external filesystem (such as `https://opendata.dwd.de/`). Must carry a valid scheme and must not contain embedded user credentials, a query string, or a fragment. Varve never connects to this URI; inventories are imported from Swath datasets whose `source.uri` matches it verbatim. Mutually exclusive with `path`, `machine_id`, `mount_only`, `write_marker` and `boot_volume_group`.
+	ExternalURI *string `json:"external_uri,omitempty"`
 
 	// MachineID The machine `path` is on. Absent, or the ID of the machine the server runs on, `path` is a folder there. The ID of another machine of the record (`addMachine`) adds a Filesystem of that machine, and the server reads none of it. An ID no machine has is `MACHINE_NOT_FOUND`.
 	MachineID *MachineID `json:"machine_id,omitempty"`
@@ -3904,8 +3997,8 @@ type NewFilesystem struct {
 	// MountOnly Refuse a folder that is not the top of its mount, with `NOT_A_MOUNT`, instead of adding the mount that holds it and registering the folder. For a Filesystem of another machine `path` is always the top of its mount: `true` is taken, and `false` is refused with `INVALID_REQUEST`.
 	MountOnly *bool `json:"mount_only,omitempty"`
 
-	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md).
-	Path string `json:"path"`
+	// Path An absolute path of an existing folder on the machine the server runs on. Never a symbolic link, and never reached through one. For a Filesystem of another machine, the top of a mount on that machine, spelled as `FilesystemSettings.path` requires (*A Filesystem of another machine* in spec/api/addStorage.md). Mutually exclusive with `external_uri`.
+	Path string `json:"path,omitempty"`
 
 	// WriteMarker Also write the Filesystem's marker at the top of its mount, as `writeStorageMarker` does without `force`. A marker in the way refuses the whole request, as `addStorage` says; a file that cannot be created leaves the Filesystem added, and `marker` in the answer says why. For a Filesystem of another machine, whose disk the server does not reach, `true` is refused with `INVALID_REQUEST`.
 	WriteMarker *bool `json:"write_marker,omitempty"`
@@ -5545,10 +5638,13 @@ type PricingSettingsPatch struct {
 // needs to add one: the parts of its address, its options, and what
 // pricing settings it takes. A server of another version can have others.
 //
-// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
+// Example: {"address":[{"label":"Store ID","name":"store","pattern":"^store_[0-9A-Za-z]+$"}],"aliases":[],"anonymous":false,"cloud_account_provider":null,"credentials":"The BLOB_READ_WRITE_TOKEN environment variable","label":"Vercel Blob","name":"vercel_blob","options":[{"class":"credential_ref","costs":false,"flag":"vercel-token-env","help":"The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN","identity":false,"label":"Token variable","name":"token_env","pattern":"^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$","required":false,"type":"string"}],"presets":[],"pricing_settings":[],"scheme":"vercel"}
 type Protocol struct {
 	// Address The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`.
 	Address []ProtocolAddressPart `json:"address"`
+
+	// Aliases Other address schemes that expand to this protocol at one service, sorted by scheme; empty for none.
+	Aliases []ProtocolAlias `json:"aliases"`
 
 	// Anonymous Whether a public Bucket can be read without credentials (`Storage.anonymous`).
 	Anonymous bool `json:"anonymous"`
@@ -5589,6 +5685,32 @@ type ProtocolAddressPart struct {
 	// Pattern A regular expression its value matches; absent when there is none to give.
 	Pattern *string `json:"pattern,omitempty"`
 }
+
+// ProtocolAlias An address scheme that expands to a protocol at one service, such as `t3://` for Tigris, `b2://` for Backblaze B2, or `r2://` for Cloudflare R2.
+//
+// Example: {"defaults":{"endpoint_url":"https://t3.storage.dev","path_style":false,"region":"auto"},"help":"A Tigris bucket at https://t3.storage.dev with region auto and virtual-host addressing","label":"Tigris","resolution":"static","scheme":"t3","supports_anonymous":true}
+type ProtocolAlias struct {
+	// Defaults Static option values implied by the alias when not given explicitly.
+	Defaults OptionValues `json:"defaults"`
+
+	// Help What the alias expands to, in one sentence.
+	Help string `json:"help"`
+
+	// Label The service's name for people.
+	Label string `json:"label"`
+
+	// Resolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+	Resolution ProtocolAliasResolution `json:"resolution"`
+
+	// Scheme The alias address scheme in lower case, without `://`.
+	Scheme string `json:"scheme"`
+
+	// SupportsAnonymous Whether an offline provider-owned destination recipe exists for anonymous access without reader-specific credentials or account IDs. Resolution requirements still apply (for example, `b2://` still needs an explicit `region` option to expand without discovery).
+	SupportsAnonymous bool `json:"supports_anonymous"`
+}
+
+// ProtocolAliasResolution What completing the alias needs beyond its static defaults: `static` completes offline, `reader_env` may read the reader's environment or shared configuration, and `reader_lookup` may contact the service on the reading machine.
+type ProtocolAliasResolution string
 
 // ProtocolList Every protocol this server reads Buckets by.
 //
@@ -5953,6 +6075,144 @@ type RelinkedPath struct {
 	Registration *Path `json:"registration"`
 }
 
+// ReportFormat One native provider report format that Varve can convert and import into
+// an inventory, with its source location rules, options, external tool
+// requirement, and server conversion availability.
+//
+// Example: {"label":"Amazon S3 Inventory","location":{"accepts_local_path":true,"help":"An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH","label":"Manifest or directory","local_only":false,"placeholder":"s3://bucket/path/manifest.json","schemes":["s3"]},"name":"s3-inventory","options":[],"schema":"s3-objects/v1","server_available":true,"server_supported":true,"summary":"an AWS S3 Inventory report (CSV, Parquet or ORC)","target_protocol":"s3","tool":{"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}}
+type ReportFormat struct {
+	// Label Its name for people.
+	Label string `json:"label"`
+
+	// Location What forms of source location a report format accepts.
+	//
+	// Example: {"accepts_local_path":true,"help":"An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH","label":"Manifest or directory","local_only":false,"placeholder":"s3://bucket/path/manifest.json","schemes":["s3"]}
+	Location ReportFormatLocation `json:"location"`
+
+	// Name Format identifier accepted by `createInventory` (`report.format`) and `varve inventory import --format`.
+	Name string `json:"name"`
+
+	// Options Format-specific options, excluding versioned-output options, in name order.
+	Options []ReportFormatOption `json:"options"`
+
+	// Schema Swath dataset schema written by this format (for example `s3-objects/v1`).
+	Schema string `json:"schema"`
+
+	// ServerAvailable Whether this server can run conversions of this format now: `server_supported` and, when `tool.requirement` is `required`, that tool is available on the server.
+	ServerAvailable bool `json:"server_available"`
+
+	// ServerSupported Whether this format supports server-side conversion (`createInventory` with `report`): true when not local-only and targeting a protocol.
+	ServerSupported bool `json:"server_supported"`
+
+	// Summary Short description of the provider report.
+	Summary string `json:"summary"`
+
+	// TargetProtocol Protocol of the storage this report describes (`s3`, `gcs`, `hdfs`), or null for an external listing (`listing`).
+	TargetProtocol *string `json:"target_protocol"`
+
+	// Tool External command-line tool that a report format may or must invoke during conversion.
+	//
+	// Example: {"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}
+	Tool ReportFormatTool `json:"tool"`
+}
+
+// ReportFormatLocation What forms of source location a report format accepts.
+//
+// Example: {"accepts_local_path":true,"help":"An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH","label":"Manifest or directory","local_only":false,"placeholder":"s3://bucket/path/manifest.json","schemes":["s3"]}
+type ReportFormatLocation struct {
+	// AcceptsLocalPath Whether the format accepts a local filesystem path.
+	AcceptsLocalPath bool `json:"accepts_local_path"`
+
+	// Help What location to give, in one sentence.
+	Help string `json:"help"`
+
+	// Label Its name for people.
+	Label string `json:"label"`
+
+	// LocalOnly Whether the format accepts only local filesystem paths.
+	LocalOnly bool `json:"local_only"`
+
+	// Placeholder An example location for input fields.
+	Placeholder string `json:"placeholder"`
+
+	// Schemes Remote URI schemes the format accepts, without `://`, such as `s3`, `gs` or `bq`; empty for local-only formats.
+	Schemes []string `json:"schemes"`
+}
+
+// ReportFormatOption One format-specific option of a native report format.
+//
+// Example: {"class":"plain","costs":false,"derived_from_storage":false,"destination":true,"flag":"s3-region","help":"The region of an s3:// source bucket","label":"S3 region","name":"s3_region","required":false,"server_settable":true,"type":"string","writes_staging":false}
+type ReportFormatOption struct {
+	// Class What its value is: `plain`, `local`, `endpoint`, or `credential_ref`.
+	Class string `json:"class"`
+
+	// Costs Whether setting it can direct or cap cloud query or request charges.
+	Costs bool `json:"costs"`
+
+	// Default The option's default value as typed; absent when there is none.
+	Default *string `json:"default,omitempty"`
+
+	// DerivedFromStorage Whether Varve automatically derives this option from the target storage (such as `bucket` for `gcs-insights`, `hdfs_nameservice` for `hdfs-fsimage`, and `source_uri` for `listing`).
+	DerivedFromStorage bool `json:"derived_from_storage"`
+
+	// Destination Whether setting it can change the remote host or destination contacted.
+	Destination bool `json:"destination"`
+
+	// Flag The `swath import` CLI flag name without leading dashes.
+	Flag string `json:"flag"`
+
+	// Help What it does, in one sentence.
+	Help string `json:"help"`
+
+	// Label Its name for people.
+	Label string `json:"label"`
+
+	// Name Stable snake_case option name.
+	Name string `json:"name"`
+
+	// Required Whether every conversion of this format requires it.
+	Required bool `json:"required"`
+
+	// ServerSettable Whether a server-side conversion (`createInventory` with `report`) accepts this option under the fail-closed server policy.
+	ServerSettable bool `json:"server_settable"`
+
+	// Type An `enum` is a string among `values`.
+	Type ReportFormatOptionType `json:"type"`
+
+	// Values The accepted values of an `enum`; absent for another type.
+	Values *[]string `json:"values,omitempty"`
+
+	// WritesStaging Whether setting it writes temporary files to a remote staging prefix.
+	WritesStaging bool `json:"writes_staging"`
+}
+
+// ReportFormatOptionType An `enum` is a string among `values`.
+type ReportFormatOptionType string
+
+// ReportFormatPage Every native provider report format this server knows.
+//
+// Example: {"items":[]}
+type ReportFormatPage struct {
+	Items []ReportFormat `json:"items"`
+}
+
+// ReportFormatTool External command-line tool that a report format may or must invoke during conversion.
+//
+// Example: {"name":"duckdb","note":"Required for ORC reports (with the orc extension) and for range-sorting heavily disordered inputs.","requirement":"optional"}
+type ReportFormatTool struct {
+	// Name Executable name (such as `duckdb`), or null when `requirement` is `none`.
+	Name *string `json:"name"`
+
+	// Note When the tool is used, or null when `requirement` is `none`.
+	Note *string `json:"note"`
+
+	// Requirement Whether conversion never, optionally, or always needs the tool.
+	Requirement ReportFormatToolRequirement `json:"requirement"`
+}
+
+// ReportFormatToolRequirement Whether conversion never, optionally, or always needs the tool.
+type ReportFormatToolRequirement string
+
 // ReserveDropOffRequest The kind of drop-off a client asks for, and what it puts there: give `origin` for a listing, or `plan_token` for a refresh patch, never both or neither.
 //
 // Example: {"kind":"upload","origin":"client"}
@@ -6084,7 +6344,7 @@ type Storage struct {
 	// Description Free text about the storage; null when there is none.
 	Description *string `json:"description"`
 
-	// Filesystem Where a Filesystem is; null for a Bucket.
+	// Filesystem Where a local disk Filesystem is; null for a Bucket or a remote/imported Filesystem.
 	Filesystem *FilesystemSettings `json:"filesystem"`
 
 	// ID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -6143,7 +6403,7 @@ type Storage struct {
 	// The full rules are in spec/api/schemas/Storage.md#live_listing, beside this file.
 	LiveListing bool `json:"live_listing"`
 
-	// Options The options a Bucket was given, and those Varve filled in when it was added; `{}` when there are none, and null for a Filesystem. A read-only server leaves out each of class `credential_ref`.
+	// Options The options a Bucket or remote/imported Filesystem was given, and those Varve filled in when it was added; `{}` when there are none, and null for a local disk Filesystem. A read-only server leaves out each of class `credential_ref`.
 	Options BucketOptions `json:"options"`
 
 	// Pricing The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from `options` or `pricing_settings`. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line.
@@ -6152,13 +6412,14 @@ type Storage struct {
 	// PricingSettings What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem.
 	PricingSettings *PricingSettings `json:"pricing_settings"`
 
-	// Protocol The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored.
+	// Protocol The protocol a Bucket or remote/imported Filesystem uses, such as `s3`, `gcs`, `azure_blob`, `hdfs` or `external`; null for a local disk Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored.
 	Protocol *string `json:"protocol"`
 
-	// Reader Who reads a Bucket: who makes its live reads, its listings and
-	// the first measurement of a path registered in it. Null for a
-	// Filesystem, which its own machine reads
-	// (`FilesystemSettings.machine_id`).
+	// Reader Who reads a Bucket or listable remote Filesystem: who makes its
+	// listings (and, for a Bucket, its live reads and first path
+	// measurements). Null for a local disk Filesystem, which its own
+	// machine reads (`FilesystemSettings.machine_id`), and for an
+	// import-only external Filesystem.
 	//
 	// The full rules are in spec/api/schemas/Storage.md#reader, beside this file.
 	Reader *BucketReader `json:"reader"`
@@ -6172,7 +6433,7 @@ type Storage struct {
 	// UpdatedAt When its slug, description, tags, attributes or any setting last changed. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// URI Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
+	// URI Where the storage is, for showing: `file:///mnt/work`, `hdfs://analytics`, `https://opendata.dwd.de/`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket or remote/imported Filesystem it is the address it was added by. It alone does not identify a Bucket: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know.
 	URI string `json:"uri"`
 }
 
@@ -7437,10 +7698,10 @@ type QueryPathsGetParamsGroupFigures string
 
 // ListPublicBucketEntriesParams defines parameters for ListPublicBucketEntries.
 type ListPublicBucketEntriesParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
@@ -7459,10 +7720,10 @@ type ListPublicBucketEntriesParams struct {
 
 // GetPublicBucketPathPatternsParams defines parameters for GetPublicBucketPathPatterns.
 type GetPublicBucketPathPatternsParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
@@ -7471,10 +7732,10 @@ type GetPublicBucketPathPatternsParams struct {
 
 // GetPublicBucketUsageParams defines parameters for GetPublicBucketUsage.
 type GetPublicBucketUsageParams struct {
-	// URI Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
+	// URI Provider Bucket URI (or a public-safe offline alias from `Protocol.aliases`, such as `t3://`, `tigris://`, or `b2://` with an explicit `region` option) including the literal key prefix. A recorded Bucket is read as it is recorded; an alias matches a recorded Bucket only at its expanded endpoint. Pending or non-public aliases (such as `r2://` or bare `b2://`) and non-plain or cost options are refused with `INVALID_REQUEST`.
 	URI PublicBucketURIParam `form:"uri" json:"uri"`
 
-	// Option An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+	// Option An option for a Bucket the record does not hold — or an option supplied with a public alias URI (such as `region=us-east-005` for `b2://`), which is also accepted when the expanded alias matches a recorded Bucket and every supplied option matches that Bucket's recorded options — as `NAME=VALUE`, repeated for additional options. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an AWS `s3://` read starts in us-east-1 and retries once in the region S3 reports; alias URIs use their expanded endpoint and region instead.
 	Option *PublicBucketOptionParam `form:"option,omitempty" json:"option,omitempty"`
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
@@ -8396,6 +8657,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with PATCH /record/machine (the `UpdateRecordMachine` operationId).
 	UpdateRecordMachineWithApplicationMergePatchPlusJSONBody(ctx context.Context, body UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListReportFormats List the native provider report formats Varve can convert
+	//
+	// Answers the provider report formats supported by this build, their source location rules, options, external tool requirements, and whether this server can run conversions of each format.
+	//
+	// Corresponds with GET /report-formats (the `ListReportFormats` operationId).
+	ListReportFormats(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListStorage List recorded Filesystems and Buckets
 	//
@@ -9699,6 +9967,23 @@ func (c *Client) UpdateRecordMachineWithBody(ctx context.Context, contentType st
 // Corresponds with PATCH /record/machine (the `UpdateRecordMachine` operationId).
 func (c *Client) UpdateRecordMachineWithApplicationMergePatchPlusJSONBody(ctx context.Context, body UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateRecordMachineRequestWithApplicationMergePatchPlusJSONBody(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListReportFormats List the native provider report formats Varve can convert
+//
+// Answers the provider report formats supported by this build, their source location rules, options, external tool requirements, and whether this server can run conversions of each format.
+//
+// Corresponds with GET /report-formats (the `ListReportFormats` operationId).
+func (c *Client) ListReportFormats(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListReportFormatsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -12533,6 +12818,33 @@ func NewUpdateRecordMachineRequestWithBody(server string, contentType string, bo
 	return req, nil
 }
 
+// NewListReportFormatsRequest constructs an http.Request for the ListReportFormats method
+func NewListReportFormatsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/report-formats"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListStorageRequest constructs an http.Request for the ListStorage method
 func NewListStorageRequest(server string, params *ListStorageParams) (*http.Request, error) {
 	var err error
@@ -15000,6 +15312,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /record/machine (the `UpdateRecordMachine` operationId).
 	UpdateRecordMachineWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, body UpdateRecordMachineApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateRecordMachineResponse, error)
 
+	// ListReportFormatsWithResponse List the native provider report formats Varve can convert
+	//
+	// Answers the provider report formats supported by this build, their source location rules, options, external tool requirements, and whether this server can run conversions of each format.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /report-formats (the `ListReportFormats` operationId).
+	ListReportFormatsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListReportFormatsResponse, error)
+
 	// ListStorageWithResponse List recorded Filesystems and Buckets
 	//
 	// Varve reads both kinds of storage from the record. Filesystems without slugs come first in ID order, followed by all storage with slugs in slug order.
@@ -16968,6 +17289,54 @@ func (r UpdateRecordMachineResponse) ContentType() string {
 	return ""
 }
 
+type ListReportFormatsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ReportFormatPage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListReportFormatsResponse) GetJSON200() *ReportFormatPage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListReportFormatsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListReportFormatsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListReportFormatsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListReportFormatsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListReportFormatsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListStorageResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -18884,6 +19253,21 @@ func (c *ClientWithResponses) UpdateRecordMachineWithApplicationMergePatchPlusJS
 	return ParseUpdateRecordMachineResponse(rsp)
 }
 
+// ListReportFormatsWithResponse List the native provider report formats Varve can convert
+//
+// Answers the provider report formats supported by this build, their source location rules, options, external tool requirements, and whether this server can run conversions of each format.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /report-formats (the `ListReportFormats` operationId).
+func (c *ClientWithResponses) ListReportFormatsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListReportFormatsResponse, error) {
+	rsp, err := c.ListReportFormats(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListReportFormatsResponse(rsp)
+}
+
 // ListStorageWithResponse List recorded Filesystems and Buckets
 //
 // Varve reads both kinds of storage from the record. Filesystems without slugs come first in ID order, followed by all storage with slugs in slug order.
@@ -20713,6 +21097,39 @@ func ParseUpdateRecordMachineResponse(rsp *http.Response) (*UpdateRecordMachineR
 	return response, nil
 }
 
+// ParseListReportFormatsResponse parses an HTTP response from a ListReportFormatsWithResponse call
+func ParseListReportFormatsResponse(rsp *http.Response) (*ListReportFormatsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListReportFormatsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ReportFormatPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListStorageResponse parses an HTTP response from a ListStorageWithResponse call
 func ParseListStorageResponse(rsp *http.Response) (*ListStorageResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -21745,6 +22162,9 @@ type ServerInterface interface {
 	// UpdateRecordMachine Update or initialize the record's own machine
 	// (PATCH /record/machine)
 	UpdateRecordMachine(w http.ResponseWriter, r *http.Request)
+	// ListReportFormats List the native provider report formats Varve can convert
+	// (GET /report-formats)
+	ListReportFormats(w http.ResponseWriter, r *http.Request)
 	// ListStorage List recorded Filesystems and Buckets
 	// (GET /storage)
 	ListStorage(w http.ResponseWriter, r *http.Request, params ListStorageParams)
@@ -23189,6 +23609,20 @@ func (siw *ServerInterfaceWrapper) UpdateRecordMachine(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateRecordMachine(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReportFormats operation middleware
+func (siw *ServerInterfaceWrapper) ListReportFormats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReportFormats(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24887,6 +25321,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/usage", wrapper.GetPublicBucketUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/record", wrapper.GetRecord)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/record/machine", wrapper.UpdateRecordMachine)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/report-formats", wrapper.ListReportFormats)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage", wrapper.ListStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage", wrapper.AddStorage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage-check", wrapper.CheckNewStorage)
@@ -25955,6 +26390,44 @@ type UpdateRecordMachinedefaultJSONResponse struct {
 }
 
 func (response UpdateRecordMachinedefaultJSONResponse) VisitUpdateRecordMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReportFormatsRequestObject struct {
+}
+
+type ListReportFormatsResponseObject interface {
+	VisitListReportFormatsResponse(w http.ResponseWriter) error
+}
+
+type ListReportFormats200JSONResponse ReportFormatPage
+
+func (response ListReportFormats200JSONResponse) VisitListReportFormatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReportFormatsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListReportFormatsdefaultJSONResponse) VisitListReportFormatsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -27222,6 +27695,9 @@ type StrictServerInterface interface {
 	// UpdateRecordMachine Update or initialize the record's own machine
 	// (PATCH /record/machine)
 	UpdateRecordMachine(ctx context.Context, request UpdateRecordMachineRequestObject) (UpdateRecordMachineResponseObject, error)
+	// ListReportFormats List the native provider report formats Varve can convert
+	// (GET /report-formats)
+	ListReportFormats(ctx context.Context, request ListReportFormatsRequestObject) (ListReportFormatsResponseObject, error)
 	// ListStorage List recorded Filesystems and Buckets
 	// (GET /storage)
 	ListStorage(ctx context.Context, request ListStorageRequestObject) (ListStorageResponseObject, error)
@@ -28053,6 +28529,30 @@ func (sh *strictHandler) UpdateRecordMachine(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRecordMachineResponseObject); ok {
 		if err := validResponse.VisitUpdateRecordMachineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListReportFormats operation middleware
+func (sh *strictHandler) ListReportFormats(w http.ResponseWriter, r *http.Request) {
+	var request ListReportFormatsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListReportFormats(ctx, request.(ListReportFormatsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReportFormats")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReportFormatsResponseObject); ok {
+		if err := validResponse.VisitListReportFormatsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

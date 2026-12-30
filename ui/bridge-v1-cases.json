@@ -57,6 +57,7 @@
     "GET /api/v1/machines/MCH_D6JC2ROFCTC5G3P2M7F0",
     "GET /api/v1/cloud-accounts?cursor=c",
     "GET /api/v1/protocols",
+    "GET /api/v1/report-formats",
     "GET /api/v1/tag-keys?include_varve=true",
     {
       "request": "POST /api/v1/paths/query",
@@ -499,6 +500,9 @@
     "GET /api/v1/protocols?limit=100",
     "GET /api/v1/protocols/s3",
     "POST /api/v1/protocols",
+    "GET /api/v1/report-formats?limit=100",
+    "GET /api/v1/report-formats/s3-inventory",
+    "POST /api/v1/report-formats",
     "GET /api/v1/cloud-accounts/lab-aws",
     "POST /api/v1/cloud-accounts",
     "GET /api/v1",
@@ -1052,6 +1056,21 @@
     {
       "request": "POST /api/v1/storage-check",
       "content_type": "application/json",
+      "body": "{\"uri\":\"t3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"b2://example-archive\",\"options\":{\"region\":\"us-east-005\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"r2://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage-check",
+      "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"cloud_account_id\":\"ca_d6jc2tgfctc5g3p2m7h0\"}"
     },
     {
@@ -1103,6 +1122,31 @@
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
       "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"endpoint_url\":\"https://minio.example\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"t3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"T3://example-archive\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"tigris://example-archive\",\"anonymous\":true}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"b2://example-archive\",\"options\":{\"region\":\"us-east-005\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"r2://example-archive\"}"
     },
     {
       "request": "POST /api/v1/storage",

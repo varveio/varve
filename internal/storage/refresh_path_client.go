@@ -286,7 +286,7 @@ func (service *Refresher) CheckClientRefresh(ctx context.Context, id extid.Stora
 	if path == "" {
 		return refusedMember("path", "a root is listed whole, and its listing is sent (commitInventory)")
 	}
-	if err := CheckClientRead(id, target.filesystem, target.bucket); err != nil {
+	if err := CheckClientLiveRead(id, target.filesystem, target.bucket); err != nil {
 		return err
 	}
 	if !target.liveListing {
@@ -295,12 +295,36 @@ func (service *Refresher) CheckClientRefresh(ctx context.Context, id extid.Stora
 	return nil
 }
 
+// CheckClientLiveRead refuses a live path read (beginPathRefresh and
+// completePathRefresh) of storage id unless clients read that storage AND its
+// protocol supports live reads (Capabilities.Live). Whole-inventory listings
+// (commitInventory) check CheckClientRead (Capabilities.List) instead.
+func CheckClientLiveRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
+	if id.Type == extid.Filesystem && filesystem.Remote != nil {
+		protocol, known := TreeProtocolNamed(filesystem.Remote.Protocol)
+		if !known || !protocol.Capabilities.Live {
+			return RemoteFilesystemNotLiveListable(id, *filesystem.Remote)
+		}
+	}
+	return CheckClientRead(id, filesystem, bucket)
+}
+
 // CheckClientRead refuses a read of the storage id that a client made and
 // sends, unless clients read that storage
 // (api/v1/spec/api/beginPathRefresh.md#the-order-of-the-checks). filesystem or
 // bucket is the storage's record, by its kind.
 func CheckClientRead(id extid.StorageID, filesystem FilesystemRecord, bucket BucketRecord) error {
 	if id.Type == extid.Filesystem {
+		if filesystem.Remote != nil {
+			protocol, known := TreeProtocolNamed(filesystem.Remote.Protocol)
+			if !known || !protocol.Capabilities.List {
+				return RemoteFilesystemNotListable(id, *filesystem.Remote)
+			}
+			if filesystem.Remote.Reader != ReaderClient {
+				return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem read by the client; the server reads this one itself (reader server)", map[string]any{"field": "storage"})
+			}
+			return nil
+		}
 		if filesystem.OnRecordMachine {
 			return apierr.New(apierr.CodeInvalidRequest, "a client reads only a Filesystem of another machine; the server reads this one itself", map[string]any{"field": "storage"})
 		}

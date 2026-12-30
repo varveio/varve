@@ -142,7 +142,7 @@ func (store *Store) PublishPathRefresh(ctx context.Context, id extid.StorageID, 
 
 	queries := sqlcgen.New(tx)
 	if read.ClientRead {
-		if err := requireClientRead(ctx, queries, id); err != nil {
+		if err := requireClientLiveRead(ctx, queries, id); err != nil {
 			return storage.PathRefreshResult{}, err
 		}
 	}

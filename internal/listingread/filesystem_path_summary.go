@@ -36,7 +36,7 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 
 // filesystemPatterns is FilesystemPatterns, admitted.
 func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
-	inventory, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
+	inventory, err := filesystemRecordInventorySource(filesystem)
 	if err != nil {
 		return pathshape.Summary{}, 0, false, usageCause(err)
 	}
@@ -88,6 +88,13 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 	if path != "" {
 		scope = append(scope, '/')
 	}
+	if storage.IsTreeSchema(metadata.SchemaID) {
+		result, unread, err := treePatterns(readCtx, rows, scope, source.limits.summaryRowLimit())
+		if err != nil {
+			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
+		}
+		return result, unread, false, nil
+	}
 	discovery := patternDiscovery{Lister: rows, scope: scope, rows: source.limits.summaryRowLimit()}
 	read := filesystemPatternRead{limit: source.limits.linkedFileLimit()}
 	if handle.ScopePrefix == "" {
@@ -104,29 +111,70 @@ func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem 
 			read.root, err = lease.entry.root.get(readCtx, handle.InventoryID, &discovery)
 		}
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-				return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: discovery.entries, Err: ctxErr}
-			}
-			if refusal, limited := rowLimited(err); limited {
-				return pathshape.Summary{}, 0, false, refusal
-			}
-			return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+			return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, discovery.entries, false, err)
 		}
 	}
 	result, err := read.compute(readCtx, &discovery, discovery.Lister, id, handle.InventoryID)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-			return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: result.EntriesRead, Err: ctxErr}
-		}
-		if refusal, limited := rowLimited(err); limited {
-			return pathshape.Summary{}, 0, false, refusal
-		}
-		if refusedUsage(err) {
-			source.inventories.evict(id, opened)
-		}
-		return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+		return pathshape.Summary{}, 0, false, source.filesystemPatternsError(ctx, id, handle, opened, result.EntriesRead, true, err)
 	}
 	return result, read.unread, read.omitted, nil
+}
+
+func (source *listingSource) filesystemPatternsError(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, opened *swathListing, entriesRead int64, evict bool, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return &pathshape.Stopped{Entries: entriesRead, Err: ctxErr}
+	}
+	if refusal, limited := rowLimited(err); limited {
+		return refusal
+	}
+	if evict && refusedUsage(err) {
+		source.inventories.evict(id, opened)
+	}
+	return usageCause(inventoryListingRefusal(id, handle, err))
+}
+
+// treePatterns computes path patterns over an EntryTree Filesystem listing,
+// emitting regular files (KindFile) by logical length without local POSIX
+// block allocation or hard-link identity.
+func treePatterns(ctx context.Context, rows usage.Walker, scope []byte, rowLimit int64) (pathshape.Summary, int64, error) {
+	var entriesRead, maxUnread int64
+	result, err := pathshape.Compute(ctx, func(emit func(string, int64) error) error {
+		var entries, unread int64
+		_, walkErr := rows.Walk(ctx, listing.WalkRequest{Prefix: scope, Workers: 1}, func(batch listing.WalkBatch) error {
+			entries += int64(len(batch.Entries))
+			unread += int64(len(batch.Unread))
+			if entries > rowLimit {
+				return summaryRowsExceeded(entries, rowLimit)
+			}
+			for _, entry := range batch.Entries {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				switch entry.Kind {
+				case listing.KindUnknown:
+					unread++
+				case listing.KindFile:
+					size := pathshape.UnknownLength
+					if entry.Size != nil {
+						size = *entry.Size
+					}
+					if err := emit(string(entry.Key[len(scope):]), size); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		})
+		entriesRead = max(entriesRead, entries)
+		maxUnread = max(maxUnread, unread)
+		if entries == 0 && (errors.Is(walkErr, listing.ErrNotFound) || errors.Is(walkErr, listing.ErrNotDirectory)) {
+			return nil
+		}
+		return walkErr
+	})
+	result.EntriesRead = entriesRead
+	return result, maxUnread, err
 }
 
 // patternDiscovery records progress before the walks. On a root cache miss,

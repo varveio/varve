@@ -82,6 +82,7 @@ type Inventory struct {
 	CommittedManifestSha256 sql.NullString `db:"committed_manifest_sha256"`
 	ImportedFrom            sql.NullString `db:"imported_from"`
 	ReportFormat            sql.NullString `db:"report_format"`
+	ReportRequestKey        sql.NullString `db:"report_request_key"`
 	HierarchicalNamespace   sql.NullInt64  `db:"hierarchical_namespace"`
 }
 
@@ -191,6 +192,14 @@ type PathTag struct {
 type RecordMachine struct {
 	Singleton int64 `db:"singleton"`
 	MachinePk int64 `db:"machine_pk"`
+}
+
+type RemoteFilesystemBinding struct {
+	StoragePk int64  `db:"storage_pk"`
+	Protocol  string `db:"protocol"`
+	Uri       string `db:"uri"`
+	Settings  string `db:"settings"`
+	Reader    string `db:"reader"`
 }
 
 type SqliteSchema struct {

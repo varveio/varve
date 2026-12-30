@@ -82,6 +82,7 @@ type ReachableRoot struct {
 type ListingSupport interface {
 	CheckReachableRecord(ctx context.Context, record FilesystemRecord) (ReachableRoot, error)
 	Placement() Placement
+	CheckListingRead(ctx context.Context, location string) error
 }
 
 // CheckReachable checks, before its disk is read, that a Filesystem of the

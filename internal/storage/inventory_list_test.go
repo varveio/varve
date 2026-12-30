@@ -49,7 +49,7 @@ func TestListingEndTakesTheFirstRuleThatHolds(t *testing.T) {
 		{"a lister that can carry on", InventoryRecord{}, listingStop{false, nil, false, stopped}, InventoryInterrupted, "", ""},
 		{"a process that ended with no report", InventoryRecord{}, listingStop{false, nil, false, nil}, InventoryInterrupted, "", ""},
 	} {
-		status, result, failure := listingEnd(test.record, test.stop)
+		status, result, failure := listingEnd(test.record, test.stop, finished)
 		if status != test.status || (result != nil) != (status == InventoryCompleted) || (failure != nil) != (status == InventoryFailed) {
 			t.Errorf("%s: (%s, %+v, %+v)", test.name, status, result, failure)
 			continue
@@ -247,7 +247,7 @@ func TestAnInventoryIsRecordedOnlyOnceItsFilesAreHeld(t *testing.T) {
 	defer func() { _ = lister.Close(context.Background()) }()
 
 	storageID := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}}
-	_, created, err := lister.start(context.Background(), storageID, ListingTarget{})
+	_, created, err := lister.start(context.Background(), storageID, ListingTarget{}, nil)
 	if err != nil || created {
 		t.Fatalf("start = %t, %v", created, err)
 	}

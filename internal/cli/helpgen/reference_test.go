@@ -180,7 +180,7 @@ func TestReferenceNamesTheFeaturesACommandReaches(t *testing.T) {
 func TestReferenceKeepsAnArgumentRowWhole(t *testing.T) {
 	pages := contractPages(t)
 
-	if !hasRow(pages["cli/storage-add.md"], "| `PATH\\|URI` |", "or the URI of a bucket or container |") {
+	if !hasRow(pages["cli/storage-add.md"], "| `PATH\\|URI` |", "or the URI of a bucket, container, or remote filesystem |") {
 		t.Errorf("cli/storage-add.md splits the PATH|URI row:\n%s", pages["cli/storage-add.md"])
 	}
 }

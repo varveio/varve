@@ -898,3 +898,15 @@ func TestFilesystemRootRefusesNonFolder(t *testing.T) {
 		})
 	}
 }
+
+func TestObservePlanHandlesKindHardlink(t *testing.T) {
+	zero := int64(0)
+	var plan refreshPlan
+	plan.observe(listing.LookupResult{
+		State: listing.LookupPresent,
+		Entry: &listing.Entry{Key: []byte("a/alias"), Kind: listing.KindHardlink, Size: &zero, LinkTarget: []byte("a/file")},
+	}, nil)
+	if !plan.meaningful || plan.unresolved || plan.kind != observation.KindOther || plan.exact != nil {
+		t.Errorf("plan = %+v, want meaningful KindOther with no exact bytes and not unresolved", plan)
+	}
+}

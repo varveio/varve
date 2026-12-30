@@ -42,6 +42,7 @@ const (
 	CodeCloudAccountConflict  Code = "CLOUD_ACCOUNT_CONFLICT"
 	CodeCloudAccountInUse     Code = "CLOUD_ACCOUNT_IN_USE"
 	CodeInventoryActive       Code = "INVENTORY_ACTIVE"
+	CodeInventoryInProgress   Code = "INVENTORY_IN_PROGRESS"
 	CodeInventoryInUse        Code = "INVENTORY_IN_USE"
 	CodeInventoryNotUsable    Code = "INVENTORY_NOT_USABLE"
 	CodeInventoryNotResumable Code = "INVENTORY_NOT_RESUMABLE"
@@ -94,6 +95,7 @@ var statusByCode = map[Code]int{
 	CodeCloudAccountConflict:  409,
 	CodeCloudAccountInUse:     409,
 	CodeInventoryActive:       409,
+	CodeInventoryInProgress:   409,
 	CodeInventoryInUse:        409,
 	CodeInventoryNotUsable:    409,
 	CodeInventoryNotResumable: 409,

@@ -198,9 +198,19 @@ func (store *Store) DeleteSurplusReceivedInventories(ctx context.Context, id ext
 	return dropped, nil
 }
 
-// requireClientRead refuses a storage that no client reads
-// (storage.CheckClientRead), as the caller's transaction finds it.
+// requireClientRead refuses a storage that no client reads for whole-inventory
+// listing (storage.CheckClientRead), as the caller's transaction finds it.
 func requireClientRead(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID) error {
+	return checkClientAccess(ctx, queries, id, storage.CheckClientRead)
+}
+
+// requireClientLiveRead refuses a storage that no client reads live
+// (storage.CheckClientLiveRead), as the caller's transaction finds it.
+func requireClientLiveRead(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID) error {
+	return checkClientAccess(ctx, queries, id, storage.CheckClientLiveRead)
+}
+
+func checkClientAccess(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, check func(extid.StorageID, storage.FilesystemRecord, storage.BucketRecord) error) error {
 	if id.Type == extid.Filesystem {
 		row, err := queries.GetFilesystemByID(ctx, id.Payload[:])
 		if err != nil {
@@ -210,7 +220,7 @@ func requireClientRead(ctx context.Context, queries *sqlcgen.Queries, id extid.S
 		if err != nil {
 			return err
 		}
-		return storage.CheckClientRead(id, filesystem, storage.BucketRecord{})
+		return check(id, filesystem, storage.BucketRecord{})
 	}
 	row, err := queries.GetBucketByID(ctx, id.Payload[:])
 	if err != nil {
@@ -220,5 +230,5 @@ func requireClientRead(ctx context.Context, queries *sqlcgen.Queries, id extid.S
 	if err != nil {
 		return err
 	}
-	return storage.CheckClientRead(id, storage.FilesystemRecord{}, bucket)
+	return check(id, storage.FilesystemRecord{}, bucket)
 }

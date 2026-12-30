@@ -349,6 +349,16 @@ Steps:
 
 - `to stop that listing: varve inventory cancel INVENTORY_ID`
 
+## [INVENTORY_IN_PROGRESS](../../api/v1/cli/errors/INVENTORY_IN_PROGRESS.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: `SLUG already has an inventory in progress (INVENTORY_ID)`
+
+Steps:
+
+- `to stop that inventory: varve inventory cancel INVENTORY_ID`
+
 ## [INVENTORY_IN_USE](../../api/v1/cli/errors/INVENTORY_IN_USE.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.

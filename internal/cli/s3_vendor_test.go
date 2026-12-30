@@ -468,8 +468,8 @@ func TestCloudflareR2Alias(t *testing.T) {
 			store.serve(t)
 			run := vendorSession(t)
 
-			addVendorBucket(t, run, "r2", "s3://example-r2", "--endpoint-url", "https://"+host, "--s3-region", "auto", "--s3-path-style")
-			stdout, stderr, status := run("refresh", "r2:")
+			addVendorBucket(t, run, "r2-alias", "s3://example-r2", "--endpoint-url", "https://"+host, "--s3-region", "auto", "--s3-path-style")
+			stdout, stderr, status := run("refresh", "r2-alias:")
 			if match := refreshed.FindStringSubmatch(stdout); match != nil {
 				count := strings.ReplaceAll(match[1], ",", "")
 				if count != strconv.Itoa(len(store.keys)) {

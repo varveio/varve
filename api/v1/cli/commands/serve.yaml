@@ -26,10 +26,15 @@
       Bucket added without --reader, unless --default-bucket-reader
       client makes it one read by the client.
 
-      --allow-import-from lets clients import a listing by its address in
-      an object store, when it is under PREFIX. The listing stays where
-      it is, and Varve reads it there with its own credentials. Without
-      the flag, Varve accepts no import by address.
+      --allow-import-from lets clients import a listing or convert a
+      remote provider report under PREFIX. For an object-store listing
+      prefix (s3://, gs://, az://), the listing stays where it is. For
+      server-side report conversion, s3-inventory and gcs-inventory
+      manifests require a whole-bucket prefix (s3://BUCKET or
+      gs://BUCKET) because manifests reference data files across the
+      report bucket; gcs-insights takes bq://PROJECT or
+      bq://PROJECT.NAME. Without the flag, Varve accepts no remote
+      import or server-side report conversion by address.
     description_windows: |
       Varve opens the local record or creates it if needed. Only your
       account can open the named pipe to read and change the record.
@@ -54,10 +59,15 @@
       Bucket added without --reader, unless --default-bucket-reader
       client makes it one read by the client.
 
-      --allow-import-from lets clients import a listing by its address in
-      an object store, when it is under PREFIX. The listing stays where
-      it is, and Varve reads it there with its own credentials. Without
-      the flag, Varve accepts no import by address.
+      --allow-import-from lets clients import a listing or convert a
+      remote provider report under PREFIX. For an object-store listing
+      prefix (s3://, gs://, az://), the listing stays where it is. For
+      server-side report conversion, s3-inventory and gcs-inventory
+      manifests require a whole-bucket prefix (s3://BUCKET or
+      gs://BUCKET) because manifests reference data files across the
+      report bucket; gcs-insights takes bq://PROJECT or
+      bq://PROJECT.NAME. Without the flag, Varve accepts no remote
+      import or server-side report conversion by address.
     flags:
       - name: socket
         value: PATH
@@ -76,7 +86,7 @@
         help: 'Who reads a Bucket added without --reader: server, only this server (the default), or client, the client that runs each command'
       - name: allow-import-from
         value: PREFIX
-        help: 'Let clients import a listing by its address under this s3://, gs:// or az:// prefix. The listing stays where it is'
+        help: 'Let clients import a listing or convert a remote report under this s3://, gs://, az:// or bq://PROJECT[.NAME] prefix (manifest formats need a whole bucket)'
     examples:
       - varve serve
       - varve serve --listen 127.0.0.1:7410

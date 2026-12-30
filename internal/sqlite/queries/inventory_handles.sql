@@ -80,6 +80,7 @@ SELECT
   s.resource_kind,
   CASE
     WHEN s.resource_kind <> 'filesystem' THEN NULL
+    WHEN s.machine_pk IS NULL THEN NULL
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
     ELSE COALESCE(machines.name, '')
   END AS machine,

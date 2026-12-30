@@ -23,6 +23,9 @@ const (
 	RefreshBindingFilesystem RefreshBindingKind = iota + 1
 	// RefreshBindingBucket binds refresh to one configured Bucket.
 	RefreshBindingBucket
+	// RefreshBindingRemoteFilesystem binds refresh/inventory reads to one
+	// remote or imported Filesystem.
+	RefreshBindingRemoteFilesystem
 )
 
 // BucketProvider identifies a supported provider configuration.
@@ -72,11 +75,23 @@ type RefreshBinding struct {
 	kind              RefreshBindingKind
 	filesystemLocator string
 	bucket            BucketRefreshBinding
+	remoteFilesystem  RemoteFilesystemBinding
 
 	// elsewhere marks a Filesystem recorded on another machine
 	// (OnAnotherMachine): its locator names a listing's source, not a tree
 	// on this server.
 	elsewhere bool
+}
+
+// NewRemoteFilesystemRefreshBinding validates and constructs a remote or
+// imported Filesystem binding.
+func NewRemoteFilesystemRefreshBinding(remote RemoteFilesystemBinding) (RefreshBinding, error) {
+	if remote.Protocol == "" || remote.URI == "" {
+		return RefreshBinding{}, errors.New("refresh binding: remote filesystem protocol and URI are required")
+	}
+	remote.Options = maps.Clone(remote.Options)
+	remote.Reader = remote.Reader.OrServer()
+	return RefreshBinding{kind: RefreshBindingRemoteFilesystem, remoteFilesystem: remote}, nil
 }
 
 // NewFilesystemRefreshBinding validates and constructs a Filesystem binding.
@@ -135,6 +150,10 @@ func (binding RefreshBinding) Validate() error {
 		}
 		_, err := NewBucketRefreshBinding(binding.bucket)
 		return err
+	case RefreshBindingRemoteFilesystem:
+		if binding.filesystemLocator != "" || binding.bucket.Provider != "" || binding.remoteFilesystem.Protocol == "" || binding.remoteFilesystem.URI == "" {
+			return errors.New("refresh binding: invalid remote filesystem binding")
+		}
 	default:
 		return errors.New("refresh binding: unknown binding kind")
 	}
@@ -190,6 +209,23 @@ func (binding RefreshBinding) Bucket() (BucketRefreshBinding, bool) {
 	result := binding.bucket
 	result.Options = maps.Clone(binding.bucket.Options)
 	return result, true
+}
+
+// RemoteFilesystem returns a copy of the configured remote/imported Filesystem
+// binding.
+func (binding RefreshBinding) RemoteFilesystem() (RemoteFilesystemBinding, bool) {
+	if binding.kind != RefreshBindingRemoteFilesystem {
+		return RemoteFilesystemBinding{}, false
+	}
+	result := binding.remoteFilesystem
+	result.Options = maps.Clone(binding.remoteFilesystem.Options)
+	return result, true
+}
+
+// IsRemoteFilesystem reports whether binding targets a remote or imported
+// Filesystem.
+func (binding RefreshBinding) IsRemoteFilesystem() bool {
+	return binding.kind == RefreshBindingRemoteFilesystem
 }
 
 // RefreshResolver binds the observers a Refresher reads from and checks the

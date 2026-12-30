@@ -153,14 +153,15 @@ func validateBucketRegion(value string) error {
 	return nil
 }
 
-// normalizeBucketEndpoint is an endpoint in the form a Bucket stores and is
-// named within: the scheme and host in lowercase, the scheme's own port
-// dropped and the path without a '/' at its end. Its scheme is https, or
-// http to whatever host the user names; the scheme is kept, so the two are
-// different endpoints. A host that is a link-local or unspecified address,
-// or the instance metadata service's IPv6 address, is refused whatever the
-// scheme, and so is a numeric host in any form but the canonical one.
-func normalizeBucketEndpoint(value string) (string, error) {
+// CanonicalEndpoint normalizes an endpoint URL to the stored form a Bucket
+// uses for identity comparison: the scheme and host in lowercase, the
+// scheme's own port dropped and the path without a '/' at its end. Its scheme
+// is https, or http to whatever host the user names; the scheme is kept, so
+// the two are different endpoints. A host that is a link-local or unspecified
+// address, or the instance metadata service's IPv6 address, is refused
+// whatever the scheme, and so is a numeric host in any form but the canonical
+// one.
+func CanonicalEndpoint(value string) (string, error) {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Opaque != "" || parsed.Host == "" || parsed.User != nil || parsed.ForceQuery || parsed.RawQuery != "" || strings.Contains(value, "#") {
 		return "", apierr.New(apierr.CodeInvalidRequest, "invalid bucket endpoint URL", nil)
@@ -296,11 +297,11 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 	scheme, rest, ok := strings.Cut(uri, "://")
 	protocol, known := ProtocolOfScheme(scheme)
 	if !ok || !known {
-		return NewBucket{}, "", invalidBucketMember("uri", "must begin with "+schemeList())
+		return NewBucket{}, "", invalidStorageMember("uri", "must begin with "+schemeList())
 	}
 	parts := strings.SplitN(rest, "/", len(protocol.Address)+1)
 	if len(parts) < len(protocol.Address) {
-		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm())
+		return NewBucket{}, "", invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	if len(parts) > len(protocol.Address) {
 		path = parts[len(protocol.Address)]
@@ -308,7 +309,7 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 	}
 	// A user, a query or a fragment is no part of an address, and can hold a secret.
 	if strings.ContainsAny(strings.Join(parts, "/"), "@?#") {
-		return NewBucket{}, "", invalidBucketMember("uri", "must be "+protocol.addressForm())
+		return NewBucket{}, "", invalidStorageMember("uri", "must be "+protocol.addressForm(""))
 	}
 	bucket = NewBucket{Provider: protocol.Provider, Name: parts[len(parts)-1], Namespace: strings.Join(parts[:len(parts)-1], "/")}
 	return bucket, path, nil
@@ -318,7 +319,7 @@ func SplitBucketURI(uri string) (bucket NewBucket, path string, err error) {
 func ParseBucketURI(uri string) (NewBucket, error) {
 	bucket, path, err := SplitBucketURI(uri)
 	if err == nil && path != "" {
-		err = invalidBucketMember("uri", "names a path inside a Bucket; give the Bucket's own address")
+		err = invalidStorageMember("uri", "names a path inside a Bucket; give the Bucket's own address")
 	}
 	return bucket, err
 }

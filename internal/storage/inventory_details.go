@@ -62,7 +62,7 @@ func (lister *InventoryLister) WithDetails(ctx context.Context, record Inventory
 		switch {
 		case record.Status.Active():
 			record.Supervised = lister.runner.InventorySupervised(ctx, record.StorageID, record.ID)
-		case record.Status == InventoryInterrupted:
+		case record.Status == InventoryInterrupted && !record.IsReport():
 			record.ResumeReason = lister.runner.InventoryResumeReason(record.StorageID, record.ID)
 		}
 

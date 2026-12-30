@@ -1,0 +1,34 @@
+type: object
+description: >-
+  What forms of source location a report format accepts.
+required: [schemes, accepts_local_path, local_only, label, placeholder, help]
+properties:
+  schemes:
+    type: array
+    description: >-
+      Remote URI schemes the format accepts, without `://`, such as `s3`,
+      `gs` or `bq`; empty for local-only formats.
+    items:
+      type: string
+  accepts_local_path:
+    type: boolean
+    description: Whether the format accepts a local filesystem path.
+  local_only:
+    type: boolean
+    description: Whether the format accepts only local filesystem paths.
+  label:
+    type: string
+    description: Its name for people.
+  placeholder:
+    type: string
+    description: An example location for input fields.
+  help:
+    type: string
+    description: What location to give, in one sentence.
+example:
+  schemes: [s3]
+  accepts_local_path: true
+  local_only: false
+  label: Manifest or directory
+  placeholder: s3://bucket/path/manifest.json
+  help: An S3 Inventory manifest.json (or its directory), local or s3://BUCKET/PATH

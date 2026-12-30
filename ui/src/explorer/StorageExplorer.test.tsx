@@ -946,15 +946,17 @@ it("marks both sizes of a Filesystem folder under a truncated listing, and the f
 });
 
 it.each([
-  ["filesystem", "full", undefined, "directory", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
-  ["filesystem", "truncated", undefined, "directory", 3_260_416, "≥3.1 MiB", "On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB"],
-  ["filesystem", "truncated", 1, "directory", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
-  ["filesystem", "truncated", undefined, "file", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
-  ["filesystem", "full", undefined, "file", null, "—", "On disk: unavailable · Apparent size: 9.6 MiB"],
-  ["filesystem", "full", undefined, "file", 0, "0 B", "On disk: 0 B · Apparent size: 9.6 MiB"],
-  ["bucket", "full", undefined, "object", null, "9.6 MiB", "Size: 9.6 MiB"],
-  ["bucket", "truncated", undefined, "prefix", null, "≥9.6 MiB", "Size: ≥9.6 MiB"],
-] as const)("shows one %s size and its hover and Details under %s coverage (%s, %s, %s)", async (kind, coverage, unread, type, allocation, cell, hover) => {
+  ["filesystem", undefined, "full", undefined, "directory", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
+  ["filesystem", undefined, "truncated", undefined, "directory", 3_260_416, "≥3.1 MiB", "On disk: ≥3.1 MiB · Apparent size: ≥9.6 MiB"],
+  ["filesystem", undefined, "truncated", 1, "directory", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
+  ["filesystem", undefined, "truncated", undefined, "file", 3_260_416, "3.1 MiB", "On disk: 3.1 MiB · Apparent size: 9.6 MiB"],
+  ["filesystem", undefined, "full", undefined, "file", null, "—", "On disk: unavailable · Apparent size: 9.6 MiB"],
+  ["filesystem", undefined, "full", undefined, "file", 0, "0 B", "On disk: 0 B · Apparent size: 9.6 MiB"],
+  ["filesystem", "logical", "full", undefined, "directory", null, "9.6 MiB", "Size: 9.6 MiB"],
+  ["filesystem", "logical", "full", undefined, "file", null, "9.6 MiB", "Size: 9.6 MiB"],
+  ["bucket", undefined, "full", undefined, "object", null, "9.6 MiB", "Size: 9.6 MiB"],
+  ["bucket", undefined, "truncated", undefined, "prefix", null, "≥9.6 MiB", "Size: ≥9.6 MiB"],
+] as const)("shows one %s (%s) size and its hover and Details under %s coverage (%s, %s, %s)", async (kind, sizeBasis, coverage, unread, type, allocation, cell, hover) => {
   const storageID = kind === "bucket" ? bucketID : workID;
   const measured = { bytes: 10_100_000, allocated_bytes: allocation, modified_at: null };
   const exact = type === "file" || type === "object";
@@ -972,7 +974,7 @@ it.each([
     const page = await response.json() as EntryPage;
     return Response.json({ ...page, listing: { ...page.listing, unread_entries_only: unread } });
   });
-  renderExplorer({ kind, resource: { id: storageID, slug: "test" }, search: { view: "contents" } });
+  renderExplorer({ kind, resource: { id: storageID, slug: "test", sizeBasis }, search: { view: "contents" } });
 
   const row = await screen.findByRole("row", { name: /data/ });
   const size = within(row).getAllByRole("cell")[3];

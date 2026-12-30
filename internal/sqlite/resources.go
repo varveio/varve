@@ -349,7 +349,14 @@ func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.St
 // write transaction holds the record's one write lock, so no inventory
 // becomes active between this check and the commit.
 func checkReaderChange(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.Resource) error {
-	if current.Bucket == nil || changed.Bucket == nil || current.Bucket.Reader == storage.ReaderClient || changed.Bucket.Reader != storage.ReaderClient {
+	switchingToClient := false
+	switch {
+	case current.Bucket != nil && changed.Bucket != nil:
+		switchingToClient = current.Bucket.Reader != storage.ReaderClient && changed.Bucket.Reader == storage.ReaderClient
+	case current.Filesystem != nil && changed.Filesystem != nil && current.Filesystem.Remote != nil && changed.Filesystem.Remote != nil:
+		switchingToClient = current.Filesystem.Remote.Reader != storage.ReaderClient && changed.Filesystem.Remote.Reader == storage.ReaderClient
+	}
+	if !switchingToClient {
 		return nil
 	}
 
@@ -543,7 +550,12 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 			return classify(err)
 		}
 	}
-	if current.Filesystem != nil && !storage.SameFilesystemPlace(*current.Filesystem, *changed.Filesystem) {
+	if current.Filesystem != nil && current.Filesystem.Remote != nil && !storage.SameRemoteFilesystemBinding(current.Filesystem.Remote, changed.Filesystem.Remote) {
+		if err := changeRemoteFilesystemBinding(ctx, queries, *changed.Filesystem, stamp); err != nil {
+			return err
+		}
+	}
+	if current.Filesystem != nil && current.Filesystem.Remote == nil && !storage.SameFilesystemPlace(*current.Filesystem, *changed.Filesystem) {
 		if err := setFilesystemPlace(ctx, queries, *current.Filesystem, *changed.Filesystem, stamp); err != nil {
 			return err
 		}

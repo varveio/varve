@@ -209,8 +209,11 @@ func (s *session) noteFiguresToCount(inventory apiv1.Inventory, label string) {
 
 func (a *app) newInventoryImport() *cobra.Command {
 	var (
-		noUse  bool
-		digest string
+		noUse        bool
+		noWait       bool
+		digest       string
+		reportFormat string
+		options      []string
 	)
 	command := &cobra.Command{
 		Use:   "import STORAGE LOCATION",
@@ -221,35 +224,85 @@ func (a *app) newInventoryImport() *cobra.Command {
 	setSingleRecordTSV(command)
 	command.Flags().BoolVar(&noUse, "no-use", false, "Record it without putting it in use")
 	stringFlag(command, &digest, "expected-digest", "", "DIGEST", "Refuse a listing whose manifest is not sha256:…")
+	stringFlag(command, &reportFormat, "format", "", "FORMAT", "Convert a provider report of this format and import it")
+	arrayFlag(command, &options, "option", "", formKeyValue, "Pass a format-specific option with --format")
+	command.Flags().BoolVar(&noWait, "no-wait", false, "Do not wait for a server-side report conversion; needs --format and --endpoint")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
-		storage, err := inventoryStorageOperand(a.host, args[0])
-		if err != nil {
-			return err
-		}
-		location, remote, err := importLocation(a.host, args[1])
-		if err != nil {
-			return err
-		}
-		imported := listingImport{typed: args[1], location: location, digest: digest}
-		if noUse {
-			imported.use = new(false)
+		if reportFormat == "" {
+			if len(options) > 0 {
+				return mistake("--option needs --format")
+			}
+			if noWait {
+				return mistake("--no-wait needs --format")
+			}
+			storage, err := inventoryStorageOperand(a.host, args[0])
+			if err != nil {
+				return err
+			}
+			location, remote, err := importLocation(a.host, args[1])
+			if err != nil {
+				return err
+			}
+			imported := listingImport{typed: args[1], location: location, digest: digest}
+			if noUse {
+				imported.use = new(false)
+			}
+
+			return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
+				storage, err := s.inventoryStorageName(ctx, storage)
+				if err != nil {
+					return err
+				}
+				send := s.importFolder
+				if remote {
+					send = s.importAddress
+				}
+				recorded, body, err := send(ctx, storage, imported)
+				if err != nil {
+					return err
+				}
+				return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse)
+			})
 		}
 
+		if command.Flags().Changed("expected-digest") {
+			return mistake("--expected-digest cannot be used with --format")
+		}
+		if noWait && a.endpointValue(command) == "" {
+			return mistake("--no-wait needs a server (--endpoint)")
+		}
+		format, ok := storage.LookupReportFormat(reportFormat)
+		if !ok {
+			return mistakef("unknown report format %q", displayWord(reportFormat))
+		}
+		parsedOptions, err := parseReportOptions(format, options)
+		if err != nil {
+			return err
+		}
+		storageOperand, err := inventoryStorageOperand(a.host, args[0])
+		if err != nil {
+			return err
+		}
+		location, remote, err := reportImportLocation(a.host, args[1])
+		if err != nil {
+			return err
+		}
+		reportArgs := reportImportArgs{
+			format:  format,
+			typed:   args[1],
+			loc:     location,
+			remote:  remote,
+			options: parsedOptions,
+			noUse:   noUse,
+			noWait:  noWait,
+		}
 		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
-			storage, err := s.inventoryStorageName(ctx, storage)
+			name, err := s.inventoryStorageName(ctx, storageOperand)
 			if err != nil {
 				return err
 			}
-			send := s.importFolder
-			if remote {
-				send = s.importAddress
-			}
-			recorded, body, err := send(ctx, storage, imported)
-			if err != nil {
-				return err
-			}
-			return s.writeRecordedInventory(ctx, command, body, recorded.Inventory, !noUse)
+			return s.importReport(ctx, command, name, reportArgs)
 		})
 	}
 
@@ -517,6 +570,7 @@ func (s *session) explainNotResumable(ctx context.Context, err error, id string)
 	reason := map[string]string{
 		"status":            "it is " + details.text("status"),
 		"workspace_missing": "its files are gone",
+		"report_conversion": "report conversions cannot be resumed",
 	}[details.text("reason")]
 	if reason == "" {
 		return err

@@ -49,6 +49,10 @@ type NewBucket struct {
 
 	// LookupLocation requests a read of location settings with the server client.
 	LookupLocation bool
+
+	// publicAliasEndpoint is the provider-owned endpoint set by
+	// SplitPublicBucketURI for NewPublicBucketRecord.
+	publicAliasEndpoint string
 }
 
 // BucketAddition is one Bucket for the repository to add, with what is
@@ -94,7 +98,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		return Resource{}, false, false, err
 	}
 	if bucket.Reader != nil && !bucket.Reader.Valid() {
-		return Resource{}, false, false, invalidBucketMember("reader", "is client or server")
+		return Resource{}, false, false, invalidStorageMember("reader", "is client or server")
 	}
 	placement := s.Placement()
 	reader := placement.readerOf(bucket.Reader)
@@ -114,7 +118,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	if explicit {
 		slug = *bucket.Slug
 		if reason := slugRefusal(slug); reason != "" {
-			return Resource{}, false, false, invalidBucketMember("slug", slugProblem(slug, reason))
+			return Resource{}, false, false, invalidStorageMember("slug", slugProblem(slug, reason))
 		}
 	}
 	if err := s.checkNewBucketCloudAccount(ctx, &record); err != nil {
@@ -186,7 +190,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 // clients read
 // (api/v1/spec/api/schemas/CreateStorageRequest.md#lookup_location).
 func clientLooksUp() error {
-	return invalidBucketMember("lookup_location",
+	return invalidStorageMember("lookup_location",
 		"is not taken for a Bucket read by the client: this server reads it for no client, which looks its location up itself and states it")
 }
 
@@ -220,7 +224,7 @@ func addBucketError(err error, record BucketRecord, explicit bool) error {
 	case errors.As(err, &conflict):
 		return slugRequired(record.Slug, "in_use")
 	case errors.Is(err, ErrCloudAccountMismatch):
-		return invalidBucketMember("cloud_account_id", err.Error())
+		return invalidStorageMember("cloud_account_id", err.Error())
 	case errors.Is(err, ErrCloudAccountNotFound):
 		return bucketCloudAccountNotFound(*record.CloudAccount)
 	}
@@ -308,7 +312,7 @@ func (s *Service) checkNewBucketCloudAccount(ctx context.Context, record *Bucket
 // is CLOUD_ACCOUNT_NOT_FOUND.
 func checkBucketCloudAccountIn(record BucketRecord, id extid.Payload, accounts CloudAccountLookup) error {
 	if record.Endpoint() != "" {
-		return invalidBucketMember("cloud_account_id", "is taken by no bucket at an endpoint, which is on no cloud")
+		return invalidStorageMember("cloud_account_id", "is taken by no bucket at an endpoint, which is on no cloud")
 	}
 
 	account, err := accounts(id)
@@ -319,7 +323,7 @@ func checkBucketCloudAccountIn(record BucketRecord, id extid.Payload, accounts C
 		return err
 	}
 	if err := ValidateBucketCloudAccount(record, account); err != nil {
-		return invalidBucketMember("cloud_account_id", err.Error())
+		return invalidStorageMember("cloud_account_id", err.Error())
 	}
 
 	return nil
@@ -331,9 +335,9 @@ func bucketCloudAccountNotFound(id extid.Payload) error {
 	return apierr.New(apierr.CodeCloudAccountNotFound, fmt.Sprintf("no cloud account is %s", typed), map[string]any{"cloud_account": typed})
 }
 
-// invalidBucketMember is INVALID_REQUEST for the one request member at
+// invalidStorageMember is INVALID_REQUEST for the one request member at
 // fault.
-func invalidBucketMember(field, problem string) error {
+func invalidStorageMember(field, problem string) error {
 	return apierr.New(apierr.CodeInvalidRequest, fmt.Sprintf(`"%s" %s`, field, problem), map[string]any{"field": field})
 }
 
@@ -345,6 +349,9 @@ func invalidBucketMember(field, problem string) error {
 func NewPublicBucketRecord(bucket NewBucket) (BucketRecord, error) {
 	protocol, _ := ProtocolOf(bucket.Provider)
 	for _, name := range slices.Sorted(maps.Keys(bucket.Options)) {
+		if name == OptionEndpointURL && bucket.publicAliasEndpoint != "" && bucket.Options[name] == bucket.publicAliasEndpoint {
+			continue
+		}
 		if option, known := protocol.Option(name); known && !option.Transient() {
 			return BucketRecord{}, invalidOption(name, "is not taken for a Bucket the record does not hold")
 		}
@@ -385,7 +392,7 @@ func (bucket NewBucket) Record() (BucketRecord, error) {
 		return BucketRecord{}, NoAnonymousReads(protocol)
 	}
 	if protocol.credentialed(record.Options) || record.CloudAccount != nil {
-		return BucketRecord{}, invalidBucketMember("anonymous", "is not taken by a Bucket with a profile or a cloud account, whose credentials it would not use")
+		return BucketRecord{}, invalidStorageMember("anonymous", "is not taken by a Bucket with a profile or a cloud account, whose credentials it would not use")
 	}
 	return record, nil
 }
@@ -398,7 +405,7 @@ func (bucket NewBucket) root() (*string, map[string]string, error) {
 	if bucket.Description != nil {
 		cleaned, err := cleanDescription(*bucket.Description)
 		if err != nil {
-			return nil, nil, invalidBucketMember("description", "is empty, holds U+0000 or is not UTF-8")
+			return nil, nil, invalidStorageMember("description", "is empty, holds U+0000 or is not UTF-8")
 		}
 		description = &cleaned
 	}
@@ -418,9 +425,9 @@ func (bucket NewBucket) root() (*string, map[string]string, error) {
 	return description, tags, nil
 }
 
-// bucketMember is one member of a request for a Bucket already recorded:
+// storageMember is one member of a request for a Bucket already recorded:
 // whether the request states it, and whether it equals the recorded value.
-type bucketMember struct {
+type storageMember struct {
 	name   string
 	stated bool
 	equal  bool
@@ -437,7 +444,7 @@ type bucketMember struct {
 func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, tags map[string]string, attributes map[string]AttributeValue, recorded Resource) error {
 	stored := *recorded.Bucket
 	compareAnonymous := bucket.Anonymous != nil || (given.Provider == BucketProviderS3 && bucket.LookupLocation)
-	members := []bucketMember{
+	members := []storageMember{
 		{"slug", bucket.Slug != nil, given.Slug == stored.Slug},
 		{"description", description != nil, sameValue(description, recorded.Description)},
 		{"live_listing", bucket.LiveListing != nil, given.LiveListing == stored.LiveListing},
@@ -448,14 +455,14 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 	}
 	protocol, _ := ProtocolOf(stored.Provider)
 	for _, name := range slices.Sorted(maps.Keys(bucket.Options)) {
-		members = append(members, bucketMember{"options." + name, true, sameOption(protocol, name, given.Options[name], stored.Options[name])})
+		members = append(members, storageMember{"options." + name, true, sameOption(protocol, name, given.Options[name], stored.Options[name])})
 	}
 	for _, member := range given.Pricing.members(stored.Pricing) {
-		members = append(members, bucketMember{"pricing_settings." + member.name, member.stated, member.equal})
+		members = append(members, storageMember{"pricing_settings." + member.name, member.stated, member.equal})
 	}
 	for _, key := range slices.Sorted(maps.Keys(tags)) {
 		value, ok := recorded.Tags[key]
-		members = append(members, bucketMember{"tags." + key, true, ok && value == tags[key]})
+		members = append(members, storageMember{"tags." + key, true, ok && value == tags[key]})
 	}
 	recordedAttrs := recorded.Attributes
 	if recordedAttrs == nil {
@@ -463,7 +470,7 @@ func (bucket NewBucket) repeatConflict(given BucketRecord, description *string, 
 	}
 	for _, key := range slices.Sorted(maps.Keys(attributes)) {
 		value, ok := recordedAttrs[key]
-		members = append(members, bucketMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
+		members = append(members, storageMember{"attributes." + key, true, ok && attributeValuesEqual(value, attributes[key])})
 	}
 
 	for _, member := range members {

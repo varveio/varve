@@ -629,3 +629,182 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 	add("another", "http://127.0.0.1:1")
 	refused(nil, apierr.CodeInvalidRequest, "", "names 2 Buckets (another, archive)")
 }
+
+// TestPublicBucketAliasSecurity proves end-to-end that:
+// (a) public-safe offline aliases (t3://bkt/logs/, tigris://bkt/logs/, and
+// b2://bkt/logs/ --s3-region us-east-005) work anonymously through du, ls and
+// patterns while preserving literal key bytes, sending zero credentials and
+// mutating nothing in the record;
+// (b) non-public, pending, or tainted alias requests (r2://bkt, bare b2://bkt,
+// t3://bkt with endpoint_url=https://evil.example, and t3://bkt with
+// profile=prod) are refused with zero provider listing requests.
+func TestPublicBucketAliasSecurity(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("AWS_ACCESS_KEY_ID", "fixture")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "fixture-token")
+	t.Setenv("CLOUDFLARE_ACCOUNT_ID", "0123456789abcdef0123456789abcdef")
+
+	h := newBrowseHarness(t)
+	var providerRequests atomic.Int32
+	var seenPrefixes []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		providerRequests.Add(1)
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Amz-Security-Token") != "" || r.URL.Query().Has("X-Amz-Credential") {
+			t.Error("provider received credentials on anonymous alias read")
+		}
+		prefix := r.URL.Query().Get("prefix")
+		seenPrefixes = append(seenPrefixes, prefix)
+		fmt.Fprintf(w, `<ListBucketResult><Contents><Key>%sa</Key><Size>11</Size><StorageClass>STANDARD</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`, prefix)
+	}))
+	defer provider.Close()
+
+	var observedBindings []storage.BucketRecord
+	h.SetOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+		if !anon || !b.PublicEndpoint() {
+			t.Fatalf("unexpected non-anonymous or non-public binding: anon=%t public=%t", anon, b.PublicEndpoint())
+		}
+		observedBindings = append(observedBindings, b)
+		redirected := b.WithOption(storage.OptionEndpointURL, provider.URL).WithOption(storage.OptionPathStyle, "true")
+		return swathsource.Open(ctx, swathsource.Request{Bucket: &redirected, Anonymous: anon})
+	})
+
+	backend := h.Backend
+	backend.Explore = h.Inventories
+	handler := responsecheck.Handler(t, NewAPIHandler(backend))
+	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		client, err := apiclient.Local(handler)
+		return client, func() error { return nil }, err
+	}
+	before := recordBytes(t, h.Database)
+
+	// (a) Public-safe aliases succeed end-to-end across du, ls, patterns.
+	for _, tc := range []struct {
+		name          string
+		uri           string
+		extraFlags    []string
+		wantPrefix    string
+		wantEndpoint  string
+		wantRegion    string
+		wantPathStyle string
+	}{
+		{
+			name:          "t3",
+			uri:           "t3://fixture-bucket/logs/",
+			wantPrefix:    "logs/",
+			wantEndpoint:  "https://t3.storage.dev",
+			wantRegion:    "auto",
+			wantPathStyle: "false",
+		},
+		{
+			name:          "t3 literal key bytes preserved",
+			uri:           "t3://fixture-bucket/a%2Fb/../c/",
+			wantPrefix:    "a%2Fb/../c/",
+			wantEndpoint:  "https://t3.storage.dev",
+			wantRegion:    "auto",
+			wantPathStyle: "false",
+		},
+		{
+			name:          "tigris",
+			uri:           "tigris://fixture-bucket/logs/",
+			wantPrefix:    "logs/",
+			wantEndpoint:  "https://t3.storage.dev",
+			wantRegion:    "auto",
+			wantPathStyle: "false",
+		},
+		{
+			name:          "b2 with explicit region",
+			uri:           "b2://fixture-bucket/logs/",
+			extraFlags:    []string{"--s3-region", "us-east-005"},
+			wantPrefix:    "logs/",
+			wantEndpoint:  "https://s3.us-east-005.backblazeb2.com",
+			wantRegion:    "us-east-005",
+			wantPathStyle: "true",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, cmd := range []string{"du", "ls", "patterns"} {
+				observedBindings = nil
+				seenPrefixes = nil
+				var out, stderr bytes.Buffer
+				root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})
+				args := append([]string{cmd, tc.uri, "--anonymous", "-o", "json"}, tc.extraFlags...)
+				code := cli.Run(t.Context(), root, args)
+				if code != 0 || stderr.Len() != 0 {
+					t.Fatalf("%v: exit %d, stdout %s, stderr %s", args, code, &out, &stderr)
+				}
+				if len(observedBindings) != 1 {
+					t.Fatalf("%s: observed %d bindings, want 1", cmd, len(observedBindings))
+				}
+				got := observedBindings[0]
+				if got.Endpoint() != tc.wantEndpoint || got.Region() != tc.wantRegion || got.Options[storage.OptionPathStyle] != tc.wantPathStyle {
+					t.Fatalf("%s: binding = (endpoint=%q region=%q path_style=%q), want (%q, %q, %q)",
+						cmd, got.Endpoint(), got.Region(), got.Options[storage.OptionPathStyle],
+						tc.wantEndpoint, tc.wantRegion, tc.wantPathStyle)
+				}
+				if !reflect.DeepEqual(seenPrefixes, []string{tc.wantPrefix}) {
+					t.Fatalf("%s: provider saw prefixes %q, want [%q]", cmd, seenPrefixes, tc.wantPrefix)
+				}
+				var body map[string]any
+				if err := json.Unmarshal(out.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body["uri"] != tc.uri {
+					t.Fatalf("%s: response uri = %v, want %q", cmd, body["uri"], tc.uri)
+				}
+			}
+		})
+	}
+
+	// (b) Non-public, pending, or option-tainted alias requests are refused
+	// with zero provider listing requests (both via API and CLI).
+	client, err := apiclient.Local(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestsBeforeRefusals := providerRequests.Load()
+	for _, tc := range []struct {
+		name    string
+		uri     string
+		options *[]string
+		field   string
+	}{
+		{"r2", "r2://fixture-bucket/logs/", nil, "uri"},
+		{"bare b2", "b2://fixture-bucket/logs/", nil, "uri"},
+		{"t3 custom endpoint", "t3://fixture-bucket/logs/", &[]string{"endpoint_url=https://evil.example"}, "options.endpoint_url"},
+		{"t3 profile", "t3://fixture-bucket/logs/", &[]string{"profile=prod"}, "options.profile"},
+	} {
+		t.Run("refused API "+tc.name, func(t *testing.T) {
+			_, err := client.GetPublicBucketUsageWithResponse(t.Context(), &apiv1.GetPublicBucketUsageParams{
+				URI: tc.uri, Option: tc.options,
+			})
+			var failure *apierr.Error
+			if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != tc.field {
+				t.Fatalf("API %s = %v, want INVALID_REQUEST field %q", tc.name, err, tc.field)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"du", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
+		{[]string{"du", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
+		{[]string{"ls", "r2://fixture-bucket/logs/", "--anonymous"}, "cannot be read anonymously without adding it"},
+		{[]string{"patterns", "b2://fixture-bucket/logs/", "--anonymous"}, "needs an explicit region"},
+	} {
+		var out, stderr bytes.Buffer
+		root := cli.New(connect, nil, &out, &stderr, cli.BuildInfo{}, cli.Runners{})
+		if code := cli.Run(t.Context(), root, tc.args); code != 1 || !strings.Contains(stderr.String(), tc.want) {
+			t.Fatalf("CLI %v = exit %d stderr %q, want exit 1 containing %q", tc.args, code, stderr.String(), tc.want)
+		}
+	}
+	if providerRequests.Load() != requestsBeforeRefusals {
+		t.Fatalf("refused alias requests triggered %d provider listing requests, want 0", providerRequests.Load()-requestsBeforeRefusals)
+	}
+	if !reflect.DeepEqual(before, recordBytes(t, h.Database)) {
+		t.Fatal("anonymous alias reads changed the record or journal bytes")
+	}
+}

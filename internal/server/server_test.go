@@ -37,7 +37,7 @@ func TestContractRoutes(t *testing.T) {
 	forEachOperation(t, func(string) string { return "work" }, func(t *testing.T, r *http.Request) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if r.URL.Path == "/api/v1/protocols" {
+		if r.URL.Path == "/api/v1/protocols" || r.URL.Path == "/api/v1/report-formats" {
 			if w.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", w.Code, w.Body)
 			}

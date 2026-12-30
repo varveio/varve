@@ -2,11 +2,13 @@
 
 `kind` and `protocol` say which of the objects a storage has:
 
-| `kind` | `protocol` | `filesystem` | `options` | `pricing_settings` |
-|---|---|---|---|---|
-| `filesystem` | null | `FilesystemSettings` | null | null |
-| `bucket` | a protocol of `listProtocols` | null | `BucketOptions` | `PricingSettings`, or null when nothing is stated |
-| `bucket` | a protocol this server does not know | null | `{}` | null |
+| `kind` | `protocol` | `filesystem` | `options` | `pricing_settings` | `reader` |
+|---|---|---|---|---|---|
+| `filesystem` (local machine disk) | null | `FilesystemSettings` | null | null | null |
+| `filesystem` (remote listable, e.g. `hdfs`) | remote protocol name (`hdfs`) | null | `{}` | null | `server` or `client` |
+| `filesystem` (import-only external) | `external` | null | `{}` | null | null |
+| `bucket` | a protocol of `listProtocols` | null | `BucketOptions` | `PricingSettings`, or null when nothing is stated | `server` or `client` |
+| `bucket` | a protocol this server does not know | null | `{}` | null | `server` or `client` |
 
 For a Bucket of an unknown protocol the server returns the stored
 `protocol` and an empty `uri`, without showing its options.
@@ -203,12 +205,14 @@ of the Bucket and is not refused; it is not used for it.
 
 ## reader
 
-A Bucket's `reader` is who reads it: who makes its live reads, its
-listings and the first measurement of a path registered in it. A
-Filesystem has none, and its `reader` is null: its machine
-(`filesystem.machine_id`) decides, the server reading a Filesystem of its
-own machine, and a client on the machine of any other reading it there
-and sending what it read.
+A Bucket's or listable remote Filesystem's `reader` is who reads it: who
+makes its listings (and, for a Bucket, its live reads and the first
+measurement of a path registered in it). A local disk Filesystem has
+none, and its `reader` is null: its machine (`filesystem.machine_id`)
+decides, the server reading a Filesystem of its own machine, and a
+client on the machine of any other reading it there and sending what it
+read. An import-only external Filesystem (`protocol: "external"`) also
+has a null `reader`.
 
 A Bucket's `reader` is one of two:
 

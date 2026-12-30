@@ -3,13 +3,38 @@
 
 package apiv1
 
-// UnmarshalJSON refuses a body of null, a null member, and unknown request
-// members. An omitted body never reaches it.
+var createInventoryReportMembers = []objectMember{
+	{name: "format", required: true},
+	{name: "location", required: true},
+	{name: "options"},
+}
+
+// UnmarshalJSON refuses a body of null, a null member, unknown request
+// members, and anonymous combined with report. An omitted body never reaches it.
 func (request *CreateInventoryRequest) UnmarshalJSON(data []byte) error {
-	type closed CreateInventoryRequest
-	return decodeClosed(data, (*closed)(request), "", []objectMember{
+	members, err := readObject(data, "", []objectMember{
 		{name: "anonymous"},
+		{name: "report", members: createInventoryReportMembers},
 	})
+	if err != nil {
+		return err
+	}
+	_, hasAnonymous := members["anonymous"]
+	rawReport, hasReport := members["report"]
+	if hasAnonymous && hasReport {
+		return memberError("report", `is not taken beside "anonymous"`)
+	}
+	if hasReport {
+		reportMembers, err := readObject(rawReport, "report", createInventoryReportMembers)
+		if err != nil {
+			return err
+		}
+		if err := checkOptionValuesAt(reportMembers, "report.options", false); err != nil {
+			return err
+		}
+	}
+	type closed CreateInventoryRequest
+	return decodeObject(data, (*closed)(request), "")
 }
 
 // UnmarshalJSON refuses a body of null, a null member but

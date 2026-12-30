@@ -183,6 +183,9 @@ func (s *Service) markRecordedPlace(ctx context.Context, current Resource, recor
 		return MarkerWrite{}, apierr.New(apierr.CodeInvalidRequest, "a Bucket has no marker; only a Filesystem does", nil)
 	}
 	filesystem := *current.Filesystem
+	if filesystem.IsRemote() {
+		return MarkerWrite{}, apierr.New(apierr.CodeInvalidRequest, "a remote or imported Filesystem has no local disk marker", nil)
+	}
 	if !filesystem.OnRecordMachine {
 		return MarkerWrite{}, filesystemOnOtherMachine(filesystem)
 	}

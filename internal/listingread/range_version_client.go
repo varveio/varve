@@ -376,7 +376,7 @@ func declinesPatch(err error) (string, bool) {
 	var invDeleted errInventoryDeleted
 	switch {
 	case errors.Is(err, errNotVersioned), errors.Is(err, errRefreshSourceRefused),
-		errors.Is(err, errNoPrefix), errors.Is(err, errWalkRefused),
+		errors.Is(err, errNoPrefix),
 		errors.Is(err, swathlist.ErrNoVersions):
 		return "not_versioned", true
 	case errors.As(err, &lockMissing), errors.Is(err, errManifestMissing),
@@ -412,13 +412,12 @@ func (capture *clientRangeCapture) Prefix() string { return capture.prefix }
 func (capture *clientRangeCapture) Err() error { return capture.err }
 
 // clientObserver is the versionObserver of a read a client made, and its
-// ranges. A Bucket's arms as the server's own read would, at a Cloudflare R2
-// endpoint too.
+// ranges. A Bucket's arms as the server's own read would.
 func (resolver *refreshObserverResolver) clientObserver(binding storage.RefreshBinding, patch *storage.ReceivedPatch) (*versionObserver, *clientRanges) {
 	live := resolver.liveResolver
 	ranges := &clientRanges{patch: patch}
 	if bucket, ok := binding.Bucket(); ok {
-		ranges.versionRanges = &bucketRanges{bucketObserver: &bucketObserver{version: live.version, provider: bucket.Provider, walkRefused: swathsource.WalkRefused(bucket.Record())}}
+		ranges.versionRanges = &bucketRanges{bucketObserver: &bucketObserver{version: live.version, provider: bucket.Provider}}
 	} else {
 		ranges.versionRanges = &filesystemRanges{binding: binding, version: live.version}
 	}

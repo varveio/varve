@@ -10,6 +10,8 @@ INSERT INTO inventories (
   auth_mode,
   ownership,
   origin,
+  report_format,
+  report_request_key,
   launch_options,
   resupply
 ) VALUES (
@@ -23,6 +25,8 @@ INSERT INTO inventories (
   sqlc.narg(auth_mode),
   'managed',
   'server',
+  sqlc.narg(report_format),
+  sqlc.narg(report_request_key),
   sqlc.arg(launch_options),
   sqlc.arg(resupply)
 )
@@ -272,6 +276,9 @@ SET
     ELSE sqlc.narg(observed_from)
   END,
   observed_through = sqlc.narg(observed_through),
+  report_format = coalesce(sqlc.narg(report_format), report_format),
+  report_request_key = NULL,
+  storage_match = sqlc.narg(storage_match),
   manifest_sha256 = sqlc.narg(manifest_sha256),
   hierarchical_namespace = sqlc.narg(hierarchical_namespace),
   volume_id_kind = sqlc.narg(volume_id_kind),

@@ -63,7 +63,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 	if request.Cursor != nil && (cursor.Filesystem != request.ID.String() || !bytes.Equal(cursor.Scope, scope) || cursor.Inventory != identity) {
 		return storage.FilesystemContentsResult{}, invalidBucketChildrenCursor()
 	}
-	filesystemSource, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
+	filesystemSource, err := filesystemRecordInventorySource(filesystem)
 	if err != nil {
 		return storage.FilesystemContentsResult{}, unavailableChildren()
 	}
@@ -99,7 +99,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 			restoreFilesystemEntryKeys(result.Items, manifest, handle.ScopePrefix)
 			return false, nil
 		}
-		if handle.Managed && wholeScope(metadata.Scope) {
+		if handle.Managed && wholeScope(metadata.Scope) && filesystemSource.kind == "local" {
 			metadata = managedRunCoverage(metadata, filesystemSource.root, handle.Location)
 		}
 		level := translateInventoryKey(handle.ScopePrefix, manifest, scope)
@@ -124,10 +124,10 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 
 		mounts := stopsAtMounts(metadata)
 		if request.Cursor == nil && len(level) > 0 && request.Scope != handle.ScopePrefix {
-			if page.Self == nil {
+			if page.Self == nil && (!storage.IsTreeSchema(metadata.SchemaID) || len(page.Entries) == 0) {
 				return false, missingPath()
 			}
-			if mounts {
+			if page.Self != nil && mounts {
 				issue, err := listedDirectoryIssue(ctx, inventory, *page.Self, root)
 				if err != nil {
 					return false, err
@@ -198,7 +198,7 @@ func restoreFilesystemEntryKeys(entries []storage.FilesystemEntry, manifest, rec
 // TotalFilesystemInventoryDirectories measures the selected directories together,
 // so the hard-link allowance belongs to the returned page.
 func (source *listingSource) TotalFilesystemInventoryDirectories(ctx context.Context, id extid.StorageID, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, path string, directories []storage.FilesystemInventoryDirectory) ([]storage.FilesystemEntry, error) {
-	location, err := filesystemInventorySource(filesystem.CurrentLocator, filesystem.OnRecordMachine)
+	location, err := filesystemRecordInventorySource(filesystem)
 	if err != nil {
 		return nil, unavailableChildren()
 	}

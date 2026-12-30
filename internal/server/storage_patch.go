@@ -69,15 +69,28 @@ func (ops *operations) checkReaderChange(ctx context.Context, param string, read
 		return nil
 	}
 	id, err := ops.resolveStorage(ctx, param)
-	if err != nil || id.Type != extid.Bucket {
-		return nil
-	}
-	bucket, err := ops.backend.Store.GetBucketByID(ctx, id.Payload)
-	if errors.Is(err, storage.ErrBucketNotFound) || err == nil && bucket.Reader == storage.ReaderClient {
-		return nil
-	}
 	if err != nil {
-		return domainError(err, param)
+		return nil
+	}
+	switch id.Type {
+	case extid.Bucket:
+		bucket, err := ops.backend.Store.GetBucketByID(ctx, id.Payload)
+		if errors.Is(err, storage.ErrBucketNotFound) || err == nil && bucket.Reader == storage.ReaderClient {
+			return nil
+		}
+		if err != nil {
+			return domainError(err, param)
+		}
+	case extid.Filesystem:
+		fs, err := ops.backend.Store.GetFilesystemByID(ctx, id.Payload)
+		if errors.Is(err, storage.ErrFilesystemNotFound) || (err == nil && (fs.Remote == nil || fs.Remote.Reader == storage.ReaderClient)) {
+			return nil
+		}
+		if err != nil {
+			return domainError(err, param)
+		}
+	default:
+		return nil
 	}
 
 	if err := ops.settleStoppedOf(ctx, param); err != nil {

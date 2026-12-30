@@ -2,7 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { LoadingRegion } from "../components/ui/region";
-import { apparentSizeFact, sizeFacts, sizeHeading } from "../paths/metrics";
+import { apparentSizeFact, type SizeBasis, sizeBasisFor, sizeFacts, sizeHeading } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { exactCount } from "./charts";
 import { descending, sizeLabel } from "./cost";
@@ -33,9 +33,9 @@ type Candidate = Folder & { path: string; subtree: NonNullable<Folder["subtree"]
 /** Addressed is a folder here that has a path; one whose name is not valid UTF-8 has none (`UsageAddress`). */
 type Addressed = PathUsage["children"][number] & { path: string };
 
-/** displayedBytes is the size basis for the storage kind. */
-function displayedBytes(kind: "filesystem" | "bucket", subtree: Pick<NonNullable<Folder["subtree"]>, "allocated_bytes" | "size_bytes">) {
-  return (kind === "filesystem" ? subtree.allocated_bytes : subtree.size_bytes) ?? undefined;
+/** displayedBytes is the size basis for the storage. */
+function displayedBytes(sizeBasis: SizeBasis, subtree: Pick<NonNullable<Folder["subtree"]>, "allocated_bytes" | "size_bytes">) {
+  return (sizeBasis === "allocated" ? subtree.allocated_bytes : subtree.size_bytes) ?? undefined;
 }
 
 /**
@@ -43,9 +43,9 @@ function displayedBytes(kind: "filesystem" | "bucket", subtree: Pick<NonNullable
  * files, among those that have a path. A folder with none cannot be read, so it is left out, and a
  * list that left one out is read from part of the folders.
  */
-function inspected(kind: "filesystem" | "bucket", children: PathUsage["children"]) {
+function inspected(sizeBasis: SizeBasis, children: PathUsage["children"]) {
   const addressed = children.filter((child): child is Addressed => child.path !== null);
-  const bySize = [...addressed].sort((left, right) => descending(displayedBytes(kind, left.subtree), displayedBytes(kind, right.subtree)));
+  const bySize = [...addressed].sort((left, right) => descending(displayedBytes(sizeBasis, left.subtree), displayedBytes(sizeBasis, right.subtree)));
   const byFiles = [...addressed].sort((left, right) => descending(left.subtree.file_count ?? undefined, right.subtree.file_count ?? undefined));
 
   return [...new Set([...bySize.slice(0, INSPECTED), ...byFiles.slice(0, INSPECTED)])];
@@ -92,7 +92,7 @@ function useCandidates(overview: PathUsage, folders: Addressed[]) {
 }
 
 /** pick is a list's folders, ranked, and whether a folder with no known figure for its test was passed over. */
-function pick(kind: "filesystem" | "bucket", list: FolderList, candidates: Candidate[], observedAt: string) {
+function pick(sizeBasis: SizeBasis, list: FolderList, candidates: Candidate[], observedAt: string) {
   if (list === "small") {
     const small = candidates.filter(({ subtree }) => {
       const { file_count, size_bytes } = subtree;
@@ -107,7 +107,7 @@ function pick(kind: "filesystem" | "bucket", list: FolderList, candidates: Candi
   const cutoff = Date.parse(observedAt) - QUIET;
   const quiet = candidates.filter(({ subtree }) => subtree.last_modified_at !== null && Date.parse(subtree.last_modified_at) <= cutoff);
   const unknown = candidates.some(({ subtree }) => subtree.last_modified_at === null);
-  quiet.sort((left, right) => descending(displayedBytes(kind, left.subtree), displayedBytes(kind, right.subtree)));
+  quiet.sort((left, right) => descending(displayedBytes(sizeBasis, left.subtree), displayedBytes(sizeBasis, right.subtree)));
 
   return { folders: quiet.slice(0, FOLDER_ROWS), unknown };
 }
@@ -124,12 +124,13 @@ const EMPTY: Record<FolderList, [string, string]> = {
  * files, those with the most files where 100 or more average under 64 KiB. A list read from part
  * of the folders, or with a folder whose time or size is unknown, never says every folder passes.
  */
-export function FolderLists({ href, kind, list, name, overview }: { href(path: string): string; kind: "filesystem" | "bucket"; list: FolderList; name(path: string): string; overview: PathUsage }) {
-  const looked = inspected(kind, overview.children);
+export function FolderLists({ href, kind, list, name, overview, sizeBasis: givenBasis }: { href(path: string): string; kind: "filesystem" | "bucket"; list: FolderList; name(path: string): string; overview: PathUsage; sizeBasis?: SizeBasis }) {
+  const basis = givenBasis ?? sizeBasisFor(kind);
+  const looked = inspected(basis, overview.children);
   const { candidates, complete, pending } = useCandidates(overview, looked);
   if (pending) return <LoadingRegion label="Reading the folders" />;
 
-  const { folders, unknown } = pick(kind, list, candidates, overview.observed_at);
+  const { folders, unknown } = pick(basis, list, candidates, overview.observed_at);
   const capped = looked.length < overview.children.length;
 
   return <>
@@ -139,7 +140,7 @@ export function FolderLists({ href, kind, list, name, overview }: { href(path: s
         <thead>
           <tr>
             <th scope="col">Folder</th>
-            <th className="overview-number" scope="col">{sizeHeading(kind)}</th>
+            <th className="overview-number" scope="col">{sizeHeading(basis)}</th>
             <th className="overview-number" scope="col">Files</th>
             <th className="overview-number" scope="col">Modified</th>
           </tr>
@@ -148,9 +149,9 @@ export function FolderLists({ href, kind, list, name, overview }: { href(path: s
           {folders.map(({ path, subtree, sizeBound }) => <tr key={path}>
             <td className="overview-name">
               <LocationLink className="overview-path font-mono" href={href(path)} title={path}>{name(path)}</LocationLink>
-              {kind === "filesystem" && <div className="overview-mobile-facts">{apparentSizeFact(sizeLabel(subtree.size_bytes, sizeBound))}</div>}
+              {basis === "allocated" && <div className="overview-mobile-facts">{apparentSizeFact(sizeLabel(subtree.size_bytes, sizeBound))}</div>}
             </td>
-            <td className="overview-number" title={sizeFacts(kind, sizeLabel(subtree.size_bytes, sizeBound), sizeLabel(subtree.allocated_bytes, sizeBound))}>{sizeLabel(displayedBytes(kind, subtree) ?? null, sizeBound)}</td>
+            <td className="overview-number" title={sizeFacts(basis, sizeLabel(subtree.size_bytes, sizeBound), sizeLabel(subtree.allocated_bytes, sizeBound))}>{sizeLabel(displayedBytes(basis, subtree) ?? null, sizeBound)}</td>
             <td className="overview-number">{exactCount(subtree.file_count) ?? "—"}</td>
             <td className="overview-number">{subtree.last_modified_at ? <RelativeTime value={subtree.last_modified_at} /> : <span className="overview-dim">—</span>}</td>
           </tr>)}

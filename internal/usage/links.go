@@ -72,7 +72,7 @@ func identifiedEntry(entry *listing.Entry) Identity {
 		return Identity{Counted: true}
 	case entry.Kind == listing.KindUnknown:
 		return Identity{}
-	case entry.Kind == listing.KindDir:
+	case entry.Kind == listing.KindDir, entry.Kind == listing.KindHardlink:
 		return Identity{Counted: true}
 	case entry.Links == nil || *entry.Links == 0:
 		return Identity{}

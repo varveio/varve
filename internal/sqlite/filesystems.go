@@ -72,23 +72,27 @@ func (store *Store) GetFilesystemByID(ctx context.Context, id extid.Payload) (st
 
 // filesystemRow is the column set every Filesystem query selects.
 type filesystemRow struct {
-	StorageID          []byte      `db:"storage_id"`
-	InventoryID        []byte      `db:"inventory_id"`
-	Slug               interface{} `db:"slug"`
-	DeclaredLocator    string      `db:"declared_locator"`
-	CurrentLocator     string      `db:"current_locator"`
-	MachineID          []byte      `db:"machine_id"`
-	MachineName        string      `db:"machine_name"`
-	OnRecordMachine    int64       `db:"on_record_machine"`
-	LiveListing        int64       `db:"live_listing"`
-	InventoryRetention string      `db:"inventory_retention"`
-	MarkerExpected     int64       `db:"marker_expected"`
-	BootVolumeGroup    interface{} `db:"boot_volume_group"`
-	VolumeIDKind       interface{} `db:"volume_id_kind"`
-	VolumeIDValue      interface{} `db:"volume_id_value"`
-	Attributes         string      `db:"attributes"`
-	CreatedAt          string      `db:"created_at"`
-	UpdatedAt          string      `db:"updated_at"`
+	StorageID          []byte         `db:"storage_id"`
+	InventoryID        []byte         `db:"inventory_id"`
+	Slug               interface{}    `db:"slug"`
+	DeclaredLocator    interface{}    `db:"declared_locator"`
+	CurrentLocator     interface{}    `db:"current_locator"`
+	MachineID          []byte         `db:"machine_id"`
+	MachineName        sql.NullString `db:"machine_name"`
+	OnRecordMachine    int64          `db:"on_record_machine"`
+	RemoteProtocol     sql.NullString `db:"remote_protocol"`
+	RemoteUri          sql.NullString `db:"remote_uri"`
+	RemoteSettings     sql.NullString `db:"remote_settings"`
+	RemoteReader       sql.NullString `db:"remote_reader"`
+	LiveListing        int64          `db:"live_listing"`
+	InventoryRetention string         `db:"inventory_retention"`
+	MarkerExpected     int64          `db:"marker_expected"`
+	BootVolumeGroup    interface{}    `db:"boot_volume_group"`
+	VolumeIDKind       interface{}    `db:"volume_id_kind"`
+	VolumeIDValue      interface{}    `db:"volume_id_value"`
+	Attributes         string         `db:"attributes"`
+	CreatedAt          string         `db:"created_at"`
+	UpdatedAt          string         `db:"updated_at"`
 }
 
 func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
@@ -105,11 +109,27 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 	} else if row.Slug != nil {
 		return storage.FilesystemRecord{}, errors.New("database contains invalid filesystem slug")
 	}
-	if len(row.MachineID) != len(extid.Payload{}) {
-		return storage.FilesystemRecord{}, errors.New("database contains a filesystem without a machine")
+
+	var machine storage.MachineRef
+	var declaredLocator, currentLocator string
+	var remote *storage.RemoteFilesystemBinding
+	if row.RemoteProtocol.Valid {
+		binding, err := decodeRemoteFilesystemBinding(row.RemoteProtocol, row.RemoteUri, row.RemoteSettings, row.RemoteReader)
+		if err != nil {
+			return storage.FilesystemRecord{}, err
+		}
+		remote = &binding
+	} else {
+		if len(row.MachineID) != len(extid.Payload{}) {
+			return storage.FilesystemRecord{}, errors.New("database contains a filesystem without a machine")
+		}
+		var machineID extid.Payload
+		copy(machineID[:], row.MachineID)
+		machine = storage.MachineRef{ID: machineID, Name: row.MachineName.String}
+		declaredLocator, _ = nullableString(row.DeclaredLocator)
+		currentLocator, _ = nullableString(row.CurrentLocator)
 	}
-	var machineID extid.Payload
-	copy(machineID[:], row.MachineID)
+
 	createdAt, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
 		return storage.FilesystemRecord{}, fmt.Errorf("parse filesystem creation time: %w", err)
@@ -135,10 +155,11 @@ func filesystemRecord(row filesystemRow) (storage.FilesystemRecord, error) {
 		InventoryID:        inventoryID,
 		ID:                 id,
 		Slug:               slug,
-		DeclaredLocator:    row.DeclaredLocator,
-		CurrentLocator:     row.CurrentLocator,
-		Machine:            storage.MachineRef{ID: machineID, Name: row.MachineName},
-		OnRecordMachine:    row.OnRecordMachine == 1,
+		DeclaredLocator:    declaredLocator,
+		CurrentLocator:     currentLocator,
+		Machine:            machine,
+		OnRecordMachine:    remote == nil && row.OnRecordMachine == 1,
+		Remote:             remote,
 		LiveListing:        row.LiveListing == 1,
 		InventoryRetention: storage.InventoryRetention(row.InventoryRetention),
 		MarkerExpected:     row.MarkerExpected == 1,

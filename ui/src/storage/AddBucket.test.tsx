@@ -161,6 +161,118 @@ describe("adding a Bucket at a named store", () => {
     expect(await screen.findByRole("radio", { name: "Amazon S3 or compatible" })).toBeTruthy();
     expect(screen.queryByRole("radio", { name: "MinIO" })).toBeNull();
   });
+
+  it("fills canonical protocol, defaults, guidance, and CLI commands from pasted alias URIs without sending POSTs", async () => {
+    const { posts } = renderAdd();
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+
+    await userEvent.paste("t3://logs");
+    expect((screen.getByRole("radio", { name: "Amazon S3 or compatible" }) as HTMLInputElement).checked).toBe(true);
+    expect((text("Bucket") as HTMLInputElement).value).toBe("logs");
+    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://t3.storage.dev");
+    expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(commands()).toEqual([
+      "varve storage check s3://logs --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto",
+      "varve storage add s3://logs --endpoint-url https://t3.storage.dev --no-s3-path-style --s3-region auto",
+    ]);
+
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("TIGRIS://photos/");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("photos");
+    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://t3.storage.dev");
+
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("b2://archive");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("archive");
+    expect(screen.getByText(/b2:\/\/ still needs an endpoint or region here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(commands()).toEqual([
+      "varve storage check b2://archive",
+      "varve storage add b2://archive",
+    ]);
+
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("r2://media");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("media");
+    expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect(screen.getByText(/r2:\/\/ still needs an endpoint here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(commands()).toEqual([
+      "varve storage check r2://media --s3-region auto",
+      "varve storage add r2://media --s3-region auto",
+    ]);
+
+    expect(posts).toEqual([]);
+  });
+
+  it("clears alias options when a canonical URI of the same protocol is pasted", async () => {
+    const { posts } = renderAdd({ "/storage": [added] });
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+
+    await userEvent.paste("t3://logs");
+    expect((text("Endpoint URL") as HTMLInputElement).value).toBe("https://t3.storage.dev");
+    expect((text("Region") as HTMLInputElement).value).toBe("auto");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("s3://other");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("other");
+    expect((text("Region") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+
+    await userEvent.type(text("Region"), "us-east-1");
+    await press("Add");
+    await waitFor(() => expect(posts).toEqual([{ path: "/storage", body: { uri: "s3://other", options: { region: "us-east-1" } } }]));
+  });
+
+  it("keeps reader-resolved alias schemes when an explicit endpoint is entered", async () => {
+    const { posts } = renderAdd();
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+
+    await userEvent.paste("b2://archive");
+    await userEvent.type(text("Endpoint URL"), "https://s3.us-east-005.backblazeb2.com");
+    expect(commands()).toEqual([
+      "varve storage check b2://archive --endpoint-url https://s3.us-east-005.backblazeb2.com",
+      "varve storage add b2://archive --endpoint-url https://s3.us-east-005.backblazeb2.com",
+    ]);
+
+    await userEvent.clear(text("Bucket"));
+    await userEvent.paste("r2://media");
+    await userEvent.type(text("Endpoint URL"), "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com");
+    expect(commands()).toEqual([
+      "varve storage check r2://media --endpoint-url https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com --s3-region auto",
+      "varve storage add r2://media --endpoint-url https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com --s3-region auto",
+    ]);
+
+    expect(posts).toEqual([]);
+  });
+
+  it("preserves an unresolved server-advertised alias in generated commands instead of emitting bare s3://", async () => {
+    const customProtocols = protocols.map((item) => item.name === "s3" ? {
+      ...item,
+      aliases: [...item.aliases, {
+        scheme: "customs3",
+        label: "Custom Store",
+        defaults: { region: "eu-central-1" },
+        resolution: "reader_env" as const,
+        supports_anonymous: false,
+        help: "A custom S3-compatible store from GET /protocols",
+      }],
+    } : item);
+    const { posts } = renderAdd({}, "server", customProtocols);
+    await userEvent.click(await screen.findByRole("textbox", { name: "Bucket" }));
+    await userEvent.paste("customs3://datasets");
+    expect((text("Bucket") as HTMLInputElement).value).toBe("datasets");
+    expect((text("Region") as HTMLInputElement).value).toBe("eu-central-1");
+    expect(screen.getByText(/customs3:\/\/ still needs an endpoint here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    expect(commands()).toEqual([
+      "varve storage check customs3://datasets --s3-region eu-central-1",
+      "varve storage add customs3://datasets --s3-region eu-central-1",
+    ]);
+    expect(posts).toEqual([]);
+  });
 });
 
 describe("checking access", () => {

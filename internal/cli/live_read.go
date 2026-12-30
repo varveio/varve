@@ -112,10 +112,23 @@ func (s *session) noInventoryLive(ctx context.Context, at resolved) bool {
 }
 
 // serverReadsLive reports whether --live can have the server read storage. It
-// is false for a Bucket this command must read itself, and for a Filesystem of
-// another machine. No step then offers --live.
-func (s *session) serverReadsLive(ctx context.Context, storage apiv1.Storage) bool {
-	return !s.readsBucketOnClient(storage) && !s.ofAnotherMachine(ctx, storage)
+// is false for a remote/imported Filesystem whose protocol does not support
+// live reads, for a Bucket this command must read itself, and for a Filesystem
+// of another machine. No step then offers --live.
+func (s *session) serverReadsLive(ctx context.Context, st apiv1.Storage) bool {
+	if !storageSupportsLive(st) {
+		return false
+	}
+	return !s.readsBucketOnClient(st) && !s.ofAnotherMachine(ctx, st)
+}
+
+// storageSupportsLive reports whether st's protocol supports live reads.
+func storageSupportsLive(st apiv1.Storage) bool {
+	if st.IsRemoteFilesystem() {
+		proto, known := treeProtocolOf(st)
+		return known && proto.Capabilities.Live
+	}
+	return true
 }
 
 // ofAnotherMachine reports whether storage is a Filesystem of a machine other

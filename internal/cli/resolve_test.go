@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -542,5 +544,126 @@ func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
 		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
 			t.Errorf("show %s mapped to %q: %+v, want exit 1 and stderr %q", c.word, c.mapping, got, c.want)
 		}
+	}
+}
+
+// TestPendingAliasNeverMatchesUnrelatedEndpoint proves that a pending alias URI
+// (r2://logs or bare b2://logs) never wildcard-matches an unrelated recorded
+// S3-compatible Bucket (such as MinIO at https://minio.example) for either
+// normal commands or --anonymous reads, and only matches a recorded Bucket
+// whose endpoint equals the alias's verified resolved endpoint.
+func TestPendingAliasNeverMatchesUnrelatedEndpoint(t *testing.T) {
+	const (
+		accountID  = "0123456789abcdef0123456789abcdef"
+		r2Endpoint = "https://" + accountID + ".r2.cloudflarestorage.com"
+		minioID    = "bk_d6jc2u0fctc5g3p2m7hg"
+		r2ID       = "bk_d6jc2u0fctc5g3p2m7j0"
+		minioBkt   = `{"id":"` + minioID + `","slug":"minio-logs","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://logs","live_listing":true,"options":{"endpoint_url":"https://minio.example","region":"us-east-1","path_style":true}}`
+		r2Bkt      = `{"id":"` + r2ID + `","slug":"r2-logs","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://logs","live_listing":true,"options":{"endpoint_url":"` + r2Endpoint + `","region":"auto","path_style":true}}`
+	)
+
+	t.Run("recorded MinIO only", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			env      map[string]string
+			args     []string
+			wantCode apierr.Code
+		}{
+			{"du r2 anonymous", nil, []string{"du", "r2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du r2 anonymous even with account id", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du bare b2 anonymous", nil, []string{"du", "b2://logs", "--anonymous"}, apierr.CodeInvalidRequest},
+			{"du r2 without env", nil, []string{"du", "r2://logs"}, apierr.CodeInvalidRequest},
+			{"du r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"du", "r2://logs"}, apierr.CodeStorageNotFound},
+			{"refresh r2 without env", nil, []string{"refresh", "r2://logs"}, apierr.CodeInvalidRequest},
+			{"refresh r2 with account id mismatching MinIO", map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID}, []string{"refresh", "r2://logs"}, apierr.CodeStorageNotFound},
+			{"du bare b2 without credentials", nil, []string{"du", "b2://logs"}, apierr.CodeStorageUnreachable},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				isolateAliasDiscoveryEnv(t, tc.env)
+				server, requests := serveRoutes(t, map[string][]standInAnswer{
+					"GET /api/v1/storage": {ok(`{"items":[` + minioBkt + `],"next_cursor":null,"total":1}`)},
+				})
+				got := runAgainst(t, server, append(tc.args, "-o", "json")...)
+				if got.exit != exitFailure {
+					t.Fatalf("%v exit = %d, want %d; stdout=%q stderr=%q", tc.args, got.exit, exitFailure, got.stdout, got.stderr)
+				}
+				var envelope struct {
+					Error struct {
+						Code apierr.Code `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal([]byte(got.stderr), &envelope); err != nil || envelope.Error.Code != tc.wantCode {
+					t.Fatalf("%v error = %q (parse %v), want code %q", tc.args, got.stderr, err, tc.wantCode)
+				}
+				requests.mu.Lock()
+				defer requests.mu.Unlock()
+				for _, sent := range requests.sent {
+					if strings.Contains(sent.route, minioID) {
+						t.Fatalf("%v matched unrelated MinIO bucket %s via %s", tc.args, minioID, sent.route)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("r2 matches only the recorded R2 bucket at its verified endpoint", func(t *testing.T) {
+		isolateAliasDiscoveryEnv(t, map[string]string{"CLOUDFLARE_ACCOUNT_ID": accountID})
+		server, requests := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage":                   {ok(`{"items":[` + minioBkt + `,` + r2Bkt + `],"next_cursor":null,"total":2}`)},
+			"GET /api/v1/storage/" + r2ID + "/path": {ok(`{"storage_id":"` + r2ID + `","path":"logs/","registration_method":"manual","registered_at":"2026-11-24T03:10:00Z","updated_at":"2026-11-24T03:10:00Z","tags":{},"effective_tags":{},"attributes":{}}`)},
+		})
+		got := runAgainst(t, server, "show", "r2://logs/logs/")
+		if got.exit != 0 {
+			t.Fatalf("show r2://logs/logs/ failed: exit %d, stdout=%q, stderr=%q", got.exit, got.stdout, got.stderr)
+		}
+		requests.mu.Lock()
+		defer requests.mu.Unlock()
+		for _, sent := range requests.sent {
+			if strings.Contains(sent.route, minioID) {
+				t.Fatalf("r2://logs matched unrelated MinIO bucket %s", minioID)
+			}
+		}
+	})
+
+	t.Run("recorded b2 region mismatch reports recorded region specifically", func(t *testing.T) {
+		const b2ID = "bk_d6jc2u0fctc5g3p2m7k0"
+		const b2Bkt = `{"id":"` + b2ID + `","slug":"b2-logs","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://logs","live_listing":true,"options":{"endpoint_url":"https://s3.us-east-005.backblazeb2.com","region":"auto","path_style":true}}`
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage": {ok(`{"items":[` + b2Bkt + `],"next_cursor":null,"total":1}`)},
+		})
+		got := runAgainst(t, server, "du", "b2://logs", "--anonymous", "--s3-region", "us-east-005")
+		if got.exit != exitUsage || !strings.Contains(got.stderr, `--s3-region "us-east-005" does not match the recorded Bucket's region "auto"`) {
+			t.Fatalf("recorded b2 region mismatch = exit %d stderr %q", got.exit, got.stderr)
+		}
+	})
+}
+
+// TestLegacyAliasSlugTargetStillResolves verifies api/v1/spec/cli/stability.md:
+// reserving alias schemes for new slugs does not prevent an existing storage
+// whose slug is "r2" from resolving via r2: or r2:prefix/.
+func TestLegacyAliasSlugTargetStillResolves(t *testing.T) {
+	const legacyID = "bk_d6jc2u0fctc5g3p2m7hg"
+	const legacy = `{"id":"` + legacyID + `","slug":"r2","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://legacy-bucket","options":{"region":"us-east-1"}}`
+
+	for _, tc := range []struct {
+		target   string
+		wantPath string
+	}{
+		{"r2:", ""},
+		{"r2:prefix/", "prefix/"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			server, requests := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/storage/r2":                    {ok(legacy)},
+				"GET /api/v1/storage/" + legacyID + "/path": {ok(`{"storage_id":"` + legacyID + `","path":"` + tc.wantPath + `","registration_method":"manual","registered_at":"2026-11-24T03:10:00Z","updated_at":"2026-11-24T03:10:00Z","tags":{},"effective_tags":{},"attributes":{}}`)},
+			})
+			got := runAgainst(t, server, "show", tc.target)
+			if got.exit != 0 {
+				t.Fatalf("show %s: exit %d, stdout=%q, stderr=%q", tc.target, got.exit, got.stdout, got.stderr)
+			}
+			if queries := requests.queries("GET /api/v1/storage/" + legacyID + "/path"); len(queries) != 1 || queries[0] != "path="+strings.ReplaceAll(tc.wantPath, "/", "%2F") {
+				t.Fatalf("path queries for %s = %q", tc.target, queries)
+			}
+		})
 	}
 }

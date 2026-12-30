@@ -19,8 +19,28 @@ func (ops *operations) CreateInventory(ctx context.Context, request apiv1.Create
 		return nil, errNotImplemented
 	}
 	var create storage.InventoryCreateRequest
-	if body := request.Body; body != nil && body.Anonymous != nil {
-		create = storage.InventoryCreateRequest{AnonymousGiven: true, Anonymous: *body.Anonymous}
+	if body := request.Body; body != nil {
+		if body.Anonymous != nil {
+			create.AnonymousGiven = true
+			create.Anonymous = *body.Anonymous
+		}
+		if body.Report != nil {
+			var options map[string]string
+			if body.Report.Options != nil {
+				if format, ok := storage.LookupReportFormat(body.Report.Format); ok {
+					var err error
+					options, err = storage.ReportOptionValuesToText(format, *body.Report.Options, "report.")
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
+			create.Report = &storage.ReportCreateRequest{
+				Format:   body.Report.Format,
+				Location: body.Report.Location,
+				Options:  options,
+			}
+		}
 	}
 
 	id, err := ops.resolveStorage(ctx, request.Storage)

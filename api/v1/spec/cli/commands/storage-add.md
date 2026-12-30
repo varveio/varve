@@ -29,7 +29,7 @@ It checks a host outside ASCII as IDNA maps it.
 
 ## Choose the addressing style
 
-When neither --s3-path-style nor --no-s3-path-style was supplied, the command sends no `options.path_style`.
+When neither --s3-path-style nor --no-s3-path-style was supplied, the command sends no `options.path_style` unless an alias URI implies one (for example, `t3://` and `tigris://` imply `path_style: false`).
 With that option omitted, the operation addresses a new Bucket at an --endpoint-url in the URL path ([`BucketOptions`, `path_style`](../../api/schemas/BucketOptions.md#path_style)).
 For that default, `storage show` prints `Path-style addressing: yes`. A signed request then goes to the host that was typed.
 
@@ -75,9 +75,10 @@ With `-o json` the command omits the note.
 ## The storage operand
 
 Apply the [address checks](../targets-uris.md#recognize-a-scheme) before mapping the operand.
-A word that begins with the scheme of a [protocol](../../../openapi/components/schemas/Protocol.yaml) in lowercase is a Bucket URI: `s3://BUCKET`, `gs://BUCKET`, `az://ACCOUNT/CONTAINER` or `vercel://STORE`.
-Send it as `uri`, without a `/` at its end.
-The option flags typed give `options`, and the pricing flags `pricing_settings`. With none of either, send no such member.
+A word that begins with the scheme of a [protocol](../../../openapi/components/schemas/Protocol.yaml) or one of its aliases (`Protocol.aliases`) in lowercase is a Bucket URI: `s3://BUCKET`, `gs://BUCKET`, `az://ACCOUNT/CONTAINER`, `vercel://STORE`, `t3://BUCKET`, `tigris://BUCKET`, `b2://BUCKET` or `r2://BUCKET`.
+For an alias URI, the CLI expands static defaults offline and, when the alias requires reader-side discovery (`r2://` without `--endpoint-url`, or `b2://` without `--s3-region` or `--endpoint-url`), resolves the endpoint on the machine running the command before sending the canonical `uri` and merged `options`.
+Send canonical `uri` without a `/` at its end.
+The option flags typed, merged with any options implied or resolved from an alias URI, give `options`, and the pricing flags `pricing_settings`. With none of either, send no such member.
 A key after the bucket, container or store is [a command-line mistake](#check-flags-against-the-operand).
 
 Any other word is a PATH (including `file://`).

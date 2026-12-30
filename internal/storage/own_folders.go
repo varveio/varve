@@ -115,11 +115,12 @@ type OwnFolderPlan func(OwnFolderSnapshot) []OwnFolderRow
 // Filesystem with none; a Bucket's Provider; a Filesystem's MachineSlug;
 // and the inventory the storage has in use, nil for none.
 type OwnStorage struct {
-	ID          extid.StorageID
-	Slug        string
-	Provider    BucketProvider
-	MachineSlug string
-	InUse       *extid.Payload
+	ID             extid.StorageID
+	Slug           string
+	Provider       BucketProvider
+	RemoteProtocol string
+	MachineSlug    string
+	InUse          *extid.Payload
 }
 
 // OwnInventoryFolder is a managed inventory that has ended, whose folder
@@ -265,6 +266,9 @@ func storageFolderRow(place OwnFolderPlace, own OwnStorage) OwnFolderRow {
 		tags[storageProtocolTag] = ProviderName(own.Provider)
 	} else {
 		tags[storageKindTag] = "filesystem"
+		if own.RemoteProtocol != "" {
+			tags[storageProtocolTag] = own.RemoteProtocol
+		}
 		if own.MachineSlug != "" {
 			tags[machineSlugTag] = own.MachineSlug
 		}

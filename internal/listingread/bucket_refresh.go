@@ -41,11 +41,6 @@ type bucketObserver struct {
 	version  string
 	provider storage.BucketProvider
 
-	// walkRefused is a Bucket at a Cloudflare R2 endpoint
-	// (swathsource.WalkRefused), which takes no capture (bucketRanges.arm):
-	// its live walk is a plain read, not written into an inventory.
-	walkRefused bool
-
 	// capture is the capture the next ObserveMany's walk feeds
 	// (bucketRanges.arm), or nil.
 	capture *bucketCapture
