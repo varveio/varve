@@ -236,7 +236,15 @@ func TestConvertNamesEachRowTheSchemaRefuses(t *testing.T) {
 		"a storage without its root": {
 			"PRAGMA foreign_keys = OFF; DELETE FROM paths WHERE storage_pk = 3 AND path = ''", []string{"storage_resources: storage prod (storage_pk=3) has no registration of its root"},
 		},
-		"a NUL byte in an attribute key": {"UPDATE path_attributes SET key = " + nul + " WHERE key = 'seed'", []string{"path_attributes: storage=work path='lab/runs/42' key='a\\x00b': contains NUL byte"}},
+		"a time that is none":               {"UPDATE machines SET created_at = 'yesterday'", []string{"machines: ", "machines.created_at", "unexpected timestamp format: 'yesterday'"}},
+		"a time in year 0":                  {"UPDATE paths SET registered_at = '0000-05-01T00:00:00Z' WHERE path = 'lab/runs/42'", []string{"paths: storage=work path='lab/runs/42': ", "paths.registered_at", "'0000-05-01T00:00:00'"}},
+		"a day that is none":                {"UPDATE cloud_accounts SET updated_at = '2026-02-30T00:00:00Z'", []string{"cloud_accounts: lab-aws: ", "cloud_accounts.updated_at"}},
+		"a report's observation at no time": {"ALTER TABLE paths ADD COLUMN observation_from_report INTEGER NOT NULL DEFAULT 0; UPDATE paths SET observed_at = 'then', observation_from_report = 1 WHERE path = 'lab/runs/42'", []string{"paths: storage=work path='lab/runs/42': ", "'then'"}},
+		"digests that are none":             {"PRAGMA ignore_check_constraints = ON; UPDATE inventories SET manifest_sha256 = 'zz'; UPDATE inventory_handles SET manifest_sha256 = 'zz'", []string{"inventories: ", "inventories.manifest_sha256", "unexpected SHA-256 format: 'zz'"}},
+		"an inventory without its start":    {"UPDATE inventories SET observed_from = NULL WHERE inventory_pk = 1", []string{"inventories: ", "inventories_completed_has_result"}},
+		"a disk at another spelling":        {"UPDATE storage_resources SET declared_locator = 'file:////srv/work', current_locator = 'file:////srv/work' WHERE storage_pk = 1", []string{"storages: work: ", "storages_file_uri_canonical"}},
+		"a count below zero":                {"PRAGMA ignore_check_constraints = ON; UPDATE paths SET io_error_count = -1 WHERE path = 'lab/runs/42'", []string{"paths: storage=work path='lab/runs/42': "}},
+		"a NUL byte in an attribute key":    {"UPDATE path_attributes SET key = " + nul + " WHERE key = 'seed'", []string{"path_attributes: storage=work path='lab/runs/42' key='a\\x00b': contains NUL byte"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "varve.db")

@@ -62,6 +62,8 @@ MAX_STORAGE_CLASS_BYTES = 256
 WHITE_SPACE = r"\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 MAX_SAFE_INTEGER = 9007199254740991  # 2^53 - 1
 MAX_PREFLIGHT_ERRORS = 25
+# Begins the answer for a time or digest that is none.
+REFUSED = "\0refused: "
 # What a store report shows is current through 48 hours before its time; in microseconds.
 REPORT_LAG = 48 * 60 * 60 * 1_000_000
 
@@ -150,7 +152,14 @@ class RowWriter:
                 # The generator goes on after the refused row.
                 self.total += 1
                 if len(self.errors) < MAX_PREFLIGHT_ERRORS:
-                    self.errors.append(f"{table}: {name(written)}: {exc}")
+                    reasons = [
+                        value.removeprefix(REFUSED)
+                        for value in dict.fromkeys(written)
+                        if isinstance(value, str) and value.startswith(REFUSED)
+                    ]
+                    self.errors.append(
+                        ": ".join([table, name(written), str(exc), *reasons])
+                    )
 
     def finish(self) -> None:
         if self.total:
@@ -388,8 +397,16 @@ def instant(text: Optional[str]) -> Optional[int]:
     match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", text)
     if match is None:
         raise ValueError(f"unexpected timestamp format: {text!r}")
-    seconds = datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%S") - datetime(1970, 1, 1)
+    seconds = instant_of(match[1]) - datetime(1970, 1, 1)
     return seconds // timedelta(microseconds=1) + int((match[2] or "").ljust(6, "0")[:6])
+
+
+def instant_of(text: str) -> datetime:
+    """The second that text names, which a day or year that is none refuses."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+    except ValueError as exc:
+        raise ValueError(f"unexpected timestamp format: {text!r}: {exc}") from exc
 
 
 def digest(text: Optional[str]) -> Optional[bytes]:
@@ -437,9 +454,11 @@ def bucket_settings(
 
 def register_encodings(src: sqlite3.Connection) -> list[str]:
     """Give src's queries the functions of this script that turn an old value into
-    the new one, and return what they refuse.
+    the new one, and return what clean_text and clean_tags refuse.
 
-    SQLite reports only that a function failed, not why.
+    SQLite reports only that a function failed, not why. A time or digest that
+    is none does not fail: its answer is a text, which no column of either type
+    takes, so RowWriter names its table and row and gives the reason in it.
     """
     refused: list[str] = []
 
@@ -453,8 +472,17 @@ def register_encodings(src: sqlite3.Connection) -> list[str]:
 
         return converted
 
-    src.create_function("instant", 1, reporting(instant), deterministic=True)
-    src.create_function("digest", 1, reporting(digest), deterministic=True)
+    def answering(convert: Any) -> Any:
+        def converted(text: Any) -> Any:
+            try:
+                return convert(text)
+            except (TypeError, ValueError) as exc:
+                return f"{REFUSED}{exc}"
+
+        return converted
+
+    src.create_function("instant", 1, answering(instant), deterministic=True)
+    src.create_function("digest", 1, answering(digest), deterministic=True)
     src.create_function("clean_text", 1, reporting(clean_text), deterministic=True)
     src.create_function("clean_tags", 1, reporting(clean_tags), deterministic=True)
     return refused
@@ -1356,7 +1384,9 @@ def copy_all_tables(
             current_through = None
             obs_details = None
         else:
-            current_through = obs_at - REPORT_LAG if from_report else obs_at
+            current_through = obs_at
+            if from_report and isinstance(obs_at, int):
+                current_through = obs_at - REPORT_LAG
             if has_observed_from:
                 evidence_started_at = obs_from
             else:
